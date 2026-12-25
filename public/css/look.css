@@ -134,7 +134,9 @@ input[type=range]{flex:1;min-width:0;height:2rem;accent-color:var(--a);cursor:po
   .key.go:hover:enabled{background:#fff;color:#0b1419}
   a.plain:hover{background:var(--hover)}
 }
-button:active:enabled{filter:brightness(1.12)}
+/* No filter on a name that covers its whole row or picture: a filter makes that cover shrink to the name while it is pressed, and then the press is lost. */
+button:active:enabled:not(.pick){filter:brightness(1.12)}
+.row:has(.pick:active:enabled){background:#1a2b32}.card:has(.pick:active:enabled) .pic{border-color:var(--a)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* The lists to pick from: tabs, a search and picture cards, the way the review shows its highlights and photos */

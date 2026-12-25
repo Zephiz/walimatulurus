@@ -354,9 +354,9 @@ export class Player extends EventTarget {
     if (this.on) this.fadeOut(2); this.bedAt = 0; this.bedPressed = performance.now(); this.bed.start(2);
   }
 
-  twice() { const now = performance.now(), again = now - (this.heldAt ?? -9999) < 600; if (!again) this.heldAt = now; return again; }
+  twice() { const now = performance.now(), again = now - (this.heldAt ?? -9999) < 400; if (!again) this.heldAt = now; return again; }
   pause() {
-    if (this.state !== 'playing' || performance.now() - this.on.startedAt < 1000 || this.twice()) return;
+    if (this.state !== 'playing' || performance.now() - this.on.startedAt < 500 || this.twice()) return;
     this.state = 'paused'; const slot = this.on;
     this.fade(slot, 0, 0.35, () => { if (this.state === 'paused' && this.on === slot) slot.media.pause(); });
     this.changed();

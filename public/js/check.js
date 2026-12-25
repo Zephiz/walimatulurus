@@ -1,5 +1,5 @@
 // The Check screen: everything to look at before guests arrive, and the backups.
-import { askDoor, doorHtml } from './door.js';
+import { askDoor, doorHtml, doorNews, watchDoor } from './door.js';
 import { fileSize } from './logic.js';
 import { onlinePart } from './store.js';
 import { $, esc, icon, put } from './ui.js';
@@ -24,7 +24,7 @@ export function drawCheck(state, link) {
     <div><h3>Backup plan</h3><a class="solid" href="/backup-plan.html" target="_blank">Open and print</a></div></div></section>
   <section class="panel"><div class="bar"><h2>Phone and version</h2></div><div class="inside">
     <div><h3>Control from a phone</h3>${offlineVersion ? '<p>Only in the online version.</p>' : `<p>Open <b>${location.host}</b> on the phone.</p><div class="buttons"><span class="two"><button data-say="phones" data-extra='{"on":true}' aria-pressed="${phones}">On</button><button data-say="phones" data-extra='{"on":false}' aria-pressed="${!phones}">Off</button></span><b>${r?.phones ? `${r.phones} connected` : r?.online ? 'Ready, no phone connected' : 'No internet'}</b></div>`}</div>
-    ${onlinePart ? `<div>${doorHtml()}</div>` : ''}
+    ${onlinePart && doorNews() ? `<div>${doorHtml()}</div>` : ''}
     ${offlineVersion ? '' : '<div><h3>Version for a laptop without internet</h3><p>Save a USB stick first. Then unzip this and open “Start wedding show”.</p><a class="plain" href="/offline.zip" download>Download it</a></div>'}
     <div><h3>Version ${esc(version)}</h3><p>Don’t update on the wedding day.</p>${note ? `<p><b>${esc(note)}</b></p>` : ''}<button class="plain" data-check="update"${playing ? ' disabled' : ''}>Get the newest version</button></div></div></section>`);
 }
@@ -33,7 +33,7 @@ export function drawCheck(state, link) {
 export function openCheck(state) { if (onlinePart) askDoor(() => state.fire()); return state.checks(); }
 
 export function startCheck(state, link) {
-  readVersion().then(() => state.fire());
+  readVersion().then(() => state.fire()); if (onlinePart) watchDoor(() => document.body.dataset.view === 'check', () => state.fire());
   $('#check').addEventListener('click', async e => {
     if (e.target.closest('[data-door]')) return askDoor(() => state.fire(), true);
     const job = e.target.closest('button')?.dataset.check; if (!job) return;

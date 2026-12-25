@@ -7,8 +7,13 @@ export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const icon = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 export const kbd = k => `<kbd>${k}</kbd>`;
-// Writes to the page only when something changed, so a press is never lost in the middle of it.
-export function put(el, html) { if (el.kept !== html) { el.kept = html; el.innerHTML = html; } }
+// Writes to the page only when something changed, and waits while a finger is on that piece of the page. A button that is replaced between touching and letting go loses its press.
+let held = null, letGo = 0; const late = new Map();
+export function put(el, html) { if (el.kept === html) { late.delete(el); return; } if (held && el.contains(held)) { late.set(el, html); return; } late.delete(el); el.kept = html; el.innerHTML = html; }
+function release() { clearTimeout(letGo); held = null; if (late.size) setTimeout(() => { if (!held) for (const [el, html] of [...late]) put(el, html); }); }
+addEventListener('pointerdown', e => { release(); held = e.target; letGo = setTimeout(release, 1500); }, true); // never longer than this, so the page can't stand still
+addEventListener('pointerup', () => { clearTimeout(letGo); letGo = setTimeout(release, 120); }, true); // the click comes just after it
+for (const t of ['click', 'pointercancel']) addEventListener(t, release, true);
 export function words(el, text) { if (el.textContent !== text) el.textContent = text; }
 
 export function what(part) {

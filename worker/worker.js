@@ -99,7 +99,7 @@ export default {
       const form = await shortText(request, 2000); if (form === null) return login(413, 'That password is too long.');
       const given = (new URLSearchParams(form).get('password') || '').trim();
       let wait; try { wait = await door.knock(who.key, who.known); } catch (error) { console.error(error); return login(503, 'Something went wrong here. Try again in a moment.'); }
-      if (wait) return login(429, `Too many wrong passwords. Wait ${waitText(wait)}, or ask someone who is signed in to press “Let a new device in” under Check.`);
+      if (wait) return login(429, `Too many wrong passwords. Wait ${waitText(wait)}, or ask someone who is signed in to press “Let them try again” under Check.`);
       if (!await same(given, env.PASSWORD)) return login(401, 'That password isn’t right. Try again.');
       await door.welcome(who.key, who.known).catch(error => console.error(error));
       const until = String(Date.now() + DAYS * 864e5);
