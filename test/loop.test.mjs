@@ -47,7 +47,7 @@ test('choosing Endless looks for the loops by itself and says what it found', as
 test('the big screen plays on past the end, and the jump makes no gap', async () => {
   [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
   await big.waitForLoadState(); await big.waitForSelector('#setup:not([disabled])'); await big.click('#setup'); await until(s => s.ready, 'ready');
-  await page.waitForFunction(async () => { const w = await (await import('/js/store.js')).loadShow(); return w.parts.at(-1).atEnd === 'endless' && window.st?.changedShow === w.changed; }, null, { timeout: 8000 }); // the change made just before has arrived
+  for (let i = 0, same = false; !same; i++) { assert.ok(i < 80, 'the change made just before has arrived'); await page.waitForTimeout(100); same = await page.evaluate(async () => { const w = await (await import('/js/store.js')).loadShow(); return w.parts.at(-1).atEnd === 'endless' && window.st?.changedShow === w.changed; }); }
   await say('play', { id }); const s = await until(s => s.currentId === id && s.state === 'playing' && s.position > 0.1, 'plays'); assert.equal(s.endless, true);
   await say('moveTo', { at: 24.5 }); // the song is 26 seconds long
   const seen = []; for (let i = 0; i < 24; i++) { seen.push((await page.evaluate(() => window.st)).position); await page.waitForTimeout(250); }
