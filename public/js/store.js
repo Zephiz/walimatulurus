@@ -74,9 +74,7 @@ export const onlinePart = location.port !== '8722';
 export const mediaUrl = f => `/media/${f.id}.${f.ext}`;
 export const smallUrl = f => `/small/${f.id}.mp4`; // the smaller copy of a video, for slow internet
 export const streamUrl = (f, low) => low && f.small ? smallUrl(f) : mediaUrl(f);
-// Each device remembers its own choice.
-export const lowQuality = () => localStorage.getItem('quality') === 'low';
-export const setLowQuality = low => localStorage.setItem('quality', low ? 'low' : 'full');
+export const HERE = location.pathname === '/phone.html' ? 'phone' : 'laptop';
 export const thumbOf = f => f?.thumb || (f?.online && f.type !== 'song' ? `/thumb/${f.id}` : '');
 // Files that can't play now: not on this laptop, and not online either.
 export const lacking = (show, away) => new Set([...away].filter(id => !(show.files[id]?.online && onlinePart && navigator.onLine)));
@@ -87,7 +85,15 @@ export async function getFile(file) {
   try { const real = await (await (await mediaDir()).getFileHandle(diskName(file))).getFile(); return whole(file, real) ? real : null; } catch { return null; }
 }
 
-// Files the show needs that aren't on this laptop, or are cut short.
+// Where a file plays from: the copy on this device first. Only a file that isn't here is streamed.
+export async function addressOf(f, low = false) { const blob = await getFile(f); return blob ? URL.createObjectURL(blob) : f.online && onlinePart ? streamUrl(f, low) : null; }
+export async function contentOf(f) { const blob = await getFile(f); if (blob) return blob.arrayBuffer(); const r = await fetch(mediaUrl(f)).catch(() => null); if (!r?.ok) throw new Error('away'); return r.arrayBuffer(); }
+
+// The order as a phone saw it last, so that it can also be opened without internet.
+export const loadCopy = async () => { const raw = await readJson(await root(), 'phone-show.json'); return raw?.parts?.length ? cleanShow(raw) : null; };
+export const saveCopy = async show => writeTo(await root(), 'phone-show.json', JSON.stringify(show));
+
+// Files the show needs that aren't on this device, or are cut short.
 export async function missingFiles(show) {
   const missing = new Set();
   const dir = await mediaDir();
@@ -102,13 +108,13 @@ export async function missingFiles(show) {
 
 export const usedFiles = show => new Set([show.restPicture, ...show.backup.songs, ...show.parts.flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
 
-export const dropFile = async f => (await mediaDir()).removeEntry(diskName(f)).catch(() => {});
-// Makes room when the laptop is full: removes files that the show doesn't know any more. Never one that is needed or on now.
-async function makeRoom(need, using = []) {
+export const dropFile = async f => { const dir = await mediaDir(); for (const name of [diskName(f), partName(f)]) await dir.removeEntry(name).catch(() => {}); };
+// Makes room when this device is full: removes files that the show doesn't know any more. Never one that is needed or on now.
+async function makeRoom(need, using = [], known = null) {
   const free = async () => { const { quota = Infinity, usage = 0 } = await navigator.storage.estimate(); return quota - usage; };
-  if (await free() > need) return; const show = await loadShow(), dir = await mediaDir();
+  if (await free() > need) return; const show = known || await loadShow(), dir = await mediaDir();
   if (show.parts.length) for (const name of await Array.fromAsync(dir.keys())) { const id = name.split('.')[0]; if (!show.files[id] && !busyIds.has(id) && !using.includes(id)) await dir.removeEntry(name).catch(() => {}); }
-  if (await free() < need) throw new Error('There isn’t enough free space on this laptop for this file.');
+  if (await free() < need) throw new Error(`There isn’t enough free space on this ${HERE} for this file.`);
 }
 const busyIds = new Set(); // being copied now
 
@@ -254,26 +260,53 @@ export async function testFile(f) {
 }
 
 const pause = ms => new Promise(ok => setTimeout(ok, ms));
-// For "Download all for offline": brings one online file onto this laptop, in pieces, so a bad connection only repeats the last piece.
-export async function download(f, onProgress = () => {}, stopped = () => false, using = []) {
-  await makeRoom(f.size, using);
-  const dir = await mediaDir(), out = await (await dir.getFileHandle(diskName(f), { create: true })).createWritable(), PIECE = 8 * 1024 * 1024;
+// ---- downloads: a file that is online comes onto this device ----
+const partName = f => `${diskName(f)}.part`; // a download that isn't finished
+// How much of each file is here already, from downloads that were stopped.
+export async function begun(files) {
+  const out = new Map(); let dir; try { dir = await mediaDir(); } catch { return out; }
+  await Promise.all(files.map(async f => { try { const { size } = await (await dir.getFileHandle(partName(f))).getFile(); if (size) out.set(f.id, Math.min(size, f.size)); } catch { /* not begun */ } })); return out;
+}
+// The file that is being written. Another window that writes the same one is told so.
+async function openPart(f) {
+  const worker = new Worker('/js/disk-worker.js'), ask = (message, move = []) => new Promise((ok, no) => {
+    worker.onerror = () => no(new Error('It can’t be saved here.'));
+    worker.onmessage = ({ data }) => data.error ? no(Object.assign(new Error({ QuotaExceededError: `There isn’t enough free space on this ${HERE} for this file.`, NoModificationAllowedError: 'It is being downloaded in another window.' }[data.error] || 'It can’t be saved here.'), { full: data.error === 'QuotaExceededError' })) : ok(data);
+    worker.postMessage(message, move);
+  });
+  try { const { size } = await ask({ open: partName(f), most: f.size }); return { size, write: (data, at) => ask({ data, at }, [data]), close: () => ask({ close: true }).catch(() => {}).finally(() => worker.terminate()) }; } catch (error) { worker.terminate(); throw error; }
+}
+const PIECE = 8 * 1024 * 1024, WRITE = 1024 * 1024;
+// Brings one file here, in pieces. When it stops in the middle, the next download goes on from there. net: only the internet was the reason, so it can be tried again.
+export async function download(f, { onProgress = () => {}, stopped = () => false, using = [], show = null } = {}) {
+  busyIds.add(f.id); const dir = await mediaDir(); let part = null;
   try {
-    for (let at = 0, tries = 0; at < f.size;) {
+    const before = (await begun([f])).get(f.id) || 0; await makeRoom(f.size - before, using, show); part = await openPart(f);
+    let at = Math.max(0, part.size - WRITE), tries = 0; // the last piece may not have reached the disk
+    while (at < f.size) {
       if (stopped()) throw new Error('stopped');
+      const from = at, stop = new AbortController(); let timer = 0; const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 20000); };
       try {
-        const got = await fetch(mediaUrl(f), { headers: { Range: `bytes=${at}-${Math.min(f.size, at + PIECE) - 1}` }, cache: 'no-store' });
-        if (got.status === 401) throw Object.assign(new Error('Sign in again, then download.'), { final: true });
-        if (got.status === 404) throw Object.assign(new Error('It isn’t online any more.'), { final: true });
-        if (!got.ok) throw new Error('answer');
-        const data = await got.arrayBuffer(); if (!data.byteLength) throw new Error('empty');
-        await out.write(data); at += data.byteLength; tries = 0; onProgress(at / f.size);
-      } catch (error) { if (error.final) throw error; if (++tries > 45) throw new Error('The internet stopped. Press download again.'); await pause(Math.min(15000, 500 * 2 ** tries)); } // it waits about ten minutes for the internet to come back
+        alive(); const got = await fetch(mediaUrl(f), { headers: { Range: `bytes=${at}-${Math.min(f.size, at + PIECE) - 1}` }, cache: 'no-store', signal: stop.signal }).catch(() => { throw Object.assign(new Error('The internet stopped.'), { net: true }); });
+        if (got.status === 401) throw Object.assign(new Error('Sign in again, then download.'), { signIn: true });
+        if (got.status === 404) throw new Error('It isn’t online any more.');
+        if (got.status > 401 && got.status < 500 && ![408, 429].includes(got.status) || got.status === 400) throw new Error('It can’t be downloaded.');
+        if (!got.ok || !got.body) throw Object.assign(new Error('The internet stopped.'), { net: true });
+        const reader = got.body.getReader(); let held = [], size = 0;
+        const save = async () => { if (!size) return; const data = await new Blob(held).arrayBuffer(); held = []; const n = size; size = 0; await part.write(data, at); at += n; onProgress(at / f.size); };
+        try { for (;;) { const { done, value } = await reader.read().catch(() => { throw Object.assign(new Error('The internet stopped.'), { net: true }); }); if (done) break; alive(); held.push(value); size += value.length; if (stopped()) break; if (size >= WRITE) await save(); } } finally { await save(); reader.cancel().catch(() => {}); }
+        if (at === from && !stopped()) throw Object.assign(new Error('The internet stopped.'), { net: true }); tries = 0;
+      } catch (error) { if (at > from) tries = 0; if (!error.net || ++tries > 3) throw error; await pause(500 * 2 ** tries); } finally { clearTimeout(timer); }
     }
-    await out.close();
-  } catch (error) { await out.abort().catch(() => {}); await dir.removeEntry(diskName(f)).catch(() => {}); throw error; }
-  const kept = await getFile(f); if (kept?.size !== f.size) { await dir.removeEntry(diskName(f)).catch(() => {}); throw new Error('This file wasn’t saved completely. Press download again.'); }
-  return f.type === 'photo' ? { thumb: (await inspectPhoto(kept)).info.thumb } : { thumb: await inspectMedia(kept, f.type).then(info => { played(f.id, true); return info.thumb; }, error => { if (!error.late) played(f.id, false); throw error; }) }; // also proves that this laptop can play it
+    await part.close(); part = null; await finished(dir, f);
+  } finally { await part?.close(); busyIds.delete(f.id); }
+  const kept = await getFile(f); if (kept?.size !== f.size) { await dropFile(f); throw new Error('This file wasn’t saved completely. Press download again.'); }
+  return f.type === 'photo' ? { thumb: (await inspectPhoto(kept)).info.thumb } : { thumb: await inspectMedia(kept, f.type, HERE === 'laptop').then(info => { played(f.id, true); return info.thumb; }, error => { if (!error.late) played(f.id, false); throw error; }) }; // also proves that this device can play it
+}
+// Only a whole file gets its real name.
+async function finished(dir, f) {
+  const from = await dir.getFileHandle(partName(f)), to = diskName(f), blob = await from.getFile(); await dir.removeEntry(to).catch(() => {});
+  try { if (!from.move) throw new Error('old'); await from.move(to); } catch { await writeTo(dir, to, blob); await dir.removeEntry(partName(f)).catch(() => {}); }
 }
 
 
@@ -383,7 +416,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
   const used = usedFiles(show), copy = structuredClone(show), taken = new Map(), paths = {}, jobs = [], lines = [], skipped = [];
   for (const f of Object.values(copy.files)) {
     const here = await getFile(f); if (!here && !used.has(f.id) && !f.karaoke) { delete copy.files[f.id]; skipped.push(f); continue; } // only in a list, and not on this laptop
-    if (!here) throw new Error(`“${f.name}” isn’t on this laptop yet. ${f.online ? 'Press “Download all for offline” in Prepare first.' : 'Add it again.'} The backup that was on the stick is still there.`);
+    if (!here) throw new Error(`“${f.name}” isn’t on this laptop yet. ${f.online ? 'Press “Download all” in Prepare first.' : 'Add it again.'} The backup that was on the stick is still there.`);
     let n = 1, path; do path = `${homeOf(f)}/${folderName(f, n++)}`; while (taken.has(path.toLowerCase())); taken.set(path.toLowerCase(), f.id); paths[f.id] = path;
     jobs.push({ f, home: homeOf(f), name: path.split('/').pop() });
   }

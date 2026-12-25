@@ -1,0 +1,32 @@
+// What each button does in the player. The big screen window uses it, and the phone when it plays by itself.
+export const ordersOf = player => ({
+  choose: ({ id }) => player.choose(id),
+  play: ({ id, at }) => player.play(id, at),
+  space: () => player.space(),
+  next: () => player.next(),
+  enter: () => player.enter(),
+  cancel: () => player.unchoose(),
+  keepPlaying: () => player.keepPlaying(),
+  pause: () => player.pause(),
+  resume: () => player.resume(),
+  fadeOut: ({ seconds }) => player.fadeOut(seconds),
+  goBack: () => player.goBack(),
+  black: ({ on }) => player.setBlack(on ?? !player.black),
+  keep: ({ on }) => player.setKeep(on ?? !player.keep),
+  quiet: ({ on }) => player.setQuiet(on ?? !player.quiet),
+  backup: () => player.toBackground(),
+  auto: ({ on }) => player.setAuto(on),
+  background: ({ on }) => player.setBackground(on),
+  key: ({ id, value }) => player.setKey(id, value),
+  photoAway: () => player.dropStill(),
+  master: ({ value }) => player.setMaster(value),
+  jump: ({ seconds }) => player.jump(seconds),
+  moveTo: ({ at }) => player.moveTo(at),
+  startOver: () => player.startOver(),
+  testSound: () => { const a = new Audio('/test-sound.mp3'); a.volume = player.master; return a.play(); },
+});
+// Media keys on a keyboard, and the buttons in a phone's messages, go through the same orders instead of stopping the music on their own.
+export function mediaKeys(orders) {
+  if (navigator.mediaSession) for (const [key, order] of [['play', 'space'], ['pause', 'space'], ['nexttrack', 'next'], ['stop', 'fadeOut'], ['previoustrack', null], ['seekbackward', null], ['seekforward', null], ['seekto', null]])
+    try { navigator.mediaSession.setActionHandler(key, orders && (() => order && orders[order]({}))); } catch { /* not supported */ }
+}

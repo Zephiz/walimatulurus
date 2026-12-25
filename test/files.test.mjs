@@ -77,9 +77,9 @@ test('a second backup that can’t be finished leaves the first one whole', asyn
   });
   assert.match(r.said, /isn’t on this laptop yet.*still there/); assert.equal(r.began, false); assert.deepEqual(r.now, r.before);
 });
-test('a download that breaks off leaves nothing half', async () => {
-  const r = await page.evaluate(async () => { await fresh(); const f = { id: 'abcdef123456', ext: 'mp4', type: 'video', name: 'Film.mp4', size: 5e6, online: true }; let n = 0; const said = await why(S.download(f, () => {}, () => n++ > 1)); return { said, here: await S.getFile(f), missing: [...await S.missingFiles({ files: { [f.id]: f } })] }; });
-  assert.equal(r.said, 'stopped'); assert.equal(r.here, null); assert.deepEqual(r.missing, ['abcdef123456']);
+test('a file that can’t be downloaded leaves nothing half', async () => {
+  const r = await page.evaluate(async () => { await fresh(); const f = { id: 'abcdef123456', ext: 'mp4', type: 'video', name: 'Film.mp4', size: 5e6, online: true }; const said = await why(S.download(f)); return { said, here: await S.getFile(f), missing: [...await S.missingFiles({ files: { [f.id]: f } })] }; });
+  assert.equal(r.said, 'It can’t be downloaded.'); assert.equal(r.here, null); assert.deepEqual(r.missing, ['abcdef123456']);
 });
 test('a file dropped on a placeholder’s row goes there, and the times of the placeholder go away', async () => {
   await page.reload(); await page.waitForSelector('body[data-app]'); await page.click('[data-go=prepare]');

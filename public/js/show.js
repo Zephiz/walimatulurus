@@ -93,6 +93,7 @@ export function drawShow(state, link) {
   const dark = mode !== 'fading' && (!s?.ready || s.black || !seen); put($('#blank'), !dark ? '' : icon(mode === 'empty' ? 'add' : s?.black || !live ? 'black' : 'music'));
   const img = $('#seen'); img.hidden = !s?.ready || !link.picture; if (link.picture && img.src !== link.picture) img.src = link.picture;
   put($('#cap'), mode === 'fading' ? 'Fading out for the guests' : !s ? 'Guests see nothing from this laptop' : !s.ready ? 'Not started yet' : guestsHave(s, real, show));
+  $('#weak').hidden = !s?.weak;
   put($('#under'), !on ? '' : s.unplugged && !s.twoScreens ? `<p class="warn"><b>${icon('warn')} The big screen is unplugged.</b> Check its cable and the projector.</p>`
     : !s.fullscreen && s.twoScreens ? `<button class="fix" data-do="putBack">${icon('black')}<span>Put it back on the big screen</span></button>`
     : (s.still ? `<button ${act('photoAway')}>${icon('close')}<span>Take the photo away</span></button>` : '') + (undo ? `<button ${act('goBack')}>${icon('back')}<span class="back">Back to <i>${esc(undo.name)}</i> at ${clock(undo.at)}</span></button>` : ''));

@@ -8,7 +8,7 @@
 <title>Wedding show, phone</title>
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/css/look.css"><link rel="stylesheet" href="/css/phone.css">
+<link rel="stylesheet" href="/css/look.css"><link rel="stylesheet" href="/css/player.css"><link rel="stylesheet" href="/css/phone.css">
 </head>
 <body data-view="show">
 <header id="top"><p class="eyebrow">Wedding show</p><nav class="segment" aria-label="Screens"><button data-go="show">Show</button><button data-go="prepare">Prepare</button><button data-go="check">Check</button></nav></header>
@@ -17,7 +17,9 @@
   <section id="now" class="panel" hidden aria-label="The open part">
     <div class="bar"><div class="who"><b id="state" class="state"></b><h1 id="name"></h1></div><strong id="left"></strong></div>
     <p id="then"></p>
-    <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden><div class="blank" id="blank"></div><p class="pill" id="cap"></p></div>
+    <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden>
+      <div class="screen" id="own" hidden><div class="rest"></div><img class="still" alt=""><img class="still" alt=""><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="curtain"></div></div>
+      <div class="blank" id="blank"></div><p class="pill" id="cap"></p><p class="pill weak" id="weak" hidden>Weak internet</p></div>
     <div class="far"><span id="nowAt"></span><span class="seek" id="seek"><i></i></span><span id="nowLong"></span></div>
   </section>
   <div id="rest"></div>

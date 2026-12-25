@@ -3,15 +3,13 @@ import { every } from './beat.js';
 import { Player } from './player.js';
 import { KEYS } from './keys.js';
 import { wakeSound } from './loop-player.js';
+import { mediaKeys, ordersOf } from './orders.js';
 import { startRelay } from './relay.js';
-import { getFile, lacking, loadShow, lowQuality, missingFiles, onlinePart, setLowQuality, streamUrl } from './store.js';
+import { addressOf, contentOf, lacking, loadShow, missingFiles } from './store.js';
 
 const stage = document.getElementById('stage'), setup = document.getElementById('setup');
 const line = new BroadcastChannel('wedding-show');
-// The copy on this laptop first. Only a file that isn't here is streamed.
-const source = async (f, low) => { const blob = await getFile(f); return blob ? URL.createObjectURL(blob) : f.online && onlinePart ? streamUrl(f, low) : null; };
-const bytes = async f => { const blob = await getFile(f); if (blob) return blob.arrayBuffer(); const r = await fetch(streamUrl(f, false)); if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); };
-const player = new Player({ stage, source, bytes }); player.low = lowQuality();
+const player = new Player({ stage, source: addressOf, bytes: contentOf });
 let ready = false, wake = null, preview = 0, unplugged = false;
 
 const send = message => line.postMessage({ to: 'control', ...message });
@@ -27,34 +25,8 @@ function tell() {
 }
 
 const orders = {
-  hello: tell,
-  reload,
-  choose: ({ id }) => player.choose(id),
-  play: ({ id, at }) => player.play(id, at),
-  space: () => player.space(),
-  next: () => player.next(),
-  enter: () => player.enter(),
-  cancel: () => player.unchoose(),
-  keepPlaying: () => player.keepPlaying(),
-  pause: () => player.pause(),
-  resume: () => player.resume(),
-  fadeOut: ({ seconds }) => player.fadeOut(seconds),
-  goBack: () => player.goBack(),
-  black: ({ on }) => player.setBlack(on ?? !player.black),
-  keep: ({ on }) => player.setKeep(on ?? !player.keep),
-  quiet: ({ on }) => player.setQuiet(on ?? !player.quiet),
-  backup: () => player.toBackground(),
-  auto: ({ on }) => player.setAuto(on),
-  background: ({ on }) => player.setBackground(on),
-  key: ({ id, value }) => player.setKey(id, value),
-  photoAway: () => player.dropStill(),
-  master: ({ value }) => player.setMaster(value),
-  jump: ({ seconds }) => player.jump(seconds),
-  moveTo: ({ at }) => player.moveTo(at),
-  startOver: () => player.startOver(),
-  quality: ({ low }) => { setLowQuality(low); player.setLow(low); },
+  ...ordersOf(player), hello: tell, reload,
   preview: () => { preview = performance.now(); },
-  testSound: () => { const a = new Audio('/test-sound.mp3'); a.volume = player.master; return a.play(); },
   close: () => window.close(),
 };
 
@@ -127,9 +99,7 @@ addEventListener('keydown', e => {
   const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (order) Promise.resolve(orders[order]({})).then(tell);
 });
-// Media keys on the keyboard go through the same controls instead of stopping the music on their own.
-if (navigator.mediaSession) for (const [key, order] of [['play', 'space'], ['pause', 'space'], ['nexttrack', 'next'], ['stop', 'fadeOut'], ['previoustrack', null], ['seekbackward', null], ['seekforward', null], ['seekto', null]])
-  try { navigator.mediaSession.setActionHandler(key, () => order && orders[order]({})); } catch { /* not supported */ }
+mediaKeys(orders);
 for (const t of ['online', 'offline']) addEventListener(t, () => reload().then(tell));
 addEventListener('beforeunload', e => { if (player.state === 'playing') e.preventDefault(); player.remember(); });
 

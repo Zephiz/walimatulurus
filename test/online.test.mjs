@@ -59,7 +59,7 @@ test('the laptop gets everything by itself and streams it', async () => {
 });
 
 test('the phone presses Play and Pause, and the big screen follows', async () => {
-  await phone.click('[data-go=show]');
+  await phone.click('[data-go=show]'); await until('the phone follows the laptop', async () => !/On this phone/.test(await phone.textContent('#cap'))); await phone.waitForTimeout(800);
   await until('Play can be pressed', () => phone.locator('#main .big').isEnabled()); await phone.click('#main .big');
   await until('it plays from the internet', async () => { const s = await status(); return s.state === 'playing' && s.position > 0.7; });
   await until('the phone says Pause', async () => /Pause/.test(await phone.textContent('#main .big')));
@@ -69,7 +69,7 @@ test('the phone presses Play and Pause, and the big screen follows', async () =>
   await phone.click('[data-order=fadeOut]'); await until('stopped', async () => (await status()).state === 'waiting');
 });
 
-test('Download all for offline puts every file on the laptop, and it plays without internet', async () => {
+test('Download all puts every file on the laptop, and it plays without internet', async () => {
   await desk.click('[data-go=prepare]'); await desk.click('[data-job=download]');
   await until('all on the laptop', async () => /On this laptop and online/.test(await desk.textContent('#folder')), 30000); await shot(desk, 'laptop-downloaded');
   await until('the app is ready without internet', () => desk.evaluate(async () => !!navigator.serviceWorker.controller && !!await (await caches.open('wedding-show-version')).match('/__now')));

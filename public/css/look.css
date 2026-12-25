@@ -59,6 +59,10 @@ kbd{font:inherit;font-size:.75rem;font-weight:600;line-height:1;padding:.25rem .
 .stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
 .stage .blank{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:.625rem;color:#5f7a84;text-align:center;padding:1.5rem}
 .stage .blank svg.i{width:3.25rem;height:3.25rem;stroke-width:1.25}
+.weak{position:absolute;right:.5rem;top:.5rem;z-index:3}
+#own{isolation:isolate}
+.film{position:relative}
+.film video{display:block}
 .pill{font-size:.875rem;line-height:1.3;border-radius:1.125rem;padding:.4375rem .8125rem;background:#06131ce0;border:1px solid #c7eef438;color:#fff}
 
 /* The slim line that shows how far it is */
@@ -175,5 +179,10 @@ button:active:enabled{filter:brightness(1.12)}
 .lib .tune{position:relative;z-index:1;min-height:2rem;font-size:.875rem;padding-left:.6875rem;background:var(--field);border-color:var(--edge);font-weight:500}
 .lib .tune button{width:2rem}
 .card .tune{margin-top:.375rem;align-self:flex-start}
+.got{display:inline-flex;align-items:center;gap:.3125rem;min-height:2rem;font-size:.8125rem;color:var(--soft);font-weight:450;white-space:nowrap}
+.got svg.i{width:.875rem;height:.875rem;color:var(--a)}
+.get svg.i{width:.9375rem;height:.9375rem}
+.card :is(.get,.got){margin-top:.375rem;align-self:flex-start}
+.card .get{align-self:stretch}
 .tune output{min-width:1.875rem;text-align:center;color:var(--a);font-weight:650}
 @media (hover:hover){.tabs button:hover:enabled{background:none;color:var(--light)}.tabs button[aria-selected=true]:hover{color:var(--a)}.card:hover .pic{border-color:var(--row-edge)}.card:hover .pick:enabled{color:var(--a);background:none}.find button:hover{background:var(--hover)}}

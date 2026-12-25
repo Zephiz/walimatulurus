@@ -2,6 +2,7 @@
 import * as store from './store.js';
 import { removeOnline } from './cloud.js';
 import { analyse } from './loop-player.js';
+import { Net } from './net.js';
 import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, swapFile, toLoop } from './logic.js';
 
 
@@ -12,7 +13,8 @@ export class State extends EventTarget {
     this.busy = null;      // { text, done } while files are being copied
     this.failures = [];    // files that could not be added, with the reason
     this.folder = null; this.folderReady = false; this.theirs = null; this.saveError = null;
-    this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); // files this laptop can't play, found by opening each one once
+    this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); this.net = new Net(); // files this laptop can't play, found by opening each one once
+    this.getting = null; this.begun = new Map(); // downloads: the ones that were asked for, and how much is here of the ones that aren't finished
     this.looping = null; this.deaf = new Set(); // endless music: the song that is being looked at, and the ones that can't be read
   }
   fire() { this.dispatchEvent(new Event('change')); }
@@ -24,13 +26,10 @@ export class State extends EventTarget {
     this.fire();
   }
   // away: not on this laptop. missing: not online either, so it can't play.
-  async look() { this.away = await store.missingFiles(this.show); this.missing = store.lacking(this.show, this.away); }
+  async look() { this.away = await store.missingFiles(this.show); this.missing = store.lacking(this.show, this.away); this.begun = await store.begun(this.toDownload); }
   get toDownload() { return this.show ? Object.values(this.show.files).filter(f => this.away.has(f.id) && f.online) : []; }
   // Where a file can be watched or heard from: this laptop first, then the internet.
-  async source(id) { const f = this.show.files[id]; if (!f) return null; const blob = await store.getFile(f); return blob ? URL.createObjectURL(blob) : f.online ? store.streamUrl(f, store.lowQuality()) : null; }
-  // For slow internet. Files that were downloaded always play in full.
-  setQuality(low) { store.setLowQuality(low); this.link.say('quality', { low }); this.fire(); }
-  get low() { return store.lowQuality(); }
+  async source(id) { const f = this.show.files[id]; return f ? store.addressOf(f, this.net.weak) : null; }
   problem(part) { return partProblem(part, this.show.files, this.missing) || cantPlay(part, this.cant); }
   // Files that must stay on this laptop, whatever happens to the list: the ones in the show, and the ones guests see or hear now.
   get using() { return [...Object.keys(this.show.files), ...(this.link.on && this.link.status.using || [])]; }
@@ -145,7 +144,7 @@ export class State extends EventTarget {
     (this.leftover ||= []).push(f); await this.save(); this.tidy();
   }
   tidy() {
-    for (const f of this.leftover || []) if (!this.show.files[f.id] && !this.inUse(f.id)) { removeOnline(f); if (!this.remote) store.dropFile(f); f.done = true; }
+    for (const f of this.leftover || []) if (!this.show.files[f.id] && !this.inUse(f.id)) { removeOnline(f); store.dropFile(f).catch(() => {}); f.done = true; }
     this.leftover = this.leftover?.filter(f => !f.done && !this.show.files[f.id]);
   }
 
@@ -205,22 +204,41 @@ export class State extends EventTarget {
     } catch (error) { this.busy = null; this.failures = [{ name: 'The shared folder', why: error.message }]; this.fire(); return false; }
   }
 
-  // ---- "Download all for offline": one press for every file ----
-  async download() {
-    if (!this.folder && store.onlinePart && window.showDirectoryPicker && navigator.userActivation?.isActive) try { await this.connectFolder(); } catch { /* no folder chosen: the files still go onto this laptop */ }
-    else if (this.folder && !this.folderReady && navigator.userActivation?.isActive) await this.needFolder().catch(() => {});
-    const list = this.toDownload, all = list.reduce((a, f) => a + f.size, 0); let before = 0; this.failures = []; this.stopped = false;
-    for (const [i, f] of list.entries()) {
-      if (this.stopped) break;
-      const text = `Downloading ${f.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`; this.busy = { text, done: before / all, canStop: true }; this.fire();
+  // ---- downloads: every file with one press, or one by one ----
+  // One that fails doesn't stop the others. What came in stays here, so the next press goes on from there.
+  get continues() { return this.begun.size > 0 || localStorage.getItem('downloading') === 'yes'; }
+  async download(ids = null) {
+    const list = (ids || this.toDownload.map(f => f.id)).filter(id => this.away.has(id) && this.show.files[id]?.online), all = !ids;
+    if (this.getting) { for (const id of list) { this.getting.over.delete(id); if (!this.getting.list.includes(id)) this.getting.list.push(id); } return this.progress(); }
+    if (this.busy || !list.length) return;
+    const g = this.getting = { list, over: new Set(), now: list[0], waits: false }; let later = [], since = Date.now(), wake = null; this.failures = []; this.stopped = false; this.progress();
+    if (all) localStorage.setItem('downloading', 'yes');
+    if (all && !this.remote && navigator.userActivation?.isActive) { if (this.folder) { if (!this.folderReady) await this.needFolder().catch(() => {}); } else if (window.showDirectoryPicker) await this.connectFolder().catch(() => {}); } // no folder chosen: the files still go onto this laptop
+    navigator.storage.persist?.().catch(() => {}); try { wake = await navigator.wakeLock.request('screen'); } catch { /* the screen may go dark, and then it waits */ }
+    while (!this.stopped) {
+      const id = g.list.find(x => !g.over.has(x) && !later.includes(x));
+      if (!id) { // everything else is here. The rest waits for the internet, for ten minutes at most
+        if (!later.length || Date.now() - since > 600000) break; g.now = null; g.waits = true; this.progress();
+        for (let i = 0; i < 10 && !this.stopped; i++) await new Promise(ok => setTimeout(ok, 500)); g.waits = false; later = []; continue;
+      }
+      const f = this.show.files[id]; if (!f || !this.away.has(id)) { g.over.add(id); continue; } g.now = id; this.progress();
       try {
-        const { thumb } = await store.download(f, done => { this.busy = { text, done: (before + done * f.size) / all, canStop: true }; this.fire(); }, () => this.stopped, this.using);
-        if (this.show.files[f.id] && thumb) this.show.files[f.id].thumb = thumb;
-      } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: f.name, why: error.message }); if (error.message.startsWith('Sign in')) break; }
-      before += f.size;
+        const { thumb } = await store.download(f, { onProgress: done => { since = Date.now(); this.begun.set(id, done * f.size); this.progress(); }, stopped: () => this.stopped, using: this.using, show: this.remote ? this.show : null });
+        if (thumb && !this.remote && this.show.files[id]) this.show.files[id].thumb = thumb; g.over.add(id); this.arrived(id);
+      } catch (error) {
+        if (error.message === 'stopped') break; if (error.net) { later.push(id); continue; }
+        g.over.add(id); this.failures.push({ name: f.name, why: error.message }); if (error.signIn) { later = []; break; }
+      }
     }
-    this.busy = null; this.cant = new Set(store.cantPlay()); await this.look(); await this.save();
+    const left = g.list.filter(id => !g.over.has(id)).length; if (left && !this.stopped && later.length) this.failures.push({ name: left === 1 ? '1 file' : `${left} files`, why: 'The internet stopped. Press Continue download when it is back.' });
+    wake?.release().catch(() => {}); this.busy = this.getting = null; this.cant = new Set(store.cantPlay()); await this.look(); if (!this.toDownload.length) localStorage.removeItem('downloading'); await this.save();
     if (!this.stopped) await this.toFolder();
+  }
+  // The big screen uses the copy on this device from now on.
+  arrived(id) { this.away.delete(id); this.begun.delete(id); this.link.say('reload'); }
+  progress() {
+    const g = this.getting; if (!g) return; const files = g.list.map(id => this.show.files[id]).filter(Boolean), all = files.reduce((a, f) => a + f.size, 0) || 1, here = files.reduce((a, f) => a + (this.away.has(f.id) ? this.begun.get(f.id) || 0 : f.size), 0), n = files.length;
+    this.busy = { text: g.waits ? 'Waiting for the internet' : `Downloading ${this.show.files[g.now]?.name || ''}${n > 1 ? ` (${Math.min(n, g.over.size + 1)} of ${n})` : ''}`, done: here / all, canStop: true }; this.fire();
   }
   // The same original files, in the shared Google Drive folder.
   get notInFolder() { return this.show && this.folder && store.onlinePart ? Object.values(this.show.files).filter(f => !f.path && !this.away.has(f.id)) : []; }
@@ -240,10 +258,7 @@ export class State extends EventTarget {
   stop() { this.stopped = true; }
 
   // ---- endless music ----
-  async bytes(id) {
-    const f = this.show.files[id], blob = this.remote ? null : await store.getFile(f); if (blob) return blob.arrayBuffer();
-    const r = await fetch(store.mediaUrl(f)).catch(() => null); if (!r?.ok) throw new Error('away'); return r.arrayBuffer();
-  }
+  bytes(id) { return store.contentOf(this.show.files[id]); }
   // Looks for smooth loops in each song that needs them, one at a time. The answer is kept with the song, for every device.
   async findLoops() {
     if (this.looping || !this.show) return; const id = toLoop(this.show).find(x => !this.deaf.has(x) && (this.remote ? this.show.files[x].online : !this.missing.has(x))); if (!id) return;
@@ -260,7 +275,7 @@ export class State extends EventTarget {
     try {
       const r = await store.saveBackup(this.show, folder, (name, done) => { this.busy = { text: `Saving ${name}`, done }; this.fire(); }, () => localStorage.removeItem('usb')); // until it is finished, it doesn't count
       localStorage.setItem('usb', JSON.stringify({ when: Date.now(), changed: this.show.changed, files: r.files, bytes: r.bytes }));
-      if (r.skipped.length) this.failures = [{ name: 'The backup', why: `It is saved, but without these, because they aren’t on this laptop: ${r.skipped.map(f => f.name).join(', ')}.${store.onlinePart && r.skipped.some(f => f.online) ? ' Press Download all for offline in Prepare first.' : ''}` }];
+      if (r.skipped.length) this.failures = [{ name: 'The backup', why: `It is saved, but without these, because they aren’t on this laptop: ${r.skipped.map(f => f.name).join(', ')}.${store.onlinePart && r.skipped.some(f => f.online) ? ' Press Download all in Prepare first.' : ''}` }];
     } catch (error) { this.failures = [{ name: 'The backup', why: error.message }]; }
     this.busy = null; this.fire();
   }
@@ -273,7 +288,7 @@ export class State extends EventTarget {
     const bad = this.problems, far = this.toDownload, songs = this.show.backup.songs, soft = this.soft;
     add(!!this.show.parts.length && !bad.length, 'Every part has its files', this.show.parts.length ? `${bad.map(b => b.part.name).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No parts added yet');
     if (this.show.background || songs.length) add(!!soft.length && soft.length === songs.length, 'The background music is ready', !songs.length ? 'The background music has no song yet. Choose one in Prepare' : `${songs.length - soft.length} song${songs.length - soft.length > 1 ? 's' : ''} of the background music can’t play. In Prepare, press Replace`);
-    if (store.onlinePart) add(!far.length, 'Every file is on this laptop', `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Prepare, press Download all for offline`);
+    if (store.onlinePart) add(!far.length, 'Every file is on this laptop', `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Prepare, press Download all`);
     const bare = this.show.parts.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => p.name).join(', ')}: the picture is missing. The song plays without it`);
     const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. In Prepare, press Replace`);
     add(!!s?.ready, 'The big screen window is open', 'The big screen window isn’t open yet');

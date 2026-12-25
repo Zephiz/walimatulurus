@@ -4,11 +4,11 @@ import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, partProb
 import { Room, Sent } from './room.js';
 import { State } from './state.js';
 import { makeSmall, worthIt } from './small.js';
-import { inspect, joined, lowQuality, setLowQuality, streamUrl } from './store.js';
+import * as store from './store.js';
 
 export class RemoteLink extends EventTarget {
   constructor() {
-    super(); this.laptops = new Map(); this.mine = null; this.picture = null; this.sent = null; this.signedOut = false;
+    super(); this.own = null; this.laptops = new Map(); // own: this phone plays the show itself, because no laptop does this.mine = null; this.picture = null; this.sent = null; this.signedOut = false;
     this.room = new Room('phone');
     this.room.addEventListener('change', () => { if (this.room.open) this.order('hello'); else { this.laptops.clear(); this.pick(); } this.fire('status'); });
     this.room.addEventListener('message', ({ detail }) => this.take(detail));
@@ -21,11 +21,12 @@ export class RemoteLink extends EventTarget {
   fire(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
   get box() { return this.laptops.get(this.mine) || null; }
   get allowed() { return this.box?.allowed !== false; }
-  get status() { return this.box?.status || null; }
+  get status() { return this.own ? this.own.status : this.box?.status || null; }
+  get laptopReady() { return this.room.open && !!this.box?.status?.ready; }
   get on() { return !!this.status; }
   get relay() { return null; }
   // Seconds into the part now, between two messages from the laptop.
-  get position() { const s = this.status; return !s ? 0 : s.state === 'playing' ? Math.min(s.length, s.position + (Date.now() - this.box.heard) / 1000) : s.position; }
+  get position() { if (this.own) return this.own.position; const s = this.status; return !s ? 0 : s.state === 'playing' ? Math.min(s.length, s.position + (Date.now() - this.box.heard) / 1000) : s.position; }
   take(m) {
     if (m.type === 'gone') { this.laptops.delete(m.laptop); this.pick(); return this.fire('status'); }
     if (m.type === 'state') { this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, heard: Date.now() }); if (this.sent && !this.sent.failed) this.sent = null; this.pick(); return this.fire('status'); }
@@ -40,14 +41,14 @@ export class RemoteLink extends EventTarget {
     if (this.mine && this.mine !== was) this.order('hello');
   }
   order(order, extra = {}) { return this.room.send({ order, laptop: this.mine || undefined, ...extra }); }
-  say(order, extra = {}) { if (order === 'reload') return true; navigator.vibrate?.(15); this.sent = { at: Date.now(), failed: !this.mine || !this.order(order, extra) }; this.fire('status'); }
+  say(order, extra = {}) { if (order === 'reload') return true; if (this.own && order !== 'job') { this.own.say(order, extra); return this.fire('status'); } navigator.vibrate?.(15); this.sent = { at: Date.now(), failed: !this.mine || !this.order(order, extra) }; this.fire('status'); }
   // Lost internet and a lost sign-in look the same from here, so ask the front door which one it is.
   async why() { try { this.signedOut = (await fetch('/files.json', { cache: 'no-store' })).status === 401; } catch { this.signedOut = false; } }
 }
 
 export class RemoteState extends State {
   constructor(link) {
-    super(link); this.remote = true; this.desk = null; this.base = null; this.sent = new Sent();
+    super(link); this.remote = true; this.desk = null; this.base = null; this.here = new Set(); this.sent = new Sent();
     link.addEventListener('message', ({ detail: m }) => {
       if (m.type === 'show') this.arrive(m.show, m.n);
       if (m.type === 'desk') { this.desk = m.desk; this.checked = m.desk?.checked || null; this.fire(); }
@@ -58,15 +59,26 @@ export class RemoteState extends State {
   arrive(theirs, n) {
     const first = !this.show; theirs = theirs ? cleanShow(theirs) : first ? emptyShow() : this.base;
     const mine = this.base && this.show ? diffShow(this.sent.on(this.base), this.show) : null; this.sent.back(n);
-    this.base = structuredClone(theirs); theirs = this.sent.on(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.fire();
+    this.base = structuredClone(theirs); theirs = this.sent.on(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.away = this.notHere(); this.fire(); this.look().then(() => this.fire());
+    clearTimeout(this.copying); this.copying = setTimeout(() => store.saveCopy(this.base).catch(() => {}), 1500);
     if (mine && !this.timer && !noChange(diffShow(this.sent.on(this.base), this.show))) this.timer = setTimeout(() => this.save(), 300);
   }
-  async load() {} async look() {}
-  problem(part) { return partProblem(part, this.show.files) || cantPlay(part, new Set(this.desk?.cant)); }
-  get soft() { return this.show.backup.songs.filter(id => this.show.files[id] && !this.desk?.cant?.includes(id)); }
-  get toDownload() { return []; }
-  async source(id) { const f = this.show.files[id]; return f?.online ? streamUrl(f, lowQuality()) : null; }
-  setQuality(low) { setLowQuality(low); this.fire(); } // for watching on this phone; the laptop has its own choice
+  // Without internet the phone opens the order as it saw it last.
+  async load() { const copy = await store.loadCopy().catch(() => null); if (!copy || this.show) return; this.base = structuredClone(copy); this.show = copy; this.away = this.notHere(); await this.look(); this.fire(); }
+  // Which files are on this phone.
+  notHere() { return new Set(Object.keys(this.show.files).filter(id => !this.here.has(id))); }
+  async look() {
+    if (!this.show) return; const ids = Object.keys(this.show.files), away = await store.missingFiles(this.show).catch(() => new Set(ids));
+    this.here = new Set(ids.filter(id => !away.has(id))); this.away = this.notHere(); this.begun = await store.begun(this.toDownload);
+  }
+  arrived(id) { this.here.add(id); super.arrived(id); }
+  setKey(id, value) { if (this.link.own) this.link.own.forget(id); super.setKey(id, value); this.link.own?.forget(id); }
+  // What can't play: on the laptop, or on this phone when it plays by itself.
+  get lacking() { return this.link.own ? store.lacking(this.show, this.away) : new Set(); }
+  get broken() { return this.link.own ? this.cant : new Set(this.desk?.cant); }
+  problem(part) { return partProblem(part, this.show.files, this.lacking) || cantPlay(part, this.broken); }
+  get soft() { const { lacking, broken } = this; return this.show.backup.songs.filter(id => this.show.files[id] && !lacking.has(id) && !broken.has(id)); }
+  inUse(id) { return [this.link.own?.status, this.link.box?.status].some(s => s?.using?.includes(id)); }
   async save() {
     clearTimeout(this.timer); this.timer = null; const diff = diffShow(this.sent.on(this.base), this.show); if (noChange(diff)) { this.saveError = null; return; }
     for (const f of Object.values(diff.files)) diff.files[f.id] = { ...f, thumb: null };
@@ -76,7 +88,9 @@ export class RemoteState extends State {
   async testFiles() {}
   // These run on the laptop, because the shared folder is there.
   job(name) { this.link.say('job', { job: name }); }
-  async get() { this.job('get'); } async send(replace) { if (this.timer) await this.save(); this.job(replace ? 'mine' : 'send'); } async useTheirs() { this.job('theirs'); } async checks() { this.job('checks'); } async download() { this.job('download'); }
+  async get() { this.job('get'); } async send(replace) { if (this.timer) await this.save(); this.job(replace ? 'mine' : 'send'); } async useTheirs() { this.job('theirs'); } async checks() { this.job('checks'); }
+  // The shared folder is on the laptop.
+  async toFolder() {}
 
   // Checks each file on the phone, then saves it online. The laptop isn't needed.
   async addFiles(files, into) {
@@ -86,9 +100,9 @@ export class RemoteState extends State {
       if (this.stopped) break;
       const text = `Uploading ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`; this.busy = { text, done: 0, canStop: true }; this.fire();
       try {
-        const { data, record } = await inspect(file, { strict: false }), was = this.show.files[record.id];
+        const { data, record } = await store.inspect(file, { strict: false }), was = this.show.files[record.id];
         if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
-        this.show.files[record.id] = { ...joined(record, this.show.files[record.id]), online: true, ...(into === 'karaoke' && record.type === 'video' ? { karaoke: true } : {}) }; ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
+        this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true, ...(into === 'karaoke' && record.type === 'video' ? { karaoke: true } : {}) }; ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
     }
     wake?.release().catch(() => {}); this.busy = null; await this.save(); this.fire(); this.smaller(big); return ids;

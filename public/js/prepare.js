@@ -4,7 +4,8 @@ import { smooth } from './loop.js';
 import { BACKUP, KEYS_MOST, LONG_SONG, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, keyText, partLength, photoTime, readClock } from './logic.js';
 import { drawList, drawTabs, searchBox } from './lists.js';
 import { Tuner, isLed } from './key.js';
-import { getFile, mediaUrl, onlinePart, thumbOf } from './store.js';
+import { ahead } from './net.js';
+import { HERE, getFile, mediaUrl, onlinePart, thumbOf } from './store.js';
 import { $, $$, ending, esc, icon, put, tile, what } from './ui.js';
 
 export function startPrepare(state, link) {
@@ -20,10 +21,20 @@ export function startPrepare(state, link) {
     const steps = file(id)?.key || 0; if (!steps && !isLed(el)) return;
     try { tuner ||= new Tuner(); await tuner.ready(); tuner.lead(el); tuner.set(file(id)?.key || 0); } catch (error) { console.warn(error); }
   }
+  // On a phone that plays by itself, the two would be heard at once.
+  const hush = () => { const s = link.own && link.status; if (s?.state === 'playing') link.say('pause'); else if (s?.bed) link.say('fadeOut', { seconds: 1 }); };
+  // A video that is watched here changes its quality by itself, like on the big screen.
+  const film = () => { const el = $('#edit video'); return el?.dataset.far ? el : null; }; let stood = 0; state.net.spare.push(() => { const el = film(); return !el || el.paused || ahead(el) > 8; });
+  setInterval(() => { const el = film(), f = el && file(el.dataset.id); if (!f || el.paused || el.readyState > 2 || el.seeking && el.readyState > 1) { if (stood && f && Date.now() - stood > 700) state.net.stopped(f); stood = 0; return; } stood ||= Date.now(); if (Date.now() - stood > 2500) state.net.slow(f); }, 250);
+  state.net.addEventListener('change', async () => {
+    const el = film(), f = el && file(el.dataset.id); drawWeak(); if (!f?.small) return; const from = await state.source(f.id); if (el !== film() || !from || el.getAttribute('src') === from) return;
+    const at = el.currentTime, on = !el.paused; el.src = from; el.currentTime = at; if (on) el.play().catch(() => {});
+  });
+  function drawWeak() { const w = $('.film .weak', box), el = film(); if (w) w.hidden = !(state.net.weak && el); }
   let join = null, joinTurn = 0; // hearing how an endless song jumps back
   function stopJoin() { if (!join) return; clearTimeout(join.timer); const m = join.media; join = null; if (m) { m.volume = 0; setTimeout(() => m.close(), 120); } drawJoin(); }
   async function hearJoin() {
-    const p = part(), id = p.songs[0], mine = { id: openId }; stopListening(); stopJoin(); join = mine; drawJoin();
+    const p = part(), id = p.songs[0], mine = { id: openId }; stopListening(); hush(); stopJoin(); join = mine; drawJoin();
     try {
       const song = await decodeSong(await state.bytes(id)); if (join !== mine) return;
       const media = new LoopMedia(song, file(id).loop, { from: p.start, to: p.end ?? song.duration }), jump = media.jumps[joinTurn++ % media.jumps.length]; media.jumps = [jump]; media.volume = p.volume; media.currentTime = Math.max(p.start, jump[0] - 4); mine.media = media;
@@ -32,7 +43,7 @@ export function startPrepare(state, link) {
     drawJoin();
   }
   function drawJoin() { const b = $('#join'); if (b) put(b, join ? `${icon('stop')}Stop` : confirmFor === `${openId}join` ? 'Guests will hear this. Play it anyway' : `${icon('play')}Hear how it loops`); }
-  function stopListening() { stopJoin(); if (!ear) return; ear.el.pause(); clearInterval(ear.timer); ear = null; confirmFor = null; drawListen(); }
+  function stopListening() { stopJoin(); if (!ear) return void $('#edit video')?.pause(); ear.el.pause(); clearInterval(ear.timer); ear = null; confirmFor = null; drawListen(); }
   async function listen(from) {
     const p = part(); if (!p) return;
     const list = p.kind === 'video' ? [p.video] : p.songs; let index = 0;
@@ -41,7 +52,7 @@ export function startPrepare(state, link) {
       const el = ear.el; if (el === song) { if (url) URL.revokeObjectURL(url); url = from; } if (el === song || !el.src) el.src = from;
       el.currentTime = at; el.volume = p.volume; await tune(el, list[index]); if (ear) await el.play().catch(stopListening);
     };
-    stopListening(); ear = { el: $('#edit video') || song, id: openId };
+    stopListening(); hush(); ear = { el: $('#edit video') || song, id: openId };
     ear.timer = setInterval(() => {
       if (!ear) return; const el = ear.el, now = part(), end = index === list.length - 1 && now?.end ? now.end : Infinity;
       if (now) el.volume = now.volume;
@@ -62,9 +73,9 @@ export function startPrepare(state, link) {
   async function shapeOf(id) {
     if (shapes.has(id)) return shapes.get(id);
     const f = file(id); shapes.set(id, null);
-    if (!f || f.duration > 2400 || f.size > (state.remote || state.away.has(id) ? 15e6 : 12e7)) return null; // very large files show the timeline without it
+    if (!f || f.duration > 2400 || f.size > (state.away.has(id) ? 15e6 : 12e7)) return null; // very large files show the timeline without it
     try {
-      const sound = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await (state.remote || state.away.has(id) ? await fetch(mediaUrl(f)) : await getFile(f)).arrayBuffer());
+      const sound = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await (await getFile(f) || await fetch(mediaUrl(f))).arrayBuffer());
       const data = sound.getChannelData(0), bars = 250, step = Math.floor(data.length / bars), out = [];
       for (let i = 0; i < bars; i++) { let top = 0; for (let k = i * step; k < (i + 1) * step; k += 4) top = Math.max(top, Math.abs(data[k])); out.push(top); }
       const most = Math.max(...out) || 1; shapes.set(id, out.map(v => v / most));
@@ -100,7 +111,7 @@ export function startPrepare(state, link) {
     const tracks = p.kind === 'video' ? [p.video].filter(Boolean) : p.songs, lost = tracks.filter(gone), one = tracks.length === 1 && !lost.length;
     const songs = p.kind === 'video' ? '' : `<div><span class="lab">${p.songs.length > 1 ? 'Songs' : 'Song'}</span><div class="strip" data-list="songs">${p.songs.map((id, k) => `<div class="chip${gone(id) ? ' bad' : ''}" draggable="true" data-item="${k}">${gone(id) ? icon('warn') : ''}<span>${esc(file(id)?.name || 'A song')}${gone(id) ? ' is missing' : `, ${clock(file(id).duration)}`}</span>${p.songs.length > 1 && !back && file(id)?.key ? `<b class="keyed">Key ${keyText(file(id).key)}</b>` : ''}<button data-drop="songs" data-at="${k}" aria-label="Remove this song">${icon('close')}</button></div>`).join('')}<button class="plain" data-add="audio/*,.mp3,.m4a,.wav,.ogg,.flac">${icon('plus')}${p.songs.length ? 'Add another song' : 'Add a song'}</button></div></div>`;
     const photos = p.kind !== 'photos' ? '' : `<div><span class="lab">${p.photos.length} photo${p.photos.length === 1 ? "" : "s"}</span><div class="strip" data-list="photos">${p.photos.map((id, k) => gone(id) ? `<div class="photo bad" draggable="true" data-item="${k}">Missing<button class="x" data-drop="photos" data-at="${k}" aria-label="Remove">${icon('close')}</button></div>` : `<div class="photo" draggable="true" data-item="${k}"><img src="${thumbOf(file(id))}" alt="" draggable="false"><button class="x" data-drop="photos" data-at="${k}" aria-label="Remove this photo">${icon('close')}</button><button class="l" data-shift="-1" data-at="${k}" aria-label="Earlier">${icon('left')}</button><button class="r" data-shift="1" data-at="${k}" aria-label="Later">${icon('right')}</button></div>`).join('')}<button class="plain" data-add="image/*">${icon('plus')}Add photos</button></div></div>`;
-    const wave = one && !back ? `<div class="media">${p.kind === 'video' ? `<video playsinline preload="metadata"${state.remote ? ` controls poster="${thumbOf(file(p.video))}"` : ''}></video>` : ''}<div class="wave"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="heard"><polygon/></clipPath></defs><path stroke="#4c666f" stroke-width="2" fill="none"/><polygon fill="#91eed9" fill-opacity=".22"/><path stroke="#91eed9" stroke-width="2" fill="none" clip-path="url(#heard)"/></svg><div class="handle" data-handle="start" tabindex="0" role="slider" aria-label="Start"><span></span></div><div class="handle end" data-handle="end" tabindex="0" role="slider" aria-label="End"><span></span></div><div class="ticks"></div><div class="at" hidden></div></div></div>` : '';
+    const wave = one && !back ? `<div class="media">${p.kind === 'video' ? `<div class="film"><video playsinline preload="metadata"${state.remote ? ` controls poster="${thumbOf(file(p.video))}"` : ''}></video><p class="pill weak" hidden>Weak internet</p></div>` : ''}<div class="wave"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="heard"><polygon/></clipPath></defs><path stroke="#4c666f" stroke-width="2" fill="none"/><polygon fill="#91eed9" fill-opacity=".22"/><path stroke="#91eed9" stroke-width="2" fill="none" clip-path="url(#heard)"/></svg><div class="handle" data-handle="start" tabindex="0" role="slider" aria-label="Start"><span></span></div><div class="handle end" data-handle="end" tabindex="0" role="slider" aria-label="End"><span></span></div><div class="ticks"></div><div class="at" hidden></div></div></div>` : '';
     const missing = lost.length || p.kind === 'video' && !p.video ? `<div class="lost">${icon('warn')}<p>${p.video || lost.length ? `“${esc(file(lost[0])?.name || 'The file')}” is not on this laptop. Drop it here, choose it, or get it from the shared folder.` : 'No video yet.'}</p><button class="solid" data-add="${p.kind === 'video' ? 'video/*,.mp4,.mkv' : 'audio/*'}">Find the file</button></div>` : '';
     const last = file(tracks.at(-1))?.duration || 0, picture = p.kind === 'photos' ? 'photos' : p.picture ? 'one' : 'none';
     const key = back || p.kind !== 'music' || !one ? '' : `<div><span class="lab">Key, for a singer</span><div class="step">${keyButtons(file(tracks[0]))}</div></div>`;
@@ -146,23 +157,28 @@ export function startPrepare(state, link) {
   function drawLib() {
     const day = which === 'day'; drawTabs($('#pTabs'), state.show, which); $('#pDay').hidden = !day; $('#pLibBox').hidden = $('#pFind').hidden = day; if (day) return;
     const parts = f => state.show.parts.find(p => p.video === f.id || p.songs.includes(f.id) || p.photos.includes(f.id) || p.picture === f.id);
-    drawList($('#pLib'), { show: state.show, which, query, s: link.on ? { ...link.status, nextId: null, doneIds: [] } : null, wrong: id => gone(id.slice(5)) ? 'The file is missing' : state.cant.has(id.slice(5)) ? 'The laptop can’t play it' : null,
-      press: (id, { f }) => parts(f) ? `data-open="${parts(f).id}"` : 'disabled', more: f => ['music', 'karaoke'].includes(which) || f.key ? `<span class="tune" title="For a singer, in half tones. The speed stays the same."><span>Key</span>${keyButtons(f)}</span>` : '' });
+    drawList($('#pLib'), { show: state.show, which, query, s: link.on ? { ...link.status, nextId: null, doneIds: [] } : null, wrong: id => gone(id.slice(5)) ? 'The file is missing' : state.cant.has(id.slice(5)) ? `This ${HERE} can’t play it` : null,
+      press: (id, { f }) => parts(f) ? `data-open="${parts(f).id}"` : 'disabled', more: f => (['music', 'karaoke'].includes(which) || f.key ? `<span class="tune" title="For a singer, in half tones. The speed stays the same."><span>Key</span>${keyButtons(f)}</span>` : '') + getButton(f) });
+  }
+  // Each file can be downloaded by itself.
+  function getButton(f) {
+    if (!onlinePart) return ''; const g = state.getting, part = Math.floor((state.begun.get(f.id) || 0) / f.size * 100);
+    if (!state.away.has(f.id)) return state.toDownload.length ? `<span class="got">${icon('tick')}On this ${HERE}</span>` : ''; if (!f.online) return '';
+    if (g?.now === f.id) return `<span class="got">Downloading, ${part}%</span>`; if (g?.list.includes(f.id) && !g.over.has(f.id)) return '<span class="got">Waiting</span>';
+    return `<button class="small get" data-get="${f.id}" aria-label="${part ? 'Continue the download of' : 'Download'} ${esc(f.name)}"${state.busy && !g ? ' disabled' : ''}>${icon('add')}${part ? `Continue, ${part}%` : `Download, ${fileSize(f.size)}`}</button>`;
   }
   function draw() {
     drawLib();
     const { show } = state, parts = show.parts; if (openId && !part()) openId = null;
     put($('#drop'), state.remote ? `<button class="solid" data-add="">${icon('plus')}${which === 'day' ? 'Add videos, music or photos' : `Add ${ADDS[which]}`}</button>` : `${icon('add')}<p>${which === 'day' ? 'Drop files here' : `Drop ${ADDS[which]} here`}<em>${KINDS[which]}</em></p><button class="solid" data-add="">Choose files</button>`);
-    const f = state.folder, far = state.toDownload, r = link.relay, inFolder = state.notInFolder.length, left = Object.values(show.files).filter(x => !x.online).length, size = fileSize(far.reduce((a, x) => a + x.size, 0));
-    put($('#folder'), state.remote ? '' : !onlinePart ? !f ? '<p>Folder or USB stick</p><button class="solid" data-job="connect">Connect it</button>'
+    const f = state.folder, far = state.toDownload, r = link.relay, inFolder = state.notInFolder.length, left = Object.values(show.files).filter(x => !x.online).length, size = fileSize(far.reduce((a, x) => a + x.size - (state.begun.get(x.id) || 0), 0));
+    const all = off => !far.length || state.getting ? '' : `<button class="solid" data-job="download"${off ? ' disabled' : ''}>${icon('add')}${state.continues ? `Continue download, ${far.length} left` : 'Download all'}, ${size}</button>`;
+    put($('#folder'), state.remote ? all(state.busy) || (far.length || !Object.keys(show.files).length ? '' : `<p>${icon('tick')} All files are on this phone</p>`) : !onlinePart ? !f ? '<p>Folder or USB stick</p><button class="solid" data-job="connect">Connect it</button>'
       : `<p title="${esc(f.name)}">${esc(f.name)}</p><button class="solid" data-job="get">Get new files</button><button class="plain" data-job="send">Send the order</button><button class="plain" data-job="connect" title="Choose another folder">Change</button>`
-      : `${far.length ? `<button class="solid" data-job="download"${state.busy || !r?.online ? ' disabled' : ''}>${icon('add')}Download all for offline, ${size}</button>` : ''}<p>${r?.signedOut ? '<a href="/login">Sign in again</a> to save online' : !r?.online ? 'No internet' : r.saving ? `Saving online: ${esc(r.saving.name)}, ${Math.round(r.saving.done * 100)}%` : left ? `${left} file${left > 1 ? 's' : ''} still to save online` : far.length ? `${far.length} file${far.length > 1 ? 's' : ''} only online${f ? `. Folder: “${esc(f.name)}”` : ''}` : r.making ? `Making a smaller copy: ${esc(r.making.name)}, ${Math.round(r.making.done * 100)}%` : show.parts.length ? `${icon('tick')} On this laptop${f && state.folderReady && !inFolder ? ',' : ' and'} online${f && state.folderReady && !inFolder ? ` and in “${esc(f.name)}”` : ''}` : ''}</p>${!far.length && f && inFolder ? `<button class="solid" data-job="toFolder">Save ${inFolder} to “${esc(f.name)}”</button>` : ''}<button class="plain" data-job="${f ? 'get' : 'connect'}" title="Copies new files from the shared Google Drive folder into the show">${f ? 'Get new files' : 'Choose folder'}</button>${f && !far.length && !inFolder ? '<button class="plain" data-job="connect" title="Choose another folder">Change</button>' : ''}`);
+      : `${all(state.busy || !r?.online)}<p>${r?.signedOut ? '<a href="/login">Sign in again</a> to save online' : !r?.online ? 'No internet' : r.saving ? `Saving online: ${esc(r.saving.name)}, ${Math.round(r.saving.done * 100)}%` : left ? `${left} file${left > 1 ? 's' : ''} still to save online` : far.length ? `${far.length} file${far.length > 1 ? 's' : ''} only online${f ? `. Folder: “${esc(f.name)}”` : ''}` : r.making ? `Making a smaller copy: ${esc(r.making.name)}, ${Math.round(r.making.done * 100)}%` : show.parts.length ? `${icon('tick')} On this laptop${f && state.folderReady && !inFolder ? ',' : ' and'} online${f && state.folderReady && !inFolder ? ` and in “${esc(f.name)}”` : ''}` : ''}</p>${!far.length && f && inFolder ? `<button class="solid" data-job="toFolder">Save ${inFolder} to “${esc(f.name)}”</button>` : ''}<button class="plain" data-job="${f ? 'get' : 'connect'}" title="Copies new files from the shared Google Drive folder into the show">${f ? 'Get new files' : 'Choose folder'}</button>${f && !far.length && !inFolder ? '<button class="plain" data-job="connect" title="Choose another folder">Change</button>' : ''}`);
     const fresh = state.unused, says = [], desk = state.remote && !state.busy ? state.desk : null, busy = state.busy || desk?.busy, failures = state.failures.length ? state.failures : desk?.failures || [], theirs = state.theirs || desk?.theirs;
     if (busy) says.push(`<div class="says"><p>${esc(busy.text)}${state.remote && state.busy ? '. Keep this page open.' : ''}</p><span class="bar"><i style="width:${Math.round(busy.done * 100)}%"></i></span>${state.busy?.canStop ? '<button class="plain" data-job="stop">Stop</button>' : ''}</div>`);
     if (state.making) says.push(`<div class="says"><p>Making a smaller copy of ${esc(state.making.name)}${state.making.left ? ` (${state.making.left} more)` : ''}. Keep this page open.</p><span class="bar"><i style="width:${Math.round(state.making.done * 100)}%"></i></span></div>`);
-    const quality = `<div class="seg" role="group" aria-label="Streaming quality"><button data-quality="full" aria-pressed="${!state.low}">Full quality</button><button data-quality="low" aria-pressed="${state.low}">Lower quality</button></div>`;
-    if (state.remote && onlinePart && Object.values(show.files).some(x => x.type === 'video')) says.push(`<div class="says quality"><p>Watching on this phone</p>${quality}</div>`);
-    if ($('#quality')) put($('#quality'), onlinePart && far.length ? `<span class="hint">Streaming</span>${quality}` : '');
     if (link.relay?.full && !state.saveError) says.push(`<div class="says bad">${icon('warn')}<p>The laptop is full, so changes from the phones can’t be saved here. Delete files that Windows doesn’t need.</p></div>`);
     if (state.saveError) says.push(`<div class="says bad">${icon('warn')}<p>${esc(state.saveError)}</p><button class="solid" data-job="save">Save again</button></div>`);
     if (failures.length) says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p><button class="plain" data-job="seen">OK</button></div>`);
@@ -192,7 +208,7 @@ export function startPrepare(state, link) {
     if ($('video', box)) { if (old && old.dataset.id === p.video) $('video', box).replaceWith(old); else showVideo($('video', box), p.video); }
     drawWave(); drawListen(); drawJoin(); if (had && same) $(`[data-k="${had}"]`, box)?.focus({ preventScroll: true });
   }
-  async function showVideo(el, id) { el.dataset.id = id; const from = await state.source(id); if (from) { el.src = from; el.currentTime = part()?.start || 0; } }
+  async function showVideo(el, id) { el.dataset.id = id; if (state.remote) el.addEventListener('play', hush); const from = await state.source(id); if (from) { if (from.startsWith('/')) el.dataset.far = 'yes'; el.src = from; el.currentTime = part()?.start || 0; } drawWeak(); }
   function open(id) { stopListening(); if (id && which !== 'day') { which = 'day'; } openId = id; draw(); box.scrollIntoView({ block: 'nearest' }); }
 
   // ---- presses ----
@@ -225,7 +241,7 @@ export function startPrepare(state, link) {
     if (d.open) return d.open === openId ? open(null) : open(d.open);
     if (d.job) { await jobs[d.job](); return draw(); }
     if (d.replace) return ask('', { replace: d.replace });
-    if (d.quality) return state.setQuality(d.quality === 'low');
+    if (d.get) return void tried(state.download([d.get]));
     if (d.add !== undefined) return ask(d.add || { music: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', videos: 'video/*,.mp4,.mkv', karaoke: 'video/*,.mp4,.mkv', photos: 'image/*' }[which] || '', b.closest('#edit') ? openId : null);
     if (d.close !== undefined) return open(null);
     if (d.remove !== undefined) { stopListening(); return state.remove(openId); }

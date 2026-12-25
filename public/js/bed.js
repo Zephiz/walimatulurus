@@ -1,8 +1,8 @@
 // The background music: soft songs that go round until the next part is played. It has its own sound, so it is never in the way of the parts.
 export class Bed {
   // source: the address of a file. say: something changed.
-  constructor({ source, say }) {
-    this.source = source; this.say = say; this.audio = new Audio(); this.audio.preload = 'auto';
+  constructor({ source, say, allow = 'Click once on the big screen window to allow sound' }) {
+    this.allow = allow; this.source = source; this.say = say; this.audio = new Audio(); this.audio.preload = 'auto';
     this.on = false; this.songs = []; this.files = {}; this.volume = 0.6; this.level = 0; this.ramp = null; this.duck = 1; this.id = null; this.url = null; this.turn = 0; this.bad = new Map(); this.problem = null;
     this.audio.addEventListener('ended', () => this.on && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && this.failed());
   }
@@ -32,7 +32,7 @@ export class Bed {
   }
   async play(turn) {
     try { await this.audio.play(); if (turn !== this.turn) { if (!this.on) this.audio.pause(); return false; } this.say(); return true; } // it was stopped while it began
-    catch (error) { if (turn !== this.turn || error?.name === 'AbortError') return false; if (error?.name === 'NotAllowedError') { this.on = false; this.problem = 'Click once on the big screen window to allow sound'; this.say(); return false; } this.failed(); return false; }
+    catch (error) { if (turn !== this.turn || error?.name === 'AbortError') return false; if (error?.name === 'NotAllowedError') { this.on = false; this.problem = this.allow; this.say(); return false; } this.failed(); return false; }
   }
   next() { const id = this.pick(this.id); if (id === this.id) { this.audio.currentTime = 0; this.play(this.turn); return; } this.load(id, ++this.turn); }
   failed() { if (!this.on || this.failing) return; this.failing = true; this.bad.set(this.id, performance.now()); setTimeout(() => { this.failing = false; if (this.on) { const turn = ++this.turn; this.load(this.pick(this.id), turn).then(ok => ok && this.level < 1 && this.fade(1, 2)); } }, 500); }

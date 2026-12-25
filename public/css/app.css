@@ -112,8 +112,6 @@ body:not([data-view=show]) #show,body:not([data-view=prepare]) #prepare,body:not
 .column > .panel{flex:1}
 #news:empty{display:none}
 #news{flex:none;display:grid;gap:.5rem;max-height:40%;overflow-y:auto;scrollbar-width:thin}
-#quality{display:flex;align-items:center;gap:.625rem}
-#quality .seg button{min-height:1.875rem;font-size:.875rem;padding:.125rem .625rem}
 .hint{color:var(--soft);font-size:.8125rem}
 #pDay > .hint{padding:.125rem .625rem .5rem}
 .drop{flex:1;margin:0 1.125rem;border:1px dashed #4b6a73;border-radius:.75rem;background:var(--well);display:grid;place-content:center;justify-items:center;gap:.75rem;text-align:center;padding:1.5rem;color:var(--soft)}
