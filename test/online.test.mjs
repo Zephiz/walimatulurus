@@ -112,6 +112,11 @@ test('the phone adds a song to a part that is there already, and the laptop gets
   assert.deepEqual(errors, []);
 });
 
+test('a second song on the phone: the bar stays, and the buttons below work', async () => {
+  await phone.click('#edit [data-close]'); await phone.locator('[data-row]', { hasText: 'Song 3' }).first().locator('[data-open]').click(); await phone.waitForSelector('#edit .wave'); const [pick] = await Promise.all([phone.waitForEvent('filechooser', { timeout: 5000 }), phone.locator('#edit [data-add^="audio"]').first().click()]); await pick.setFiles([join(media, 'Music/Song 4.mp3')]);
+  await until('two songs on the bar', async () => await phone.locator('#edit .wave .ticks b').count() === 2); await phone.click('#edit [data-step=end][data-by="-1"]'); await phone.click('#edit [data-step=start][data-by="1"]'); await phone.click('#edit [data-step=fadeOut][data-by="1"]'); await until('the laptop has it', async () => desk.evaluate(async () => { const s = await (await import('/js/store.js')).loadShow(); return s.parts.some(p => p.songs.length === 2 && p.start === 1 && Math.round(p.end) === 29 && p.fadeOut === 4); }), 20000); await phone.click('#edit [data-drop=songs][data-at="1"]'); await until('one song again', async () => await phone.locator('#edit .chip').count() === 1); await phone.click('#edit [data-step=start][data-by="-1"]'); await phone.click('#edit [data-step=fadeOut][data-by="-1"]'); assert.deepEqual(errors, []);
+});
+
 // ---- the lists, the switches and the key, from the phone ----
 const saved = () => desk.evaluate(async () => (await import('/js/store.js')).loadShow());
 test('a karaoke video added on the phone comes in the Karaoke list of both, and not in the day', async () => {

@@ -110,6 +110,12 @@ kbd{font:inherit;font-size:.75rem;font-weight:600;line-height:1;padding:.25rem .
 .tag svg.i{width:.9375rem;height:.9375rem}
 
 /* Fields */
+/* More songs on one line: a number at the start of each, and a thin line between them */
+.ticks{pointer-events:none}
+.ticks b{position:absolute;overflow:hidden;font-size:.75rem;font-weight:600;color:var(--soft);padding-left:.25rem}
+.ticks i{position:absolute;width:1px;background:var(--edge)}
+.chip span b{color:var(--a);margin-right:.25rem}
+
 /* Settings */
 #gear{flex:none;display:grid;place-items:center;width:2.5rem;height:2.5rem;border:1px solid var(--edge);background:var(--field)}
 #gear[hidden]{display:none}

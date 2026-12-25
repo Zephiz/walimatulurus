@@ -133,6 +133,10 @@ test('a part that was removed there doesn’t come back in pieces, and two copie
   const start = base(), a = structuredClone(start), b = structuredClone(start); const [gone] = a.parts.splice(0, 1); b.parts[0].volume = 0.2; const both = L.applyDiff(L.applyDiff(start, L.diffShow(start, a)), L.diffShow(start, b)); assert.ok(!both.parts.some(p => p.id === gone.id)); assert.equal(both.parts.length, 2);
   const newer = structuredClone(start); newer.parts[0].laser = 5; newer.files.aaaaaaaa.colour = 'red'; assert.ok(L.noChange(L.diffShow(L.cleanShow(newer), L.cleanShow(structuredClone(newer))))); // settings of a newer version aren't sent back and forth
 });
+test('with more songs, Start belongs to the first and End to the last, and they go with that song', () => {
+  const s = base(); s.files.ggggggg1 = F('ggggggg1', 'song', 'Three.mp3'); const songs = Object.values(s.files).filter(f => f.type === 'song').map(f => f.id).slice(0, 2); assert.equal(songs.length, 2); const p = Object.assign(L.newPart('music', 'Two'), { songs: [...songs], start: 9, end: 4 }); s.parts.push(p); const kept = L.cleanShow(structuredClone(s)).parts.at(-1); assert.equal(kept.start, 9); assert.equal(kept.end, 4);
+  L.songsOf(p, l => l.push('ggggggg1')); assert.equal(p.start, 9); assert.equal(p.end, null); p.end = 3; L.songsOf(p, l => l.splice(1, 1)); assert.equal(p.end, 3); L.songsOf(p, l => l.splice(0, 1)); assert.equal(p.start, 0); assert.equal(p.end, 3); const one = Object.assign(L.newPart('music', 'One'), { songs: [songs[0]], start: 9, end: 4 }); s.parts = [one]; assert.equal(L.cleanShow(s).parts[0].end, null);
+});
 test('names of files fit in a Windows folder', () => {
   assert.equal(L.folderName({ name: 'Where are you?.mp3', ext: 'mp3' }), 'Where are you.mp3'); assert.equal(L.folderName({ name: 'A: B/C.mp4', ext: 'mp4' }, 2), 'A B C (2).mp4'); assert.equal(L.folderName({ name: 'IMG_1.HEIC', ext: 'jpg', resized: true }), 'IMG_1.jpg');
 });

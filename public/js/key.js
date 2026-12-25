@@ -31,4 +31,4 @@ export class Tuner {
   }
 }
 // True when this element already goes through the sound card's own path, so it needs a tuner that is on.
-export const isLed = media => wired.has(media);
+export const isLed = media => wired.has(media) || !!media.through;

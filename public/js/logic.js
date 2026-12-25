@@ -81,7 +81,7 @@ export function cleanShow(raw) {
     base.picture = has(p.picture, 'photo') ? p.picture : null;
     base.start = num(p.start, 0, 1e6, 0);
     base.end = num(p.end, 0, 1e6, null);
-    if (base.end !== null && base.end <= base.start) base.end = null;
+    if (base.end !== null && base.end <= base.start && (base.kind === 'video' || base.songs.length < 2)) base.end = null; // with more songs, start belongs to the first one and end to the last one
     base.volume = num(p.volume, 0, 1, 1);
     base.fadeIn = num(p.fadeIn, 0, 30, base.fadeIn);
     base.fadeOut = num(p.fadeOut, 0, 30, base.fadeOut);
@@ -155,6 +155,10 @@ export function after(parts, id) {
 
 // Endless needs exactly one song. Anything else with that choice repeats from the start.
 export const canLoop = part => part.kind === 'music' && part.songs.length === 1;
+// Changes the songs of a part. Start belongs to the first song and End to the last one, so they go when that song goes.
+export function songsOf(part, change) {
+  const was = [...part.songs]; change(part.songs); if (was[0] !== part.songs[0]) part.start = 0; if (was.at(-1) !== part.songs.at(-1)) part.end = null;
+}
 export const endless = part => part.atEnd === 'endless' && canLoop(part);
 export const repeats = part => part.atEnd === 'repeat' || part.atEnd === 'endless';
 // An endless song is kept in memory in full. A longer one would take gigabytes, so it starts again at its end instead.

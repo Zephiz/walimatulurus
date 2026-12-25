@@ -1,12 +1,12 @@
 // The Prepare screen: adding files, the order of the day, and the settings of each part.
 import { LoopMedia, decodeSong } from './loop-player.js';
 import { smooth } from './loop.js';
-import { BACKUP, KEYS_MOST, LONG_SONG, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, keyText, partLength, photoTime, readClock } from './logic.js';
+import { BACKUP, KEYS_MOST, LONG_SONG, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, keyText, partLength, photoTime, readClock, songsOf } from './logic.js';
 import { drawList, drawTabs, searchBox } from './lists.js';
 import { Tuner, isLed } from './key.js';
 import { ahead } from './net.js';
 import { HERE, getFile, mediaUrl, onlinePart, thumbOf } from './store.js';
-import { $, $$, ending, esc, icon, put, tile, what } from './ui.js';
+import { $, $$, ending, esc, fingerOn, icon, put, tile, what, whenFree } from './ui.js';
 
 export function startPrepare(state, link) {
   let openId = null, which = 'day', query = '', choose = null, confirmFor = null, confirmAt = 0; // choose: what the file picker is for
@@ -31,14 +31,20 @@ export function startPrepare(state, link) {
     const at = el.currentTime, on = !el.paused; el.src = from; el.currentTime = at; if (on) el.play().catch(() => {});
   });
   function drawWeak() { const w = $('.film .weak', box), el = film(); if (w) w.hidden = !(state.net.weak && el); }
-  let join = null, joinTurn = 0; // hearing how an endless song jumps back
-  function stopJoin() { if (!join) return; clearTimeout(join.timer); const m = join.media; join = null; if (m) { m.volume = 0; setTimeout(() => m.close(), 120); } drawJoin(); }
+  let join = null, joinTurn = 0; // hearing how an endless song goes on and on
+  function stopJoin() { if (!join) return; clearInterval(join.timer); const m = join.media; join = null; if (m) { m.volume = 0; setTimeout(() => m.close(), 120); } drawJoin(); drawListen(); }
   async function hearJoin() {
     const p = part(), id = p.songs[0], mine = { id: openId }; stopListening(); hush(); stopJoin(); join = mine; drawJoin();
     try {
       const song = await decodeSong(await state.bytes(id)); if (join !== mine) return;
-      const media = new LoopMedia(song, file(id).loop, { from: p.start, to: p.end ?? song.duration }), jump = media.jumps[joinTurn++ % media.jumps.length]; media.jumps = [jump]; media.volume = p.volume; media.currentTime = Math.max(p.start, jump[0] - 4); mine.media = media;
-      await media.play(); mine.timer = setTimeout(() => join === mine && stopJoin(), (jump[2] + 9) * 1000);
+      const media = new LoopMedia(song, file(id).loop, { from: p.start, to: p.end ?? song.duration }), all = media.jumps, jump = all[joinTurn++ % all.length]; media.jumps = [jump]; media.volume = p.volume; media.currentTime = Math.max(p.start, jump[0] - 4); Object.assign(mine, { media, song: id, from: p.start, to: p.end });
+      await tune(media, id); await media.play(); if (join !== mine) return; media.jumps = all; // it starts just before a jump, and then goes on like in the show, until Stop
+      mine.timer = setInterval(() => {
+        const now = part(); if (now?.songs[0] !== id || !endless(now)) return stopJoin();
+        if (media.volume !== now.volume) media.volume = now.volume;
+        if (!sliding && (now.start !== mine.from || now.end !== mine.to)) { const at = media.currentTime; Object.assign(mine, { from: now.start, to: now.end }); media.from = now.start; media.to = now.end ?? song.duration; media.setJumps(file(id).loop); media.currentTime = at >= media.from && at < media.to - 1 ? at : media.from; }
+        drawListen();
+      }, 200);
     } catch { if (join === mine) stopJoin(); }
     drawJoin();
   }
@@ -46,17 +52,17 @@ export function startPrepare(state, link) {
   function stopListening() { stopJoin(); if (!ear) return void $('#edit video')?.pause(); ear.el.pause(); clearInterval(ear.timer); ear = null; confirmFor = null; drawListen(); }
   async function listen(from) {
     const p = part(); if (!p) return;
-    const list = p.kind === 'video' ? [p.video] : p.songs; let index = 0;
+    const tracks = () => { const p = part(); return !p ? [] : p.kind === 'video' ? [p.video] : [...p.songs]; }; let list = tracks(), index = 0;
     const start = async at => {
       const from = await state.source(list[index]); if (!from || !ear) return stopListening();
       const el = ear.el; if (el === song) { if (url) URL.revokeObjectURL(url); url = from; } if (el === song || !el.src) el.src = from;
       el.currentTime = at; el.volume = p.volume; await tune(el, list[index]); if (ear) await el.play().catch(stopListening);
     };
-    stopListening(); hush(); ear = { el: $('#edit video') || song, id: openId };
+    stopListening(); hush(); ear = { el: $('#edit video') || song, id: openId, index: 0 };
     ear.timer = setInterval(() => {
-      if (!ear) return; const el = ear.el, now = part(), end = index === list.length - 1 && now?.end ? now.end : Infinity;
+      if (!ear) return; const fresh = tracks(); if (fresh[index] !== list[index]) return stopListening(); list = fresh; const el = ear.el, now = part(), end = index === list.length - 1 && now?.end ? now.end : Infinity;
       if (now) el.volume = now.volume;
-      if (el.ended || el.currentTime >= end) { if (index < list.length - 1) { index++; start(0); } else stopListening(); }
+      if (el.ended || el.currentTime >= end) { if (index < list.length - 1) { ear.index = ++index; start(0); } else stopListening(); }
       drawListen();
     }, 200);
     drawListen(); await start(from ?? p.start);
@@ -65,11 +71,21 @@ export function startPrepare(state, link) {
     const b = $('#listen'), at = $('.wave .at'); if (!b) return;
     const ask = confirmFor === openId && !ear; b.classList.toggle('ask', ask);
     put(b, ear ? `${icon('stop')}Stop` : ask ? 'Guests will hear this. Play it anyway' : `${icon('play')}${part()?.kind === 'video' ? 'Watch' : 'Listen'}`);
-    if (at) { const id = part()?.kind === 'video' ? part().video : part()?.songs[0]; at.hidden = !ear; if (ear && file(id)) at.style.left = `${ear.el.currentTime / file(id).duration * 100}%`; }
+    if (at) { const { spans, total } = lineOf(part()), media = ear ? ear.el : join?.media, now = media && spans[ear ? ear.index : 0]; at.hidden = !now; if (now) at.style.left = `${(now.at + Math.min(now.d, media.currentTime)) / total * 100}%`; }
   }
 
   // ---- the shape of the sound ----
   const shapes = new Map();
+  // The songs of a part after each other: where each one begins, and how long all of them are.
+  function lineOf(p) {
+    let at = 0; const spans = (p.kind === 'video' ? [p.video] : p.songs).map(id => { const s = { id, at, d: file(id)?.duration || 0 }; at += s.d; return s; }); return { spans, total: at || 1, last: spans.at(-1) };
+  }
+  // One song after the other, so that a long list doesn't fill the memory or use up the internet.
+  let shaping = false;
+  async function findShapes() {
+    if (shaping) return; shaping = true;
+    try { for (;;) { const p = part(), spans = p && $('.wave', box) ? lineOf(p).spans : []; let far = 0; const next = spans.slice(0, 20).find((s, i) => { far += state.away.has(s.id) ? file(s.id)?.size || 0 : 0; return !shapes.has(s.id) && (!i || far < 3e7); }); if (!next) break; if (await shapeOf(next.id)) drawWave(); } } finally { shaping = false; }
+  }
   async function shapeOf(id) {
     if (shapes.has(id)) return shapes.get(id);
     const f = file(id); shapes.set(id, null);
@@ -84,20 +100,26 @@ export function startPrepare(state, link) {
   }
   function drawWave() {
     const w = $('.wave', box), p = part(); if (!w || !p) return;
-    const id = p.kind === 'video' ? p.video : p.songs[0], total = file(id)?.duration || 1, end = p.end ?? total, x = s => s / total * 1000, y = 100 - p.volume * 92;
+    const { spans, total, last } = lineOf(p), many = spans.length > 1, end = last.at + (p.end ?? last.d), x = s => s / total * 1000, y = 100 - p.volume * 92;
     const area = `${x(p.start)},100 ${x(Math.min(end, p.start + p.fadeIn))},${y} ${x(Math.max(p.start, end - p.fadeOut))},${y} ${x(end)},100`;
     for (const el of $$('polygon', w)) el.setAttribute('points', area);
-    const bars = shapes.get(id); const d = bars ? bars.map((v, i) => `M${i * 4 + 2} 100V${(100 - v * p.volume * 84 - 2).toFixed(1)}`).join('') : '';
+    const d = spans.map(s => { const bars = shapes.get(s.id), n = Math.max(1, Math.round(250 * s.d / total)); return !bars ? '' : Array.from({ length: n }, (_, i) => `M${x(s.at + (i + 0.5) / n * s.d).toFixed(1)} 100V${(98 - Math.max(...bars.slice(Math.floor(i / n * bars.length), Math.max(Math.floor(i / n * bars.length) + 1, Math.floor((i + 1) / n * bars.length)))) * p.volume * 84).toFixed(1)}`).join(''); }).join('');
     for (const el of $$('path', w)) el.setAttribute('d', d);
-    for (const h of $$('.handle', w)) { const v = h.dataset.handle === 'start' ? p.start : end; h.style.left = `${v / total * 100}%`; h.firstElementChild.textContent = `${h.dataset.handle === 'start' ? 'Start' : 'End'} ${clock(v)}`; h.setAttribute('aria-valuetext', clock(v)); }
-    const gap = [2, 5, 10, 15, 30, 60, 300, 600, 900].find(g => total / g <= 9) || 1800; let t = '';
-    for (let s = 0; s < total - gap / 3; s += gap) t += `<span style="left:${s / total * 100}%">${clock(s)}</span>`;
+    for (const h of $$('.handle', w)) { const start = h.dataset.handle === 'start', v = start ? p.start : p.end ?? last.d; h.style.left = `${(start ? v : end) / total * 100}%`; h.firstElementChild.textContent = `${start ? 'Start' : 'End'} ${clock(v)}`; h.setAttribute('aria-valuetext', clock(v)); } // with more songs: the time in the first one, and in the last one
+    flags(w); const gap = [2, 5, 10, 15, 30, 60, 300, 600, 900].find(g => total / g <= 9) || 1800; let t = '';
+    if (many) t = spans.map((s, i) => `${i ? `<i style="left:${s.at / total * 100}%"></i>` : ''}${i % Math.ceil(spans.length / 12) ? '' : `<b style="left:${s.at / total * 100}%">${i + 1}</b>`}`).join('');
+    else for (let s = 0; s < total - gap / 3; s += gap) t += `<span style="left:${s / total * 100}%">${clock(s)}</span>`;
     put($('.ticks', w), t);
-    if (!shapes.has(id)) shapeOf(id).then(v => v && drawWave());
+    if (spans.some(s => !shapes.has(s.id))) findShapes();
+  }
+  // The words Start and End stand side by side when the two lines are close, never on top of each other.
+  function flags(w) {
+    const wide = w.clientWidth, two = $$('.handle', w), [a, b] = two.map(h => h.firstElementChild), [from, to] = two.map(h => parseFloat(h.style.left) / 100 * wide), la = a.offsetWidth, lb = b.offsetWidth, gap = 3, close = from + la + gap > to - lb;
+    const left = close ? Math.max(0, Math.min(wide - la - lb - gap, (from + to - gap) / 2 - la)) : from; a.style.transform = close ? `translateX(${(left - from).toFixed(1)}px)` : ''; b.style.transform = close ? `translateX(${(left + la + gap - to + lb).toFixed(1)}px)` : '';
   }
   function limit(p) {
     const first = p.kind === 'video' ? p.video : p.songs[0], last = p.kind === 'video' ? p.video : p.songs.at(-1);
-    const a = file(first)?.duration || 0, b = file(last)?.duration || 0, one = first === last;
+    const a = file(first)?.duration || 0, b = file(last)?.duration || 0, one = p.kind === 'video' || p.songs.length === 1;
     p.start = Math.max(0, Math.min(p.start, Math.max(0, a - 1)));
     if (p.end !== null) { p.end = Math.max(one ? p.start + 1 : 1, Math.min(b, p.end)); if (p.end >= b - 0.05) p.end = null; }
     p.fadeIn = Math.max(0, Math.min(15, p.fadeIn)); p.fadeOut = Math.max(0, Math.min(15, p.fadeOut));
@@ -108,10 +130,10 @@ export function startPrepare(state, link) {
   const seg = (key, label, list, on) => `<div role="group" aria-label="${label}"><span class="lab">${label}</span><div class="seg">${list.map(([v, text, sign]) => `<button data-set="${key}" data-value="${v}" data-k="${key}${v}" aria-pressed="${v === on}">${sign ? icon(sign) : ''}${text}</button>`).join('')}</div></div>`;
   function editor(p) {
     const files = state.show.files, i = state.show.parts.indexOf(p), n = state.show.parts.length, back = p.id === BACKUP;
-    const tracks = p.kind === 'video' ? [p.video].filter(Boolean) : p.songs, lost = tracks.filter(gone), one = tracks.length === 1 && !lost.length;
-    const songs = p.kind === 'video' ? '' : `<div><span class="lab">${p.songs.length > 1 ? 'Songs' : 'Song'}</span><div class="strip" data-list="songs">${p.songs.map((id, k) => `<div class="chip${gone(id) ? ' bad' : ''}" draggable="true" data-item="${k}">${gone(id) ? icon('warn') : ''}<span>${esc(file(id)?.name || 'A song')}${gone(id) ? ' is missing' : `, ${clock(file(id).duration)}`}</span>${p.songs.length > 1 && !back && file(id)?.key ? `<b class="keyed">Key ${keyText(file(id).key)}</b>` : ''}<button data-drop="songs" data-at="${k}" aria-label="Remove this song">${icon('close')}</button></div>`).join('')}<button class="plain" data-add="audio/*,.mp3,.m4a,.wav,.ogg,.flac">${icon('plus')}${p.songs.length ? 'Add another song' : 'Add a song'}</button></div></div>`;
+    const tracks = p.kind === 'video' ? [p.video].filter(Boolean) : p.songs, lost = tracks.filter(gone), one = tracks.length === 1 && !lost.length, sung = tracks.length > 0 && !lost.length;
+    const songs = p.kind === 'video' ? '' : `<div><span class="lab">${p.songs.length > 1 ? 'Songs' : 'Song'}</span><div class="strip" data-list="songs">${p.songs.map((id, k) => `<div class="chip${gone(id) ? ' bad' : ''}" draggable="true" data-item="${k}">${gone(id) ? icon('warn') : ''}<span>${p.songs.length > 1 ? `<b>${k + 1}</b> ` : ''}${esc(file(id)?.name || 'A song')}${gone(id) ? ' is missing' : `, ${clock(file(id).duration)}`}</span>${p.songs.length > 1 && !back && file(id)?.key ? `<b class="keyed">Key ${keyText(file(id).key)}</b>` : ''}<button data-drop="songs" data-at="${k}" aria-label="Remove this song">${icon('close')}</button></div>`).join('')}<button class="plain" data-add="audio/*,.mp3,.m4a,.wav,.ogg,.flac">${icon('plus')}${p.songs.length ? 'Add another song' : 'Add a song'}</button></div></div>`;
     const photos = p.kind !== 'photos' ? '' : `<div><span class="lab">${p.photos.length} photo${p.photos.length === 1 ? "" : "s"}</span><div class="strip" data-list="photos">${p.photos.map((id, k) => gone(id) ? `<div class="photo bad" draggable="true" data-item="${k}">Missing<button class="x" data-drop="photos" data-at="${k}" aria-label="Remove">${icon('close')}</button></div>` : `<div class="photo" draggable="true" data-item="${k}"><img src="${thumbOf(file(id))}" alt="" draggable="false"><button class="x" data-drop="photos" data-at="${k}" aria-label="Remove this photo">${icon('close')}</button><button class="l" data-shift="-1" data-at="${k}" aria-label="Earlier">${icon('left')}</button><button class="r" data-shift="1" data-at="${k}" aria-label="Later">${icon('right')}</button></div>`).join('')}<button class="plain" data-add="image/*">${icon('plus')}Add photos</button></div></div>`;
-    const wave = one && !back ? `<div class="media">${p.kind === 'video' ? `<div class="film"><video playsinline preload="metadata"${state.remote ? ` controls poster="${thumbOf(file(p.video))}"` : ''}></video><p class="pill weak" hidden>Weak internet</p></div>` : ''}<div class="wave"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="heard"><polygon/></clipPath></defs><path stroke="#4c666f" stroke-width="2" fill="none"/><polygon fill="#91eed9" fill-opacity=".22"/><path stroke="#91eed9" stroke-width="2" fill="none" clip-path="url(#heard)"/></svg><div class="handle" data-handle="start" tabindex="0" role="slider" aria-label="Start"><span></span></div><div class="handle end" data-handle="end" tabindex="0" role="slider" aria-label="End"><span></span></div><div class="ticks"></div><div class="at" hidden></div></div></div>` : '';
+    const wave = sung && !back ? `<div class="media">${p.kind === 'video' ? `<div class="film"><video playsinline preload="metadata"${state.remote ? ` controls poster="${thumbOf(file(p.video))}"` : ''}></video><p class="pill weak" hidden>Weak internet</p></div>` : ''}<div class="wave"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="heard"><polygon/></clipPath></defs><path stroke="#4c666f" stroke-width="2" fill="none"/><polygon fill="#91eed9" fill-opacity=".22"/><path stroke="#91eed9" stroke-width="2" fill="none" clip-path="url(#heard)"/></svg><div class="handle" data-handle="start" tabindex="0" role="slider" aria-label="Start"><span></span></div><div class="handle end" data-handle="end" tabindex="0" role="slider" aria-label="End"><span></span></div><div class="ticks"></div><div class="at" hidden></div></div></div>` : '';
     const missing = lost.length || p.kind === 'video' && !p.video ? `<div class="lost">${icon('warn')}<p>${p.video || lost.length ? `“${esc(file(lost[0])?.name || 'The file')}” is not on this laptop. Drop it here, choose it, or get it from the shared folder.` : 'No video yet.'}</p><button class="solid" data-add="${p.kind === 'video' ? 'video/*,.mp4,.mkv' : 'audio/*'}">Find the file</button></div>` : '';
     const last = file(tracks.at(-1))?.duration || 0, picture = p.kind === 'photos' ? 'photos' : p.picture ? 'one' : 'none';
     const key = back || p.kind !== 'music' || !one ? '' : `<div><span class="lab">Key, for a singer</span><div class="step">${keyButtons(file(tracks[0]))}</div></div>`;
@@ -147,7 +169,7 @@ export function startPrepare(state, link) {
     const streams = !state.remote && used(p).some(id => state.away.has(id)), sideWord = wrong ? '' : playing ? `<span class="state live">${state.remote ? 'Now' : 'Playing now'}</span>` : streams ? '<span class="state quiet">Streams</span>' : `<span class="state quiet">${icon('tick')}Ready</span>`;
     return `<li class="row${wrong ? ' broken' : ''}${playing ? ' live' : ''}${p.id === openId ? ' white' : ''}" draggable="true" data-row="${p.id}"><span class="no"><span class="grip" title="Drag to move">${icon('grip')}</span>${i + 1}</span>${tile(p, state.show.files)}
       <span class="words"><button class="pick" data-open="${p.id}" title="${esc(p.name)}">${esc(p.name)}</button><small title="${esc(p.note)}">${small}</small></span>
-      <span class="end">${sideWord}<time>${clock(partLength(p, state.show.files))}</time><button class="small" data-replace="${p.id}">Replace</button></span></li>`;
+      <span class="end">${sideWord}<time>${clock(partLength(p, state.show.files))}</time>${wrong || placed(p) ? `<button class="small" data-replace="${p.id}">Replace</button>` : ''}</span></li>`; // with the real file in, Replace is only in the open part
   }
   const used = p => [p.video, p.picture, ...p.songs, ...p.photos].filter(Boolean), placed = p => used(p).some(id => isPlaceholder(file(id)));
   let kept = '', pressed = 0, sliding = false; // sliding: a finger moves Start or End
@@ -167,7 +189,9 @@ export function startPrepare(state, link) {
     if (g?.now === f.id) return `<span class="got">Downloading, ${part}%</span>`; if (g?.list.includes(f.id) && !g.over.has(f.id)) return '<span class="got">Waiting</span>';
     return `<button class="small get" data-get="${f.id}" aria-label="${part ? 'Continue the download of' : 'Download'} ${esc(f.name)}"${state.busy && !g ? ' disabled' : ''}>${icon('add')}${part ? `Continue, ${part}%` : `<span><span class="w">Download, </span>${fileSize(f.size)}</span>`}</button>`;
   }
+  let heard = null; // the part that guests hear, or that this phone plays by itself
   function draw() {
+    const now = link.on && link.status?.state === 'playing' && (!state.remote || link.own) ? link.status.currentId : null; if (now && now !== heard) stopListening(); heard = now; // the show starts, so listening here stops: both come out of the same speakers
     drawLib();
     const { show } = state, parts = show.parts; if (openId && !part()) openId = null;
     put($('#drop'), state.remote ? `<button class="solid" data-add="">${icon('plus')}${which === 'day' ? 'Add videos, music or photos' : `Add ${ADDS[which]}`}</button>` : `${icon('add')}<p>${which === 'day' ? 'Drop files here' : `Drop ${ADDS[which]} here`}<em>${KINDS[which]}</em></p><button class="solid" data-add="">Choose files</button>`);
@@ -200,9 +224,9 @@ export function startPrepare(state, link) {
     const p = part(); box.hidden = !p;
     if (!state.remote) $('#files').hidden = !!p; else { const above = which === 'day' && openId === BACKUP ? $('#always') : $('#pBefore'); if (above.nextElementSibling !== box) above.after(box); } // only when it has to move: a piece of the page that is put back loses the clock, the keyboard and the finger that are on it
     const key = p ? JSON.stringify([p.id, at, parts.length, p.kind, p.video, p.songs, p.photos, p.picture, p.start, p.end, p.fadeIn, p.fadeOut, p.atEnd, endless(p) && [file(p.songs[0])?.loop?.length, state.deaf.has(p.songs[0])], p.photoSeconds, p.wait, p.songs.map(id => file(id)?.key), show.restPicture, [...state.missing]]) : '';
-    if (sliding && p) return; if (key === kept) { const vol = p && $('#eVol'); if (vol && vol !== document.activeElement && Number(vol.value) !== Math.round(p.volume * 100)) { vol.value = Math.round(p.volume * 100); vol.nextElementSibling.textContent = `${vol.value}%`; } if (p) { drawListen(); drawJoin(); } return; }
+    if (sliding && p) return; if (key !== kept && fingerOn(box)) return void whenFree(draw); if (key === kept) { const vol = p && $('#eVol'); if (vol && vol !== document.activeElement && Number(vol.value) !== Math.round(p.volume * 100)) { vol.value = Math.round(p.volume * 100); vol.nextElementSibling.textContent = `${vol.value}%`; } if (p) { drawListen(); drawJoin(); } return; }
     const had = document.activeElement?.dataset?.k, same = kept.startsWith(`["${p?.id}"`); if (same && ['name', 'note', 'time'].includes(had) && box.contains(document.activeElement) && performance.now() - pressed > 1000) return; kept = key; // somebody is typing, so news from another device waits until they are done
-    if (!p) { box.innerHTML = ''; return; }
+    if (!p) { box.innerHTML = ''; if (ear || join) stopListening(); return; }
     if (ear && ear.id !== p.id || join && join.id !== p.id) stopListening();
     const old = same && $('video', box); box.innerHTML = editor(p);
     if ($('video', box)) { if (old && old.dataset.id === p.video) $('video', box).replaceWith(old); else showVideo($('video', box), p.video); }
@@ -237,7 +261,7 @@ export function startPrepare(state, link) {
     if (svg) { const r = svg.getBoundingClientRect(), p = part(), id = p.kind === 'video' ? p.video : p.songs[0]; if (!loud()) listen(Math.max(0, (e.clientX - r.left) / r.width * file(id).duration)); return; }
     const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
     if (d.list && b.closest('#pTabs')) return list(d.list);
-    if (d.key) { state.setKey(d.of, Math.max(-KEYS_MOST, Math.min(KEYS_MOST, (file(d.of)?.key || 0) + Number(d.key)))); if (ear) tune(ear.el, d.of); return; }
+    if (d.key) { state.setKey(d.of, Math.max(-KEYS_MOST, Math.min(KEYS_MOST, (file(d.of)?.key || 0) + Number(d.key)))); if (ear) tune(ear.el, d.of); else if (join?.song === d.of) tune(join.media, d.of); return; }
     if (d.open) return d.open === openId ? open(null) : open(d.open);
     if (d.job) { await jobs[d.job](); return draw(); }
     if (d.replace) return ask('', { replace: d.replace });
@@ -250,7 +274,7 @@ export function startPrepare(state, link) {
     if (d.set === 'wait') return change(p => { p.wait = d.value === 'yes'; });
     if (d.set === 'atEnd') return change(p => { p.atEnd = d.value; });
     if (d.set === 'screen') return setScreen(d.value);
-    if (d.drop) return change(p => { p[d.drop].splice(Number(d.at), 1); if (d.drop === 'songs' && !p.songs.length) { p.start = 0; p.end = null; } });
+    if (d.drop) return change(p => d.drop === 'songs' ? songsOf(p, list => list.splice(Number(d.at), 1)) : p[d.drop].splice(Number(d.at), 1));
     if (d.shift) return change(p => swap(p.photos, Number(d.at), Number(d.at) + Number(d.shift)));
     if (b.id === 'join') { if (join) return stopJoin(); if (!loud(`${openId}join`)) hearJoin(); return; }
     if (b.id === 'listen') { if (ear) return stopListening(); if (!loud()) listen(); }
@@ -283,12 +307,13 @@ export function startPrepare(state, link) {
     if (e.key === 'Enter' && e.target.matches('input')) e.target.blur();
     const h = e.target.closest('.handle'); if (!h || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     e.preventDefault(); const key = h.dataset.handle, by = (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 5 : 0.5);
-    change(p => { p[key] = (p[key] ?? file(p.kind === 'video' ? p.video : p.songs[0]).duration) + by; limit(p); }); $(`.handle[data-handle=${key}]`, box)?.focus();
+    change(p => { p[key] = (p[key] ?? lineOf(p).last.d) + by; limit(p); }); $(`.handle[data-handle=${key}]`, box)?.focus();
   });
   box.addEventListener('pointerdown', e => {
-    const h = e.target.closest('.handle'); if (!h) return; e.preventDefault(); h.setPointerCapture(e.pointerId); sliding = true;
-    const r = $('.wave', box).getBoundingClientRect(), id = openId, total = file(part().kind === 'video' ? part().video : part().songs[0]).duration, key = h.dataset.handle;
-    h.onpointermove = m => { const p = part(); if (!p || openId !== id) return; p[key] = Math.round(Math.max(0, Math.min(1, (m.clientX - r.left) / r.width)) * total * 10) / 10; limit(p); drawWave(); };
+    let h = e.target.closest('.handle'); if (!h) return; e.preventDefault(); const far = x => { const r = x.getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - e.clientX); }; if (e.target === h) h = $$('.handle', box).sort((x, y) => far(x) - far(y))[0]; // two lines close together: the nearest one
+    h.setPointerCapture(e.pointerId); sliding = true;
+    const r = $('.wave', box).getBoundingClientRect(), id = openId, key = h.dataset.handle;
+    h.onpointermove = m => { const p = part(); if (!p || openId !== id) return; const { total, last } = lineOf(p); p[key] = Math.round((Math.max(0, Math.min(1, (m.clientX - r.left) / r.width)) * total - (key === 'end' ? last.at : 0)) * 10) / 10; limit(p); drawWave(); };
     h.onpointerup = h.onpointercancel = () => { sliding = false; h.onpointermove = h.onpointerup = h.onpointercancel = null; if (part() && openId === id) change(() => {}); };
   });
 
@@ -309,7 +334,7 @@ export function startPrepare(state, link) {
     }
     if (!held) return; e.preventDefault();
     const item = e.target.closest?.('[data-item]'), r = e.target.closest?.('[data-row]');
-    if (held.list && item) { const to = Number(item.dataset.item), { list, at } = held; change(p => { const [x] = p[list].splice(at, 1); p[list].splice(to, 0, x); }); }
+    if (held.list && item) { const to = Number(item.dataset.item), { list, at } = held; change(p => { const move = l => { const [x] = l.splice(at, 1); l.splice(to, 0, x); }; if (list === 'songs') songsOf(p, move); else move(p[list]); }); }
     if (held.row && r) { const parts = state.show.parts, from = parts.findIndex(p => p.id === held.row), to = parts.findIndex(p => p.id === r.dataset.row); state.move(held.row, to > from ? to - 1 : to); }
     if (held.row && e.target.closest?.('#always,#drop')) state.move(held.row, state.show.parts.length);
     held = null;

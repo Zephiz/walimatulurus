@@ -1,6 +1,7 @@
 // Every way to put files into one part, pressed the way a person does it.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seed, start } from './help.mjs';
@@ -30,5 +31,11 @@ test('a song gets one picture on the big screen', async () => {
 });
 test('a song becomes a slideshow', async () => { await press('#edit [data-set=screen][data-value=photos]', 'Photos/Photo 1.jpg', 'Photos/Photo 2.jpg'); const p = await until(ids['Last song'], x => x.photos.length === 2); assert.equal(p.kind, 'photos'); assert.equal(p.songs.length, 1); });
 test('the backup music gets another song', async () => { const was = (await part('backupmusic')).songs.length; await open('backupmusic'); await press('#edit [data-add^="audio"]', 'Music/Song 4.mp3'); await until('backupmusic', x => x.songs.length === was + 1); });
-test('Replace puts one file in the place of the other', async () => { await press(`[data-replace="${ids['Thank you']}"]`, 'Videos/Our story.mp4'); assert.equal((await until(ids['Thank you'], x => x.video === 'Our story.mp4')).kind, 'video'); });
+test('Replace puts one file in the place of the other', async () => { await open(ids['Thank you']); await press('#edit [data-replace]', 'Videos/Our story.mp4'); assert.equal((await until(ids['Thank you'], x => x.video === 'Our story.mp4')).kind, 'video'); });
+test('in the list, Replace is only on a placeholder, and goes away once the real file is in', async () => {
+  await page.click('#edit [data-close]'); assert.equal(await page.locator('.rows [data-replace]').count(), 0, 'every part has its real file'); const before = (await show()).parts.map(p => p.id);
+  const [pick] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.click('#drop [data-add]')]); await pick.setFiles({ name: 'Placeholder Cake.mp3', mimeType: 'audio/mpeg', buffer: readFileSync(media('Music/Song 2.mp3')[0]) });
+  let id; for (let i = 0; i < 50 && !id; i++) { id = (await show()).parts.map(p => p.id).find(x => !before.includes(x)); await page.waitForTimeout(80); } const button = `.row [data-replace="${id}"]`; await page.waitForSelector(button); if (await page.locator('#edit [data-close]').count()) await page.click('#edit [data-close]'); assert.equal(await page.locator('.rows .row [data-replace]').count(), 1);
+  await press(button, 'Music/Song 4.mp3'); await until(id, p => p.songs[0] === 'Song 4.mp3'); await page.waitForFunction(() => !document.querySelector('.rows .row [data-replace]')); await open(id); await press('#edit [data-replace]', 'Music/Song 3.mp3'); await until(id, p => p.songs.length === 1 && p.songs[0] === 'Song 3.mp3');
+});
 test('nothing is left over, and there are no errors', async () => { assert.deepEqual(app.errors, []); });

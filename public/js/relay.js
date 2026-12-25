@@ -20,7 +20,7 @@ class Relay {
     this.stopBeat = every(1000, () => { this.state(); this.tell(); this.saveFiles(); });
     this.say({ to: 'guest', order: 'hello' }); this.say({ to: 'control', type: 'job', job: 'desk' });
   }
-  say(message) { this.line.postMessage(message); }
+  say(message) { if (!this.over) this.line.postMessage(message); }
   get allowed() { return localStorage.getItem('phones') !== 'off'; }
   // Tells the laptop's own windows how the phones are doing.
   tell() { this.say({ to: 'control', type: 'relay', relay: { phones: this.phones, allowed: this.allowed, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut, full: this.full } }); }

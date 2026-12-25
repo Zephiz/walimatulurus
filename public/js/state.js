@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { removeOnline } from './cloud.js';
 import { analyse } from './loop-player.js';
 import { Net } from './net.js';
-import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, swapFile, toLoop } from './logic.js';
+import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, songsOf, swapFile, toLoop } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -125,7 +125,7 @@ export class State extends EventTarget {
       for (const id of ids) {
         const type = files[id]?.type;
         if (type === 'video' && part.kind === 'video') Object.assign(part, { video: id, start: 0, end: null });
-        else if (type === 'song' && part.kind !== 'video') { if (!part.songs.length || part.songs.some(x => isPlaceholder(files[x]))) { part.start = 0; part.end = null; } put(part.songs, id); }
+        else if (type === 'song' && part.kind !== 'video') { if (!part.songs.length || part.songs.some(x => isPlaceholder(files[x]))) { part.start = 0; part.end = null; } songsOf(part, list => put(list, id)); }
         else if (type === 'photo' && part.kind === 'photos') put(part.photos, id);
         else if (type === 'photo' && part.kind === 'music' && part !== show.backup) part.picture = id;
         else extra.push(id);
@@ -253,7 +253,7 @@ export class State extends EventTarget {
   }
   placed(paths) { for (const [id, path] of Object.entries(paths)) if (this.show.files[id]) this.show.files[id].path = path; }
   folderSays({ failed, newer }) {
-    this.failures.push(...failed, ...newer.map(name => ({ name, why: 'The one in the Google Drive folder is different from the one in the show. Nothing was changed. To use that one, press Replace on its part and choose it.' })));
+    this.failures.push(...failed, ...newer.map(name => ({ name, why: 'The one in the Google Drive folder is different from the one in the show. Nothing was changed. To use that one, open its part in Prepare, press Replace and choose it.' })));
   }
   stop() { this.stopped = true; }
 
