@@ -4,3 +4,4 @@ node_modules
 test/media
 test/shots
 public/offline.zip
+build
