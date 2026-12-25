@@ -1,9 +1,9 @@
 // Keeps the running order online and passes presses between the phones and the laptop.
 import { DurableObject } from 'cloudflare:workers';
-import { applyDiff, cleanShow, diffShow, emptyShow, noChange } from '../public/js/logic.js';
+import { applyDiff, cleanShow, diffShow, emptyShow, noChange, underLock } from '../public/js/logic.js';
 import { clear, leave } from './leaving.js';
 
-const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'choose', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'key', 'photoAway', 'testSound', 'startOver', 'job']);
+const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'pick', 'choose', 'moveTo', 'speech', 'bedVolume', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'key', 'photoAway', 'testSound', 'startOver', 'job']);
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
 
 export class Room extends DurableObject {
@@ -30,7 +30,7 @@ export class Room extends DurableObject {
   // n: the sender's own number for this change. It comes back with the result, so the sender knows that it arrived.
   async edit({ diff, id, n }, ws) {
     const kept = parse(await this.ctx.storage.get('show') || 'null'), was = kept && cleanShow(kept);
-    const show = applyDiff(was || cleanShow({ ...emptyShow(), id }), diff);
+    const show = applyDiff(was || cleanShow({ ...emptyShow(), id }), was ? underLock(was, diff) : diff);
     if (was && noChange(diffShow(was, show))) { if (n) ws.send(JSON.stringify({ type: 'show', show: was, n })); return; }
     for (const f of [...Object.values(show.files), ...Object.values(show.def?.files || {})]) f.thumb = null; // the small pictures are kept as files
     show.changed = new Date().toISOString(); show.unsent = false;

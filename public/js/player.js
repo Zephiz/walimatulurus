@@ -5,7 +5,7 @@ import { every } from './beat.js';
 import { Bed } from './bed.js';
 import { Tuner, isLed } from './key.js';
 import { Net, ahead } from './net.js';
-import { BACKUP, LONG_SONG, after, endAction, endless, fileOf, fadesOf, follower, isPick, ownFade, partOf, photoAt, titleOf, tracksToPlay, partLength, partProblem, waits } from './logic.js';
+import { BACKUP, LONG_SONG, after, endAction, endless, fileOf, fadesOf, follower, isPick, ownFade, partOf, repeats, speechOf, SPEECH_MOST, photoAt, titleOf, tracksToPlay, partLength, partProblem, waits } from './logic.js';
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 
@@ -48,8 +48,8 @@ export class Player extends EventTarget {
     this.on = null;         // the slot guests see and hear
     this.leaving = null;    // the slot that is fading away
     this.state = 'waiting'; // waiting, playing, paused
-    this.nextId = null; this.plan = null; this.auto = false; this.keep = false; this.black = false; this.master = 0.8;
-    this.quiet = false; // quieter while someone speaks. Each slot has its own: a part that is leaving stays as quiet as it was
+    this.nextId = null; this.plan = null; this.auto = false; this.keep = null; this.black = false; this.master = 0.8;
+    this.hushed = null; this.quiet = false; // quieter while someone speaks. hushed: how loud, when it was set during this speech
     this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false;
     this.background = true; this.bedAt = 0; // the background music, and when it may begin by itself
     this.bed = new Bed({ source: f => this.source(f, false), say: () => this.changed(), allow, fixed });
@@ -59,11 +59,16 @@ export class Player extends EventTarget {
 
   beat(on) { this.stopBeat?.(); this.stopBeat = on ? every(50, () => this.tick()) : null; }
 
+  get quiet() { return this.calm; }
+  set quiet(on) { this.calm = !!on; if (!on) this.hushed = null; }
+  // Under a speech everything goes down to the same level. What is quieter than that already stays as it is.
+  duckOf(volume) { if (!this.quiet || !volume) return 1; return this.hushed === null ? Math.min(1, speechOf(this.show) / volume) : this.hushed / volume; }
+
   // ---- the show ----
   // A press counts at once. For a few seconds an older saved copy, still on its way, can't undo it.
   hold(what, value) { (this.held ||= new Map()).set(what, { value, at: performance.now() }); }
   async setShow(show, missing, away = new Set()) {
-    for (const [k, h] of this.held || []) if (performance.now() - h.at > 3000) this.held.delete(k); else if (k === 'autoplay' || k === 'background') show[k] = h.value; else if (show.files[k]) show.files[k].key = h.value;
+    for (const [k, h] of this.held || []) if (performance.now() - h.at > 3000) this.held.delete(k); else if (k === 'bedVolume') show.backup.volume = h.value; else if (['autoplay', 'background', 'quietTo'].includes(k)) show[k] = h.value; else if (show.files[k]) show.files[k].key = h.value;
     const ids = this.show?.parts.map(p => p.id) || [], at = ids.indexOf(this.lastId); if (at >= 0) this.ahead = ids.slice(at + 1);
     this.show = show; this.missing = missing; this.away = away; this.auto = show.autoplay; if (show.background !== this.background) this.setBackground(show.background); this.bed.set(show.backup, show.files, missing);
     const stands = this.part(this.nextId);
@@ -241,6 +246,8 @@ export class Player extends EventTarget {
     if (this.state === 'waiting' && !isPick(id)) this.plan = id; this.nextId = id; this.chosen = this.state !== 'waiting'; this.chosenAt = performance.now();
     this.prepare(); this.changed();
   }
+  // From a list. When nothing is on it starts at once. Otherwise it goes next, so a wrong press never cuts anything off.
+  pick(id) { if (this.on?.part.id === id) return; if (this.state === 'waiting' && !this.starting && !this.leaving?.stopping) return this.play(id); this.choose(id); }
   unchoose() {
     if (this.leaving?.stopping) return this.keepPlaying();
     if (!this.chosen && !isPick(this.nextId)) return;
@@ -307,7 +314,7 @@ export class Player extends EventTarget {
     if (ask !== this.asked) { if (slot.token === token) slot.clear(); return mine.again; }
     this.blocked = false; this.problem = null; if (slot.tracks.length) this.bed.stop(Math.max(1, Math.min(part.fadeIn, 3)));
     const old = this.on, uncover = this.black && !mine.follow;
-    this.on = slot; slot.duck = mine.follow && old ? old.duck : 1; if (!mine.follow) this.quiet = false;
+    this.on = slot; slot.duck = mine.follow ? this.duckOf(part.volume) : 1; if (!mine.follow) this.quiet = false;
     if (old) {
       if (mine.follow) this.undo = null; else if (this.state !== 'waiting') this.undo = { id: old.part.id, at: this.position(old), name: old.part.name };
       if (old.part.id !== id) this.done(old.part.id);
@@ -316,7 +323,7 @@ export class Player extends EventTarget {
       if (uncover || !slot.box.classList.contains('has-picture')) { old.box.style.transitionDuration = `${uncover ? 0 : Math.min(old.part?.fadeOut ?? 0, 2)}s`; old.box.classList.remove('on'); }
     }
     if (uncover) this.setBlack(false);
-    this.state = 'playing'; this.endedItself = false; this.keep = false; slot.ending = false; slot.startedAt = performance.now();
+    this.state = 'playing'; this.endedItself = false; this.keep = null; slot.ending = false; slot.startedAt = performance.now();
     slot.box.style.zIndex = 2; if (old) old.box.style.zIndex = 1;
     slot.level = part.fadeIn ? 0 : 1; this.fade(slot, 1, fadesOf(part, slot.files)[0]);
     slot.box.style.transitionDuration = `${Math.max(0.4, Math.min(part.fadeIn, 2))}s`;
@@ -375,14 +382,14 @@ export class Player extends EventTarget {
     this.asked = (this.asked || 0) + 1; this.endedItself = false; this.bedAt = 0; // also stops a part that was just about to start
     const slot = this.on; if (!slot || this.state === 'waiting') { this.quiet = false; return this.bed.stop(Math.max(1, seconds)); }
     const back = { id: slot.part.id, at: this.position(slot), name: slot.part.name };
-    const silent = this.state === 'paused'; slot.bed = this.bed.on; this.bed.stop(Math.max(1, seconds));
+    const silent = this.state === 'paused'; slot.bed = this.bed.on; slot.calm = this.quiet; this.bed.stop(Math.max(1, seconds));
     this.finish(silent ? 0.5 : Math.max(1, seconds)); this.undo = back;
     if (this.leaving) this.leaving.stopping = !silent;
     this.changed();
   }
   keepPlaying() {
     const slot = this.leaving; if (!slot?.stopping || this.on) return;
-    slot.stopping = false; this.leaving = null; this.on = slot; this.state = 'playing'; this.bedAt = 0; if (slot.bed) this.bed.start(0.6); else this.bed.stop(0.6); this.undo = null; this.quiet = slot.duck < 1; slot.ending = false;
+    slot.stopping = false; this.leaving = null; this.on = slot; this.state = 'playing'; this.bedAt = 0; if (slot.bed) this.bed.start(0.6); else this.bed.stop(0.6); this.undo = null; this.quiet = slot.calm; slot.ending = false;
     slot.box.style.transitionDuration = '0.4s'; slot.box.classList.add('on'); this.fade(slot, 1, 0.4); this.doneIds = this.doneIds.filter(id => id !== slot.part.id);
     this.changed();
   }
@@ -390,7 +397,7 @@ export class Player extends EventTarget {
     const slot = this.on; if (!slot) return; this.unshift();
     this.done(slot.part.id);
     if (this.leaving) this.leaving.clear();
-    this.overId = slot.part.id; this.on = null; this.state = 'waiting'; this.leaving = slot; this.keep = false; this.quiet &&= !!(this.bedAt || this.bed.on); this.endedAt = performance.now();
+    this.overId = slot.part.id; this.on = null; this.state = 'waiting'; this.leaving = slot; this.keep = null; this.quiet &&= !!(this.bedAt || this.bed.on); this.endedAt = performance.now();
     slot.box.style.transitionDuration = `${Math.max(0.5, seconds)}s`; slot.box.classList.remove('on');
     this.fade(slot, 0, seconds, () => { slot.clear(); if (this.leaving === slot) { this.leaving = null; if (this.state === 'waiting') this.endedAt = performance.now(); } this.prepare(); }); // a press meant for the fade may come just after it
     this.changed();
@@ -399,8 +406,13 @@ export class Player extends EventTarget {
   // A nervous double press is one press. The second would bring back the wrong part again.
   async goBack() { const u = this.undo; if (!u || performance.now() - (this.backAt ?? -9999) < 1000) return; this.undo = null; await this.play(u.id, u.at); this.backAt = performance.now(); }
   setBlack(on) { this.black = !!on; this.curtain.classList.toggle('on', this.black); this.changed(); }
-  setKeep(on) { this.keep = !!on && !!this.on; this.changed(); }
+  // Repeat now, or not this time. The part itself stays as it is.
+  setKeep(on) { if (!this.on) return; this.keep = !!on === repeats(this.on.part) ? null : !!on; this.changed(); }
+  get goes() { return this.on ? this.keep ?? repeats(this.on.part) : false; }
   setQuiet(on) { this.quiet = !!on && (!!this.on || this.bed.on); this.changed(); }
+  // How loud music is while somebody speaks. It is remembered for the next speech.
+  setSpeech(v) { v = Math.min(SPEECH_MOST, Math.max(0, Number(v) || 0)); if (this.quiet) this.hushed = v; if (this.show) this.show.quietTo = v; this.hold('quietTo', v); this.changed(); }
+  setBedVolume(v) { v = Math.min(1, Math.max(0, Number(v) || 0)); this.bed.volume = v; if (this.show) this.show.backup.volume = v; this.hold('bedVolume', v); this.changed(); }
   setAuto(on) { this.auto = !!on; this.hold('autoplay', this.auto); this.changed(); }
   setMaster(v) { this.master = Math.min(1, Math.max(0, Number(v))); this.volumes(); this.changed(); }
   jump(seconds) { if (this.on) this.moveTo(this.position() + seconds); }
@@ -442,8 +454,8 @@ export class Player extends EventTarget {
       if (slot.part) slot.media.volume = this.volumeOf(slot);
       if (t === 1) { slot.ramp = null; r.done?.(); }
     }
-    this.bed.tick(now, step, this.master, this.quiet && !this.on?.tracks.length ? this.show?.quietTo ?? 0.2 : 1); if (this.bedAt && now >= this.bedAt) { this.bedAt = 0; if (this.state === 'waiting' && !this.starting) this.bed.start(3); }
-    const slot = this.on, wanted = this.quiet ? this.show?.quietTo ?? 0.2 : 1;
+    this.bed.tick(now, step, this.master, this.on?.tracks.length ? 1 : this.duckOf(this.bed.volume)); if (this.bedAt && now >= this.bedAt) { this.bedAt = 0; if (this.state === 'waiting' && !this.starting) this.bed.start(3); }
+    const slot = this.on, wanted = slot ? this.duckOf(slot.part?.volume ?? 1) : 1;
     if (slot && slot.duck !== wanted) { slot.duck = wanted > slot.duck ? Math.min(wanted, slot.duck + step * 1.3) : Math.max(wanted, slot.duck - step * 1.3); slot.media.volume = this.volumeOf(slot); }
     if (slot && this.state === 'playing') {
       const part = slot.part;
@@ -459,13 +471,13 @@ export class Player extends EventTarget {
       const more = over && !lastTrack ? this.goodTrack(slot, slot.track + 1) : -1;
       if (over) { if (slot.changing) { /* it is on its way */ } else if (more >= 0) this.goTrack(slot, more); else this.ended(slot, action); }
       else if (action !== 'repeat' && lastTrack && part.fadeOut && left <= part.fadeOut && left <= fadesOf(part, slot.files)[1] && !slot.ending) { slot.ending = true; this.fade(slot, 0, Math.max(0.05, left)); }
-      else if (action === 'repeat' && slot.ending) { slot.ending = false; this.fade(slot, 1, 0.5); } // Keep repeating was pressed during the last fade
+      else if (action === 'repeat' && slot.ending) { slot.ending = false; this.fade(slot, 1, 0.5); } // Repeat was pressed during the last fade
     }
     if (now - (this.told || 0) > 200) this.changed();
     if (now - (this.saved || 0) > 1000) { this.saved = now; this.remember(); }
   }
 
-  action(slot) { return endAction(slot.part, { keepRepeating: this.keep, next: this.comes(slot.part.id) }); }
+  action(slot) { return endAction(slot.part, { goes: this.keep, next: this.comes(slot.part.id) }); }
 
   // Something outside the show can stop a file: a pulled speaker cable, a busy laptop. Try to start it again, then say so.
   watch(slot, now) {
@@ -551,8 +563,8 @@ export class Player extends EventTarget {
     return {
       state: this.state, currentId: slot?.part.id ?? null, position: this.position(), length: this.length(), track: slot ? slot.track : 0, tracks: slot ? slot.tracks.length : 0,
       shows: slot && { kind: slot.part.kind, picture: slot.part.picture, video: slot.part.video, songs: slot.part.songs, photos: slot.part.photos }, // what was loaded: the list may say something newer by now
-      overId: this.overId ?? null, photo: slot?.photo ?? -1, trackId: slot?.tracks[slot.track]?.id ?? null, key: slot ? this.keyOf(slot) : 0, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, keep: this.keep, black: this.black, quiet: this.quiet, master: this.master, level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
-      autoplay: this.auto, auto: this.auto, background: this.background, bed: this.bed.on ? { id: this.bed.id, name: this.bed.name && titleOf({ name: this.bed.name }), sound: this.bed.audio.volume } : null, still: this.still && { id: this.still.id, name: this.still.name }, then: slot && !this.keep ? this.comes(slot.part.id)?.id ?? null : null,
+      overId: this.overId ?? null, photo: slot?.photo ?? -1, trackId: slot?.tracks[slot.track]?.id ?? null, key: slot ? this.keyOf(slot) : 0, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, goes: this.goes, keep: this.keep === true, black: this.black, quiet: this.quiet, master: this.master, level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
+      autoplay: this.auto, auto: this.auto, background: this.background, bedVolume: this.bed.volume, speech: this.hushed ?? Math.min(speechOf(this.show), slot?.tracks.length ? slot.part.volume : this.bed.volume), bed: this.bed.on ? { id: this.bed.id, name: this.bed.name && titleOf({ name: this.bed.name }), sound: this.bed.audio.volume } : null, still: this.still && { id: this.still.id, name: this.still.name }, then: slot && !this.goes ? this.comes(slot.part.id)?.id ?? null : null,
       problem: this.problem || (this.bed.problem ? { part: BACKUP, text: this.bed.problem } : null), note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, weak: this.net.weak && !!this.away?.size, low: !!slot?.low, undo: this.undo, doneIds: this.doneIds, starting: this.starting?.id ?? null, using: [...new Set([...(this.bed.id ? [this.bed.id] : []), ...(this.still ? [fileOf(this.still.id)] : []), ...this.slots.filter(s => s.part && (s === this.on || s === this.leaving || s.used)).flatMap(s => Object.keys(s.files))])],
       gone: [slot, this.leaving].map(s => s?.part).find(p => p && !this.part(p.id)) ?? null, // it is on now, but not in the order any more
       blocked: this.blocked, missing: [...this.missing], fading: this.leaving?.stopping && this.leaving.ramp ? { id: this.leaving.part.id, name: this.leaving.part.name, position: this.position(this.leaving), left: Math.max(0, this.leaving.ramp.ms * (1 - (performance.now() - this.leaving.ramp.start) / this.leaving.ramp.ms)) / 1000 } : null, chosen: !!this.chosen, justEnded: this.state === 'waiting' && performance.now() - (this.endedAt ?? -9999) < 1000, changedShow: this.show?.changed ?? null,

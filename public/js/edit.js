@@ -1,0 +1,264 @@
+// Changing the show: the order of the run of show, one open item with its Save button, and files that come in.
+import { LoopMedia, decodeSong } from './loop-player.js';
+import { smooth } from './loop.js';
+import { BACKUP, KEYS_MOST, LONG_SONG, canLoop, clock, endless, fileSize, isPlaceholder, isSung, keyText, newPart, partLength, photoTime, picturesOf, putIn, readClock, shapeList, songsOf, tracksOf } from './logic.js';
+import { drags, placeIn } from './drag.js';
+import { Tuner, isLed } from './key.js';
+import { ahead } from './net.js';
+import { library } from './screen.js';
+import { HERE, onlinePart, thumbOf, usedFiles } from './store.js';
+import { $, $$, ask, esc, fileWords, icon, lever, put, setLever, setSlide, tile, timeOf, two, under, wave, words } from './ui.js';
+
+const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*' };
+const exact = v => { const t = Math.round(Math.max(0, v) * 10), m = Math.floor(t / 600), s = t % 600; return `${m}:${String(Math.floor(s / 10)).padStart(2, '0')}.${s % 10}`; }; // 4:42.0
+
+export function startEditor(ctx, redraw) {
+  const { state, link } = ctx, picker = $('#pick'), form = $('#form');
+  let mode = null, was = null, draft = null, keys = {}, choose = null, menu = null, lifting = false, deleting = 0; // draft: the open item, as it will be after Save. keys: the key of a song, changed in it
+  const file = id => state.show.files[id], gone = id => !file(id) || state.missing.has(id), back = () => draft?.id === BACKUP, setMode = to => { mode = to; document.body.dataset.mode = to || 'show'; };
+  const changed = () => !!draft && (JSON.stringify(draft) !== JSON.stringify(was) || Object.entries(keys).some(([id, k]) => file(id) && k !== (file(id).key || 0)));
+  const at = () => state.show.parts.findIndex(p => p.id === draft?.id);
+
+  // ---- going in and out ----
+  async function open(id) {
+    if (state.locked || !await leave()) return; const part = id === BACKUP ? state.show.backup : id ? state.part(id) : newPart('music', ''); if (!part) return;
+    was = structuredClone(part); draft = structuredClone(part); keys = {}; cut.last = ''; setMode('edit'); build(); redraw(); $('#runBox').scrollTop = 0; if (ctx.phone) scrollTo(0, 0); if (!id) $('#fName').focus();
+  }
+  // False when somebody wants to stay. Nothing that was typed is ever lost without a question.
+  async function leave(to = null) {
+    if (mode !== 'edit') { setMode(to); return true; }
+    document.activeElement?.blur?.(); if (changed()) { const said = await ask(`Save ${draft.name ? `“${draft.name}”` : 'this item'}?`, [['save', 'Save', 'go'], ['no', 'Don’t save'], ['stay', 'Keep editing']]); if (said === 'save') return save(to); if (said !== 'no') return false; }
+    close(to); return true;
+  }
+  function close(to) { stopListening(); closeMenu(); draft = was = null; form.innerHTML = ''; setMode(to); redraw(); }
+  function save(to = 'arrange') {
+    if (state.locked) return false; draft.name = draft.name.trim() || autoName(draft); limit(draft); state.savePart(was, draft); for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
+  }
+  const autoName = p => { const f = file(tracksOf(p)[0]); return f ? fileWords(f).title : p.photos.length ? 'Photos' : 'New item'; };
+  function show(id) { requestAnimationFrame(() => $('#list').querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })); }
+  async function arrange() { if (await leave('arrange')) redraw(); }
+
+  // ---- the list, while it is being changed ----
+  function rows(v) {
+    const { files, parts, bad, live } = v; drawAlways();
+    return parts.map((p, i) => { const wrong = bad.get(p.id), on = live && ctx.s.currentId === p.id;
+      return `<li class="row${on ? ' live' : ''}" data-row="${p.id}"><span class="grip" title="Drag to move">${icon('grip')}</span><span class="no">${on ? icon('bars') : two(i + 1)}</span>${tile(p, files)}<span class="words"><button class="pick" data-open="${p.id}">${esc(p.name)}</button><small>${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : `${placed(p) ? '<span class="tag">Placeholder</span> · ' : ''}${esc(under(p, files))}`}</small></span><time>${timeOf(p.time)}</time><button class="square bare" data-open="${p.id}" aria-label="Edit ${esc(p.name)}">${icon('pencil')}</button><button class="square bare cut" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">${icon('bin')}</button></li>`; }).join('') || '<li class="empty"><b>No items yet</b></li>';
+  }
+  const used = p => [p.video, p.picture, ...p.songs, ...p.photos].filter(Boolean), placed = p => used(p).some(id => isPlaceholder(file(id)));
+  function drawAlways() {
+    const b = state.show.backup, rest = file(state.show.restPicture), lost = b.songs.some(gone);
+    put($('#always'), `<h3>Always there</h3><div class="rows"><div class="row fixed"><span class="tile">${icon('music')}</span><span class="words"><button class="pick" data-open="${BACKUP}">Background music</button><small>${lost ? `<span class="bad">${icon('warn')} A song is missing</span>` : b.songs.length ? `${b.songs.length} song${b.songs.length > 1 ? 's' : ''} · ${clock(partLength(b, state.show.files))}` : `<span class="bad">${icon('warn')} No song yet</span>`}</small></span><span></span><button class="square bare" data-open="${BACKUP}" aria-label="Edit the background music">${icon('pencil')}</button></div>
+      <div class="row fixed"><span class="tile">${icon('black')}${rest && thumbOf(rest) ? `<img src="${esc(thumbOf(rest))}" alt="">` : ''}</span><span class="words"><button class="pick" data-edit="rest">Between items</button><small>${rest ? esc(fileWords(rest).title) : 'Black'}</small></span>${rest ? `<button class="square bare" data-edit="noRest" aria-label="Use black">${icon('close')}</button>` : '<span></span>'}<button class="square bare" data-edit="rest" aria-label="Choose a picture">${icon('pencil')}</button></div></div>`);
+  }
+
+  // ---- one open item ----
+  const field = (id, name, value, more = '') => `<label><span class="lab">${name}</span><input class="text" id="${id}" value="${esc(value)}" autocomplete="off" ${more}></label>`;
+  function build() {
+    const b = back(); form.innerHTML = `<div id="fNews"></div>${b ? '' : `<div class="two">${field('fName', 'Item name', draft.name, 'maxlength="80" spellcheck="false" enterkeyhint="done"')}${field('fTime', 'Planned time', draft.time || '', 'type="time"')}</div>`}
+      <div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
+        <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span><span class="gap"></span><span class="seg" role="radiogroup" aria-label="At its end" id="fEnd"></span></div><div class="across wrap" id="fLoop"></div></div>
+      <div class="two" id="fAdd"></div><div class="pics" id="fPics" data-sort="photos"></div>${b ? '' : `<div class="four" id="fCut"></div><div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this item"><output id="fLoud"></output></div>
+      ${lever('fWait', `${icon('hand')}<span>Always wait for me</span>`, draft.wait)}${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}${field('fNote', 'Note', draft.note, 'maxlength="200" enterkeyhint="done"')}`}`;
+    fill();
+  }
+  // Only the pieces that changed are written again, so nobody loses a field while typing, and a video keeps playing.
+  function fill() {
+    if (mode !== 'edit') return; const p = draft, files = state.show.files, tracks = tracksOf(p), lost = tracks.some(gone), ready = tracks.length > 0 && !lost, i = at(), video = p.kind === 'video', b = back();
+    put($('#runBar'), `<button class="square bare" data-edit="back" aria-label="Back">${icon('left')}</button><h2>${b ? 'Background music' : i < 0 ? 'New item' : `Edit item ${two(i + 1)}`}</h2><span class="gap"></span>${b || i < 0 ? '' : `<button class="square bare" data-edit="remove" aria-label="Remove this item">${icon('bin')}</button>`}<button class="key go" data-edit="save"${changed() && !state.locked ? '' : ' disabled'}>Save</button>`);
+    $('#fSong').hidden = !tracks.length; put($('#fTracks'), tracks.map((id, k) => { const f = files[id], w = f && fileWords(f), n = keyFor(id);
+      return `<div class="track${gone(id) ? ' bad' : ''}" data-item="${k}">${tracks.length > 1 ? `<span class="grip" title="Drag to move">${icon('grip')}</span>` : ''}<span class="tile">${icon(gone(id) ? 'warn' : video ? 'video' : 'music')}${video && f && thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}</span><span class="words"><b>${esc(w ? w.title : 'The file')}</b><small>${gone(id) ? 'Missing' : [isPlaceholder(f) ? '<span class="tag">Placeholder</span>' : '', esc(w.more), tracks.length > 1 ? w.length : '', n ? `Key ${keyText(n)}` : ''].filter(Boolean).join(' · ')}</small></span><button class="square bare" data-more="${k}" aria-label="More for ${esc(w?.title || 'this file')}" aria-haspopup="menu">${icon('dots')}</button></div>`; }).join(''));
+    drawFilm(video && ready ? p.video : null); $('#fWave').hidden = !ready || b && !shape(); $('#fPlay').hidden = !ready; drawWave(); drawListen();
+    if (!b) {
+      const ends = [['once', 'Once', 'once'], ['repeat', 'Repeat', 'repeat'], ...(canLoop(p) ? [['endless', 'Endless', 'endless']] : [])], now = endless(p) ? 'endless' : ['repeat', 'endless'].includes(p.atEnd) ? 'repeat' : 'once'; put($('#fEnd'), ends.map(([v, t, s]) => `<button role="radio" data-end="${v}" aria-checked="${v === now}">${icon(s)}${t}</button>`).join(''));
+      const loop = ready && endless(p) ? loopLine(p) : ''; put($('#fLoop'), loop); $('#fLoop').hidden = !loop; $('#fQuiet').hidden = now !== 'once'; setLever($('#fQuiet'), p.atEnd === 'silence'); setLever($('#fWait'), p.wait);
+      $('#fCut').hidden = !ready && !p.photos.length; cut(p, tracks, ready); $('#fVol').hidden = !tracks.length; setSlide($('#eVol'), Math.round(p.volume * 100)); words($('#fLoud'), `${$('#eVol').value}%`);
+    }
+    const pics = video || b ? [] : p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : []; $('#fPics').hidden = !pics.length;
+    put($('#fPics'), pics.map((id, k) => `<div class="photo" data-item="${k}">${gone(id) ? 'Missing' : `<img src="${esc(thumbOf(file(id)))}" alt="" draggable="false">`}${pics.length > 1 ? '<span class="grip" title="Drag to move"></span>' : ''}<button data-drop="${k}" aria-label="Remove this picture">${icon('close')}</button></div>`).join(''));
+    const none = !tracks.length && !pics.length; $('#fAdd').hidden = video; put($('#fAdd'), video ? '' : `<button class="key" data-add="songs">${icon('plus')}Song</button>${b ? '' : `${none ? `<button class="key" data-add="video">${icon('plus')}Video</button>` : ''}<button class="key" data-add="photos">${icon('photos')}Picture</button>`}`); $('#fAdd').className = none && !b ? 'three' : b ? 'one' : 'two'; drawNews();
+  }
+  // Start, End and the fades. A field that somebody is typing in stays as it is.
+  function cut(p, tracks, ready) {
+    const several = tracks.length > 1, list = [...(ready ? [['start', several ? 'Start, first song' : 'Start', exact(p.start)], ['end', several ? 'End, last song' : 'End', exact(p.end ?? file(tracks.at(-1)).duration)], ['fadeIn', 'Fade in', `${p.fadeIn} s`], ['fadeOut', 'Fade out', `${p.fadeOut} s`]] : []), ...(p.photos.length > 1 ? [['photoSeconds', p.photoSeconds ? 'Each photo' : 'Each photo, fits the music', `${Math.round(photoTime(p, state.show.files))} s`]] : [])], html = list.map(([k, name]) => k + name).join();
+    if (html !== cut.last) { cut.last = html; $('#fCut').innerHTML = list.map(([k, name, v]) => field(`e-${k}`, name, v, `data-cut="${k}" enterkeyhint="done"`)).join(''); } for (const [k, , v] of list) { const el = $(`#e-${k}`); if (el !== document.activeElement && el.value !== v) el.value = v; }
+  }
+  const keyFor = id => keys[id] ?? (file(id)?.key || 0);
+  // What was found in an endless song, in words, and a button to hear it.
+  function loopLine(p) {
+    const id = p.songs[0], loop = file(id).loop, n = smooth(loop?.filter(j => j[1] >= p.start && j[0] + j[2] <= (p.end ?? Infinity)));
+    if (file(id).duration > LONG_SONG) return '<span class="loop">Longer than 15 minutes, so it starts again at its end</span>'; if (!loop) return `<span class="loop">${state.deaf.has(id) ? 'It can’t loop without a gap, so it repeats' : changed() && !state.show.parts.some(x => x.id === p.id && endless(x) && x.songs[0] === id) ? 'Save it, then the places to loop are found' : 'Looking for places to loop…'}</span>`;
+    return `<span class="loop">${n ? `${n === 1 ? '1 place' : `${n} places`} found to loop` : 'Its end blends into its start'}</span><button class="little" id="join">${join ? `${icon('stop')}Stop` : `${icon('endless')}Hear the loop`}</button>`;
+  }
+  function limit(p) {
+    const list = tracksOf(p), a = file(list[0])?.duration || 0, b = file(list.at(-1))?.duration || 0, one = list.length === 1; p.start = Math.max(0, Math.min(p.start, Math.max(0, a - 1)));
+    if (p.end !== null) { p.end = Math.max(one ? p.start + 1 : 1, Math.min(b, p.end)); if (p.end >= b - 0.05) p.end = null; } p.fadeIn = Math.max(0, Math.min(15, p.fadeIn)); p.fadeOut = Math.max(0, Math.min(15, p.fadeOut)); if (p.photoSeconds) p.photoSeconds = Math.max(2, Math.min(120, p.photoSeconds));
+  }
+  const change = fn => { if (!draft) return; fn(draft); fill(); };
+
+  // ---- the shape of the sound, with Start and End on it ----
+  function lineOf(p) { let sum = 0; const spans = tracksOf(p).map(id => { const s = { id, at: sum, d: file(id)?.duration || 0 }; sum += s.d; return s; }); return { spans, total: sum || 1, last: spans.at(-1) }; }
+  function shape() { const { spans, total } = lineOf(draft), out = []; for (const s of spans) { const all = shapeList(file(s.id)?.shape), n = Math.max(1, Math.round(s.d / total * 192)); if (!all) state.findShapes(s.id); for (let i = 0; i < n; i++) out.push(all ? all[Math.floor(i / n * all.length)] : 0); } return spans.some(s => file(s.id)?.shape) ? out : null; }
+  function drawWave() {
+    const w = $('#fWave'); if (!w || w.hidden) return; const p = draft, { spans, total, last } = lineOf(p), from = p.start / total, to = (last.at + (p.end ?? last.d)) / total, media = ear?.el || join?.media, now = media && spans[ear ? ear.index : 0], place = now ? (now.at + Math.min(now.d, media.currentTime)) / total : -1;
+    put($('#fShape'), wave(shape() || Array(192).fill(0), { bars: ctx.phone ? 56 : 96, p: place, from, to })); for (const h of $$('.handle', w)) { const start = h.dataset.handle === 'start'; h.style.left = `${(start ? from : to) * 100}%`; h.setAttribute('aria-valuetext', exact(start ? p.start : p.end ?? last.d)); }
+    const line = $('.at', w); line.hidden = place < 0; line.style.left = `${place * 100}%`;
+  }
+
+  // ---- listening here, before the show ----
+  const song = new Audio(); let ear = null, url = null, tuner = null, join = null, joinTurn = 0, sure = false; // ear: { el, index }. sure: somebody said that guests may hear it
+  async function tune(el, id) { const steps = keyFor(id); if (!steps && !isLed(el)) return; try { tuner ||= new Tuner(); await tuner.ready(); tuner.lead(el); tuner.set(steps); } catch (error) { console.warn(error); } }
+  // On a phone that plays by itself, the two would be heard at once.
+  const hush = () => { const s = ctx.own && ctx.s; if (s?.state === 'playing') ctx.say('pause'); else if (s?.bed) ctx.say('fadeOut', { seconds: 1 }); };
+  // While the projector is on, the speakers are the guests' speakers. Ask once.
+  async function allowed() { if (ctx.phone || !ctx.s?.ready || sure) return true; sure = await ask('Guests will hear this too', [['yes', 'Play it', 'go'], ['no', 'Cancel']]) === 'yes'; return sure; }
+  function stopJoin() { if (!join) return; clearInterval(join.timer); const m = join.media; join = null; if (m) { m.volume = 0; setTimeout(() => m.close(), 120); } }
+  function stopListening() { stopJoin(); if (ear) { ear.el.pause(); clearInterval(ear.timer); ear = null; } if (mode === 'edit') { drawListen(); drawWave(); } }
+  async function hearLoop() {
+    const p = draft, id = p.songs[0], mine = {}; stopListening(); hush(); join = mine; fill();
+    try {
+      const sound = await decodeSong(await state.bytes(id)); if (join !== mine) return; const media = new LoopMedia(sound, file(id).loop, { from: p.start, to: p.end ?? sound.duration }), all = media.jumps, jump = all[joinTurn++ % all.length]; media.jumps = [jump]; media.volume = p.volume; media.currentTime = Math.max(p.start, jump[0] - 4); Object.assign(mine, { media, from: p.start, to: p.end });
+      await tune(media, id); await media.play(); if (join !== mine) return; media.jumps = all; // it starts just before a jump, and then goes on like in the show, until Stop
+      mine.timer = setInterval(() => { if (draft !== p || p.songs[0] !== id || !endless(p)) return stopListening(); if (media.volume !== p.volume) media.volume = p.volume; if (!held && (p.start !== mine.from || p.end !== mine.to)) { const now = media.currentTime; Object.assign(mine, { from: p.start, to: p.end }); media.from = p.start; media.to = p.end ?? sound.duration; media.setJumps(file(id).loop); media.currentTime = now >= media.from && now < media.to - 1 ? now : media.from; } drawWave(); drawListen(); }, 200);
+    } catch { if (join === mine) stopJoin(); } if (mode === 'edit') fill();
+  }
+  async function listen(from = draft.start, nth = 0) {
+    const p = draft; stopListening(); hush(); const el = p.kind === 'video' ? $('#fFilm video') : song; if (!el) return; const mine = ear = { el, index: nth, list: [...tracksOf(p)], busy: true };
+    const start = async (index, sec) => {
+      mine.index = index; mine.busy = true; const id = mine.list[index]; if (el === song || !el.src) { if (el.held !== id) { const at = await state.source(id); if (ear !== mine) return; if (!at) return stopListening(); if (el === song) { if (url) URL.revokeObjectURL(url); url = at; } el.src = at; el.held = id; } }
+      el.currentTime = sec; el.volume = p.volume; await tune(el, id); if (ear === mine) await el.play().catch(() => ear === mine && stopListening()); mine.busy = false;
+    };
+    let begin = p.start; mine.timer = setInterval(() => {
+      if (ear !== mine) return; const list = tracksOf(p); if (draft !== p || list[mine.index] !== mine.list[mine.index]) return stopListening(); const lastOne = mine.index === list.length - 1, end = lastOne && p.end ? p.end : Infinity; el.volume = p.volume; if (!mine.index && !held && p.start !== begin) { begin = p.start; if (el.currentTime < begin) el.currentTime = begin; }
+      if (!mine.busy && (el.ended || el.currentTime >= end)) { if (!lastOne) { mine.list = [...list]; start(mine.index + 1, 0); } else if (['repeat', 'endless'].includes(p.atEnd)) start(0, p.start); else stopListening(); } drawWave(); drawListen();
+    }, 200); drawListen(); await start(nth, from);
+  }
+  function drawListen() {
+    const b = $('#listen'); if (!b || !draft) return; const media = ear?.el || join?.media, { spans, total, last } = lineOf(draft), now = media && spans[ear ? ear.index : 0]; put(b, icon(media ? 'pause' : 'play')); b.setAttribute('aria-label', media ? 'Stop' : 'Listen');
+    put($('#fAt'), `${clock(now ? now.at + Math.min(now.d, media.currentTime) : draft.start)} <span>/ ${clock(last ? last.at + (draft.end ?? last.d) : total)}</span>`);
+  }
+  // A video that is watched here changes its quality by itself, like on the projector.
+  const film = () => { const el = $('#fFilm video'); return el?.dataset.far ? el : null; }; let stood = 0; state.net.spare.push(() => { const el = film(); return !el || el.paused || ahead(el) > 8; });
+  setInterval(() => { const el = film(), f = el && file(el.held); if (!f || el.paused || el.readyState > 2 || el.seeking && el.readyState > 1) { if (stood && f && Date.now() - stood > 700) state.net.stopped(f); stood = 0; return; } stood ||= Date.now(); if (Date.now() - stood > 2500) state.net.slow(f); }, 250);
+  state.net.addEventListener('change', async () => { const el = film(), f = el && file(el.held); weak(); if (!f?.small) return; const from = await state.source(f.id); if (el !== film() || !from || el.getAttribute('src') === from) return; const sec = el.currentTime, on = !el.paused; el.src = from; el.currentTime = sec; if (on) el.play().catch(() => {}); });
+  const weak = () => { const w = $('#fFilm .pill'); if (w) w.hidden = !(state.net.weak && film()); };
+  function drawFilm(id) {
+    const box = $('#fFilm'), el = $('video', box); box.hidden = !id; if (!id) { if (el) box.innerHTML = ''; return; } if (el?.held === id) { if (el.paused && !ear && el.readyState && el.from !== draft.start) { el.from = draft.start; el.currentTime = draft.start; } return; }
+    box.innerHTML = `<video playsinline preload="metadata" poster="${esc(thumbOf(file(id)))}"></video><p class="pill weak" hidden>Weak internet</p>`; const v = $('video', box); v.held = id; v.from = draft.start; state.source(id).then(from => { if (!from || v !== $('#fFilm video')) return; if (from.startsWith('/')) v.dataset.far = 'yes'; v.src = from; v.currentTime = v.from; weak(); }); v.addEventListener('click', () => $('#listen').click());
+  }
+
+  // ---- files ----
+  const pick = (accept, to) => { choose = to; picker.accept = accept; picker.click(); }; picker.addEventListener('change', () => { const files = [...picker.files]; picker.value = ''; if (files.length) take(files, choose); });
+  // to: 'draft', 'rest', { replace: a song or video in the open item }, { row }, { at: a place in the run of show }, or nothing for the library.
+  async function take(files, to) {
+    const mine = draft, which = library.which, ids = await state.addFiles(files, to ? null : which === 'karaoke' ? 'karaoke' : 'library'); if (!ids.length) return; if ((to === 'draft' || to?.replace !== undefined) && draft !== mine) to = null;
+    if (!to) { state.intoList(ids, which === 'karaoke' ? 'karaoke' : 'library'); const f = ids.map(file).find(Boolean); if (f && !(which === 'karaoke' && f.karaoke)) { library.which = { song: 'music', photo: 'photos', video: f.karaoke ? 'karaoke' : 'videos' }[f.type]; library.query = ''; $('#search').value = ''; $('#noSearch').hidden = true; } return redraw(); }
+    use(ids, to);
+  }
+  // Files that are in the library already, or have just come in, go where they were put.
+  function use(ids, to) {
+    if (state.locked) return; if (to === 'rest') { const id = ids.find(x => file(x)?.type === 'photo'); if (id) state.edit(show => { show.restPicture = id; }); }
+    else if (to === 'draft') { stopListening(); let left; change(p => { left = putIn(p, state.show.files, ids, state.missing); }); if (left.length) { state.failures = left.map(id => ({ name: file(id).name, why: draft.kind === 'video' ? 'An item with a video has room for nothing else. It is in the library.' : 'It doesn’t fit in this item. It is in the library.' })); state.fire(); } }
+    else if (to.replace !== undefined) { const id = ids.find(x => file(x)?.type === (draft.kind === 'video' ? 'video' : 'song')), other = ids.find(x => ['video', 'song'].includes(file(x)?.type)); stopListening(); change(p => { if (id && p.kind === 'video') Object.assign(p, { video: id, start: 0, end: null }); else if (id) { songsOf(p, list => { list[to.replace] = id; }); p.songs = [...new Set(p.songs)]; } else if (other && tracksOf(p).length === 1) Object.assign(p, file(other).type === 'video' ? { kind: 'video', video: other, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 } : { kind: 'music', video: null, songs: [other], start: 0, end: null }); }); }
+    else if (to.row) state[state.part(to.row).photos.length || state.part(to.row).songs.length > 1 ? 'assign' : 'replace'](to.row, ids);
+    else { const rest = to.found ? ids : state.fill(ids); if (rest.length) { const made = state.makeParts(rest, to.at); state.added = made.map(p => p.id); if (made.length) show(made[0].id); } redraw(); }
+  }
+
+  // ---- what is going on, and what needs an answer ----
+  const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  function drawNews() {
+    const { show } = state, desk = ctx.phone && !state.busy ? state.desk : null, busy = state.busy || desk?.busy, failures = state.failures.length ? state.failures : desk?.failures || [], theirs = state.theirs || desk?.theirs, says = [], here = [];
+    if (busy) says.push(`<div class="says"><p>${esc(busy.text)}</p><span class="load"><i style="width:${Math.round(busy.done * 100)}%"></i></span>${state.busy?.canStop ? '<button class="little" data-job="stop">Stop</button>' : ''}</div>`);
+    if (state.making) says.push(`<div class="says"><p>Making a smaller copy of ${esc(state.making.name)}${state.making.left ? ` (${state.making.left} more)` : ''}. Keep this page open.</p><span class="load"><i style="width:${Math.round(state.making.done * 100)}%"></i></span></div>`);
+    if (failures.length) says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p><button class="little" data-job="seen">OK</button></div>`);
+    if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${count(theirs.parts.length ?? theirs.parts, 'item')})` : ''}</p><button class="little" data-job="theirs">Use that order</button><button class="little" data-job="mine">Keep mine and send it</button></div>`);
+    if (state.filled?.length) says.push(`<div class="says"><p>Placeholders replaced: ${state.filled.map(x => `“${esc(x.name)}” in ${esc(x.names.join(' and '))}`).join(', ')}</p><button class="little" data-job="forgetFilled">OK</button></div>`);
+    const free = !show.lock && mode === 'arrange' ? state.unused.filter(f => f.type !== 'photo' || true) : [];
+    if (free.length && !busy) says.push(`<div class="says"><p>${free.length === 1 ? `“${esc(free[0].name)}” isn’t in the run of show` : `${free.length} files aren’t in the run of show`}, ${fileSize(free.reduce((a, x) => a + x.size, 0))}</p><button class="little" data-job="deleteAll">${icon('bin')}Delete ${free.length === 1 ? 'it' : 'them'}</button></div>`);
+    if (state.added?.length) here.push(`<div class="says"><p>${count(state.added.length, 'item')} added</p><button class="little" data-job="unAdd">Undo</button><button class="little" data-job="forgetAdded">OK</button></div>`);
+    if (state.removed) here.push(`<div class="says"><p>Removed “${esc(state.removed.part.name)}”</p><button class="little" data-job="undo">Put it back</button><button class="little" data-job="forgetRemoved">OK</button></div>`);
+    put($('#news'), says.join('')); put($('#runNews'), mode === 'edit' || show.lock ? '' : here.join('')); const f = $('#fNews'); if (f) put(f, ctx.phone ? says.join('') : '');
+  }
+  const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
+  const jobs = {
+    stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
+    undo: () => { const id = state.putBack(); if (id) show(id); }, forgetRemoved: () => { state.removed = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.added = null; },
+    unAdd: () => { const on = ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null, out = new Set(state.added); state.added = null; state.edit(show => { show.parts = show.parts.filter(p => !out.has(p.id) || p.id === on); }); },
+    deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [`<li>${onlinePart ? 'Here, online and on every device' : `From this ${HERE}`}</li>`]) === 'yes') for (const f of list) await state.forget(f.id); },
+  };
+
+  // ---- the small menu of a song ----
+  function closeMenu() { menu?.remove(); menu = null; }
+  function openMenu(b, k) {
+    if (menu) return closeMenu(); const list = tracksOf(draft), id = list[k]; menu = document.createElement('div'); menu.className = 'menu'; menu.setAttribute('role', 'menu');
+    const inside = () => { put(menu, `<button data-act="replace">${icon('repeat')}Replace</button>${!back() && !gone(id) && (draft.kind === 'music' || isSung(draft, file(id))) ? `<span class="tune"><span>Key</span><span><button data-act="lower" aria-label="Lower key"${keyFor(id) <= -KEYS_MOST ? ' disabled' : ''}>${icon('minus')}</button><output>${keyText(keyFor(id))}</output><button data-act="higher" aria-label="Higher key"${keyFor(id) >= KEYS_MOST ? ' disabled' : ''}>${icon('add')}</button></span></span>` : ''}${k > 0 ? `<button data-act="up">${icon('up')}Earlier</button>` : ''}${k < list.length - 1 ? `<button data-act="down">${icon('down')}Later</button>` : ''}<button data-act="out">${icon('bin')}Remove</button>`); };
+    inside(); b.parentElement.append(menu); menu.style.cssText = 'right:0;top:100%'; menu.addEventListener('click', e => {
+      const a = e.target.closest('button')?.dataset.act; if (!a) return; if (['lower', 'higher'].includes(a)) { keys[id] = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, keyFor(id) + (a === 'lower' ? -1 : 1))); if (ear) tune(ear.el, id); else if (join?.media) tune(join.media, id); inside(); fill.late = true; return bar(); } closeMenu();
+      if (a === 'replace') return pick(draft.kind === 'video' ? FILES.video : tracksOf(draft).length > 1 || back() ? FILES.songs : `${FILES.songs},${FILES.video}`, { replace: k }); stopListening(); const swap = to => change(p => songsOf(p, l => { [l[k], l[to]] = [l[to], l[k]]; }));
+      if (a === 'up') swap(k - 1); if (a === 'down') swap(k + 1); if (a === 'out') change(p => { if (p.kind === 'video') Object.assign(p, { kind: 'music', video: null, start: 0, end: null, fadeIn: 1, fadeOut: 3 }); else { songsOf(p, l => l.splice(k, 1)); if (p.kind === 'photos' || p.picture) picturesOf(p, p.kind === 'photos' ? p.photos : [p.picture]); } });
+    });
+  }
+  const bar = () => { const b = $('#runBar [data-edit=save]'); if (b) b.disabled = !changed() || state.locked; };
+  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('[data-more]')) { closeMenu(); if (fill.late) { fill.late = false; fill(); } } }, true);
+
+  // ---- presses ----
+  const edits = {
+    arrange, done: () => { setMode(null); state.added = null; redraw(); }, add: () => open(null), back: () => leave('arrange').then(redraw), save: () => save(), remove: () => { const { id } = draft; close('arrange'); state.remove(id); },
+    rest: () => pick(FILES.photos, 'rest'), noRest: () => state.edit(show => { show.restPicture = null; }), files: () => pick('', { at: 0 }),
+  };
+  $('#page').addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && !e.target.closest('.handle') && hearAt(e)); const d = b.dataset;
+    if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { await jobs[d.job](); return redraw(); }
+    if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return pick({ karaoke: FILES.video }[library.which] || '', null);
+    if (mode !== 'edit') return; if (d.more) return openMenu(b, Number(d.more)); if (d.add) return pick(FILES[d.add], 'draft'); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
+    if (d.end) return change(p => { p.atEnd = d.end === 'once' ? 'stop' : d.end; }); if (b.id === 'fWait') return change(p => { p.wait = !p.wait; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; });
+    if (b.id === 'listen') { if (ear || join) { const again = join; stopListening(); if (again) fill(); return; } return await allowed() && listen(); } if (b.id === 'join') { if (join) { stopListening(); return fill(); } return await allowed() && hearLoop(); }
+  });
+  async function hearAt(e) { if (slid) return; const r = $('#fWave').getBoundingClientRect(), { spans, total } = lineOf(draft), t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total, nth = Math.max(0, spans.findLastIndex(s => s.at <= t)); if (await allowed()) listen(t - spans[nth].at, nth); }
+  form.addEventListener('input', e => { const { id, value } = e.target; if (id === 'fName') draft.name = value; if (id === 'fNote') draft.note = value; if (id === 'fTime') draft.time = value || null; if (id === 'eVol') { draft.volume = value / 100; words($('#fLoud'), `${value}%`); } bar(); });
+  form.addEventListener('change', e => { // typed times: 75, 1:15, 1:02:03 or 1.5 s
+    const k = e.target.dataset.cut; if (!k) return; const v = readClock(e.target.value.replace(',', '.').replace(/\s*(s|sec|seconds?)\s*$/i, '')); e.target.value = ''; if (v !== null) { draft[k] = v; limit(draft); } fill();
+  });
+  form.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.matches('input')) return e.target.blur(); const k = e.target.dataset.handle || e.target.dataset.cut; if (!k) return; const by = { ArrowLeft: -1, ArrowRight: 1, ...(e.target.dataset.cut ? { ArrowLeft: 0, ArrowRight: 0, ArrowUp: 1, ArrowDown: -1 } : {}) }[e.key]; if (!by) return;
+    e.preventDefault(); const { last } = lineOf(draft); change(p => { p[k] = (p[k] ?? (k === 'photoSeconds' ? Math.round(photoTime(p, state.show.files)) : last.d)) + by * (e.shiftKey ? 5 : 0.5) * (k === 'photoSeconds' ? 2 : 1); limit(p); }); if (e.target.dataset.cut) e.target.value = k === 'start' ? exact(draft.start) : k === 'end' ? exact(draft.end ?? last.d) : `${draft[k]} s`;
+  });
+  // Start and End on the shape of the sound.
+  let held = false, slid = false; form.addEventListener('pointerdown', e => {
+    let h = e.target.closest('.handle'); if (!h) return; e.preventDefault(); const far = x => { const r = x.getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - e.clientX); }; h = $$('.handle', form).sort((x, y) => far(x) - far(y))[0]; // two lines close together: the nearest one
+    h.setPointerCapture(e.pointerId); held = true; slid = false; const r = $('#fWave').getBoundingClientRect(), k = h.dataset.handle, mine = draft;
+    h.onpointermove = m => { if (draft !== mine || !slid && Math.abs(m.clientX - e.clientX) < 4) return; slid = true; const { total, last } = lineOf(mine); mine[k] = Math.round((Math.max(0, Math.min(1, (m.clientX - r.left) / r.width)) * total - (k === 'end' ? last.at : 0)) * 10) / 10; limit(mine); drawWave(); cut(mine, tracksOf(mine), true); bar(); };
+    h.onpointerup = h.onpointercancel = () => { held = false; h.onpointermove = h.onpointerup = h.onpointercancel = null; setTimeout(() => { slid = false; }, 50); if (draft === mine) fill(); };
+  });
+
+  // ---- dragging ----
+  const list = $('#list'), line = document.createElement('li'); line.className = 'drop'; const box = $('#run'), inside = (el, x, y) => { const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+  const rowsNow = skip => $$('.row[data-row]', list).filter(r => r.dataset.row !== skip); let spot = null, over = null;
+  // A row that still waits for its file takes it. A finished item is never changed by a drop.
+  const waits = (x, y) => { const r = rowsNow().find(el => inside(el, x, y)); if (!r) return null; const b = r.getBoundingClientRect(), p = state.part(r.dataset.row); return p && y > b.top + b.height * 0.25 && y < b.bottom - b.height * 0.25 && (state.problem(p) || placed(p)) ? r : null; };
+  function aim(x, y, skip, fits = true) {
+    const r = fits && !skip && waits(x, y); if (over !== r) { over?.classList.remove('target'); over = r || null; over?.classList.add('target'); } if (over) { spot = null; line.remove(); return; }
+    if (!inside($('#runBox'), x, y)) { spot = null; line.remove(); return; } const all = rowsNow(skip), i = placeIn(all, x, y); if (spot !== i || !line.isConnected) { spot = i; const next = all[i]; if (next) next.before(line); else list.append(line); }
+  }
+  const clear = () => { over?.classList.remove('target'); box.classList.remove('over'); $('#library').classList.remove('over'); line.remove(); over = null; spot = null; lifting = false; };
+  const dragging = drags((el, finger) => {
+    if (state.locked || el.closest('input,.handle')) return null; const grip = el.closest('.grip'), row = mode === 'arrange' && el.closest('#list .row'), item = mode === 'edit' && el.closest('[data-item]'), card = !finger && el.closest('[data-lift]');
+    if (row && (grip || !finger && !el.closest('.square'))) { const id = row.dataset.row; return { el: row, begin: () => { lifting = true; row.classList.add('lifted'); }, over: (x, y) => aim(x, y, id), drop: () => { if (spot !== null) { const to = spot; clear(); row.classList.remove('lifted'); state.move(id, to); } }, end: () => { row.classList.remove('lifted'); clear(); redraw(); } }; }
+    if (item && grip) { const all = item.parentElement, k = Number(item.dataset.item), photos = all.dataset.sort === 'photos', mark = document.createElement('div'); mark.className = photos ? 'photo drop' : 'drop'; let to = null; return { el: item, begin: () => item.classList.add('lifted'), over: (x, y) => { const rest = $$('[data-item]', all).filter(i => i !== item); to = placeIn(rest, x, y, photos); if (rest[to]) rest[to].before(mark); else all.append(mark); }, drop: () => { mark.remove(); if (to === null) return; const move = l => { const [x] = l.splice(k, 1); l.splice(to, 0, x); }; stopListening(); change(p => photos ? move(p.photos) : songsOf(p, move)); }, end: () => { mark.remove(); item.classList.remove('lifted'); all.kept = null; fill(); } }; }
+    if (card) { const id = card.dataset.file; return { el: card, near: true, begin: () => { lifting = true; }, over: (x, y) => { if (mode === 'edit') box.classList.toggle('over', inside(box, x, y)); else aim(x, y, null); }, drop: () => { const r = over, i = spot, put2 = box.classList.contains('over'); clear(); if (mode === 'edit') { if (put2) use([id], 'draft'); } else if (r) use([id], { row: r.dataset.row }); else if (i !== null) use([id], { at: i, found: true }); }, end: () => { clear(); redraw(); } }; }
+    return null;
+  });
+  // Files from the computer.
+  const isFile = e => e.dataTransfer?.types.includes('Files');
+  addEventListener('dragover', e => { if (!isFile(e)) return; e.preventDefault(); if (state.locked) { e.dataTransfer.dropEffect = 'none'; return; } lifting = mode !== 'edit'; const { clientX: x, clientY: y } = e, on = inside(box, x, y); if (mode === 'edit') { box.classList.toggle('over', on); } else if (on) aim(x, y, null); else { over?.classList.remove('target'); over = null; spot = null; line.remove(); } $('#library').classList.toggle('over', !on); });
+  addEventListener('dragleave', e => { if (!e.relatedTarget && isFile(e)) { clear(); redraw(); } });
+  addEventListener('drop', e => { if (!isFile(e)) return; e.preventDefault(); const files = [...e.dataTransfer.files], r = over, i = spot, on = inside(box, e.clientX, e.clientY); clear(); if (state.locked) return redraw(); take(files, mode === 'edit' ? on ? 'draft' : null : r ? { row: r.dataset.row } : on ? { at: i ?? state.show.parts.length } : null); redraw(); });
+
+  let heard = null; // what guests hear, or what this phone plays by itself
+  return {
+    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, rows, open, arrange, leave, take, stopListening,
+    draw() {
+      const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard) stopListening(); heard = now; if (!ctx.s?.ready) sure = false; // the show starts, so listening here stops: both come out of the same speakers
+      if (state.locked && mode === 'arrange') { setMode(null); } if (mode === 'edit' && !menu && !held) fill(); else drawNews();
+    },
+  };
+}

@@ -1,5 +1,6 @@
 // Plays one song without an end. Every jump is planned ahead on the sound card's own clock, so a busy laptop can't make a gap.
 // It has the same buttons as an audio element (play, pause, currentTime, volume), so the player treats both the same.
+import { shapeText } from './logic.js';
 let ctx = null;
 export const sound = () => ctx ||= new AudioContext({ latencyHint: 'playback' });
 export const wakeSound = () => ctx?.resume().catch(() => {});
@@ -13,6 +14,13 @@ export async function analyse(bytes) {
   try {
     return await new Promise((ok, no) => { worker.onmessage = ({ data }) => data.error ? no(new Error(data.error)) : ok(data.loops); worker.onerror = e => no(new Error(e.message || 'It can’t be read')); worker.postMessage({ sound: mono, rate }, [mono.buffer]); });
   } finally { worker.terminate(); }
+}
+
+// How loud the song is from its beginning to its end, in 120 steps.
+export async function shapeOf(bytes) {
+  const sound = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(bytes), data = sound.getChannelData(0), n = 120, step = data.length / n, out = [];
+  for (let i = 0; i < n; i++) { let sum = 0, k = Math.floor(i * step), count = 0; for (const end = Math.floor((i + 1) * step); k < end; k += 3) { sum += data[k] * data[k]; count++; } out.push(Math.sqrt(sum / (count || 1))); }
+  const most = Math.max(...out) || 1; return shapeText(out.map(v => v / most));
 }
 
 const curve = (up, level) => Float32Array.from({ length: 33 }, (_, i) => { const u = up ? i / 32 : 1 - i / 32; return level ? u : Math.sin(u * Math.PI / 2); });

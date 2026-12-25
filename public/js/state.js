@@ -1,9 +1,9 @@
 // The show as the control window sees it: loading, changing, saving, files and the shared folder.
 import * as store from './store.js';
 import { removeOnline } from './cloud.js';
-import { analyse } from './loop-player.js';
+import { analyse, shapeOf } from './loop-player.js';
 import { Net } from './net.js';
-import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, needs, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, songsOf, snapshot, swapFile, toDefault, toLoop } from './logic.js';
+import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, mergePart, needs, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, snapshot, swapFile, toDefault, toLoop, tracksOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -51,7 +51,10 @@ export class State extends EventTarget {
   get problems() { return this.show.parts.map(p => ({ part: p, text: this.problem(p) })).filter(x => x.text); }
 
   // Every change goes through here: it is shown at once, saved, and sent to the big screen.
-  edit(change) {
+  // locked: this change is also allowed while the show is locked for the event.
+  get locked() { return !!this.show?.lock; }
+  edit(change, locked = false) {
+    if (this.locked && !locked) return;
     change(this.show); this.show.unsent = true; this.fire();
     clearTimeout(this.timer); this.timer = setTimeout(() => this.save(), 250);
   }
@@ -72,10 +75,10 @@ export class State extends EventTarget {
   }
   part(id) { return this.show.parts.find(p => p.id === id); }
   // Heard at once on the big screen, and kept with the song for every device.
-  setKey(id, value) { this.link.say('key', { id, value }); this.edit(show => { if (show.files[id]) show.files[id].key = value; }); }
+  setKey(id, value) { this.link.say('key', { id, value }); this.edit(show => { if (show.files[id]) show.files[id].key = value; }, true); }
 
   async addFiles(files, into) {
-    const list = [...files], added = []; this.failures = [];
+    if (this.locked) return []; const list = [...files], added = []; this.failures = [];
     for (const [i, file] of list.entries()) {
       const text = `Copying ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`;
       this.busy = { text, done: 0 }; this.fire();
@@ -101,9 +104,10 @@ export class State extends EventTarget {
     const files = this.show.files, used = store.usedFiles(this.show), part = this.removed?.part;
     for (const id of ids) for (const old of Object.values(files).filter(f => files[id] && f.id !== id && isPlaceholder(f) && f.type === files[id].type && !used.has(f.id) && sameName(f, files[id]))) { if (part) swapFile({ parts: [part], backup: { songs: [], photos: [] } }, old.id, id); this.forget(old.id); }
   }
-  makeParts(ids) {
+  // at: the place in the run of show. Without it they go to the end.
+  makeParts(ids, at = this.show.parts.length) {
     for (const id of new Set(ids)) if (this.show.files[id]?.karaoke) this.failures.push({ name: this.show.files[id].name, why: 'It is in the Karaoke list, so it stays out of the day.' });
-    const made = partsFrom(this.show.files, ids); this.edit(show => show.parts.push(...made)); return made; }
+    const made = partsFrom(this.show.files, ids); this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
   replace(partId, ids) {
     const files = this.show.files, held = new Set(store.usedFiles(this.show)); let extra = [];
     this.edit(show => { const part = partId === BACKUP ? show.backup : show.parts.find(p => p.id === partId); if (!part) return; const old = part.video || (part.songs.length === 1 ? part.songs[0] : null); extra = replaceIn(part, files, ids);
@@ -120,6 +124,17 @@ export class State extends EventTarget {
   }
   // A placeholder that isn't used any more has done its work.
   clearPlaceholders(held) { const now = store.usedFiles(this.show); for (const id of held) if (!now.has(id) && isPlaceholder(this.show.files[id])) this.forget(id); }
+  // Save was pressed for an open item. was: how it looked when it was opened. Only what is different goes on top of it as it is now.
+  // A real file that took the place of a placeholder takes it everywhere, because the same song can be used twice.
+  savePart(was, mine) {
+    const files = this.show.files, held = new Set(store.usedFiles(this.show)), old = tracksOf(was), now = tracksOf(mine), swap = old.length === 1 && now.length === 1 && old[0] !== now[0] && isPlaceholder(files[old[0]]) && files[now[0]] && files[old[0]].type === files[now[0]].type;
+    this.edit(show => {
+      if (mine.id === BACKUP) show.backup = { ...show.backup, songs: [...mine.songs] };
+      else { const i = show.parts.findIndex(p => p.id === mine.id), next = structuredClone(mergePart(was, mine, show.parts[i], show.files)); if (i < 0) show.parts.push(next); else show.parts[i] = next; }
+      if (swap) swapFile(show, old[0], now[0]);
+    });
+    this.clearPlaceholders(held);
+  }
   // Puts files into one part: the missing ones first, then as extra songs or photos.
   assign(partId, ids) {
     const files = this.show.files, extra = [], held = new Set(store.usedFiles(this.show));
@@ -145,6 +160,7 @@ export class State extends EventTarget {
   putBack() { const r = this.removed; if (!r) return; this.removed = null; this.edit(show => show.parts.splice(r.at, 0, r.part)); return r.part.id; }
   // Takes a file out of the show. The file itself goes when the big screen has no more use for it.
   async forget(id) {
+    if (this.locked) return;
     const f = this.show.files[id]; if (!f) return; delete this.show.files[id]; this.missing.delete(id); const r = this.removed?.part; if (r && [r.video, r.picture, ...r.songs, ...r.photos].includes(id)) this.removed = null;
     (this.leftover ||= []).push(f); await this.save(); this.tidy();
   }
@@ -154,10 +170,11 @@ export class State extends EventTarget {
   }
   // Back to the default. The files that came later are deleted, online and on every device.
   async reset() {
-    const { files, def } = this.show; if (!def) return; (this.leftover ||= []).push(...Object.values(files).filter(f => !def.files[f.id]));
+    const { files, def } = this.show; if (!def || this.locked) return; (this.leftover ||= []).push(...Object.values(files).filter(f => !def.files[f.id]));
     this.removed = this.added = this.filled = null; this.failures = []; this.edit(show => toDefault(show)); await this.save(); await this.look(); this.tidy(); this.fire();
   }
   async keepDefault() {
+    if (this.locked) return;
     const old = Object.values(this.show.def?.files || {}); this.edit(show => { show.def = snapshot(show); }); (this.leftover ||= []).push(...old); await this.save(); this.tidy();
   }
   get notOnline() { return store.onlinePart && this.show ? Object.values(this.show.files).filter(f => !f.online).length : 0; }
@@ -178,7 +195,7 @@ export class State extends EventTarget {
     return this.folderReady;
   }
   async get() {
-    if (!await this.needFolder()) return null;
+    if (this.locked || !await this.needFolder()) return null;
     this.failures = []; let name = '';
     const show = done => { this.busy = { text: name, done }; this.fire(); };
     name = 'Reading the shared folder'; show(0);
@@ -198,7 +215,7 @@ export class State extends EventTarget {
   }
   // Takes the running order from the folder. Files are matched by name and size, so nothing is copied twice.
   async useTheirs() {
-    const theirs = this.theirs; if (!theirs) return;
+    const theirs = this.theirs; if (!theirs || this.locked) return;
     const files = { ...theirs.files };
     for (const [id, f] of Object.entries(this.show.files)) if (!files[id] || !this.missing.has(id)) files[id] = theirs.files[id] ? { ...f, key: theirs.files[id].key, karaoke: theirs.files[id].karaoke } : f; // the key and the karaoke mark belong to the order
     this.show = { ...theirs, files, unsent: false }; this.theirs = null;
@@ -277,9 +294,16 @@ export class State extends EventTarget {
   async findLoops() {
     if (this.looping || !this.show) return; const id = toLoop(this.show).find(x => !this.deaf.has(x) && (this.remote ? this.show.files[x].online : !this.missing.has(x))); if (!id) return;
     this.looping = id; this.fire();
-    try { const loops = await analyse(await this.bytes(id)); this.edit(show => { if (show.files[id]) show.files[id].loop = loops; }); }
+    try { const loops = await analyse(await this.bytes(id)); this.edit(show => { if (show.files[id]) show.files[id].loop = loops; }, true); }
     catch (error) { console.warn(error); this.deaf.add(id); if (error.message === 'away') setTimeout(() => { this.deaf.delete(id); this.fire(); }, 30000); }
     this.looping = null; this.fire();
+  }
+
+  // The shape of each song, drawn on the screens. It is found once, on a device that has the file, and kept with the song for all of them.
+  async findShapes(first = null) {
+    if (this.shaping || !this.show || this.link.on && this.link.status.state === 'playing' && !first) return; const all = Object.values(this.show.files).filter(f => f.type !== 'photo' && !f.shape && f.duration < 2400 && !this.shapeless?.has(f.id));
+    const f = first ? all.find(x => x.id === first) : all.find(x => !this.away.has(x.id) && x.size < 6e7); if (!f || this.missing.has(f.id) || this.away.has(f.id) && f.size > 15e6) return;
+    this.shaping = f.id; try { const shape = await shapeOf(await this.bytes(f.id)); this.edit(show => { if (show.files[f.id]) show.files[f.id].shape = shape; }, true); } catch { (this.shapeless ||= new Set()).add(f.id); } this.shaping = null; this.fire();
   }
 
   // ---- USB stick ----

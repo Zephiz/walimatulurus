@@ -1,6 +1,7 @@
 // What each button does in the player. The big screen window uses it, and the phone when it plays by itself.
 export const ordersOf = player => ({
   choose: ({ id }) => player.choose(id),
+  pick: ({ id }) => player.pick(id),
   play: ({ id, at }) => player.play(id, at),
   space: () => player.space(),
   next: () => player.next(),
@@ -12,8 +13,10 @@ export const ordersOf = player => ({
   fadeOut: ({ seconds }) => player.fadeOut(seconds),
   goBack: () => player.goBack(),
   black: ({ on }) => player.setBlack(on ?? !player.black),
-  keep: ({ on }) => player.setKeep(on ?? !player.keep),
+  keep: ({ on }) => player.setKeep(on ?? !player.goes),
   quiet: ({ on }) => player.setQuiet(on ?? !player.quiet),
+  speech: ({ value }) => player.setSpeech(value),
+  bedVolume: ({ value }) => player.setBedVolume(value),
   backup: () => player.toBackground(),
   auto: ({ on }) => player.setAuto(on),
   background: ({ on }) => player.setBackground(on),

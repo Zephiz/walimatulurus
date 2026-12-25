@@ -30,8 +30,12 @@ export const keyText = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0';
 // A part with its own time for fading out. The Fade out button uses that time, and the one from Settings for all other parts.
 export const ownFade = part => part.fadeOut !== (part.kind === 'video' ? 1 : 3);
 
+// Music under a speech is never louder than this. Quieter is remembered.
+export const SPEECH_MOST = 0.2;
+export const speechOf = show => Math.min(SPEECH_MOST, show?.quietTo ?? SPEECH_MOST);
+
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), files: {}, autoplay: false, background: true, restPicture: null, quietTo: 0.2, fade: 3, def: null, reset: null, changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, lock: false, def: null, reset: null, changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -42,6 +46,11 @@ const num = (v, min, max, fallback) => {
 // Where a song can jump back without a gap: [from, to, fade, how alike]. null means nobody looked yet.
 const cleanLoop = list => Array.isArray(list) ? list.filter(j => Array.isArray(j) && j.length === 4 && j.every(n => Number.isFinite(n) && n >= 0 && n < 1e6) && j[0] > j[1] && j[2] > 0 && j[2] <= 10).slice(0, 12).map(j => j.map(Number)) : null;
 
+// How loud a song is from its beginning to its end, as one letter or number for each piece of it: 0 is silent, z is its loudest.
+const SHAPE = /^[0-9a-z]{20,400}$/;
+export const shapeText = list => list.map(v => Math.round(Math.max(0, Math.min(1, v)) * 35).toString(36)).join('');
+export const shapeList = text => text ? [...text].map(c => parseInt(c, 36) / 35) : null;
+
 // Makes any saved or copied show safe to use. Unknown or broken values fall back instead of stopping the show.
 export function cleanShow(raw) {
   const show = emptyShow();
@@ -50,6 +59,7 @@ export function cleanShow(raw) {
   if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.autoplay = raw.autoplay === true; show.background = raw.background !== false;
   show.quietTo = num(raw.quietTo, 0, 0.9, 0.2); show.fade = num(raw.fade, 1, 15, 3); // how loud music stays during a speech, and the seconds of the Fade out button
+  show.lock = raw.lock === true; // locked for the event: files and items stay as they are
   show.unsent = raw.unsent === true;
   show.changed = typeof raw.changed === 'string' ? raw.changed : null;
   for (const [id, f] of Object.entries(raw.files && typeof raw.files === 'object' ? raw.files : {})) {
@@ -60,7 +70,7 @@ export function cleanShow(raw) {
       path: typeof f.path === 'string' ? f.path.slice(0, 500) : null, resized: f.resized === true, online: f.online === true, small: num(f.small, 0, 1e12, 0),
       size: num(f.size, 0, 1e13, 0), duration: num(f.duration, 0, 1e6, 0),
       key: Math.round(num(f.key, -KEYS_MOST, KEYS_MOST, 0)), karaoke: f.karaoke === true && f.type === 'video',
-      loop: cleanLoop(f.loop), width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
+      loop: cleanLoop(f.loop), shape: SHAPE.test(f.shape) ? f.shape : null, width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
       thumb: typeof f.thumb === 'string' && f.thumb.startsWith('data:image/jpeg;base64,') ? f.thumb : null,
     };
   }
@@ -186,7 +196,8 @@ export const LONG_SONG = 900;
 export const toLoop = show => [...new Set(show.parts.filter(endless).map(p => p.songs[0]))].filter(id => show.files[id] && !show.files[id].loop && show.files[id].duration <= LONG_SONG);
 
 // What happens when a part reaches its end. next: the one that Autoplay may start, or null.
-export function endAction(part, { keepRepeating, next }) { return keepRepeating || repeats(part) ? 'repeat' : next ? 'next' : 'stop'; }
+// goes: somebody pressed the repeat sign, on or off, for this time only.
+export function endAction(part, { goes = null, next }) { return (goes ?? repeats(part)) ? 'repeat' : next ? 'next' : 'stop'; }
 
 // ---- the lists: any song, video or photo can be played at any time, outside the order of the day ----
 const PICK = 'file:';
@@ -195,6 +206,10 @@ export const pickId = fileId => PICK + fileId;
 export const fileOf = id => isPick(id) ? id.slice(PICK.length) : null;
 // The name of a file as people say it: "Placeholder Turning Page.mp3" is "Turning Page".
 export const titleOf = f => niceName(f.name).replace(/^placeholder\b[\s:,-]*/i, '') || niceName(f.name);
+// "A Thousand Years (instrumental)" is "A Thousand Years", and under it "Instrumental".
+export function nameParts(title) { const m = title.match(/^(.+?)\s*[([]([^()[\]]+)[)\]]\s*$/); return m ? [m[1], m[2][0].toUpperCase() + m[2].slice(1)] : [title, '']; }
+// Is a song sung at the event? Then its key can be changed while it plays.
+export const isSung = (part, file) => !!file && (!!file.karaoke || !!file.key || !!part && /\b(nyanyi|nyanyian|sing|sings|singer|singing|sung|karaoke|duet)\b/i.test(`${part.name} ${part.note}`));
 export const partsWith = (show, id) => show.parts.filter(p => p.video === id || p.songs.includes(id) || p.photos.includes(id) || p.picture === id);
 const listOf = f => f.type === 'song' ? 'music' : f.type === 'photo' ? 'photos' : f.karaoke ? 'karaoke' : 'videos';
 // First the files that are used in the day, in that order. Then the others by name.
@@ -275,7 +290,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'restPicture', 'backup', 'quietTo', 'fade', 'def', 'reset'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'restPicture', 'backup', 'quietTo', 'fade', 'lock', 'def', 'reset'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};
@@ -292,7 +307,7 @@ export function diffShow(before, now) {
   for (const [id, p] of is) { const c = changedIn(was.get(id), p); if (c) d.parts[id] = c; }
   for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
   if (text([...was.keys()]) !== text([...is.keys()])) d.order = [...is.keys()];
-  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop) d.files[id] = f;
+  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.shape && !before.files[id].shape) d.files[id] = f;
   for (const [id, f] of Object.entries(now.files)) for (const k of MARKS) if ((before.files[id]?.[k] || 0) !== (f[k] || 0)) (d.marks[id] ||= {})[k] = f[k] || 0;
   for (const id of Object.keys(before.files)) if (!now.files[id]) d.noFiles.push(id);
   return d;
@@ -306,10 +321,18 @@ function blend(old, { of, ...p }, files) {
   else if (of && text(of) !== text(tracksOf(out))) for (const k of CUT) out[k] = old[k];
   return out;
 }
+// While the show is locked for the event only this still counts: the lock itself, the switches, the volumes and the key for a singer. And facts that a device found out about a file that is already here.
+export function underLock(show, d) {
+  if (!show.lock || d?.top?.lock === false) return d; const top = {}, { backup } = d?.top || {}; for (const k of ['lock', 'autoplay', 'background', 'quietTo']) if (d?.top && k in d.top) top[k] = d.top[k];
+  if (backup) top.backup = { ...show.backup, volume: backup.volume };
+  return { top, parts: {}, gone: [], files: Object.fromEntries(Object.entries(d?.files || {}).filter(([id]) => show.files[id])), noFiles: [], marks: Object.fromEntries(Object.entries(d?.marks || {}).filter(([id, m]) => show.files[id] && m && 'key' in m).map(([id, m]) => [id, { key: m.key }])) };
+}
+// One item that was open on a device: only what was changed there goes on top of the item as it is now.
+export const mergePart = (was, mine, now, files) => { const c = changedIn(was, mine); return !now ? mine : c ? blend(now, c, files) : now; };
 export function applyDiff(show, d) {
   const out = structuredClone(show);
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
-  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke } : {}) };
+  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, shape: f?.shape || out.files[id]?.shape || null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke } : {}) };
   for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : m[k]; // the key of a song and the karaoke mark travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) delete out.files[id];
   const parts = new Map(out.parts.map(p => [p.id, p])), gone = new Set(d?.gone || []), fresh = [];
@@ -353,6 +376,23 @@ export function replaceIn(part, files, ids) {
   if (songs.length) Object.assign(part, { songs, start: 0, end: null }, part.kind === 'video' ? { kind: 'music', video: null, fadeIn: 1, fadeOut: 3 } : {});
   if (photos.length && !backup) { if (songs.length || part.kind === 'photos' || part.kind === 'video') Object.assign(part, { kind: 'photos', photos, picture: null, photoSeconds: null }, part.kind === 'video' ? { video: null, start: 0, end: null } : {}); else part.picture = photos[0]; }
   return backup ? [...of('video'), ...photos] : [];
+}
+
+// Adds files to a part: first where one is missing or only holds a place, then as more songs or photos. Returns the ones that don't fit in it.
+export function putIn(part, files, ids, missing = new Set()) {
+  const extra = [], gone = id => !files[id] || missing.has(id) || isPlaceholder(files[id]), put = (list, id) => { const i = list.findIndex(gone); if (i >= 0) list[i] = id; else if (!list.includes(id)) list.push(id); };
+  for (const id of ids) {
+    const type = files[id]?.type, back = part.id === BACKUP;
+    if (type === 'video' && !back && (part.kind === 'video' || !part.songs.length && !part.photos.length)) Object.assign(part, { kind: 'video', video: id, start: 0, end: null }, part.kind === 'video' ? {} : { fadeIn: 0, fadeOut: 1, picture: null });
+    else if (type === 'song' && part.kind !== 'video') { if (!part.songs.length || part.songs.some(x => isPlaceholder(files[x]))) { part.start = 0; part.end = null; } songsOf(part, list => put(list, id)); }
+    else if (type === 'photo' && !back && part.kind !== 'video') { const all = part.kind === 'photos' ? part.photos : part.picture ? [part.picture] : []; put(all, id); picturesOf(part, all); }
+    else extra.push(id);
+  }
+  return extra;
+}
+// What the projector shows with a song: nothing, one picture, or a slideshow of more.
+export function picturesOf(part, list) {
+  const show = list.length > 1 || !part.songs.length && list.length; if (show) Object.assign(part, { kind: 'photos', photos: list, picture: null }); else Object.assign(part, { kind: 'music', photos: [], picture: list[0] || null, photoSeconds: null });
 }
 
 // ---- turning files into parts ----
