@@ -20,7 +20,7 @@ export function makeMedia() {
 export const all = () => ['Videos', 'Music', 'Photos'].flatMap(d => readdirSync(join(media, d)).filter(f => !f.startsWith('Broken')).map(f => join(media, d, f)));
 
 export async function start(port, { width = 1366, height = 768, args = [] } = {}) {
-  makeMedia();
+  makeMedia(); port += +(process.env.PORT_ADD || 0); // so that two copies can be tested at the same time
   const server = await serve({ port });
   const browser = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required', ...args] });
   const context = await browser.newContext({ viewport: { width, height } });
