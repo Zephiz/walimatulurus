@@ -9,5 +9,6 @@ const names = walk(root).map(f => relative(root, f)).filter(n => !skip.includes(
 const hash = createHash('sha256');
 for (const n of names) hash.update(n).update(readFileSync(join(root, n)));
 const version = hash.digest('hex').slice(0, 8);
-writeFileSync(join(root, 'files.json'), JSON.stringify({ version, built: new Date().toISOString().slice(0, 16), files: names.map(n => n === 'index.html' ? '/' : `/${n}`) }));
+let old = null; try { old = JSON.parse(readFileSync(join(root, 'files.json'), 'utf8')).version; } catch { /* the first time */ }
+if (old !== version) writeFileSync(join(root, 'files.json'), JSON.stringify({ version, built: new Date().toISOString().slice(0, 16), files: names.map(n => n === 'index.html' ? '/' : `/${n}`) }));
 console.log(version, names.length, 'files');

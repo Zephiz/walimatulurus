@@ -1,10 +1,10 @@
 // The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
-import { applyDiff, diffShow, emptyShow, noChange, partProblem } from './logic.js';
+import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, partProblem } from './logic.js';
 import { Room } from './room.js';
 import { State } from './state.js';
 import { makeSmall, worthIt } from './small.js';
-import { inspect, lowQuality, setLowQuality, streamUrl } from './store.js';
+import { inspect, joined, lowQuality, setLowQuality, streamUrl } from './store.js';
 
 export class RemoteLink extends EventTarget {
   constructor() {
@@ -56,13 +56,13 @@ export class RemoteState extends State {
   }
   // The newest online copy. Changes made here that it doesn't have yet stay on top of it.
   arrive(theirs) {
-    const first = !this.show; theirs ||= first ? emptyShow() : this.base;
+    const first = !this.show; theirs = theirs ? cleanShow(theirs) : first ? emptyShow() : this.base;
     const mine = this.base && this.show ? diffShow(this.base, this.show) : null;
     this.base = structuredClone(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.fire();
     if (mine && !this.timer && !noChange(diffShow(this.base, this.show))) this.timer = setTimeout(() => this.save(), 300);
   }
   async load() {} async look() {}
-  problem(part) { return partProblem(part, this.show.files); }
+  problem(part) { return partProblem(part, this.show.files) || cantPlay(part, new Set(this.desk?.cant)); }
   get toDownload() { return []; }
   async source(id) { const f = this.show.files[id]; return f?.online ? streamUrl(f, lowQuality()) : null; }
   setQuality(low) { setLowQuality(low); this.fire(); } // for watching on this phone; the laptop has its own choice
@@ -72,7 +72,7 @@ export class RemoteState extends State {
     this.saveError = this.link.room.send({ order: 'edit', id: this.show.id, diff }) ? null : 'No connection. The last change isn’t saved yet. Keep this page open.';
     this.fire();
   }
-  async forget(id) { removeOnline(this.show.files[id]); this.edit(show => { delete show.files[id]; }); }
+  async testFiles() {}
   // These run on the laptop, because the shared folder is there.
   job(name) { this.link.say('job', { job: name }); }
   async get() { this.job('get'); } async send(replace) { if (this.timer) await this.save(); this.job(replace ? 'mine' : 'send'); } async useTheirs() { this.job('theirs'); } async checks() { this.job('checks'); } async download() { this.job('download'); }
@@ -87,7 +87,7 @@ export class RemoteState extends State {
       try {
         const { data, record } = await inspect(file, { strict: false }), was = this.show.files[record.id];
         if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
-        this.show.files[record.id] = { ...record, online: true, small: was?.small || 0, loop: was?.loop || null }; ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
+        this.show.files[record.id] = { ...joined(record, this.show.files[record.id]), online: true }; ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
     }
     wake?.release().catch(() => {}); this.busy = null; await this.save(); this.fire(); this.smaller(big); return ids;

@@ -1,6 +1,6 @@
 // Shared by the browser tests: starts the real front door, signs in, and gives the page sample files.
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { serve } from '../scripts/serve.mjs';
@@ -17,11 +17,24 @@ export function makeMedia() {
   for (const [n, hz, secs] of [[1, 220, 12], [2, 262, 8], [3, 294, 5], [4, 349, 30]]) ff('-f', 'lavfi', '-i', `sine=f=${hz}:d=${secs}`, '-c:a', 'libmp3lame', '-q:a', '6', `Music/Song ${n}.mp3`);
   for (let i = 1; i <= 6; i++) ff('-f', 'lavfi', '-i', `gradients=s=${i % 2 ? '4000x3000' : '1200x1800'}:seed=${i}:d=1:r=1`, '-frames:v', '1', '-q:v', '3', `Photos/Photo ${i}.jpg`);
 }
+// Files with something wrong or unusual about them, the kinds that people really bring.
+export function makeOdd() {
+  makeMedia(); const odd = new URL('./media/Broken/', import.meta.url).pathname; if (existsSync(join(odd, 'done'))) return odd; mkdirSync(odd, { recursive: true });
+  const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a], { cwd: odd }), cut = (from, to, part) => { const b = readFileSync(from); writeFileSync(join(odd, to), b.subarray(0, Math.round(b.length * part))); };
+  ff('-i', '../Videos/Our story.mp4', '-c', 'copy', '-movflags', '+faststart', 'whole.mp4'); cut(join(odd, 'whole.mp4'), 'Cut short.mp4', 0.5); // like a copy that was stopped halfway
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=4', '-f', 'lavfi', '-i', 'sine=f=330:d=4', '-c:v', 'libx265', '-x265-params', 'log-level=none', '-tag:v', 'hvc1', '-pix_fmt', 'yuv420p', '-c:a', 'aac', 'From a phone.mp4'); // most new phones film like this
+  ff('-f', 'lavfi', '-i', 'anoisesrc=d=15:a=0.8', '-f', 'lavfi', '-i', 'sine=f=300:d=45', '-filter_complex', '[0][1]concat=n=2:v=0:a=1', '-c:a', 'libmp3lame', '-q:a', '4', '-write_xing', '0', '-id3v2_version', '0', 'No length.mp3'); // 60 seconds, but the file doesn't say so
+  ff('-f', 'lavfi', '-i', 'anoisesrc=d=15:a=0.8', '-f', 'lavfi', '-i', 'sine=f=300:d=45', '-filter_complex', '[1][0]concat=n=2:v=0:a=1', '-c:a', 'libmp3lame', '-q:a', '4', '-write_xing', '0', '-id3v2_version', '0', 'No length, soft start.mp3');
+  cut(join(media, 'Music/Song 4.mp3'), 'Cut song.mp3', 0.5);
+  cpSync(join(media, 'Music/Song 3.mp3'), join(odd, 'AUDIO-20261226-WA0001.mpeg')); cpSync(join(media, 'Photos/Photo 2.jpg'), join(odd, 'Picture.jfif')); // from WhatsApp and from Windows
+  writeFileSync(join(odd, 'done'), ''); return odd;
+}
 export const all = () => ['Videos', 'Music', 'Photos'].flatMap(d => readdirSync(join(media, d)).filter(f => !f.startsWith('Broken')).map(f => join(media, d, f)));
 
-export async function start(port, { width = 1366, height = 768, args = [] } = {}) {
+// first: answers some addresses itself, for example files that are only online, with a bad connection.
+export async function start(port, { width = 1366, height = 768, args = [], first } = {}) {
   makeMedia(); port += +(process.env.PORT_ADD || 0); // so that two copies can be tested at the same time
-  const server = await serve({ port });
+  const server = await serve({ port, first });
   const browser = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required', ...args] });
   const context = await browser.newContext({ viewport: { width, height } });
   const errors = [];

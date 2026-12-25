@@ -90,3 +90,16 @@ test('Endless needs one song, and the loops that were found travel with the song
   const found = structuredClone(s); found.files.aaaaaaaa.loop = [[40, 10, 0.04, 0.9], [50, 0, 4, 0]]; const got = L.applyDiff(s, L.diffShow(s, found)); assert.deepEqual(got.files.aaaaaaaa.loop, found.files.aaaaaaaa.loop); assert.deepEqual(L.toLoop(got), []);
   const bad = structuredClone(found); bad.files.aaaaaaaa.loop.push([5, 9, 1, 1], ['x'], null, [9, 1, 99, 1]); assert.equal(L.cleanShow(bad).files.aaaaaaaa.loop.length, 2);
 });
+
+test('a new note on one device never undoes a new file from the other', () => {
+  const start = base(), phone = structuredClone(start), desk = structuredClone(start); phone.files.dddddddd = F('dddddddd', 'video', 'Real film.mp4'); phone.parts[1].video = 'dddddddd'; delete phone.files.bbbbbbbb; desk.parts[1].note = 'Lights down'; desk.parts[1].start = 4;
+  for (const [a, b] of [[phone, desk], [desk, phone]]) { const both = L.applyDiff(L.applyDiff(start, L.diffShow(start, a)), L.diffShow(start, b)), p = both.parts[1]; assert.equal(p.video, 'dddddddd'); assert.equal(p.note, 'Lights down'); assert.equal(p.start, 0); } // the cut was made for the other film
+  assert.deepEqual(Object.keys(L.diffShow(start, desk).parts[start.parts[1].id]).sort(), ['end', 'id', 'note', 'of', 'start']);
+});
+test('a part that was removed there doesn’t come back in pieces, and two copies of the software settle', () => {
+  const start = base(), a = structuredClone(start), b = structuredClone(start); const [gone] = a.parts.splice(0, 1); b.parts[0].volume = 0.2; const both = L.applyDiff(L.applyDiff(start, L.diffShow(start, a)), L.diffShow(start, b)); assert.ok(!both.parts.some(p => p.id === gone.id)); assert.equal(both.parts.length, 2);
+  const newer = structuredClone(start); newer.parts[0].laser = 5; newer.files.aaaaaaaa.colour = 'red'; assert.ok(L.noChange(L.diffShow(L.cleanShow(newer), L.cleanShow(structuredClone(newer))))); // settings of a newer version aren't sent back and forth
+});
+test('names of files fit in a Windows folder', () => {
+  assert.equal(L.folderName({ name: 'Where are you?.mp3', ext: 'mp3' }), 'Where are you.mp3'); assert.equal(L.folderName({ name: 'A: B/C.mp4', ext: 'mp4' }, 2), 'A B C (2).mp4'); assert.equal(L.folderName({ name: 'IMG_1.HEIC', ext: 'jpg', resized: true }), 'IMG_1.jpg');
+});

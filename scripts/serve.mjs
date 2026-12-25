@@ -12,9 +12,10 @@ export const ASSETS = { async fetch(request) {
 } };
 // The same door as online, kept in memory.
 export function doorHere(clock = Date.now) { let d = rules.newDoor(); const door = { knock: async (k, known) => rules.knock(d, k, known, clock()), welcome: async (k, known) => rules.welcome(d, k, known), letIn: async () => { d = rules.letIn(); }, wrongToday: async () => rules.wrongToday(d, clock()) }; return { idFromName: n => n, get: () => door }; }
-export function serve({ port = 8730, password = 'try it here' } = {}) {
+export function serve({ port = 8730, password = 'try it here', first } = {}) {
   const env = { PASSWORD: password, SESSION_KEY: 'only-for-this-computer', ASSETS, DOOR: doorHere() };
   const server = createServer(async (req, res) => {
+    if (first?.(req, res)) return;
     const chunks = []; for await (const c of req) chunks.push(c);
     const request = new Request(`http://localhost:${port}${req.url}`, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks) });
     if (req.url.startsWith('/room')) { res.writeHead(503); return res.end(); } // the phone link needs `npx wrangler dev`

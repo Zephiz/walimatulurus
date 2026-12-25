@@ -2,7 +2,7 @@
 import * as store from './store.js';
 import { removeOnline } from './cloud.js';
 import { analyse } from './loop-player.js';
-import { BACKUP, applyDiff, diffShow, isPlaceholder, noChange, partProblem, partsFrom, placeholderFor, replaceIn, swapFile, toLoop } from './logic.js';
+import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, noChange, partProblem, partsFrom, placeholderFor, replaceIn, swapFile, toLoop } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -12,6 +12,7 @@ export class State extends EventTarget {
     this.busy = null;      // { text, done } while files are being copied
     this.failures = [];    // files that could not be added, with the reason
     this.folder = null; this.folderReady = false; this.theirs = null; this.saveError = null;
+    this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); // files this laptop can't play, found by opening each one once
     this.looping = null; this.deaf = new Set(); // endless music: the song that is being looked at, and the ones that can't be read
   }
   fire() { this.dispatchEvent(new Event('change')); }
@@ -30,7 +31,17 @@ export class State extends EventTarget {
   // For slow internet. Files that were downloaded always play in full.
   setQuality(low) { store.setLowQuality(low); this.link.say('quality', { low }); this.fire(); }
   get low() { return store.lowQuality(); }
-  problem(part) { return partProblem(part, this.show.files, this.missing); }
+  problem(part) { return partProblem(part, this.show.files, this.missing) || cantPlay(part, this.cant); }
+  // Files that must stay on this laptop, whatever happens to the list: the ones in the show, and the ones guests see or hear now.
+  get using() { return [...Object.keys(this.show.files), ...(this.link.on && this.link.status.using || [])]; }
+  inUse(id) { return !!(this.link.on && this.link.status.using?.includes(id)); }
+  // A film that was added on a phone may be one that this laptop can't play. Each file is opened once, while nothing plays.
+  async testFiles() {
+    if (this.testing || !this.show || this.busy || this.link.on && this.link.status.state !== 'waiting') return;
+    const known = store.playsHere(), used = store.usedFiles(this.show), f = Object.values(this.show.files).find(x => x.type !== 'photo' && used.has(x.id) && !(x.id in known) && (this.late.get(x.id) || 0) < Date.now() && !this.missing.has(x.id)); if (!f) return;
+    this.testing = true; const ok = await store.testFile(f).catch(() => null); this.testing = false;
+    if (ok === null) this.late.set(f.id, Date.now() + 300000); this.cant = new Set(store.cantPlay()); this.fire();
+  }
   get problems() { return this.show.parts.map(p => ({ part: p, text: this.problem(p) })).filter(x => x.text); }
 
   // Every change goes through here: it is shown at once, saved, and sent to the big screen.
@@ -45,7 +56,7 @@ export class State extends EventTarget {
       const saved = await store.saveMerged(this.base, mine); this.base = structuredClone(saved); this.saveError = null;
       if (saved !== mine) this.show = applyDiff(saved, diffShow(mine, this.show)); else this.show.changed = saved.changed;
     } catch (error) { this.saveError = `The last change isn’t saved. ${error.name === 'QuotaExceededError' ? 'The laptop is full.' : 'Try again.'}`; }
-    this.link.say('reload'); this.fire();
+    this.link.say('reload'); this.link.tell({ to: 'control', type: 'changed' }); this.fire(); // the big screen, and any other control window
   }
   // Someone changed the show from a phone or another window. Changes made here and not saved yet are kept.
   async sync() {
@@ -61,11 +72,10 @@ export class State extends EventTarget {
       const text = `Copying ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`;
       this.busy = { text, done: 0 }; this.fire();
       try {
-        const id = await store.idFor(file.name, file.size);
+        const id = await store.idOf(file);
         if (!this.show.files[id] || this.away.has(id)) {
-          const was = this.show.files[id];
-          this.show.files[id] = await store.addFile(file, { path: was?.path ?? null, onProgress: done => { this.busy = { text, done }; this.fire(); } });
-          this.show.files[id].online = !!was?.online; this.show.files[id].small = was?.small || 0; this.show.files[id].loop = was?.loop || null; this.missing.delete(id); this.away.delete(id);
+          const record = await store.addFile(file, { id, was: this.show.files[id], using: this.using, onProgress: done => { this.busy = { text, done }; this.fire(); } });
+          this.show.files[id] = store.joined(record, this.show.files[id]); this.missing.delete(id); this.away.delete(id); // the list may be a newer one by now
         }
         added.push(id);
       } catch (error) { this.failures.push({ name: file.name, why: error.message }); }
@@ -100,7 +110,7 @@ export class State extends EventTarget {
       for (const id of ids) {
         const type = files[id]?.type;
         if (type === 'video' && part.kind === 'video') Object.assign(part, { video: id, start: 0, end: null });
-        else if (type === 'song' && part.kind !== 'video') { if (!part.songs.length) part.end = null; put(part.songs, id); }
+        else if (type === 'song' && part.kind !== 'video') { if (!part.songs.length || part.songs.some(x => isPlaceholder(files[x]))) { part.start = 0; part.end = null; } put(part.songs, id); }
         else if (type === 'photo' && part.kind === 'photos') put(part.photos, id);
         else if (type === 'photo' && part.kind === 'music' && part !== show.backup) part.picture = id;
         else extra.push(id);
@@ -113,7 +123,15 @@ export class State extends EventTarget {
   move(id, to) { this.edit(show => { const from = show.parts.findIndex(p => p.id === id); if (from < 0) return; const [part] = show.parts.splice(from, 1); show.parts.splice(Math.max(0, Math.min(show.parts.length, to)), 0, part); }); }
   remove(id) { const at = this.show.parts.findIndex(p => p.id === id); if (at < 0) return; this.removed = { part: this.show.parts[at], at }; this.edit(show => show.parts.splice(at, 1)); }
   putBack() { const r = this.removed; if (!r) return; this.removed = null; this.edit(show => show.parts.splice(r.at, 0, r.part)); return r.part.id; }
-  async forget(id) { removeOnline(this.show.files[id]); await store.deleteFile(this.show, id); this.missing.delete(id); await this.save(); }
+  // Takes a file out of the show. The file itself goes when the big screen has no more use for it.
+  async forget(id) {
+    const f = this.show.files[id]; if (!f) return; delete this.show.files[id]; this.missing.delete(id);
+    (this.leftover ||= []).push(f); await this.save(); this.tidy();
+  }
+  tidy() {
+    for (const f of this.leftover || []) if (!this.show.files[f.id] && !this.inUse(f.id)) { removeOnline(f); if (!this.remote) store.dropFile(f); f.done = true; }
+    this.leftover = this.leftover?.filter(f => !f.done && !this.show.files[f.id]);
+  }
 
   get unused() {
     const used = store.usedFiles(this.show);
@@ -136,7 +154,7 @@ export class State extends EventTarget {
     const show = done => { this.busy = { text: name, done }; this.fire(); };
     name = 'Reading the shared folder'; show(0);
     try {
-      const result = await store.getFromFolder(this.show, this.folder, { onFile: f => { name = `Copying ${f.name} (${f.index} of ${f.count})`; show(0); }, onProgress: show });
+      const result = await store.getFromFolder(this.show, this.folder, { onFile: f => { name = `Copying ${f.name} (${f.index} of ${f.count})`; show(0); }, onProgress: show, onRecord: r => { this.show.files[r.id] = store.joined(r, this.show.files[r.id]); }, using: this.using });
       this.failures = result.failed; await this.look();
       const order = await store.folderOrder(this.folder), shared = await store.lastShared();
       this.theirs = order?.parts.length && order.changed !== shared && !(store.onlinePart && this.show.parts.length) ? order : null; // online, everyone already has the newest order
@@ -165,9 +183,9 @@ export class State extends EventTarget {
     if (order && order.changed !== shared && !replace) { this.theirs = order; this.fire(); return false; } // someone else changed it
     try {
       this.busy = { text: 'Sending the order to the shared folder', done: 0 }; this.fire();
-      if (this.timer) await this.save();
-      await store.sendToFolder(this.show, this.folder, (name, done) => { this.busy = { text: `Sending ${name}`, done }; this.fire(); });
-      this.base = structuredClone(this.show); this.link.say('reload'); this.theirs = null; this.busy = null; this.fire(); return true;
+      const sent = await store.putFiles(this.show, this.folder, (name, done) => { this.busy = { text: `Sending ${name}`, done }; this.fire(); });
+      this.folderSays(sent); this.placed(sent.paths); this.show.unsent = false; await this.save();
+      await store.writeOrder(this.show, this.folder); await store.markShared(this.show.changed); this.theirs = null; this.busy = null; this.fire(); return true;
     } catch (error) { this.busy = null; this.failures = [{ name: 'The shared folder', why: error.message }]; this.fire(); return false; }
   }
 
@@ -180,12 +198,12 @@ export class State extends EventTarget {
       if (this.stopped) break;
       const text = `Downloading ${f.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`; this.busy = { text, done: before / all, canStop: true }; this.fire();
       try {
-        const { thumb } = await store.download(f, done => { this.busy = { text, done: (before + done * f.size) / all, canStop: true }; this.fire(); }, () => this.stopped);
+        const { thumb } = await store.download(f, done => { this.busy = { text, done: (before + done * f.size) / all, canStop: true }; this.fire(); }, () => this.stopped, this.using);
         if (this.show.files[f.id] && thumb) this.show.files[f.id].thumb = thumb;
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: f.name, why: error.message }); if (error.message.startsWith('Sign in')) break; }
       before += f.size;
     }
-    this.busy = null; await this.look(); await this.save();
+    this.busy = null; this.cant = new Set(store.cantPlay()); await this.look(); await this.save();
     if (!this.stopped) await this.toFolder();
   }
   // The same original files, in the shared Google Drive folder.
@@ -194,10 +212,14 @@ export class State extends EventTarget {
     if (!this.folder || !this.folderReady) return;
     const text = name => `Saving ${name} in “${this.folder.name}”`; this.stopped = false; this.busy = { text: `Looking in “${this.folder.name}”`, done: 0, canStop: true }; this.fire();
     try {
-      const { paths } = await store.saveToFolder(this.show, this.folder, (name, done) => { this.busy = { text: text(name), done, canStop: true }; this.fire(); }, () => this.stopped);
-      for (const [id, path] of Object.entries(paths)) if (this.show.files[id]) this.show.files[id].path = path;
+      const saved = await store.putFiles(this.show, this.folder, (name, done) => { this.busy = { text: text(name), done, canStop: true }; this.fire(); }, () => this.stopped);
+      this.folderSays(saved); this.placed(saved.paths); await this.save(); await store.writeOrder(this.show, this.folder);
     } catch (error) { this.failures.push({ name: 'The Google Drive folder', why: error.name === 'NotFoundError' ? 'It isn’t there any more. Choose it again. The files are safe on this laptop.' : `${error.message} The files are safe on this laptop.` }); if (error.name === 'NotFoundError') this.folder = null; }
-    this.busy = null; await this.save();
+    this.busy = null; this.fire();
+  }
+  placed(paths) { for (const [id, path] of Object.entries(paths)) if (this.show.files[id]) this.show.files[id].path = path; }
+  folderSays({ failed, newer }) {
+    this.failures.push(...failed, ...newer.map(name => ({ name, why: 'The one in the Google Drive folder is different from the one in the show. Nothing was changed. To use that one, press Replace on its part and choose it.' })));
   }
   stop() { this.stopped = true; }
 
@@ -220,7 +242,7 @@ export class State extends EventTarget {
     const folder = await window.showDirectoryPicker({ id: 'wedding-usb', mode: 'readwrite' });
     this.failures = []; this.busy = { text: 'Saving the backup', done: 0 }; this.fire();
     try {
-      const r = await store.saveBackup(this.show, folder, (name, done) => { this.busy = { text: `Saving ${name}`, done }; this.fire(); });
+      const r = await store.saveBackup(this.show, folder, (name, done) => { this.busy = { text: `Saving ${name}`, done }; this.fire(); }, () => localStorage.removeItem('usb')); // until it is finished, it doesn't count
       localStorage.setItem('usb', JSON.stringify({ when: Date.now(), changed: this.show.changed, ...r }));
     } catch (error) { this.failures = [{ name: 'The backup', why: error.message }]; }
     this.busy = null; this.fire();
@@ -234,6 +256,7 @@ export class State extends EventTarget {
     const bad = this.problems, far = this.toDownload;
     add(!!this.show.parts.length && !bad.length, 'Every part has its files', this.show.parts.length ? `${bad.map(b => b.part.name).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No parts added yet');
     if (store.onlinePart) add(!far.length, 'Every file is on this laptop, so it plays without internet', `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Prepare, press Download all for offline`);
+    const bare = this.show.parts.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => p.name).join(', ')}: the picture is missing. The song plays without it`);
     const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. In Prepare, press Replace`);
     add(!!s?.ready, 'The big screen window is open', 'The big screen window isn’t open yet');
     add(!!s?.fullscreen && s.twoScreens, 'It fills the second display', s?.twoScreens === false || !screen.isExtended ? 'No second display found. Connect it and choose Extend in Windows (Windows key + P)' : 'It doesn’t fill the second display yet');

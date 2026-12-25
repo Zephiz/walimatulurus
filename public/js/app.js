@@ -71,6 +71,7 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (view() !== 'show' || e.ctrlKey || e.altKey || e.metaKey || !state.show) return;
   if (e.key === 'Escape' && !$('#help').hidden) { help(false); return; }
+  if (e.key === 'F5' && link.on) return e.preventDefault(); // a clicker's start button. Ctrl+R still opens the page again
   const s = link.on ? link.status : null, parts = state.show.parts.filter(p => !state.problem(p));
   if (['ArrowDown', 'ArrowUp'].includes(e.key) || /^[1-9]$/.test(e.key)) { // these only choose
     e.preventDefault(); if (!s || !parts.length) return;
@@ -89,7 +90,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keyup', e => { if (e.key === ' ' && view() === 'show') e.preventDefault(); });
 
 // ---- phones: what this window can do for them ----
-const desk = () => link.tell({ to: 'relay', type: 'desk', desk: { folder: state.folder?.name ?? null, folderReady: state.folderReady, busy: state.busy, failures: state.failures, theirs: state.theirs && { changed: state.theirs.changed, parts: state.theirs.parts.length }, checked: state.checked || null, low: state.low, away: state.toDownload.length, awaySize: state.toDownload.reduce((a, f) => a + f.size, 0) } });
+const desk = () => link.tell({ to: 'relay', type: 'desk', desk: { folder: state.folder?.name ?? null, folderReady: state.folderReady, busy: state.busy, failures: state.failures, theirs: state.theirs && { changed: state.theirs.changed, parts: state.theirs.parts.length }, checked: state.checked || null, low: state.low, cant: [...state.cant], away: state.toDownload.length, awaySize: state.toDownload.reduce((a, f) => a + f.size, 0) } });
 let deskTimer = 0; const deskSoon = () => { deskTimer ||= setTimeout(() => { deskTimer = 0; desk(); }, 300); };
 const forPhones = { desk, checks: () => state.checks(), get: () => folderJob(() => state.get()), send: () => folderJob(() => state.send()), theirs: () => state.useTheirs(), download: () => state.busy || state.download(), low: () => state.setQuality(true), full: () => state.setQuality(false), mine: () => folderJob(() => state.send(true)), seen: () => { state.failures = []; state.fire(); } };
 function folderJob(work) { if (state.folderReady) return work(); state.failures = [{ name: 'The shared folder', why: 'Press Get new files once on the laptop, so the browser there allows it.' }]; state.fire(); }
@@ -97,7 +98,7 @@ link.addEventListener('job', ({ detail }) => forPhones[detail]?.()); link.addEve
 for (const t of ['online', 'offline']) addEventListener(t, () => state.show && state.look().then(() => state.fire()));
 state.addEventListener('change', deskSoon); setInterval(desk, 20000);
 
-state.addEventListener('change', () => state.findLoops()); state.addEventListener('change', draw); link.addEventListener('status', draw);
+state.addEventListener('change', () => state.findLoops()); state.addEventListener('change', () => state.testFiles()); setInterval(() => { state.testFiles(); state.tidy(); }, 20000); state.addEventListener('change', draw); link.addEventListener('status', draw);
 link.addEventListener('picture', () => { const i = $('#seen'); i.src = link.picture; i.hidden = false; });
 const tick = () => { const now = new Date(); $('#clock').textContent = dayTime(now.toTimeString().slice(0, 5)); if (!now.getSeconds()) draw(); }; tick(); setInterval(tick, 1000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -1,4 +1,5 @@
 // The big screen window. Guests see only pictures here. Everything the team reads goes to the control window.
+import { every } from './beat.js';
 import { Player } from './player.js';
 import { BACKUP } from './logic.js';
 import { KEYS } from './keys.js';
@@ -30,7 +31,7 @@ const orders = {
   hello: tell,
   reload,
   choose: ({ id }) => player.choose(id),
-  play: ({ id, at }) => { player.setBlack(false); return player.play(id, at); },
+  play: ({ id, at }) => player.play(id, at),
   space: () => player.space(),
   next: () => player.next(),
   enter: () => player.enter(),
@@ -39,11 +40,11 @@ const orders = {
   pause: () => player.pause(),
   resume: () => player.resume(),
   fadeOut: ({ seconds }) => player.fadeOut(seconds),
-  goBack: () => { player.setBlack(false); player.goBack(); },
+  goBack: () => player.goBack(),
   black: ({ on }) => player.setBlack(on ?? !player.black),
   keep: ({ on }) => player.setKeep(on ?? !player.keep),
   quiet: ({ on }) => player.setQuiet(on ?? !player.quiet),
-  backup: () => { player.setBlack(false); return player.play(BACKUP); },
+  backup: () => player.play(BACKUP),
   auto: ({ on }) => player.setAuto(on),
   master: ({ value }) => player.setMaster(value),
   jump: ({ seconds }) => player.jump(seconds),
@@ -114,12 +115,14 @@ setup.addEventListener('click', enter); setup.disabled = false; // a click befor
 stage.addEventListener('dblclick', () => document.documentElement.requestFullscreen().catch(() => {}));
 stage.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', stayAwake);
-document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) unplugged = false; tell(); });
+// Esc means "cancel" here. Without this the browser would leave the full screen in front of everyone. Holding it down still does.
+document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) { unplugged = false; navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } tell(); });
 // Keys and clickers also work when this window has the focus.
 addEventListener('keydown', e => {
-  if (!ready || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (!ready || e.ctrlKey || e.altKey || e.metaKey || ['F11', 'F12'].includes(e.key)) return;
+  e.preventDefault(); if (e.repeat) return; // also F5, which many clickers send with their start button: it would open this page again in front of the guests
   const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
-  if (order) { e.preventDefault(); Promise.resolve(orders[order]({})).then(tell); }
+  if (order) Promise.resolve(orders[order]({})).then(tell);
 });
 // Media keys on the keyboard go through the same controls instead of stopping the music on their own.
 if (navigator.mediaSession) for (const [key, order] of [['play', 'space'], ['pause', 'space'], ['nexttrack', 'next'], ['stop', 'fadeOut'], ['previoustrack', null], ['seekbackward', null], ['seekforward', null], ['seekto', null]])
@@ -129,12 +132,12 @@ addEventListener('beforeunload', e => { if (player.state === 'playing') e.preven
 
 navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock => {
   if (!lock) {
-    line.close(); clearInterval(player.timer);
+    line.close(); player.stopBeat();
     setup.disabled = true; setup.querySelector('strong').textContent = 'The big screen is already open';
     setup.querySelector('span').textContent = 'You can close this window.';
     return;
   }
   await reload(); player.recall(); startRelay(true); tell();
-  setInterval(drawPreview, 200);
+  every(200, drawPreview);
   await new Promise(() => {}); // keeps the lock while this window is open
 });
