@@ -16,18 +16,18 @@ export function build(phone) {
   page.innerHTML = `<header id="top"><div class="name"><p class="eyebrow">Show control<span class="far"><i>/</i>1 January 2027</span></p><h1>Wedding reception</h1></div>
     ${phone ? '' : `${lock}<span class="line"></span><button class="link" id="offlineKey" aria-expanded="false">${icon('download')}Offline files</button><button class="link" id="projector"></button><span class="line"></span>`}
     <span id="clock"></span><button class="square" id="gear" aria-label="Checks, help and settings" aria-expanded="false">${icon('gear')}</button></header>
-  ${phone ? `<div id="where"><button class="link a" id="who" aria-haspopup="menu" aria-expanded="false"></button><span class="link" id="projector"></span><span class="gap"></span>${lock}</div>` : ''}
+  ${phone ? `<div id="where"><button class="link a" id="who" aria-haspopup="menu" aria-expanded="false"></button><span class="link" id="projector"></span><button class="link" id="offlineKey" aria-expanded="false" hidden>${icon('download')}Offline files</button><span class="gap"></span>${lock}</div>` : ''}
   <div id="warn"></div>
   <main id="deck">
     <section class="panel" id="player" aria-label="Player">
       <div class="bar"><h2 id="pName"></h2><span class="gap"></span><span class="state" id="pState"></span><button class="square bare" id="keep"></button><button class="square bare" id="full" aria-label="Full screen">${icon('full')}</button></div>
       <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden>
         ${phone ? '<div class="screen" id="own" hidden><div class="rest"></div><img class="still" alt=""><img class="still" alt=""><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="curtain"></div></div>' : ''}
-        <div id="card" hidden></div><figure id="tiny" hidden><div><img alt=""></div><figcaption>Projector</figcaption></figure><p class="pill" id="weak" hidden>Weak internet</p><p class="pill" id="ends" hidden></p><div id="under"></div></div>
+        <div id="card" hidden></div><figure id="tiny" hidden><div><img alt=""></div><figcaption>Projector</figcaption></figure><p class="pill" id="weak" hidden>Weak internet</p><p class="pill" id="ends" hidden></p><button class="square" id="less" aria-label="Leave full screen">${icon('close')}</button><div id="under"></div></div>
       <div id="controls"><div class="time"><button class="play" id="play"></button><span class="n" id="pTime"></span>${slide('seek', 'Where it is')}
           <button class="square bare phoneOnly" id="loud" aria-label="Volume" aria-expanded="false">${icon('volume')}</button><span class="vol" id="vol"><span class="wideOnly">${icon('volume')}</span>${slide('master', 'Volume')}<output id="masterSays"></output></span></div>
         <div class="keys"><button class="key" id="fade" ${act('fadeOut')}></button><button class="key" id="nextKey"></button><span class="line"></span><button class="key" id="speech" aria-pressed="false">${icon('mic')}Speech</button><button class="key" id="black" aria-pressed="false" ${act('black')}>${icon('black')}Black</button>
-          <div class="bed">${lever('bed', '<span>Background music</span>', false)}<span class="r">${slide('bedVol', 'How loud the background music is')}<output id="bedSays"></output></span></div></div></div>
+          <div class="bed"><span class="r"><button class="mini" id="bedNow" ${act('backup')}></button>${lever('bed', '<span>Background music</span>', false)}</span><span class="r">${slide('bedVol', 'How loud the background music is')}<output id="bedSays"></output></span></div></div></div>
     </section>
     <section class="panel" id="run" aria-label="Run of show"><div class="bar" id="runBar"></div><div class="scroll" id="runBox"><div id="runNews"></div><ol class="rows" id="list"></ol><div id="always" class="arrange"></div><div class="form" id="form" hidden></div></div></section>
     <div id="next"></div>
@@ -62,11 +62,11 @@ function drawPlayer(ctx, v) {
   const { s, show, can } = ctx, { live, fading, mode, part, real, chosen, files } = v, photo = part?.list === 'photos', wall = !!s?.ready, off = !can;
   const at = live ? ctx.position() : fading ? fading.position : 0, length = live ? s.length : part ? partLength(part, files) : 0, place = sliding ?? at, no = numberOf(v, part), soft = (s ? s.background : show.background) && ctx.state.soft.length > 0;
   words($('#pName'), part ? `${no ? `${no} · ` : ''}${part.name}` : 'Nothing on'); $('#pName').title = part?.name || '';
-  const [cls, sign, says] = { playing: ['', '', 'Playing'], paused: ['white', 'pause', 'Paused'], fading: ['', '', 'Fading out'], waiting: part?.wait ? ['soft', 'hand', 'Manual'] : ['', '', 'Ready'], off: ['soft', '', ctx.phone ? 'Off' : 'Projector off'], setup: ['soft', '', 'One more step'], finished: ['soft', 'tick', 'Finished'], none: ['soft', '', ''], empty: ['soft', '', ''] }[mode];
+  const [cls, sign, says] = { playing: ['', '', 'Playing'], paused: ['white', 'pause', 'Paused'], fading: ['', '', 'Fading out'], waiting: part?.wait ? ['soft', 'hand', 'Manual'] : ['', '', 'Ready'], off: ['soft', '', ''], setup: ['soft', '', ''], finished: ['soft', 'tick', 'Finished'], none: ['soft', '', ''], empty: ['soft', '', ''] }[mode];
   $('#pState').className = `state ${cls}`; put($('#pState'), says ? `${sign ? icon(sign) : '<i class="dot"></i>'}${says}` : '');
   // Repeat now, or not this time.
   const goes = live && s.goes, kind = part && signOf(part), keep = $('#keep'), endless = live ? s.endless || kind === 'endless' && goes : kind === 'endless';
-  put(keep, icon(endless || kind === 'endless' ? 'endless' : 'repeat')); keep.hidden = !part || photo; keep.disabled = off || !live; keep.classList.toggle('lit', live ? goes : !!kind); keep.setAttribute('aria-pressed', String(live ? !!goes : !!kind)); keep.setAttribute('aria-label', kind === 'endless' ? 'Endless' : 'Repeat'); keep.title = kind === 'endless' ? 'Endless' : 'Repeat';
+  put(keep, icon(endless || kind === 'endless' ? 'endless' : 'repeat')); keep.hidden = !live || photo; keep.disabled = off; keep.classList.toggle('lit', !!goes); keep.setAttribute('aria-pressed', String(!!goes)); keep.setAttribute('aria-label', kind === 'endless' ? 'Endless' : 'Repeat'); keep.title = kind === 'endless' ? 'Endless' : 'Repeat';
 
   // What is in the middle: what guests see, or a card with the song.
   const picture = live && (real.kind !== 'music' || !!real.picture) || !!s?.still && live || mode === 'fading' && part && (part.kind !== 'music' || !!part.picture), card = !picture, seen = $('#seen');
@@ -98,8 +98,9 @@ function drawPlayer(ctx, v) {
   n.dataset.say = live ? 'next' : 'choose'; n.dataset.extra = live || !goesTo ? '{}' : JSON.stringify({ id: goesTo.id });
   const sp = $('#speech'); sp.disabled = off || !live && !s?.bed; sp.setAttribute('aria-pressed', String(!!s?.quiet)); const b = $('#black'); b.disabled = off; b.setAttribute('aria-pressed', String(!!s?.black));
   // The background music. During a speech its slider sets how quiet music is then, and never above 20%.
+  const on = !!s?.bed, now = $('#bedNow'); put(now, icon(on ? 'stop' : 'play')); now.classList.toggle('lit', on); now.setAttribute('aria-label', on ? 'Stop the background music' : 'Play the background music now'); now.title = now.getAttribute('aria-label'); now.disabled = off || !on && !ctx.state.soft.length;
   setLever($('#bed'), s ? s.background : show.background); const bed = $('#bedVol'), speech = !!s?.quiet, value = Math.round((speech ? s.speech : s?.bedVolume ?? show.backup.volume) * 100);
-  setSlide(bed, value, speech ? 20 : 100); words($('#bedSays'), `${bed.value}%`); $('#vol').hidden ||= false;
+  setSlide(bed, value, speech ? 20 : 100); words($('#bedSays'), `${bed.value}%`);
 }
 // The play button keeps its place in the page, so a finger that is on it is never lost.
 function swap(el, html) { if (el.matches(':active')) { setTimeout(() => dispatchEvent(new Event('again')), 200); return; } el.kept = html; const made = document.createElement('div'); made.innerHTML = html; const now = made.firstElementChild; el.innerHTML = now.innerHTML; el.className = now.className; for (const a of ['data-say', 'data-extra', 'data-do', 'aria-label']) if (now.hasAttribute(a)) el.setAttribute(a, now.getAttribute(a)); else el.removeAttribute(a); el.disabled = now.disabled; }
@@ -108,7 +109,7 @@ function swap(el, html) { if (el.matches(':active')) { setTimeout(() => dispatch
 function cardOf(ctx, v, p, length) {
   const { part, mode, files, live } = v;
   if (!part) return `<p class="plain">${{ finished: 'That was the last item', none: 'No item can play here', empty: 'No items yet' }[mode] || ''}</p>`;
-  const ids = tracksOf(live && ctx.s.shows ? { ...part, ...ctx.s.shows } : part), f = files[live ? ctx.s.trackId : ids[0]], w = f && fileWords(f), kind = signOf(part), note = part.note ? `<p class="note">${icon('note')}<span>${esc(part.note)}</span></p>` : '', goesOn = kind ? `<span class="state">${icon(kind)}${kind === 'endless' ? 'Endless' : 'Repeat'}</span>` : '';
+  const ids = tracksOf(live && ctx.s.shows ? { ...part, ...ctx.s.shows } : part), f = files[live ? ctx.s.trackId : ids[0]], w = f && fileWords(f), kind = signOf(part), note = part.note ? `<p class="note">${icon('note')}<span>${esc(part.note)}</span></p>` : '', goesOn = kind && !live ? `<span class="state">${icon(kind)}${kind === 'endless' ? 'Endless' : 'Repeat'}</span>` : '';
   const picture = part.kind === 'video' ? part.video : part.picture, many = part.photos.length ? `<div class="many">${part.photos.slice(0, 6).map(id => thumb(files[id], 'photos')).join('')}</div>` : '';
   const title = `<span class="words" style="flex:1"><span class="cap">${esc(w ? w.title : part.name)}</span><small>${esc(w ? [part.kind === 'video' ? 'Video' : w.more, ids.length > 1 ? `${(live ? ctx.s.track : 0) + 1} of ${ids.length} songs` : '', w.length].filter(Boolean).join(' · ') : under(part, files))}</small></span>`;
   const shape = part.kind === 'video' ? null : shapeOfPart(part, files);
@@ -135,7 +136,7 @@ function drawRun(ctx, v, editor) {
   if (edits === 'edit') return; put($('#runBar'), edits === 'arrange' ? `<h2>Run of show</h2><span class="gap"></span><button class="key" data-edit="add">${icon('plus')}Item</button><button class="key go" data-edit="done">Done</button>`
     : `<h2>Run of show</h2><span class="count">${i >= 0 ? `${i + 1} of ${parts.length}` : parts.length || ''}</span><span class="gap"></span>${lever('auto', 'Autoplay', v.auto)}${show.lock ? '' : `<button class="square" data-edit="arrange" aria-label="Edit the run of show">${icon('pencil')}</button>`}`);
   if (editor.lifting) return; const list = $('#list'), order = edits === 'arrange'; list.classList.toggle('arrange', order);
-  if (order) { list.kept2 = ''; return put(list, editor.rows(v)); }
+  if (order) return put(list, editor.rows(v));
   const ready = !live && !v.fading && s?.ready ? part?.id : null;
   put(list, !parts.length ? `<li class="empty"><b>No items yet</b>${show.lock ? '' : `<button class="key go" data-edit="files">${icon('plus')}Add files</button>`}</li>` : parts.map((p, n) => {
     const on = live && p.id === part?.id, up = p.id === chosen?.id, is = p.id === ready, wrong = bad.get(p.id), done = s?.doneIds?.includes(p.id) && !on && !up && !is, sign = signOf(p);
@@ -160,5 +161,3 @@ function drawLibrary(ctx, v, editor) {
     return `<div class="card${on ? ' live' : up ? ' chosen' : ''}" data-file="${f.id}"${show.lock || f.karaoke ? '' : ' data-lift'}><span class="tile">${icon({ song: 'music', photo: 'photos', video: 'video' }[f.type])}${picture ? `<img src="${esc(picture)}" alt="" loading="lazy" draggable="false">` : ''}</span><span class="words"><b title="${esc(title)}">${esc(title)}</b><small>${small}</small></span>${press}</div>`;
   }).join(''));
 }
-// Bars, dots and other signs that a screen reader says in words.
-export { lever };

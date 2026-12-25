@@ -396,7 +396,7 @@ export function picturesOf(part, list) {
 }
 
 // ---- turning files into parts ----
-export const niceName = name => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, 80) || 'New part';
+export const niceName = name => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, 80) || 'New item';
 // One part for each video and each song. All photos added together make one slideshow.
 export function partsFrom(files, ids) {
   const made = [];

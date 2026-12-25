@@ -19,7 +19,7 @@ export const ordersOf = player => ({
   bedVolume: ({ value }) => player.setBedVolume(value),
   backup: () => player.toBackground(),
   auto: ({ on }) => player.setAuto(on),
-  background: ({ on }) => player.setBackground(on),
+  background: ({ on }) => player.setBackground(on, true),
   key: ({ id, value }) => player.setKey(id, value),
   photoAway: () => player.dropStill(),
   master: ({ value }) => player.setMaster(value),

@@ -39,7 +39,7 @@ class Slot {
 
 export class Player extends EventTarget {
   // place: where this device remembers the part. fixed: a page can't change how loud it is here (iPhone), only turn the sound off. allow: what to do when the browser doesn't allow sound yet.
-  constructor({ stage, source, bytes, net = new Net(), place = 'wedding-show-where', fixed = false, allow = 'Click once on the big screen window to allow sound' }) {
+  constructor({ stage, source, bytes, net = new Net(), place = 'wedding-show-where', fixed = false, allow = 'Click once on the projector window to allow sound' }) {
     super(); this.net = net; this.where = place; this.fixed = fixed; this.allow = allow;
     this.source = source; this.bytes = bytes; // the address of a file, and what is in it
     this.slots = [...stage.querySelectorAll('.slot')].map(el => new Slot(el, (slot, error) => this.failed(slot, error)));
@@ -308,7 +308,7 @@ export class Player extends EventTarget {
     } catch (error) {
       if (ask !== this.asked) { if (slot.token === token) slot.clear(); return mine.again; }
       this.blocked = error?.name === 'NotAllowedError';
-      this.problem = { part: id, text: this.blocked ? this.allow : error?.says || `This part didn’t start.${this.on ? ' The one before is still on.' : ' Press Play again, or choose another part.'}` };
+      this.problem = { part: id, text: this.blocked ? this.allow : error?.says || `This item didn’t start.${this.on ? ' The one before is still on.' : ' Press Play again, or choose another item.'}` };
       slot.clear(); this.changed(); return;
     } finally { clearTimeout(slow); if (ask !== this.asked && this.problem?.stuck && this.problem.part === id) this.problem = null; }
     if (ask !== this.asked) { if (slot.token === token) slot.clear(); return mine.again; }
@@ -353,7 +353,8 @@ export class Player extends EventTarget {
   // ---- the background music ----
   // A part has ended and nothing follows: soft music comes by itself, a moment later. Not after Fade out: then silence was asked for.
   settle(part) { this.bedAt = this.background && part?.atEnd !== 'silence' ? performance.now() + 1000 : 0; }
-  setBackground(on) { this.background = !!on; if (this.show) this.show.background = this.background; this.hold('background', this.background); if (!on) { this.bedAt = 0; this.bed.stop(1.5); } else if (this.state === 'waiting' && this.endedItself) this.settle(); this.changed(); }
+  // pressed: somebody switched it on here, so it also begins when nothing has played yet.
+  setBackground(on, pressed = false) { this.background = !!on; if (this.show) this.show.background = this.background; this.hold('background', this.background); if (!on) { this.bedAt = 0; this.bed.stop(1.5); } else if (this.state === 'waiting' && pressed) this.bed.start(1.5); else if (this.state === 'waiting' && this.endedItself) this.settle(); this.changed(); }
   // The Background music button: now, also in the middle of a part. Pressed again it stops. A nervous double press is one press.
   toBackground() {
     if (this.bed.on) { if (performance.now() - (this.bedPressed ?? -9999) > 1000) { this.bedPressed = performance.now(); this.bed.stop(1.5); this.changed(); } return; }
@@ -491,7 +492,7 @@ export class Player extends EventTarget {
     if (still > 1500 && slot.media.paused && !slot.retried) { slot.retried = true; slot.media.play().catch(() => {}).finally(() => setTimeout(() => { slot.retried = false; }, 1500)); }
     if (still > 1000 && far && f?.type === 'song' && !this.away?.has(f.id)) return void this.tryAgain(slot, f.id); // it is on this device by now
     if (still > 2500 && far && f && !slot.media.paused && !this.net.weak) this.net.slow(f);
-    if (still > (this.shifting ? 12000 : 4000) && !this.problem) { this.problem = { part: slot.part.id, stuck: true, text: far ? 'The internet is too slow for this file. Press Background music, or choose another part' : 'This part has stopped moving. Press Background music, or choose another part' }; this.changed(); }
+    if (still > (this.shifting ? 12000 : 4000) && !this.problem) { this.problem = { part: slot.part.id, stuck: true, text: far ? 'The internet is too slow for this file. Press ▶ beside Background music, or choose another item' : 'This item has stopped moving. Press ▶ beside Background music, or choose another item' }; this.changed(); }
   }
 
   ended(slot, action) {
@@ -518,14 +519,14 @@ export class Player extends EventTarget {
     if (slot.changing) return;
     slot.bad.set(slot.track, performance.now());
     const other = slot.tracks.length > 1 ? this.goodTrack(slot, slot.track + 1, this.action(slot) === 'repeat') : -1;
-    if (other >= 0) { this.note = { text: `“${slot.files[id]?.name || 'A song'}” couldn’t play, so another song of this part plays`, at: Date.now() }; return void this.goTrack(slot, other); }
+    if (other >= 0) { this.note = { text: `“${slot.files[id]?.name || 'A song'}” couldn’t play, so another song of this item plays`, at: Date.now() }; return void this.goTrack(slot, other); }
     if (far && slot.tries < 4) return void this.tryAgain(slot, id);
     this.giveUp(slot);
   }
   // The internet stopped in the middle. The last picture stays, and the part goes on from the same second.
   async tryAgain(slot, id) {
     const turn = ++slot.turn, since = performance.now(), here = () => slot === this.on && turn === slot.turn; slot.changing = true; slot.tries++;
-    this.problem = { part: slot.part.id, stuck: true, text: 'The internet stopped. This part goes on by itself when it is back. Or press Background music' }; this.changed();
+    this.problem = { part: slot.part.id, stuck: true, text: 'The internet stopped. This item goes on by itself when it is back. Or press ▶ beside Background music' }; this.changed();
     while (here() && (this.state === 'paused' || performance.now() - since < 45000)) {
       slot.urls.delete(id); const url = await this.url(slot, id).catch(() => null), there = url && (url.startsWith('blob:') || await fetch(url, { headers: { Range: 'bytes=0-1' }, cache: 'no-store' }).then(r => r.ok, () => false));
       if (!here()) return;
@@ -536,7 +537,7 @@ export class Player extends EventTarget {
   }
   giveUp(slot) {
     const back = { id: slot.part.id, at: Math.max(0, slot.place - 1), name: slot.part.name };
-    this.problem = { part: slot.part.id, text: 'This file stopped playing. Choose another part, or press Back to try it again' };
+    this.problem = { part: slot.part.id, text: 'This file stopped playing. Choose another item, or press Back to try it again' };
     this.settle(slot.part); this.finish(0.3); this.undo = back; this.changed();
   }
 

@@ -1,0 +1,106 @@
+// The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
+import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
+import { fileSize, isPlaceholder, ownFade, resetNews } from './logic.js';
+import { PLAN } from './plan.js';
+import { onlinePart, thumbOf } from './store.js';
+import { $, $$, ask, esc, fileWords, icon, lever, put, setSlide, words } from './ui.js';
+
+const offlineVersion = location.port === '8722', count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, some = (list, n = 5) => `${list.slice(0, n).map(esc).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`;
+const day = at => `${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`, warns = text => `<li class="warns">${icon('warn')}<span>${text}</span></li>`;
+const key = (job, text, { sign = '', off = false, cls = '' } = {}) => `<button class="key ${cls}" data-gear="${job}"${off ? ' disabled' : ''}>${sign ? icon(sign) : ''}<span>${text}</span></button>`;
+const TABS = [['checks', 'Checks', 'check'], ['help', 'Something wrong?', 'help'], ['settings', 'Settings', 'gear']];
+
+export function startDrawers(ctx, redraw) {
+  const { state, link, phone } = ctx, box = document.createElement('aside'); box.className = 'drawer'; box.hidden = true; $('#page').append(box); let which = null, tab = 'checks', version = '', note = '', cleared = false, from = null;
+  box.innerHTML = `<div class="bar"><h2></h2><span class="gap"></span><button class="square bare" data-gear="close" aria-label="Close">${icon('close')}</button></div><div class="tabs" role="tablist">${TABS.map(([id, name, sign]) => `<button class="tab" role="tab" data-part="${id}">${icon(sign)}${name}</button>`).join('')}</div><div class="in"></div>`;
+  const inside = $('.in', box), here = phone ? 'this phone' : 'this laptop', says = () => ctx.s, hasLaptop = () => !!link.box && link.room?.open;
+  caches?.open('wedding-show-version').then(c => c.match('/__now')).then(r => r?.text()).then(t => { version = t || ''; redraw(); }).catch(() => {});
+
+  function open(what, at = null) {
+    if (which === what && !at) return close(); which = what; if (at) tab = at; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null;
+    for (const [id, x] of [['#gear', 'gear'], ['#offlineKey', 'offline']]) $(id)?.setAttribute('aria-expanded', String(x === what)); if (what === 'gear') look(); redraw(); $('[data-gear=close]', box).focus({ preventScroll: true });
+  }
+  function close() { if (!which) return; which = null; box.hidden = true; for (const id of ['#gear', '#offlineKey']) $(id)?.setAttribute('aria-expanded', 'false'); from?.focus?.({ preventScroll: true }); from?.blur?.(); }
+  const look = () => { if (onlinePart) askDoor(redraw); if (!phone || hasLaptop() && !state.checked) return state.checks(); };
+  if (onlinePart) watchDoor(() => which === 'gear', redraw);
+
+  function draw() {
+    if (!which || !state.show) return; for (const b of $$('.tab', box)) b.setAttribute('aria-selected', String(b.dataset.part === tab));
+    if (which === 'offline') return put(inside, offline()); const html = { checks, help, settings }[tab](); put(inside, html); const fade = $('#fadeFor'); if (fade) { setSlide(fade, state.show.fade); words(fade.nextElementSibling, `${fade.value} s`); }
+  }
+
+  // ---- Checks ----
+  function checks() {
+    const list = state.checked || [], s = says(), bad = list.filter(x => !x.ok), playing = s && s.state !== 'waiting';
+    return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? 'The laptop' : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check ${phone && !list.length ? 'now' : 'again'}</button></div>
+      <ul class="checks">${[...bad, ...list.filter(x => x.ok)].map(x => `<li class="${x.ok ? '' : 'bad'}">${icon(x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul></section>`}
+    <section><div class="pair">${key('sound', 'Play a test sound', { sign: 'volume', off: !ctx.can })}${key('clear', cleared ? 'Cleared' : 'Start from the top', { sign: cleared ? 'tick' : 'up', off: playing || !ctx.can })}</div></section>
+    ${onlinePart && doorNews() ? `<section><h3>Signing in</h3><p>${wrongToday() ? `${count(wrongToday(), 'wrong password')} today` : 'They can try again now'}</p>${wrongToday() ? `<div class="pair">${key('door', 'Let them try again')}</div>` : ''}</section>` : ''}
+    <section><h3>If the laptop fails</h3><div class="pair"><a class="key" href="/backup-plan.html" target="_blank">${icon('note')}<span>Open and print the backup plan</span></a></div></section>`;
+  }
+
+  // ---- Something wrong? ----
+  const phones = () => { const r = link.relay, on = r?.allowed !== false; return phone || offlineVersion ? '' : `<section><div class="r"><h3>Phone control</h3><small>${r?.phones ? `${count(r.phones, 'phone')} connected` : r?.online ? 'No phone connected' : 'No internet'}</small><span class="gap"></span>${lever('phonesOn', '', on, 'aria-label="Phone control"')}</div></section>`; };
+  const help = () => `${phones()}<section>${[PLAN[1], PLAN[0], PLAN[2]].map(g => `<h3>${g.group}</h3><div>${g.rows.map(r => `<details><summary>${r.what}</summary><p><b>${r.do}</b> ${r.self}</p></details>`).join('')}</div>`).join('')}</section>`;
+
+  // ---- Settings ----
+  function settings() {
+    const { show } = state, s = says(), playing = s && s.state !== 'waiting', own = show.parts.filter(ownFade).length, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show);
+    return `<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out"${show.lock ? ' disabled' : ''}><output></output></div>${own ? `<small>${count(own, 'item has its own time', 'items have their own time')}</small>` : ''}</section>
+    ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy || !('showDirectoryPicker' in window) })}</div></section>`}
+    <section><h3>Default</h3>${show.def ? `<p>${news ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news || !show.parts.length })}</div></section>
+    ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then unzip this and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}
+    <section><h3>Version ${esc(version)}</h3><p>Don’t update on the wedding day</p>${note ? `<p><b>${esc(note)}</b></p>` : ''}<div class="pair">${key('update', 'Get the newest version', { off: playing || show.lock })}</div></section>`}`;
+  }
+  const waits = () => phone && !link.room.open ? 'No connection' : state.busy ? 'Files are still being copied' : '';
+  // What a reset deletes and puts back is told first, by name.
+  async function reset() {
+    const news = resetNews(state.show); if (!news) return; const { files, removed, back, changed } = news, stop = waits(), lines = [
+      files.length && warns(`Deletes ${count(files.length, 'file')} (${fileSize(files.reduce((a, f) => a + f.size, 0))}), online and on every device: ${some(files.map(f => f.name))}`),
+      removed.length && `<li>Removes ${count(removed.length, 'item')}: ${some(removed)}</li>`, back.length && `<li>Puts back ${count(back.length, 'item')}: ${some(back)}</li>`,
+      changed.length && `<li>Undoes the changes in ${count(changed.length, 'item')}: ${some(changed)}</li>`, news.again && `<li>Puts back ${count(news.again, 'file')}</li>`, news.order && '<li>Puts back the order</li>', news.settings && '<li>Puts back the settings</li>',
+      says() && says().state !== 'waiting' && warns(ctx.own ? 'An item is on now' : 'Guests see or hear an item now'), stop && warns(stop)].filter(Boolean);
+    if (await ask('Reset to default?', [['yes', files.length ? 'Delete and reset' : 'Reset', files.length ? 'bad' : 'go', !!stop], ['no', 'Cancel']], lines) === 'yes') await state.reset();
+  }
+  async function keep() {
+    const { show } = state, held = Object.values(show.files).filter(isPlaceholder).length, late = state.notOnline, stop = waits() || (late ? `${count(late, 'file isn’t', 'files aren’t')} online yet` : '');
+    if (await ask('Make this the default?', [['yes', 'Make this the default', 'go', !!stop], ['no', 'Cancel']], [`<li>A reset then goes back to these ${count(show.parts.length, 'item')} and ${count(Object.keys(show.files).length, 'file')}</li>`, ...(held ? [warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`)] : []), ...(stop ? [warns(stop)] : [])]) === 'yes') await state.keepDefault();
+  }
+
+  // ---- Offline files ----
+  function offline() {
+    const { show } = state, all = Object.values(show.files), far = state.toDownload, size = fileSize(far.reduce((a, f) => a + f.size, 0)), late = all.filter(f => !f.online && state.away.has(f.id)).length, f = state.folder, r = link.relay, busy = state.busy, net = phone ? link.room.open : r?.online, unsaved = phone ? 0 : state.notOnline, inFolder = state.notInFolder?.length || 0;
+    const going = busy && `<div class="says"><p>${esc(busy.text)}</p><span class="load"><i style="width:${Math.round(busy.done * 100)}%"></i></span>${busy.canStop ? '<button class="little" data-gear="stop">Stop</button>' : ''}</div>`, failed = state.failures.length ? `<div class="says bad">${icon('warn')}<p>${state.failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}</p><button class="little" data-gear="seen">OK</button></div>` : '';
+    if (!onlinePart) return `<section><h3>${f ? esc(f.name) : 'Folder or USB stick'}</h3>${going || ''}${failed}<div class="pair">${f ? key('get', 'Get new files', { sign: 'download', cls: 'go', off: busy || show.lock }) + key('send', 'Send the order', { sign: 'up', off: busy }) + key('connect', 'Change') : key('connect', 'Connect it', { sign: 'folder', cls: 'go' })}</div></section>`;
+    const row = x => { const w = fileWords(x), g = state.getting, now = g?.now === x.id, waiting = g && !now && g.list.includes(x.id) && !g.over.has(x.id), part = state.begun.get(x.id), is = !state.away.has(x.id);
+      return `<li><span class="tile">${icon({ song: 'music', photo: 'photos', video: 'video' }[x.type])}${thumbOf(x) ? `<img src="${esc(thumbOf(x))}" alt="">` : ''}</span><span class="words"><b>${esc(w.title)}</b><small>${fileSize(x.size)}${!is && part ? ` · ${Math.round(part / x.size * 100)}%` : ''}</small></span>${is ? `<span class="a">${icon('tick')}</span>` : !x.online ? '<small class="tag">Not online yet</small>' : waiting || now ? `<small>${now ? 'Downloading' : 'Waiting'}</small>` : `<button class="square" data-get="${x.id}" aria-label="Download ${esc(w.title)}"${busy && !g ? ' disabled' : ''}>${icon('download')}</button>`}</li>`; };
+    const list = [...far, ...all.filter(x => !far.includes(x) && state.away.has(x.id)), ...all.filter(x => !state.away.has(x.id))];
+    return `<section><h3>${!all.length ? 'No files yet' : far.length ? `${count(far.length, 'file')} not on ${here} yet` : late ? `${count(late, 'file isn’t', 'files aren’t')} online yet` : `All files are on ${here}`}</h3>${going || ''}${failed}${far.length && !state.getting ? `<div class="pair">${key('download', `${state.continues ? 'Continue download' : 'Download all'}, ${size}`, { sign: 'download', cls: 'go', off: busy || !net })}</div>` : ''}${!net && far.length ? `<p class="tag">${icon('warn')} No internet</p>` : ''}</section>
+    ${phone && state.desk?.away ? `<section><h3>The laptop</h3><p>${count(state.desk.away, 'file plays', 'files play')} from the internet there</p><div class="pair">${key('desk', `Download all there, ${fileSize(state.desk.awaySize)}`, { sign: 'download', off: !!state.desk.busy })}</div></section>` : ''}
+    ${phone ? '' : `<section><h3>Online</h3><p>${r?.signedOut ? '<a href="/login">Sign in again</a> to save online' : !r?.online ? 'No internet' : r.saving ? `Saving ${esc(r.saving.name)}, ${Math.round(r.saving.done * 100)}%` : unsaved ? `${count(unsaved, 'file')} still to save` : r.making ? `Making a smaller copy of ${esc(r.making.name)}, ${Math.round(r.making.done * 100)}%` : 'All files are saved online'}</p></section>
+    <section><h3>Google Drive folder</h3><p>${f ? esc(f.name) : 'None chosen'}</p><div class="pair">${f ? `${inFolder ? key('toFolder', `Save ${count(inFolder, 'file')} there`, { sign: 'up', off: busy }) : ''}${key('get', 'Get new files', { sign: 'download', off: busy || show.lock })}${key('connect', 'Change', { off: busy })}` : key('connect', 'Choose the folder', { sign: 'folder', off: busy || !window.showDirectoryPicker })}</div></section>`}
+    ${list.length ? `<section><ul class="files">${list.map(row).join('')}</ul></section>` : ''}`;
+  }
+
+  // ---- presses ----
+  const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
+  const jobs = {
+    close, again: () => { askDoor(redraw); return state.checks(); }, sound: () => ctx.say('testSound'), clear: () => { ctx.say('startOver'); cleared = true; setTimeout(() => { cleared = false; redraw(); }, 3000); }, door: () => letThemIn(redraw), reset, default: keep, update,
+    usb: () => state.backup().catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The backup', why: error.message }]; } }), stop: () => state.stop(), seen: () => { state.failures = []; }, download: () => tried(state.download()), desk: () => state.job('download'),
+    connect: () => tried(state.connectFolder().then(ok => ok && !state.locked && state.get())), get: () => tried(state.get()), send: () => tried(state.send()), toFolder: () => tried(state.needFolder().then(ok => ok && state.toFolder())),
+  };
+  async function update() {
+    const worker = navigator.serviceWorker?.controller, way = new MessageChannel(); note = 'Looking for a newer version…'; redraw();
+    const answer = worker ? await new Promise(ok => { way.port1.onmessage = m => ok(m.data); setTimeout(() => ok({ error: 'time' }), 60000); worker.postMessage('update', [way.port2]); }) : { error: 'none' };
+    if (answer.version && answer.version !== version) { note = 'Updated. Opening it now.'; redraw(); link.say('close'); setTimeout(() => location.reload(), 600); }
+    else note = answer.version ? 'You have the newest version' : answer.error === 'signed-out' ? 'Sign in again first: open this address in a new tab' : 'No newer version could be fetched. Check the internet.';
+  }
+  box.addEventListener('click', async e => {
+    e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.part) { tab = d.part; inside.scrollTop = 0; return redraw(); }
+    if (d.get) { tried(state.download([d.get])); return redraw(); } if (b.id === 'phonesOn') { const on = b.getAttribute('aria-checked') !== 'true'; ctx.say('phones', { on }); if (link.relay) link.relay.allowed = on; return redraw(); } if (d.gear) { await jobs[d.gear](); redraw(); }
+  });
+  box.addEventListener('input', e => { if (e.target.id === 'fadeFor') { const v = Number(e.target.value); state.edit(show => { show.fade = v; }); } });
+  document.addEventListener('pointerdown', e => { if (which && !box.contains(e.target) && !e.target.closest('#gear,#offlineKey,dialog,.menu,#warn')) { close(); redraw(); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && which && !$('dialog[open]')) { e.stopImmediatePropagation(); close(); redraw(); } }, true);
+  return { open, close, draw, get on() { return which; } };
+}

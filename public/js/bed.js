@@ -1,7 +1,7 @@
 // The background music: soft songs that go round until the next part is played. It has its own sound, so it is never in the way of the parts.
 export class Bed {
   // source: the address of a file. say: something changed.
-  constructor({ source, say, allow = 'Click once on the big screen window to allow sound', fixed = false }) {
+  constructor({ source, say, allow = 'Click once on the projector window to allow sound', fixed = false }) {
     this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.audio = new Audio(); this.audio.preload = 'auto';
     this.on = false; this.songs = []; this.files = {}; this.volume = 0.6; this.level = 0; this.ramp = null; this.duck = 1; this.id = null; this.url = null; this.turn = 0; this.bad = new Map(); this.problem = null;
     this.audio.addEventListener('ended', () => this.on && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && this.failed());

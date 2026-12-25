@@ -106,7 +106,7 @@ export class State extends EventTarget {
   }
   // at: the place in the run of show. Without it they go to the end.
   makeParts(ids, at = this.show.parts.length) {
-    for (const id of new Set(ids)) if (this.show.files[id]?.karaoke) this.failures.push({ name: this.show.files[id].name, why: 'It is in the Karaoke list, so it stays out of the day.' });
+    for (const id of new Set(ids)) if (this.show.files[id]?.karaoke) this.failures.push({ name: this.show.files[id].name, why: 'It is a karaoke video, so it stays out of the run of show.' });
     const made = partsFrom(this.show.files, ids); this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
   replace(partId, ids) {
     const files = this.show.files, held = new Set(store.usedFiles(this.show)); let extra = [];
@@ -284,7 +284,7 @@ export class State extends EventTarget {
   }
   placed(paths) { for (const [id, path] of Object.entries(paths)) if (this.show.files[id]) this.show.files[id].path = path; }
   folderSays({ failed, newer }) {
-    this.failures.push(...failed, ...newer.map(name => ({ name, why: 'The one in the Google Drive folder is different from the one in the show. Nothing was changed. To use that one, open its part in Prepare, press Replace and choose it.' })));
+    this.failures.push(...failed, ...newer.map(name => ({ name, why: 'The one in the Google Drive folder is different from the one in the show. Nothing was changed. To use that one, open its item, press Replace and choose it.' })));
   }
   stop() { this.stopped = true; }
 
@@ -313,7 +313,7 @@ export class State extends EventTarget {
     try {
       const r = await store.saveBackup(this.show, folder, (name, done) => { this.busy = { text: `Saving ${name}`, done }; this.fire(); }, () => localStorage.removeItem('usb')); // until it is finished, it doesn't count
       localStorage.setItem('usb', JSON.stringify({ when: Date.now(), changed: this.show.changed, files: r.files, bytes: r.bytes }));
-      if (r.skipped.length) this.failures = [{ name: 'The backup', why: `It is saved, but without these, because they aren’t on this laptop: ${r.skipped.map(f => f.name).join(', ')}.${store.onlinePart && r.skipped.some(f => f.online) ? ' Press Download all in Prepare first.' : ''}` }];
+      if (r.skipped.length) this.failures = [{ name: 'The backup', why: `It is saved, but without these, because they aren’t on this laptop: ${r.skipped.map(f => f.name).join(', ')}.${store.onlinePart && r.skipped.some(f => f.online) ? ' Press “Download all” in Offline files first.' : ''}` }];
     } catch (error) { this.failures = [{ name: 'The backup', why: error.message }]; }
     this.busy = null; this.fire();
   }
@@ -324,18 +324,18 @@ export class State extends EventTarget {
     const add = (ok, good, bad) => list.push({ ok, text: ok ? good : bad });
     await this.look();
     const bad = this.problems, far = this.toDownload, late = Object.values(this.show.files).filter(f => !f.online && this.away.has(f.id)), songs = this.show.backup.songs, soft = this.soft;
-    add(!!this.show.parts.length && !bad.length, 'Every part has its files', this.show.parts.length ? `${bad.map(b => b.part.name).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No parts added yet');
-    if (this.show.background || songs.length) add(!!soft.length && soft.length === songs.length, 'The background music is ready', !songs.length ? 'The background music has no song yet. Choose one in Prepare' : `${songs.length - soft.length} song${songs.length - soft.length > 1 ? 's' : ''} of the background music can’t play. In Prepare, press Replace`);
-    if (store.onlinePart) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Prepare, press Download all`);
+    add(!!this.show.parts.length && !bad.length, 'Every item has its files', this.show.parts.length ? `${bad.map(b => b.part.name).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No items added yet');
+    if (this.show.background || songs.length) add(!!soft.length && soft.length === songs.length, 'The background music is ready', !songs.length ? 'The background music has no song yet. Press the pencil, then Background music' : `${songs.length - soft.length} song${songs.length - soft.length > 1 ? 's' : ''} of the background music can’t play. Press the pencil, then Background music`);
+    if (store.onlinePart) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Offline files, press “Download all”`);
     const bare = this.show.parts.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => p.name).join(', ')}: the picture is missing. The song plays without it`);
-    const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. In Prepare, press Replace`);
-    add(!!s?.ready, 'The big screen window is open', 'The big screen window isn’t open yet');
+    const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. Open the item, then replace it`);
+    add(!!s?.ready, 'The projector window is open', 'The projector window isn’t open yet');
     add(!!s?.fullscreen && s.twoScreens, 'It fills the second display', s?.twoScreens === false || !screen.isExtended ? 'No second display found. Connect it and choose Extend in Windows (Windows key + P)' : 'It doesn’t fill the second display yet');
     let offline = false;
     try { offline = !!await (await caches.open('wedding-show-version')).match('/__now') && !!navigator.serviceWorker?.controller; } catch { /* stays false */ }
     add(offline, 'It opens without internet', 'It isn’t ready for use without internet. Close this page and open it again');
     try { const b = await navigator.getBattery?.(); if (b) add(b.charging, 'The laptop is charging', `The laptop is on battery (${Math.round(b.level * 100)}%). Plug it in`); } catch { /* not told */ }
-    add(s ? !!s.awake : false, 'The laptop won’t go to sleep during the show', s?.ready ? 'The laptop may go to sleep. In Windows, set Sleep and Screen off to Never' : 'Open the big screen first to stop the laptop from sleeping');
+    add(s ? !!s.awake : false, 'The laptop won’t go to sleep during the show', s?.ready ? 'The laptop may go to sleep. In Windows, set Sleep and Screen off to Never' : 'Open the projector first to stop the laptop from sleeping');
     const { quota = 0, usage = 0 } = await navigator.storage.estimate();
     add(!this.full && quota - usage > 2e9, 'There is enough free space', 'The laptop is almost full. Free some space');
     this.checked = list; this.fire(); return list;

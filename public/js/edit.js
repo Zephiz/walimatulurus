@@ -27,7 +27,7 @@ export function startEditor(ctx, redraw) {
   // False when somebody wants to stay. Nothing that was typed is ever lost without a question.
   async function leave(to = null) {
     if (mode !== 'edit') { setMode(to); return true; }
-    document.activeElement?.blur?.(); if (changed()) { const said = await ask(`Save ${draft.name ? `“${draft.name}”` : 'this item'}?`, [['save', 'Save', 'go'], ['no', 'Don’t save'], ['stay', 'Keep editing']]); if (said === 'save') return save(to); if (said !== 'no') return false; }
+    document.activeElement?.blur?.(); if (changed() && state.locked) { if (await ask('The show is locked, so this can’t be saved', [['no', 'Leave without saving'], ['stay', 'Keep it open']]) !== 'no') return false; } else if (changed()) { const said = await ask(`Save ${draft.name ? `“${draft.name}”` : 'this item'}?`, [['save', 'Save', 'go'], ['no', 'Don’t save'], ['stay', 'Keep editing']]); if (said === 'save') return save(to); if (said !== 'no') return false; }
     close(to); return true;
   }
   function close(to) { stopListening(); closeMenu(); draft = was = null; form.innerHTML = ''; setMode(to); redraw(); }

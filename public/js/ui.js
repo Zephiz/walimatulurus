@@ -41,8 +41,12 @@ export const signOf = part => endless(part) ? 'endless' : repeats(part) ? 'repea
 // A switch. Its name is read out, also where only a sign is shown.
 export const lever = (id, name, on, more = '') => `<button class="sw${on ? ' on' : ''}" id="${id}" role="switch" aria-checked="${!!on}" ${more}>${name}<b></b></button>`;
 export function setLever(el, on) { const v = String(!!on); if (el.getAttribute('aria-checked') !== v) { el.setAttribute('aria-checked', v); el.classList.toggle('on', !!on); } }
-// A slider says how far it is with a line that is filled up to its handle. While a finger is on it nothing else moves it.
-export function setSlide(el, value, max = null) { if (max !== null && el.max !== String(max)) el.max = max; if (el.busy || !el.matches(':active') && Number(el.value) !== value) { if (!el.busy) el.value = value; } fill(el); }
+// A slider says how far it is with a line that is filled up to its handle. While a finger is on it, and just after, nothing else moves it.
+export function setSlide(el, value, max = null) { if (el.busy > performance.now()) return fill(el); if (max !== null && el.max !== String(max)) el.max = max; if (Number(el.value) !== value) el.value = value; fill(el); }
+let sliding = null; const range = e => e.target.matches?.('input[type=range]') ? e.target : null;
+addEventListener('pointerdown', e => { const el = range(e); if (el && !el.disabled) { sliding = el; el.busy = Infinity; } }, true);
+addEventListener('input', e => { const el = range(e); if (el) { if (el !== sliding) el.busy = performance.now() + 700; fill(el); } }, true);
+for (const t of ['pointerup', 'pointercancel', 'blur']) addEventListener(t, () => { const el = sliding; if (!el) return; sliding = null; el.busy = performance.now() + 700; el.blur(); }, true); // the arrow keys belong to the show again
 export function fill(el) { const p = (el.value - el.min) / (el.max - el.min || 1) * 100, v = `${p.toFixed(2)}%`; if (el.style.getPropertyValue('--p') !== v) el.style.setProperty('--p', v); }
 
 // The shape of a song: the bars before p are the ones that were heard. from and to: only this piece plays.

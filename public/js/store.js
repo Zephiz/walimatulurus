@@ -428,7 +428,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
   const used = usedFiles(show), copy = structuredClone(show), taken = new Map(), paths = {}, jobs = [], lines = [], skipped = [];
   for (const f of Object.values(copy.files)) {
     const here = await getFile(f); if (!here && !used.has(f.id) && !f.karaoke) { delete copy.files[f.id]; skipped.push(f); continue; } // only in a list, and not on this laptop
-    if (!here) throw new Error(`“${f.name}” isn’t on this laptop yet. ${f.online ? 'Press “Download all” in Prepare first.' : 'Add it again.'} The backup that was on the stick is still there.`);
+    if (!here) throw new Error(`“${f.name}” isn’t on this laptop yet. ${f.online ? 'Press “Download all” in Offline files first.' : 'Add it again.'} The backup that was on the stick is still there.`);
     let n = 1, path; do path = `${homeOf(f)}/${folderName(f, n++)}`; while (taken.has(path.toLowerCase())); taken.set(path.toLowerCase(), f.id); paths[f.id] = path;
     jobs.push({ f, home: homeOf(f), name: path.split('/').pop() });
   }

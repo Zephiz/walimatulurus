@@ -7,65 +7,10 @@
 <title>Wedding show</title>
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/css/look.css"><link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/screen.css">
 </head>
-<body data-view="show">
-<header id="top">
-  <div class="title"><p class="eyebrow">Wedding show</p><h1 id="where">The show</h1></div>
-  <nav class="segment views" aria-label="Screens"><button data-go="show">Show</button><button data-go="prepare">Prepare</button><button data-go="check">Check</button></nav>
-  <span class="fill"></span>
-  <button class="problem" id="problem" hidden></button>
-  <span class="auto" role="group" aria-label="Autoplay" id="autoplay"><span>Autoplay</span><span class="two"><button data-auto="on">On</button><button data-auto="off">Off</button></span></span>
-  <span class="auto" role="group" aria-label="Background music" id="bedplay"><span>Background music</span><span class="two"><button data-bed="on">On</button><button data-bed="off">Off</button></span></span>
-  <span id="phonesNow" class="ok" hidden></span>
-  <button id="bigNow"></button>
-  <time id="clock"></time>
-  <button id="gear" aria-label="Settings" aria-controls="settings" aria-expanded="false" hidden></button>
-  <section id="settings" class="panel" hidden aria-label="Settings"></section>
-</header>
-<div id="still" hidden></div>
-
-<main id="show" class="deck">
-  <section id="now" class="panel" aria-label="The open part">
-    <div class="bar">
-      <div class="who"><p class="meta" id="nowMeta"></p><h2 id="nowName"></h2><p id="nowNote"></p></div>
-      <div class="left"><strong id="nowLeft"></strong><span id="nowThen"></span></div>
-    </div>
-    <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden><div class="blank" id="blank"></div><p class="pill" id="cap"></p><p class="pill weak" id="weak" hidden>Weak internet</p><div id="tune"></div><div id="under"></div></div>
-    <div class="far"><span id="nowAt"></span><span class="seek" id="seek"><i></i></span><span id="nowLong"></span></div>
-    <div class="keys" id="keys"></div>
-    <div class="extras" id="extras"></div>
-  </section>
-  <section id="day" class="panel" aria-label="Parts of the day">
-    <div class="bar"><h2 id="dayTitle" hidden>If something goes wrong</h2><div class="tabs" id="tabs" role="tablist" aria-label="Lists"></div><span id="phoneSwitch"></span></div>
-    <div class="find" id="find" hidden></div>
-    <div class="rows" id="list"></div>
-    <div class="lib" id="lib" hidden></div>
-    <div id="help" hidden></div>
-    <div class="foot"><button class="small" id="helpKey" data-help aria-expanded="false">Something wrong?</button></div>
-  </section>
-</main>
-
-<main id="prepare" class="deck">
-  <div class="column">
-    <div id="news"></div>
-    <section class="panel edit" id="edit" hidden aria-label="The open part"></section>
-    <section class="panel" id="files" aria-label="Files">
-      <div class="bar"><h2>Files</h2></div>
-      <div class="drop" id="drop"></div>
-      <div class="folder" id="folder"></div>
-    </section>
-  </div>
-  <section class="panel" aria-label="Parts of the day">
-    <div class="bar"><div class="tabs" id="pTabs" role="tablist" aria-label="Lists"></div></div>
-    <div class="find" id="pFind" hidden></div>
-    <div class="scroll" id="pLibBox" hidden><div class="lib" id="pLib"></div></div>
-    <div class="scroll" id="pDay"><ol class="rows" id="pBefore"></ol><ol class="rows" id="pAfter"></ol><div id="always"></div></div>
-  </section>
-  <input type="file" id="pick" multiple hidden>
-</main>
-
-<main id="check" class="deck"></main>
+<body data-mode="show">
+<div id="page"></div>
 <script type="module" src="/js/app.js"></script>
 </body>
 </html>
