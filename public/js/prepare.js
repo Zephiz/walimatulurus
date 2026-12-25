@@ -165,7 +165,7 @@ export function startPrepare(state, link) {
     if (!onlinePart) return ''; const g = state.getting, part = Math.floor((state.begun.get(f.id) || 0) / f.size * 100);
     if (!state.away.has(f.id)) return state.toDownload.length ? `<span class="got">${icon('tick')}On this ${HERE}</span>` : ''; if (!f.online) return '';
     if (g?.now === f.id) return `<span class="got">Downloading, ${part}%</span>`; if (g?.list.includes(f.id) && !g.over.has(f.id)) return '<span class="got">Waiting</span>';
-    return `<button class="small get" data-get="${f.id}" aria-label="${part ? 'Continue the download of' : 'Download'} ${esc(f.name)}"${state.busy && !g ? ' disabled' : ''}>${icon('add')}${part ? `Continue, ${part}%` : `Download, ${fileSize(f.size)}`}</button>`;
+    return `<button class="small get" data-get="${f.id}" aria-label="${part ? 'Continue the download of' : 'Download'} ${esc(f.name)}"${state.busy && !g ? ' disabled' : ''}>${icon('add')}${part ? `Continue, ${part}%` : `<span><span class="w">Download, </span>${fileSize(f.size)}</span>`}</button>`;
   }
   function draw() {
     drawLib();
