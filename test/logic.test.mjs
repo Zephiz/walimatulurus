@@ -49,3 +49,38 @@ test('a damaged or hostile saved show can not break the software', () => {
   assert.notEqual(show.parts[0].id, show.parts[1].id);
   assert.deepEqual(Object.keys(show.files), ['okokok']); assert.equal(show.files.okokok.thumb, null); assert.equal(show.files.okokok.mime, ''); assert.equal(show.files.okokok.ext, 'bin');
 });
+
+// ---- two devices, placeholders and planned times ----
+import * as L from '../public/js/logic.js';
+const F = (id, type, name) => ({ id, type, name, ext: type === 'video' ? 'mp4' : 'mp3', size: 9, duration: 60 }), P = (kind, name, more) => Object.assign(L.newPart(kind, name), more);
+const base = () => { const s = L.emptyShow(); s.files = { aaaaaaaa: F('aaaaaaaa', 'song', 'Placeholder Turning Page.mp3'), bbbbbbbb: F('bbbbbbbb', 'video', 'Placeholder Video pre-wed.mp4'), cccccccc: F('cccccccc', 'song', 'Placeholder Dia.mp3') }; s.parts = [P('music', 'One', { songs: ['aaaaaaaa'] }), P('video', 'Two', { video: 'bbbbbbbb' }), P('music', 'Three', { songs: ['aaaaaaaa'], start: 5 })]; return L.cleanShow(s); };
+test('changes from two devices are both kept', () => {
+  const start = base(), phone = structuredClone(start), desk = structuredClone(start);
+  phone.parts[0].note = 'from the phone'; phone.parts.push(P('music', 'New')); desk.parts.reverse(); desk.parts.find(p => p.name === 'Two').volume = 0.4;
+  const both = L.applyDiff(L.applyDiff(start, L.diffShow(start, desk)), L.diffShow(start, phone));
+  assert.deepEqual(both.parts.map(p => p.name).sort(), ['New', 'One', 'Three', 'Two']); assert.equal(both.parts.find(p => p.name === 'One').note, 'from the phone'); assert.equal(both.parts.find(p => p.name === 'Two').volume, 0.4);
+  assert.ok(L.noChange(L.diffShow(start, structuredClone(start))));
+});
+test('a removed part stays removed when the other device changed something else', () => {
+  const start = base(), a = structuredClone(start), b = structuredClone(start); a.parts.splice(1, 1); b.parts[0].note = 'x';
+  assert.deepEqual(L.applyDiff(L.applyDiff(start, L.diffShow(start, a)), L.diffShow(start, b)).parts.map(p => p.name), ['One', 'Three']);
+});
+test('a real file finds its placeholder by name, and only with a clear match', () => {
+  const { files } = base(), of = (name, type = 'song') => L.placeholderFor({ name, type }, files);
+  assert.equal(of('Turning Page - Sleeping At Last (Official Audio).mp3'), 'aaaaaaaa'); assert.equal(of('PREWED FINAL v3.mp4', 'video'), 'bbbbbbbb'); assert.equal(of('Dia - A Singer.mp3'), 'cccccccc');
+  assert.equal(of('Media player.mp3'), null); assert.equal(of('Turning Page.mp4', 'video'), null); assert.equal(of('Sempurna.mp3'), null);
+});
+test('one file replaces its placeholder everywhere', () => {
+  const s = base(); s.files.dddddddd = F('dddddddd', 'song', 'Turning Page.mp3');
+  assert.deepEqual(L.swapFile(s, 'aaaaaaaa', 'dddddddd'), ['One', 'Three']); assert.equal(s.parts[2].songs[0], 'dddddddd'); assert.equal(s.parts[2].start, 0);
+});
+test('Replace changes the kind of a part when the file needs it, and keeps its name', () => {
+  const s = base(), files = { ...s.files, eeeeeeee: F('eeeeeeee', 'video', 'Real.mp4') }, p = s.parts[0]; p.note = 'keep';
+  assert.deepEqual(L.replaceIn(p, files, ['eeeeeeee']), []); assert.equal(p.kind, 'video'); assert.equal(p.video, 'eeeeeeee'); assert.deepEqual(p.songs, []); assert.equal(p.name, 'One'); assert.equal(p.note, 'keep');
+  L.replaceIn(p, files, ['cccccccc']); assert.equal(p.kind, 'music'); assert.equal(p.video, null); assert.deepEqual(p.songs, ['cccccccc']);
+});
+test('planned times say how late it is, and are only a guide', () => {
+  const at = (h, m) => new Date(2027, 0, 1, h, m);
+  assert.equal(L.planned({ time: '20:15' }, at(20, 20)), 'Planned 8:15 PM, 5 min late'); assert.equal(L.planned({ time: '20:15' }, at(19, 0)), 'Planned 8:15 PM, in 1 h 15 min'); assert.equal(L.planned({ time: '20:15' }, at(9, 0)), 'Planned 8:15 PM'); assert.equal(L.planned({ time: null }), '');
+  assert.equal(L.cleanShow({ parts: [{ kind: 'music', name: 'x', time: '25:99' }] }).parts[0].time, null);
+});

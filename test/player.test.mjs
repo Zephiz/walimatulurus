@@ -17,10 +17,11 @@ before(async () => {
 after(() => app?.stop());
 const play = async name => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && s.position > 0.05, `${name} plays`); };
 
-test('a nervous double press moves one part, not two', async () => {
-  await play('Our story'); await wait(1600);
+test('Next needs two presses, and a nervous double press only chooses', async () => {
+  await play('Our story'); await wait(1300);
   await say('next'); await wait(200); await say('next'); await wait(400);
-  assert.equal((await status()).currentId, ids.Cake);
+  const s = await status(); assert.equal(s.currentId, ids['Our story']); assert.equal(s.nextId, ids.Cake); assert.equal(s.chosen, true);
+  await wait(300); await say('next'); await until(s => s.currentId === ids.Cake, 'the second press starts it');
 });
 test('Go back returns to the same second', async () => {
   await play('Our story'); await say('moveTo', { at: 9 }); await until(s => s.position > 9, 'moved');
@@ -29,7 +30,7 @@ test('Go back returns to the same second', async () => {
 });
 test('Fade out: the sound falls, a second press is silent at once, and Go back still works', async () => {
   await play('Our story'); await say('fadeOut', { seconds: 3 }); await until(s => s.fading, 'fading'); await wait(300);
-  await say('toggle'); const s = await until(s => !s.fading && !s.leaving, 'silent', 800);
+  await say('space'); const s = await until(s => !s.fading && !s.leaving, 'silent', 800);
   assert.equal(s.state, 'waiting'); assert.equal(s.undo.name, 'Our story');
 });
 test('Fade out while paused stays silent', async () => {
@@ -37,8 +38,8 @@ test('Fade out while paused stays silent', async () => {
   await say('fadeOut', { seconds: 3 }); for (let i = 0; i < 5; i++) { assert.equal(await big.evaluate(() => [...document.querySelectorAll('video')].some(v => v.src && !v.paused && v.volume > 0)), false); await wait(80); }
 });
 test('a late Space after the end does not start the next part', async () => {
-  await play('Cake'); await say('auto', { on: false }); await say('moveTo', { at: 2.4 }); await until(s => s.state === 'waiting', 'ended'); await say('toggle'); await wait(500);
-  assert.equal((await status()).state, 'waiting'); await wait(1100); await say('toggle'); await until(s => s.currentId === ids['Photo slideshow'], 'then it starts'); await say('auto', { on: true });
+  await play('Cake'); await say('auto', { on: false }); await say('moveTo', { at: 2.4 }); await until(s => s.state === 'waiting', 'ended'); await say('space'); await wait(500);
+  assert.equal((await status()).state, 'waiting'); await wait(1100); await say('space'); await until(s => s.currentId === ids['Photo slideshow'], 'then it starts'); await say('auto', { on: true });
 });
 test('with Automatic on, "play the next one" does that', async () => {
   await play('Cake'); await say('moveTo', { at: 2.4 }); await until(s => s.currentId === ids['Photo slideshow'], 'next started');
@@ -53,8 +54,8 @@ test('Keep repeating holds the part', async () => {
 });
 test('Quieter lowers the sound and the next part is normal again', async () => {
   await play('First dance'); await wait(1200);
-  await say('quiet', { on: true }); await until(s => s.quiet && s.sound < 0.25, 'quiet'); await say('quiet', { on: false }); await until(s => s.sound > 0.95, 'loud again');
-  await say('quiet', { on: true }); await play('Last song'); await until(s => !s.quiet && s.sound > 0.95, 'normal');
+  await say('quiet', { on: true }); await until(s => s.quiet && s.sound < 0.25, 'quiet'); await say('quiet', { on: false }); await until(s => s.sound > 0.75, 'loud again');
+  await say('quiet', { on: true }); await play('Last song'); await until(s => !s.quiet && s.sound > 0.75, 'normal');
 });
 test('Backup music starts at once and leaves the plan as it was', async () => {
   await play('Our story'); await say('backup'); const s = await until(s => s.currentId === 'backupmusic' && s.state === 'playing', 'backup');

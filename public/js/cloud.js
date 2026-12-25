@@ -1,0 +1,36 @@
+// Saves files online, in the team's own private storage behind the password.
+import { mediaUrl, smallUrl } from './store.js';
+const PIECE = 10 * 1024 * 1024, AT_ONCE = 3;
+const pause = ms => new Promise(ok => setTimeout(ok, ms));
+const stopNow = text => Object.assign(new Error(text), { final: true });
+
+function ask(method, url, body, onProgress) {
+  return new Promise((ok, fail) => {
+    const x = new XMLHttpRequest(); x.open(method, url); x.timeout = 300000;
+    if (onProgress) x.upload.onprogress = e => onProgress(e.loaded);
+    x.onload = () => x.status === 401 ? fail(stopNow('Sign in again to save files online.')) : x.status === 413 || x.status === 400 ? fail(stopNow(x.responseText || 'This file was refused.')) : x.status < 300 ? ok(x.responseText ? JSON.parse(x.responseText) : null) : fail(new Error(`${x.status}`));
+    x.onerror = x.ontimeout = () => fail(new Error('connection')); x.send(body ?? null);
+  });
+}
+async function often(work, stopped, tries = 10) {
+  for (let n = 1; ; n++) {
+    if (stopped()) throw stopNow('stopped');
+    try { return await work(); } catch (error) { if (error.final || n >= tries) throw error.final ? error : new Error('The internet stopped. Add the file again to carry on.'); await pause(Math.min(15000, 500 * 2 ** n)); }
+  }
+}
+export async function upload(f, data, onProgress = () => {}, stopped = () => false, url = mediaUrl(f)) {
+  if (url === mediaUrl(f) && f.thumb?.startsWith('data:')) await often(() => ask('PUT', `/thumb/${f.id}`, Uint8Array.from(atob(f.thumb.split(',')[1]), c => c.charCodeAt(0))), stopped, 2).catch(error => { if (error.final) throw error; });
+  const there = await fetch(url, { method: 'HEAD', cache: 'no-store' }).catch(() => null);
+  if (there?.ok && Number(there.headers.get('Content-Length')) === data.size) return; // sent before, by this or another device
+  const { upload: id } = await often(() => ask('POST', `${url}?start`), stopped), count = Math.ceil(data.size / PIECE), done = new Array(count).fill(0), parts = []; let next = 0;
+  const tell = () => onProgress(done.reduce((a, b) => a + b, 0) / data.size);
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, count) }, async () => {
+    while (next < count) {
+      const i = next++, piece = data.slice(i * PIECE, (i + 1) * PIECE);
+      parts[i] = await often(() => ask('PUT', `${url}?upload=${encodeURIComponent(id)}&part=${i + 1}`, piece, n => { done[i] = Math.min(n, piece.size); tell(); }), stopped); done[i] = piece.size; tell();
+    }
+  }));
+  await often(() => ask('POST', `${url}?finish=${encodeURIComponent(id)}`, JSON.stringify({ size: data.size, parts })), stopped);
+}
+export const uploadSmall = (f, data, onProgress, stopped) => upload(f, data, onProgress, stopped, smallUrl(f));
+export const removeOnline = f => f.online ? ask('DELETE', mediaUrl(f)).catch(() => {}) : null;

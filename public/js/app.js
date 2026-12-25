@@ -1,12 +1,13 @@
 // The control window. It shows the running order and sends orders to the big screen window, which plays everything.
 import { KEYS } from './keys.js';
-import { clock } from './logic.js';
+import { clock, dayTime } from './logic.js';
 import { Link } from './link.js';
 import { State } from './state.js';
 import { $ } from './ui.js';
 import { drawHelp, drawShow, drawTop, openBig } from './show.js';
 import { startPrepare } from './prepare.js';
 import { drawCheck, startCheck } from './check.js';
+import { startRelay } from './relay.js';
 
 if (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600 && location.search !== '?laptop') location.replace('/phone.html');
 
@@ -87,12 +88,21 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keyup', e => { if (e.key === ' ' && view() === 'show') e.preventDefault(); });
 
+// ---- phones: what this window can do for them ----
+const desk = () => link.tell({ to: 'relay', type: 'desk', desk: { folder: state.folder?.name ?? null, folderReady: state.folderReady, busy: state.busy, failures: state.failures, theirs: state.theirs && { changed: state.theirs.changed, parts: state.theirs.parts.length }, checked: state.checked || null, low: state.low, away: state.toDownload.length, awaySize: state.toDownload.reduce((a, f) => a + f.size, 0) } });
+let deskTimer = 0; const deskSoon = () => { deskTimer ||= setTimeout(() => { deskTimer = 0; desk(); }, 300); };
+const forPhones = { desk, checks: () => state.checks(), get: () => folderJob(() => state.get()), send: () => folderJob(() => state.send()), theirs: () => state.useTheirs(), download: () => state.busy || state.download(), low: () => state.setQuality(true), full: () => state.setQuality(false), mine: () => folderJob(() => state.send(true)), seen: () => { state.failures = []; state.fire(); } };
+function folderJob(work) { if (state.folderReady) return work(); state.failures = [{ name: 'The shared folder', why: 'Press Get new files once on the laptop, so the browser there allows it.' }]; state.fire(); }
+link.addEventListener('job', ({ detail }) => forPhones[detail]?.()); link.addEventListener('changed', () => state.show && state.sync());
+for (const t of ['online', 'offline']) addEventListener(t, () => state.show && state.look().then(() => state.fire()));
+state.addEventListener('change', deskSoon); setInterval(desk, 20000);
+
 state.addEventListener('change', draw); link.addEventListener('status', draw);
 link.addEventListener('picture', () => { const i = $('#seen'); i.src = link.picture; i.hidden = false; });
-const tick = () => { $('#clock').textContent = new Date().toTimeString().slice(0, 5); }; tick(); setInterval(tick, 1000);
+const tick = () => { const now = new Date(); $('#clock').textContent = dayTime(now.toTimeString().slice(0, 5)); if (!now.getSeconds()) draw(); }; tick(); setInterval(tick, 1000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 addEventListener('beforeunload', e => { if (state.busy || state.timer) { e.preventDefault(); state.save(); } });
 
-await state.load();
+await state.load(); startRelay();
 const first = location.hash.slice(1); go(['prepare', 'check'].includes(first) ? first : state.show.parts.length ? 'show' : 'prepare');
 document.body.dataset.app = clock(0);

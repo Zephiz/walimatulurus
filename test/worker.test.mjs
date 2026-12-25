@@ -34,3 +34,21 @@ test('too many tries only stops the address that made them', async () => {
 test('it stays closed when it is not set up', async () => {
   assert.equal((await worker.fetch(new Request(at), { ASSETS: env.ASSETS })).status, 503);
 });
+
+// ---- files ----
+const bucket = () => { const kept = new Map(); return { kept, head: async k => kept.has(k) ? { size: kept.get(k).length } : null, get: async (k, o) => { const d = kept.get(k); if (!d) return null; const r = o?.range?.get('Range')?.match(/bytes=(\d+)-(\d+)/); return r ? { size: d.length, range: { offset: +r[1], length: +r[2] - +r[1] + 1 }, body: d.slice(+r[1], +r[2] + 1) } : { size: d.length, body: d }; },
+  put: async (k, v) => { kept.set(k, new Uint8Array(await new Response(v).arrayBuffer())); }, delete: async k => { for (const x of [k].flat()) kept.delete(x); },
+  createMultipartUpload: async () => ({ uploadId: 'u1' }), resumeMultipartUpload: k => ({ uploadPart: async (n, b) => { const d = new Uint8Array(await new Response(b).arrayBuffer()); kept.set(`${k}#${n}`, d); return { partNumber: n, etag: 'e' }; }, complete: async parts => { const all = parts.flatMap(p => [...kept.get(`${k}#${p.partNumber}`)]); kept.set(k, new Uint8Array(all)); return { size: all.length }; } }) }; };
+test('files need the password, and only this site can change them', async () => {
+  const MEDIA = bucket(), e = { ...env, MEDIA }, url = `${at}/media/0123456789abcdef.mp4`, body = new TextEncoder().encode('hello');
+  assert.equal((await worker.fetch(new Request(url), e)).status, 401);
+  const form = new URLSearchParams({ password: env.PASSWORD }), signed = await worker.fetch(new Request(`${at}/login`, { method: 'POST', body: form, headers: { Origin: new URL(at).origin, 'Content-Type': 'application/x-www-form-urlencoded' } }), e), Cookie = signed.headers.get('Set-Cookie').split(';')[0], Origin = new URL(at).origin;
+  const ask = (path, o = {}) => worker.fetch(new Request(path, { ...o, headers: { Cookie, Origin, ...(o.body ? { 'Content-Length': String(o.body.length) } : {}), ...o.headers } }), e);
+  assert.equal((await ask(`${url}?start`, { method: 'POST', headers: { Origin: 'https://other.example' } })).status, 403);
+  assert.equal((await ask(`${at}/media/0123456789abcdef.exe?start`, { method: 'POST' })).status, 400); assert.equal((await ask(`${at}/media/../secret.mp4`)).status === 200 && MEDIA.kept.size > 0, false);
+  const { upload } = await (await ask(`${url}?start`, { method: 'POST' })).json(), part = await (await ask(`${url}?upload=${upload}&part=1`, { method: 'PUT', body })).json();
+  assert.equal((await ask(`${url}?finish=${upload}`, { method: 'POST', body: JSON.stringify({ size: 9, parts: [part] }) })).status, 400); assert.equal(MEDIA.kept.has('files/0123456789abcdef.mp4'), false); // cut short: not kept
+  assert.equal((await ask(`${url}?finish=${upload}`, { method: 'POST', body: JSON.stringify({ size: 5, parts: [part] }) })).status, 200);
+  const some = await ask(url, { headers: { Range: 'bytes=1-3' } }); assert.equal(some.status, 206); assert.equal(some.headers.get('Content-Range'), 'bytes 1-3/5'); assert.equal(await some.text(), 'ell'); assert.equal(some.headers.get('Content-Type'), 'video/mp4');
+  assert.equal((await ask(url, { method: 'DELETE' })).status, 204); assert.equal((await ask(url)).status, 404);
+});

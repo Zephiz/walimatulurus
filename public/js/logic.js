@@ -13,7 +13,7 @@ export function newPart(kind, name) {
     video: null, songs: [], photos: [], picture: null,
     start: 0, end: null, volume: 1,
     fadeIn: kind === 'music' ? 1 : 0, fadeOut: kind === 'video' ? 1 : 3,
-    atEnd: 'stop', photoSeconds: null,
+    atEnd: 'stop', photoSeconds: null, time: null,
   };
 }
 
@@ -44,7 +44,7 @@ export function cleanShow(raw) {
     show.files[id] = {
       id, type: f.type, name: String(f.name || 'File').slice(0, 200), ext: /^[a-z0-9]{1,5}$/.test(f.ext) ? f.ext : 'bin',
       mime: /^(video|audio|image)\/[\w.+-]+$/.test(f.mime) ? f.mime : '',
-      path: typeof f.path === 'string' ? f.path.slice(0, 500) : null, resized: f.resized === true,
+      path: typeof f.path === 'string' ? f.path.slice(0, 500) : null, resized: f.resized === true, online: f.online === true, small: num(f.small, 0, 1e12, 0),
       size: num(f.size, 0, 1e13, 0), duration: num(f.duration, 0, 1e6, 0),
       width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
       thumb: typeof f.thumb === 'string' && f.thumb.startsWith('data:image/jpeg;base64,') ? f.thumb : null,
@@ -73,6 +73,7 @@ export function cleanShow(raw) {
     base.fadeOut = num(p.fadeOut, 0, 30, base.fadeOut);
     base.atEnd = AT_END[p.atEnd] ? p.atEnd : 'stop';
     base.photoSeconds = num(p.photoSeconds, 2, 120, null);
+    base.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : null;
     show.parts.push(base);
   }
   if (has(raw.restPicture, 'photo')) show.restPicture = raw.restPicture;
@@ -146,6 +147,13 @@ export function clock(seconds) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
 }
 
+// The planned time is only a guide. Nothing starts because of it.
+export function dayTime(t) { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
+export function planned(part, now = new Date()) {
+  if (!part?.time) return ''; const [h, m] = part.time.split(':').map(Number), late = now.getHours() * 60 + now.getMinutes() - h * 60 - m, says = n => n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}`;
+  return `Planned ${dayTime(part.time)}${Math.abs(late) > 240 ? '' : !late ? ', now' : late > 0 ? `, ${says(late)} late` : `, in ${says(-late)}`}`;
+}
+
 // Accepts 75, 1:15 and 1:02:03. Returns null when it isn't a time.
 export function readClock(text) {
   const t = String(text ?? '').trim();
@@ -162,4 +170,79 @@ export function fileSize(bytes) {
 export function copyName(position, part, file, index, count) {
   const safe = s => s.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim() || 'Part';
   return `${String(position).padStart(2, '0')} ${safe(part.name).slice(0, 60)}${count > 1 ? ` ${String(index + 1).padStart(2, '0')}` : ''}.${file.ext}`;
+}
+
+// ---- changes made on two devices at the same time ----
+const text = JSON.stringify;
+const TOP = ['name', 'auto', 'restPicture', 'backup'];
+// What changed between two versions of the show, part by part, so a phone and the laptop never overwrite each other's work.
+export function diffShow(before, now) {
+  const was = new Map(before.parts.map(p => [p.id, p])), is = new Map(now.parts.map(p => [p.id, p])), d = { top: {}, parts: {}, gone: [], files: {}, noFiles: [] };
+  for (const k of TOP) if (text(before[k]) !== text(now[k])) d.top[k] = now[k];
+  for (const [id, p] of is) if (text(was.get(id)) !== text(p)) d.parts[id] = p;
+  for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
+  if (text([...was.keys()]) !== text([...is.keys()])) d.order = [...is.keys()];
+  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small) d.files[id] = f;
+  for (const id of Object.keys(before.files)) if (!now.files[id]) d.noFiles.push(id);
+  return d;
+}
+export const noChange = d => !Object.keys(d.top).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !Object.keys(d.files).length && !d.noFiles.length;
+export function applyDiff(show, d) {
+  const out = structuredClone(show);
+  for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
+  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, thumb: f?.thumb || out.files[id]?.thumb || null };
+  for (const id of d?.noFiles || []) delete out.files[id];
+  const parts = new Map(out.parts.map(p => [p.id, p])), gone = new Set(d?.gone || []);
+  const fresh = Object.values(d?.parts || {}).filter(p => !parts.has(p.id)); for (const p of Object.values(d?.parts || {})) parts.set(p.id, p);
+  let ids = d?.order ? [...d.order.filter(id => parts.has(id)), ...out.parts.map(p => p.id).filter(id => !d.order.includes(id))] : [...out.parts.map(p => p.id), ...fresh.map(p => p.id)];
+  out.parts = [...new Set(ids)].filter(id => !gone.has(id)).map(id => parts.get(id));
+  return cleanShow({ ...out, unsent: true });
+}
+
+// Files that only hold a place until the real ones arrive. Their names say so.
+export const isPlaceholder = f => /^placeholder\b/i.test(f?.name || '');
+
+const wordsOf = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z0-9]+/g) || [], COMMON = new Set(['video', 'lagu', 'song', 'music', 'instrumental', 'piano']);
+// "Turning Page - Sleeping At Last.mp3" belongs where "Placeholder Turning Page.mp3" is. Only a clear match counts.
+export function placeholderFor(file, files) {
+  const have = wordsOf(niceName(file.name)), run = have.join(''); let best = null, most = 0;
+  for (const f of Object.values(files)) {
+    if (!isPlaceholder(f) || f.type !== file.type) continue;
+    const need = wordsOf(niceName(f.name).replace(/\(.*?\)/g, ' ')).slice(1).filter(w => !COMMON.has(w)), all = need.join('');
+    if (need.length && (need.every(w => have.includes(w)) || all.length > 4 && run.includes(all)) && all.length > most) { best = f.id; most = all.length; }
+  }
+  return best;
+}
+// Puts one file everywhere another one was used.
+export function swapFile(show, from, to) {
+  const names = [], sw = id => id === from ? to : id;
+  for (const p of [...show.parts, show.backup]) {
+    if (![p.video, p.picture, ...p.songs, ...p.photos].includes(from)) continue; names.push(p.name);
+    if (p.video === from || p.songs.includes(from)) { p.start = 0; p.end = null; }
+    p.video = sw(p.video); p.picture = sw(p.picture); p.songs = [...new Set(p.songs.map(sw))]; p.photos = [...new Set(p.photos.map(sw))];
+  }
+  show.restPicture = sw(show.restPicture); return names;
+}
+// Puts other files in a part. The part keeps its name, note and place, and becomes a video, a song or a slideshow, as the files need.
+// Returns the files that didn't fit in it.
+export function replaceIn(part, files, ids) {
+  const of = type => ids.filter(id => files[id]?.type === type), [video, ...videos] = of('video'), songs = of('song'), photos = of('photo'), backup = part.id === BACKUP;
+  if (video && !backup) { Object.assign(part, { kind: 'video', video, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 }); return [...videos, ...songs, ...photos]; }
+  if (songs.length) Object.assign(part, { songs, start: 0, end: null }, part.kind === 'video' ? { kind: 'music', video: null, fadeIn: 1, fadeOut: 3 } : {});
+  if (photos.length && !backup) { if (songs.length || part.kind === 'photos' || part.kind === 'video') Object.assign(part, { kind: 'photos', photos, picture: null, photoSeconds: null }, part.kind === 'video' ? { video: null, start: 0, end: null } : {}); else part.picture = photos[0]; }
+  return backup ? [...of('video'), ...photos] : [];
+}
+
+// ---- turning files into parts ----
+export const niceName = name => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, 80) || 'New part';
+// One part for each video and each song. All photos added together make one slideshow.
+export function partsFrom(files, ids) {
+  const made = [];
+  for (const id of ids) {
+    if (files[id]?.type === 'video') made.push(Object.assign(newPart('video', niceName(files[id].name)), { video: id }));
+    if (files[id]?.type === 'song') made.push(Object.assign(newPart('music', niceName(files[id].name)), { songs: [id] }));
+  }
+  const photos = ids.filter(id => files[id]?.type === 'photo');
+  if (photos.length) made.push(Object.assign(newPart('photos', 'Photo slideshow'), { photos }));
+  return made;
 }

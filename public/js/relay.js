@@ -1,0 +1,109 @@
+// The laptop's internet side: phone control, the online copy of the order, and saving files online. One window of the laptop holds the line: the big screen window when it is open, otherwise the control window.
+// The show never waits for anything in this file.
+import { upload, uploadSmall } from './cloud.js';
+import { applyDiff, diffShow, emptyShow, noChange } from './logic.js';
+import { Room } from './room.js';
+import { makeSmall, worthIt } from './small.js';
+import * as store from './store.js';
+
+const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Part started', choose: 'Next part chosen', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Black screen changed', quiet: 'Quieter changed', backup: 'Backup music started', keep: 'Keep repeating changed', master: 'Volume changed', auto: 'Automatic changed', testSound: 'Test sound played', startOver: 'Started from the top' };
+
+class Relay {
+  constructor() {
+    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.work = Promise.resolve();
+    this.status = null; this.heard = 0; this.desk = null; this.deskHeard = 0; this.key = ''; this.at = 0;
+    this.line.onmessage = ({ data }) => this.local(data);
+    this.room = new Room('laptop');
+    this.room.addEventListener('change', () => this.tell());
+    this.room.addEventListener('message', ({ detail }) => this.phone(detail).catch(error => console.error(error)));
+    this.timer = setInterval(() => { this.state(); this.tell(); this.saveFiles(); }, 1000);
+    this.say({ to: 'guest', order: 'hello' }); this.say({ to: 'control', type: 'job', job: 'desk' });
+  }
+  say(message) { this.line.postMessage(message); }
+  get allowed() { return localStorage.getItem('phones') !== 'off'; }
+  // Tells the laptop's own windows how the phones are doing.
+  tell() { this.say({ to: 'control', type: 'relay', relay: { phones: this.phones, allowed: this.allowed, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut } }); }
+
+  // ---- from the laptop's windows ----
+  local(data) {
+    if (data?.type === 'status') { this.status = data.status; this.heard = Date.now(); this.state(); }
+    if (data?.type === 'picture' && this.phones && this.allowed && Date.now() < this.watch && Date.now() - this.pictureAt > 900 && this.room.waiting < 2e5) { this.pictureAt = Date.now(); data.picture.arrayBuffer().then(b => this.room.send(b)); }
+    if (data?.type === 'desk') { this.desk = data.desk; this.deskHeard = Date.now(); this.sendDesk(); }
+    if (data?.to === 'guest' && data.order === 'reload') this.sync();
+    if (data?.to === 'relay' && data.order === 'phones') { localStorage.setItem('phones', data.on ? 'on' : 'off'); this.key = ''; this.state(); this.tell(); }
+  }
+  // ---- to the phones ----
+  state(phone) {
+    if (!this.phones || !this.room.open) return;
+    const s = this.allowed && this.status && Date.now() - this.heard < 3000 ? this.status : null, { position, level, sound, ...rest } = s || {};
+    const key = JSON.stringify([rest, this.allowed, Math.round(position / 1000)]);
+    if (!phone && key === this.key && Date.now() - this.at < 2000) return;
+    this.key = key; this.at = Date.now(); this.room.send({ type: 'state', status: s, allowed: this.allowed, phone });
+  }
+  sendDesk(phone) { if (this.phones && this.allowed) this.room.send({ type: 'desk', desk: Date.now() - this.deskHeard < 60000 ? this.desk : null, phone }); }
+
+  // ---- from a phone ----
+  async phone(m) {
+    if (m.type === 'show') return this.sync(m);
+    if (m.type === 'phones') { this.phones = m.count; if (m.hello) this.state(); return this.tell(); }
+    if (m.type !== 'order') return;
+    if (!this.allowed) return this.state(m.phone);
+    const { phone } = m;
+    if (Object.hasOwn(PLAY, m.order)) { const { type, phone: p, laptop, ...order } = m; this.last = { text: `${PLAY[m.order]} from a phone`, at: Date.now() }; this.key = ''; this.say({ to: 'guest', ...order }); return this.tell(); }
+    if (m.order === 'hello') { this.state(phone); this.say({ to: 'control', type: 'job', job: 'desk' }); return this.sendDesk(phone); }
+    if (m.order === 'watch') { this.watch = Date.now() + 9000; return this.say({ to: 'guest', order: 'preview' }); }
+    if (m.order === 'job') return this.say({ to: 'control', type: 'job', job: String(m.job) });
+  }
+
+  // ---- the online copy of the order ----
+  // theirs: the newest online copy. Without it, this laptop's own changes go out. One at a time, so nothing is mixed up.
+  sync(theirs) { this.work = this.work.then(() => this.merge(theirs)).catch(error => console.error(error)); return this.work; }
+  async merge(m) {
+    if (this.over) return;
+    if (m) this.known = true;
+    let base = await store.loadOnline(), here = await store.loadShow();
+    if (m?.show) {
+      const mine = diffShow(base || emptyShow(), here), now = applyDiff({ ...m.show, files: { ...m.show.files } }, mine);
+      for (const [id, f] of Object.entries(now.files)) f.thumb ||= here.files[id]?.thumb || null; // small pictures and folder places belong to this laptop
+      now.id = m.show.id; now.unsent = here.unsent; await store.saveOnline(m.show); base = m.show;
+      if (!noChange(diffShow(here, now))) { here = await store.saveMerged(here, now); this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); }
+    }
+    if (!this.known || !this.room.open) return; // nothing goes out before the online copy was read
+    const out = diffShow(base || emptyShow(), here); if (noChange(out)) return;
+    for (const f of Object.values(out.files)) out.files[f.id] = { ...f, thumb: null };
+    this.room.send({ order: 'edit', id: here.id, diff: out });
+  }
+  // Files added on this laptop go online by themselves, but never while guests are watching something.
+  async saveFiles() {
+    if (this.saving || !this.room.open || !this.known || this.over || this.status?.state === 'playing' && Date.now() - this.heard < 3000) return;
+    const show = await store.loadShow(), list = Object.values(show.files).filter(f => !f.online && (this.gaveUp.get(f.id) || 0) < Date.now());
+    if (!list.length) return this.smaller(show); if (this.saving || this.making) return; const f = list[0], blob = await store.getFile(f); if (!blob) { this.gaveUp.set(f.id, Date.now() + 60000); return; }
+    this.saving = { name: f.name, done: 0, left: list.length }; this.tell();
+    try {
+      await upload(f, blob, done => { if (this.saving) this.saving.done = done; }, () => this.over || this.status?.state === 'playing');
+      const now = await store.saveDiff({ files: { [f.id]: { ...f, online: true } } }); if (now) { this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); this.sync(); }
+    } catch (error) { this.signedOut = /Sign in/.test(error.message); this.gaveUp.set(f.id, Date.now() + (error.message === 'stopped' ? 2000 : 30000)); }
+    this.saving = null; this.tell();
+  }
+  // Smaller copies of the videos, for streaming on slow internet. It stops at once when a part starts.
+  async smaller(show) {
+    if (this.making || this.saving) return; const f = Object.values(show.files).find(x => x.online && !x.small && worthIt(x) && (this.gaveUp.get(`${x.id}s`) || 0) < Date.now()); if (!f) return;
+    this.making = { name: f.name, done: 0 }; const stop = () => this.over || this.status?.state === 'playing' && Date.now() - this.heard < 3000; let again = 24 * 3600e3;
+    try {
+      const blob = await store.getFile(f), copy = blob && await makeSmall(blob, done => { this.making.done = done * 0.7; }, stop);
+      if (copy) { await uploadSmall(f, copy, done => { this.making.done = 0.7 + done * 0.3; }, stop); await store.saveDiff({ files: { [f.id]: { ...f, small: copy.size } } }); this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); this.sync(); }
+      if (!blob) again = 60000;
+    } catch (error) { again = error.message === 'stopped' ? 20000 : 600000; if (error.message !== 'stopped') console.warn(error); }
+    this.gaveUp.set(`${f.id}s`, Date.now() + again); this.making = null; this.tell();
+  }
+  end() { this.over = true; clearInterval(this.timer); this.line.close(); this.room.stop(); }
+}
+
+// The localhost version has no internet part, so there is nothing to start there.
+export function startRelay(first = false) {
+  if (!store.onlinePart || !navigator.locks) return;
+  let relay = null;
+  const hold = () => { relay = new Relay(); return new Promise(() => {}); };
+  const wait = () => navigator.locks.request('wedding-relay', hold).catch(() => { relay?.end(); relay = null; wait(); }); // the big screen window took over
+  if (first) navigator.locks.request('wedding-relay', { steal: true }, hold).catch(() => { relay?.end(); relay = null; wait(); }); else wait();
+}

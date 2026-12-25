@@ -1,5 +1,5 @@
 // The Show screen: what guests get now, what is next, and the few buttons that change it.
-import { BACKUP, after, clock, endAction, partLength } from './logic.js';
+import { BACKUP, after, clock, dayTime, endAction, partLength, planned } from './logic.js';
 import { PLAN } from './plan.js';
 import { $, ending, esc, icon, kbd, put, what, words } from './ui.js';
 
@@ -31,7 +31,7 @@ export function drawShow(state, link) {
       : done.has(p.id) ? `<span class="state">${icon('tick')}Played</span>` : gone ? '<span class="state">Not played</span>' : '';
     return `<li class="line${gone || done.has(p.id) ? ' gone' : ''}${wrong ? ' broken' : ''}" data-row="${p.id}"><span class="no">${i + 1}</span>
       <button class="pick" ${wrong ? `data-fix="${p.id}"` : act('choose', { id: p.id })} title="${esc(p.name)}">${esc(p.name)}</button>
-      <span class="what">${icon(p.kind)}<span>${what(p)}</span></span><span class="note">${wrong ? `${icon('warn')} ${esc(wrong)}` : esc(p.note)}</span>
+      <span class="what">${icon(p.kind)}<span>${what(p)}</span></span><span class="note">${p.time ? `<b>${dayTime(p.time)}</b> ` : ''}${wrong ? `${icon('warn')} ${esc(wrong)}` : esc(p.note)}</span>
       <span class="len">${clock(partLength(p, files))}</span><span class="side"><span class="then">${icon(sign)}<span>${esc(says)}</span></span>${side}</span></li>`;
   };
   const above = parts.filter((p, i) => i < openAt && p !== part), played = above.filter(p => done.has(p.id)), skipped = above.filter(p => !done.has(p.id));
@@ -50,14 +50,15 @@ export function drawShow(state, link) {
   words($('#nowNo'), part ? part.id === BACKUP ? '' : String(openAt + 1) : ''); now.classList.toggle('talk', ['setup', 'off'].includes(mode) && !!told); $('#nowNo').classList.toggle('wide', openAt > 8);
   words($('#nowName'), mode === 'empty' ? 'No parts yet' : mode === 'finished' ? 'That was the last part' : part.name);
   $('#nowName').classList.toggle('long', (part?.name.length || 0) > 17 && !['empty', 'finished'].includes(mode));
-  const phone = s?.last && Date.now() - s.last.at < 20000 ? `<span>${icon('phone')}${esc(s.last.text)}</span>` : '';
+  const seenLast = link.relay?.last, phone = seenLast && Date.now() - seenLast.at < 20000 ? `<span>${icon('phone')}${esc(seenLast.text)}</span>` : '';
   put($('#nowMeta'), { empty: '<span>Start in Prepare</span>', off: '<span>The big screen is off</span>', setup: '<span>One more step</span>', waiting: '<span>Ready. Not playing yet.</span>', ended: '<span>Ended</span>', finished: '<span>Finished</span>', playing: '<span>Playing now</span>', paused: '<span>PAUSED</span>', fading: '<span>Fading out</span>' }[mode]
-    + (part && mode !== 'finished' ? `<span>${icon(part.kind)}${what(part)}</span>` : '') + phone);
+    + (part && mode !== 'finished' ? `<span>${icon(part.kind)}${what(part)}</span>` : '') + (part?.time && ['off', 'setup', 'waiting'].includes(mode) ? `<span>${planned(part)}</span>` : '') + phone);
   const stuck = s?.problem;
   put($('#nowNote'), stuck ? `<span class="tag">${icon('warn')}${esc(stuck.part !== part?.id && get(stuck.part) ? `${get(stuck.part).name}: ${lower(stuck.text)}` : stuck.text)}</span>`
     : mode === 'fading' ? `In ${Math.max(1, Math.ceil(fading.left))} seconds guests see ${show.restPicture ? 'the resting picture' : 'black'} and hear nothing.`
     : mode === 'setup' ? esc(told || 'Click the big screen window once. It has a dark message on it.') : mode === 'off' && told ? esc(told)
     : mode === 'finished' ? 'Backup music (M) can play until everyone has left.' : esc(part?.note || ''));
+  $('#nowNote').classList.toggle('long', !stuck && $('#nowNote').textContent.length > 52);
   const big = $('#nowLeft'); const blank = ['finished', 'empty'].includes(mode) || ['setup', 'off'].includes(mode) && told; words(big, part && !blank ? clock(left) : ''); big.classList.toggle('hours', left >= 3600);
   words($('#nowThen'), !part || blank || mode === 'fading' ? '' : almost ? 'Almost done' : `${live ? 'left' : 'long'}, ${then}`.slice(0, 48));
 
@@ -97,8 +98,8 @@ export function drawTop(state, link) {
   words($('#autoSays'), auto ? '' : 'Nothing starts by itself');
   $('#problem').hidden = !bad.length;
   if (bad.length) put($('#problem'), `${icon('warn')}<span>${bad.length === 1 ? `${esc(bad[0].part.name)}: ${esc(lower(bad[0].text))}` : `${bad.length} parts have a problem`}</span>`);
-  $('#phonesNow').hidden = !s?.phones || !s.phonesAllowed;
-  if (s?.phones) put($('#phonesNow'), `${icon("phone")}${s.phones} phone${s.phones === 1 ? "" : "s"}`);
+  const r = link.relay; $('#phonesNow').hidden = !r?.phones || !r.allowed;
+  if (r?.phones) put($('#phonesNow'), `${icon('phone')}${r.phones} phone${r.phones === 1 ? '' : 's'}`);
   const b = $('#bigNow'), full = s?.ready && (s.fullscreen || !s.twoScreens);
   b.className = full ? '' : 'off'; b.disabled = !!full;
   b.dataset.do = !s ? 'open' : !s.ready ? (screen.isExtended ? 'fill' : '') : 'putBack';
@@ -113,7 +114,7 @@ export function drawTop(state, link) {
 }
 
 export function drawHelp(link) {
-  const s = link.on ? link.status : null, phones = s?.phonesAllowed !== false;
+  const phones = link.relay?.allowed !== false;
   put($('#help'), `<header><h2>If something goes wrong</h2><button class="small" data-help>${icon('close')}Close</button>
     <div class="auto"><span>Phone control</span><span class="two"><button ${act('phones', { on: true })} aria-pressed="${phones}">On</button><button ${act('phones', { on: false })} aria-pressed="${!phones}">Off</button></span></div></header>
     ${[PLAN[1], PLAN[0], PLAN[2]].map(g => `<section><h3>${g.group}</h3><dl>${g.rows.map(r => `<dt>${r.what}</dt><dd>${r.do} <span>${r.self}</span></dd>`).join('')}</dl></section>`).join('')}`);

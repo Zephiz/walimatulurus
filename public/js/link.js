@@ -2,10 +2,13 @@
 export class Link extends EventTarget {
   constructor() {
     super();
-    this.status = null; this.heard = 0; this.picture = null; this.window = null;
+    this.status = null; this.heard = 0; this.picture = null; this.window = null; this.relay = null; // relay: how the phones are doing
     this.line = new BroadcastChannel('wedding-show');
     this.line.onmessage = ({ data }) => {
       if (data?.to !== 'control') return;
+      if (data.type === 'relay') { this.relay = data.relay; return this.fire('status'); }
+      if (data.type === 'changed') return this.fire('changed');
+      if (data.type === 'job') return this.dispatchEvent(new CustomEvent('job', { detail: data.job }));
       this.heard = Date.now();
       if (data.type === 'status') { this.status = data.status; this.fire('status'); }
       if (data.type === 'picture') { const old = this.picture; this.picture = URL.createObjectURL(data.picture); this.fire('picture'); if (old) setTimeout(() => URL.revokeObjectURL(old), 1000); }
@@ -19,7 +22,8 @@ export class Link extends EventTarget {
   // The big screen reports five times a second. Three seconds of silence means it is closed or stuck.
   get on() { return !!this.status && Date.now() - this.heard < 3000; }
   fire(name) { this.dispatchEvent(new Event(name)); }
-  say(order, extra = {}) { this.line.postMessage({ to: 'guest', order, ...extra }); }
+  say(order, extra = {}) { this.line.postMessage({ to: order === 'phones' ? 'relay' : 'guest', order, ...extra }); }
+  tell(message) { this.line.postMessage(message); }
 
   async screens() {
     if (!('getScreenDetails' in window)) return { screens: [], current: null };

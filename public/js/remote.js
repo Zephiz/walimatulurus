@@ -1,0 +1,107 @@
+// The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
+import { removeOnline, upload, uploadSmall } from './cloud.js';
+import { applyDiff, diffShow, emptyShow, noChange, partProblem } from './logic.js';
+import { Room } from './room.js';
+import { State } from './state.js';
+import { makeSmall, worthIt } from './small.js';
+import { inspect, lowQuality, setLowQuality, streamUrl } from './store.js';
+
+export class RemoteLink extends EventTarget {
+  constructor() {
+    super(); this.laptops = new Map(); this.mine = null; this.picture = null; this.sent = null; this.signedOut = false;
+    this.room = new Room('phone');
+    this.room.addEventListener('change', () => { if (this.room.open) this.order('hello'); else { this.laptops.clear(); this.pick(); } this.fire('status'); });
+    this.room.addEventListener('message', ({ detail }) => this.take(detail));
+    this.room.addEventListener('piece', ({ detail }) => {
+      if (new TextDecoder().decode(new Uint8Array(detail, 0, 8)) !== this.mine) return;
+      const old = this.picture; this.picture = URL.createObjectURL(new Blob([new Uint8Array(detail, 8)], { type: 'image/jpeg' })); this.fire('status'); if (old) setTimeout(() => URL.revokeObjectURL(old), 1500);
+    });
+    let n = 0; setInterval(() => { this.pick(); this.fire('status'); if (!this.room.open && n++ % 8 === 3) this.why(); }, 500);
+  }
+  fire(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
+  get box() { return this.laptops.get(this.mine) || null; }
+  get allowed() { return this.box?.allowed !== false; }
+  get status() { return this.box?.status || null; }
+  get on() { return !!this.status; }
+  get relay() { return null; }
+  // Seconds into the part now, between two messages from the laptop.
+  get position() { const s = this.status; return !s ? 0 : s.state === 'playing' ? Math.min(s.length, s.position + (Date.now() - this.box.heard) / 1000) : s.position; }
+  take(m) {
+    if (m.type === 'gone') { this.laptops.delete(m.laptop); this.pick(); return this.fire('status'); }
+    if (m.type === 'state') { this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, heard: Date.now() }); if (this.sent && !this.sent.failed) this.sent = null; this.pick(); return this.fire('status'); }
+    if (m.type === 'show') return this.fire('message', m);
+    if (!this.mine) this.mine = m.laptop;
+    if (m.laptop === this.mine) this.fire('message', m);
+  }
+  // With two laptops on, follow the one that is playing.
+  pick() {
+    const all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < 7000), was = this.mine;
+    if (!all.some(([id]) => id === this.mine)) this.mine = (all.find(([, x]) => x.status && x.status.state !== 'waiting') || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
+    if (this.mine && this.mine !== was) this.order('hello');
+  }
+  order(order, extra = {}) { return this.room.send({ order, laptop: this.mine || undefined, ...extra }); }
+  say(order, extra = {}) { if (order === 'reload') return true; navigator.vibrate?.(15); this.sent = { at: Date.now(), failed: !this.mine || !this.order(order, extra) }; this.fire('status'); }
+  // Lost internet and a lost sign-in look the same from here, so ask the front door which one it is.
+  async why() { try { this.signedOut = (await fetch('/files.json', { cache: 'no-store' })).status === 401; } catch { this.signedOut = false; } }
+}
+
+export class RemoteState extends State {
+  constructor(link) {
+    super(link); this.remote = true; this.desk = null; this.base = null;
+    link.addEventListener('message', ({ detail: m }) => {
+      if (m.type === 'show') this.arrive(m.show);
+      if (m.type === 'desk') { this.desk = m.desk; this.checked = m.desk?.checked || null; this.fire(); }
+    });
+    link.room.addEventListener('change', () => { if (link.room.open && this.show && this.base) this.save(); });
+  }
+  // The newest online copy. Changes made here that it doesn't have yet stay on top of it.
+  arrive(theirs) {
+    const first = !this.show; theirs ||= first ? emptyShow() : this.base;
+    const mine = this.base && this.show ? diffShow(this.base, this.show) : null;
+    this.base = structuredClone(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.fire();
+    if (mine && !this.timer && !noChange(diffShow(this.base, this.show))) this.timer = setTimeout(() => this.save(), 300);
+  }
+  async load() {} async look() {}
+  problem(part) { return partProblem(part, this.show.files); }
+  get toDownload() { return []; }
+  async source(id) { const f = this.show.files[id]; return f?.online ? streamUrl(f, lowQuality()) : null; }
+  setQuality(low) { setLowQuality(low); this.fire(); } // for watching on this phone; the laptop has its own choice
+  async save() {
+    clearTimeout(this.timer); this.timer = null; const diff = diffShow(this.base, this.show); if (noChange(diff)) { this.saveError = null; return; }
+    for (const f of Object.values(diff.files)) diff.files[f.id] = { ...f, thumb: null };
+    this.saveError = this.link.room.send({ order: 'edit', id: this.show.id, diff }) ? null : 'No connection. The last change isn’t saved yet. Keep this page open.';
+    this.fire();
+  }
+  async forget(id) { removeOnline(this.show.files[id]); this.edit(show => { delete show.files[id]; }); }
+  // These run on the laptop, because the shared folder is there.
+  job(name) { this.link.say('job', { job: name }); }
+  async get() { this.job('get'); } async send(replace) { if (this.timer) await this.save(); this.job(replace ? 'mine' : 'send'); } async useTheirs() { this.job('theirs'); } async checks() { this.job('checks'); } async download() { this.job('download'); }
+
+  // Checks each file on the phone, then saves it online. The laptop isn't needed.
+  async addFiles(files) {
+    const list = [...files], ids = [], big = []; this.failures = []; this.stopped = false; let wake = null;
+    try { wake = await navigator.wakeLock.request('screen'); } catch { /* the phone may go dark, and then the sending waits */ }
+    for (const [i, file] of list.entries()) {
+      if (this.stopped) break;
+      const text = `Uploading ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`; this.busy = { text, done: 0, canStop: true }; this.fire();
+      try {
+        const { data, record } = await inspect(file, { strict: false }), was = this.show.files[record.id];
+        if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
+        this.show.files[record.id] = { ...record, online: true, small: was?.small || 0 }; ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
+      } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
+    }
+    wake?.release().catch(() => {}); this.busy = null; await this.save(); this.fire(); this.smaller(big); return ids;
+  }
+  // Smaller copies for slow internet are made after everything is saved. If this page closes first, a laptop that has the file makes them.
+  async smaller(list) {
+    this.queue = [...this.queue || [], ...list]; if (this.making) return;
+    while (this.queue.length) {
+      const [f, file] = this.queue.shift(); this.making = { name: f.name, done: 0, left: this.queue.length }; this.fire();
+      try {
+        const stop = () => !this.show.files[f.id], copy = await makeSmall(file, done => { if (this.making) { this.making.done = done * 0.7; if (performance.now() - (this.told || 0) > 700) { this.told = performance.now(); this.fire(); } } }, stop);
+        if (copy) { await uploadSmall(f, copy, done => { this.making.done = 0.7 + done * 0.3; }, stop); if (this.show.files[f.id]) { this.show.files[f.id].small = copy.size; await this.save(); } }
+      } catch (error) { console.warn(error); }
+    }
+    this.making = null; this.fire();
+  }
+}

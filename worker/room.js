@@ -1,7 +1,8 @@
-// Passes button presses from phones to the laptop, and the laptop's state back to the phones. Nothing is stored.
+// Keeps the running order online and passes presses between the phones and the laptop.
 import { DurableObject } from 'cloudflare:workers';
+import { applyDiff, cleanShow, emptyShow } from '../public/js/logic.js';
 
-const PHONE_ORDERS = new Set(['pause', 'resume', 'play', 'choose', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master']);
+const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'choose', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'testSound', 'startOver', 'job']);
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
 
 export class Room extends DurableObject {
@@ -11,25 +12,39 @@ export class Room extends DurableObject {
   }
   async fetch(request) {
     const as = new URL(request.url).searchParams.get('as') === 'laptop' ? 'laptop' : 'phone';
-    if (this.ctx.getWebSockets(as).length >= (as === 'laptop' ? 4 : 12)) return new Response('Full', { status: 429 });
+    if (this.ctx.getWebSockets(as).length >= (as === 'laptop' ? 6 : 12)) return new Response('Full', { status: 429 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [as]);
     server.serializeAttachment({ as, id: crypto.randomUUID().slice(0, 8) });
+    server.send(JSON.stringify({ type: 'show', show: parse(await this.ctx.storage.get('show') || 'null') }));
     this.count(as === 'phone');
     return new Response(null, { status: 101, webSocket: client });
   }
-  send(as, message) { const text = JSON.stringify(message); for (const ws of this.ctx.getWebSockets(as)) { try { ws.send(text); } catch { /* it is closing */ } } }
+  send(as, message, id) {
+    const out = message instanceof Uint8Array ? message : JSON.stringify(message);
+    for (const ws of this.ctx.getWebSockets(as)) if (!id || ws.deserializeAttachment()?.id === id) { try { ws.send(out); } catch { /* it is closing */ } }
+  }
   count(hello, except) { this.send('laptop', { type: 'phones', count: this.ctx.getWebSockets('phone').filter(ws => ws !== except).length, hello }); }
-  webSocketMessage(ws, text) {
-    const { as, id } = ws.deserializeAttachment() || {};
-    if (typeof text !== 'string' || text.length > (as === 'laptop' ? 65536 : 1024)) return;
-    const message = parse(text); if (!message || typeof message !== 'object') return;
-    if (as === 'laptop') return this.send('phone', { ...message, type: 'state', laptop: id });
-    if (!PHONE_ORDERS.has(message.order)) return;
-    for (const laptop of this.ctx.getWebSockets('laptop')) {
-      if (message.laptop && laptop.deserializeAttachment()?.id !== message.laptop) continue;
-      laptop.send(JSON.stringify({ ...message, type: 'order' }));
+  // Every device sends only what it changed. The result goes to all of them.
+  async edit({ diff, id }) {
+    const kept = parse(await this.ctx.storage.get('show') || 'null');
+    const show = applyDiff(kept ? cleanShow(kept) : cleanShow({ ...emptyShow(), id }), diff);
+    for (const f of Object.values(show.files)) f.thumb = null; // the small pictures are kept as files
+    show.changed = new Date().toISOString(); show.unsent = false;
+    await this.ctx.storage.put('show', JSON.stringify(show));
+    for (const as of ['laptop', 'phone']) this.send(as, { type: 'show', show });
+  }
+  async webSocketMessage(ws, data) {
+    const me = ws.deserializeAttachment() || {}, laptop = me.as === 'laptop';
+    if (typeof data !== 'string') { // the small picture of what guests see
+      if (!laptop || data.byteLength > 200000) return;
+      const out = new Uint8Array(8 + data.byteLength); out.set(new TextEncoder().encode(me.id)); out.set(new Uint8Array(data), 8); return this.send('phone', out);
     }
+    if (data.length > 4194304) return;
+    const message = parse(data); if (!message || typeof message !== 'object') return;
+    if (message.order === 'edit') return this.edit(message);
+    if (laptop) return this.send('phone', { ...message, laptop: me.id }, message.phone);
+    if (PHONE_ORDERS.has(message.order)) this.send('laptop', { ...message, type: 'order', phone: me.id }, message.laptop);
   }
   webSocketClose(ws) {
     const { as, id } = ws.deserializeAttachment() || {};

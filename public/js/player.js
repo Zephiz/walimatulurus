@@ -31,9 +31,9 @@ class Slot {
 }
 
 export class Player extends EventTarget {
-  constructor({ stage, getFile }) {
+  constructor({ stage, source }) {
     super();
-    this.getFile = getFile;
+    this.source = source; // gives the address of a file
     this.slots = [...stage.querySelectorAll('.slot')].map(el => new Slot(el, (slot, error) => this.failed(slot, error)));
     this.rest = stage.querySelector('.rest'); this.curtain = stage.querySelector('.curtain');
     this.show = null; this.missing = new Set();
@@ -43,12 +43,13 @@ export class Player extends EventTarget {
     this.nextId = null; this.auto = true; this.keep = false; this.black = false; this.master = 0.8;
     this.quiet = false; this.duck = 1; // quieter while someone speaks
     this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false;
+    this.low = false; this.slow = new Set(); // stream the smaller copies: all of them, or only the files that were too slow
     this.timer = setInterval(() => this.tick(), 50);
   }
 
   // ---- the show ----
-  async setShow(show, missing) {
-    this.show = show; this.missing = missing; this.auto = show.auto;
+  async setShow(show, missing, away = new Set()) {
+    this.show = show; this.missing = missing; this.away = away; this.auto = show.auto;
     const stands = show.parts.find(p => p.id === this.nextId);
     if (!stands) this.chosen = false;
     if (!this.chosen && (!stands || partProblem(stands, show.files, missing) || (this.lastId && this.on))) this.nextId = this.lastId && this.part(this.lastId) ? this.following(this.lastId) : this.first();
@@ -57,9 +58,7 @@ export class Player extends EventTarget {
       if (fresh) for (const k of ['name', 'note', 'volume', 'fadeOut', 'atEnd']) this.on.part[k] = fresh[k];
     }
     const file = show.restPicture && show.files[show.restPicture];
-    const blob = file && await this.getFile(file);
-    if (this.restUrl) URL.revokeObjectURL(this.restUrl);
-    this.restUrl = blob ? URL.createObjectURL(blob) : null;
+    if (this.restId !== (file?.id ?? null)) { if (this.restUrl) URL.revokeObjectURL(this.restUrl); this.restId = file?.id ?? null; this.restUrl = file ? await this.source(file, false) : null; }
     this.rest.style.backgroundImage = this.restUrl ? `url("${this.restUrl}")` : 'none';
     this.prepare(); this.changed();
   }
@@ -76,10 +75,10 @@ export class Player extends EventTarget {
   async url(slot, id) {
     if (slot.urls.has(id)) return slot.urls.get(id);
     const file = this.show.files[id]; const token = slot.token;
-    const blob = file && await this.getFile(file);
+    const url = file && await this.source(file, this.low || this.slow.has(id));
     if (token !== slot.token) return null;
-    if (!blob) throw new Error('missing');
-    if (!slot.urls.has(id)) slot.urls.set(id, URL.createObjectURL(blob));
+    if (!url) throw new Error('missing');
+    if (!slot.urls.has(id)) slot.urls.set(id, url);
     return slot.urls.get(id);
   }
 
@@ -127,13 +126,17 @@ export class Player extends EventTarget {
     this.url(slot, nextId).then(u => { if (u) { const warm = new Image(); warm.src = u; warm.decode?.().catch(() => {}); } }).catch(() => {});
   }
 
+  // Changes when the part changes, and also when a file it needs was downloaded, so the copy on this laptop is used.
+  makeOf(part) { return JSON.stringify([part, [...part.songs, ...part.photos, part.video, part.picture].filter(id => this.away?.has(id)).map(id => id + (this.low || this.slow.has(id)))]); }
+  setLow(on) { this.low = !!on; this.prepare(); this.changed(); } // the part that is on now carries on as it is
+
   // Loads the next part ahead of time, so it starts at once.
   prepare() {
     const slot = this.idle, part = this.part(this.nextId);
     if (!slot || !part || !this.show) return;
     if (partProblem(part, this.show.files, this.missing)) { if (slot.part) slot.clear(); return; }
-    if (slot.part?.id === part.id && slot.made === JSON.stringify(part) && !slot.used) return;
-    this.load(slot, part); slot.made = JSON.stringify(part); slot.used = false;
+    if (slot.part?.id === part.id && slot.made === this.makeOf(part) && !slot.used) return;
+    this.load(slot, part); slot.made = this.makeOf(part); slot.used = false;
   }
 
   // ---- what the operator does ----
@@ -181,11 +184,11 @@ export class Player extends EventTarget {
     const slot = this.idle;
     let ok = true, token = -1;
     try {
-      if (!(slot.part?.id === id && slot.made === JSON.stringify(part) && !slot.used && !at)) { this.load(slot, part, at); slot.made = JSON.stringify(part); }
+      if (!(slot.part?.id === id && slot.made === this.makeOf(part) && !slot.used && !at)) { this.load(slot, part, at); slot.made = this.makeOf(part); }
       slot.used = true; token = slot.token;
       ok = await slot.ready;
       if (ask !== this.asked || !ok) { if (slot.token === token) slot.clear(); return; }
-      if (slot.tracks.length) { slot.media.volume = part.fadeIn ? 0 : this.volumeOf(slot, 1); await slot.media.play(); }
+      if (slot.tracks.length) { slot.media.volume = part.fadeIn ? 0 : this.volumeOf(slot, 1); const slow = setTimeout(() => { if (ask === this.asked) { this.problem = { part: id, text: `“${part.name}” is still loading. The internet is slow`, stuck: true }; this.changed(); } }, 5000); try { await slot.media.play(); } finally { clearTimeout(slow); } }
     } catch (error) {
       if (ask !== this.asked) { if (slot.token === token) slot.clear(); return; }
       this.blocked = error?.name === 'NotAllowedError';
@@ -325,7 +328,15 @@ export class Player extends EventTarget {
     if (!this.stuckSince) this.stuckSince = now;
     const still = now - this.stuckSince;
     if (still > 1500 && slot.media.paused && !slot.retried) { slot.retried = true; slot.media.play().catch(() => {}).finally(() => setTimeout(() => { slot.retried = false; }, 1500)); }
-    if (still > 4000 && !this.problem) { this.problem = { part: slot.part.id, stuck: true, text: 'This part has stopped moving. Press Backup music, or choose another part' }; this.changed(); }
+    const id = slot.tracks[slot.track]?.id; if (still > 4000 && this.away?.has(id) && this.show.files[id]?.small && !this.low && !this.slow.has(id)) return void this.useSmall(slot);
+    if (still > 4000 && !this.problem) { this.problem = { part: slot.part.id, stuck: true, text: this.away?.has(id) ? 'The internet is too slow for this file. Press Backup music, or choose another part' : 'This part has stopped moving. Press Backup music, or choose another part' }; this.changed(); }
+  }
+
+  // The internet is too slow for the full video: carry on with the smaller copy, from the same second.
+  async useSmall(slot) {
+    const track = slot.tracks[slot.track], at = slot.media.currentTime - track.from; this.slow.add(track.id); slot.urls.delete(track.id); slot.changing = true;
+    try { await this.loadTrack(slot, slot.track, at); if (this.state === 'playing' && slot === this.on) await slot.media.play(); this.note = { text: 'The internet was slow, so this video now plays in lower quality', at: Date.now() }; }
+    catch (error) { this.failed(slot, error); } finally { slot.changing = false; this.stuckSince = 0; this.changed(); }
   }
 
   ended(slot, action) {
@@ -373,7 +384,7 @@ export class Player extends EventTarget {
     return {
       state: this.state, currentId: slot?.part.id ?? null, position: this.position(), length: this.length(), track: slot ? slot.track : 0, tracks: slot ? slot.tracks.length : 0,
       photo: slot?.photo ?? -1, nextId: this.nextId, auto: this.auto, keep: this.keep, black: this.black, quiet: this.quiet, master: this.master, level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
-      problem: this.problem, undo: this.undo, doneIds: this.doneIds, blocked: this.blocked, missing: [...this.missing], fading: this.leaving?.stopping && this.leaving.ramp ? { id: this.leaving.part.id, name: this.leaving.part.name, position: this.position(this.leaving), left: Math.max(0, this.leaving.ramp.ms * (1 - (performance.now() - this.leaving.ramp.start) / this.leaving.ramp.ms)) / 1000 } : null, chosen: !!this.chosen, justEnded: this.state === 'waiting' && performance.now() - (this.endedAt ?? -9999) < 1000, changedShow: this.show?.changed ?? null,
+      problem: this.problem, note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, low: this.low, undo: this.undo, doneIds: this.doneIds, blocked: this.blocked, missing: [...this.missing], fading: this.leaving?.stopping && this.leaving.ramp ? { id: this.leaving.part.id, name: this.leaving.part.name, position: this.position(this.leaving), left: Math.max(0, this.leaving.ramp.ms * (1 - (performance.now() - this.leaving.ramp.start) / this.leaving.ramp.ms)) / 1000 } : null, chosen: !!this.chosen, justEnded: this.state === 'waiting' && performance.now() - (this.endedAt ?? -9999) < 1000, changedShow: this.show?.changed ?? null,
     };
   }
   changed() { this.told = performance.now(); this.dispatchEvent(new CustomEvent('status', { detail: this.status() })); }

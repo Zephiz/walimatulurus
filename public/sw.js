@@ -28,7 +28,7 @@ self.addEventListener('message', event => {
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== location.origin || ['/files.json', '/login', '/offline.zip'].includes(url.pathname)) return;
+  if (event.request.method !== 'GET' || url.origin !== location.origin || ['/files.json', '/login', '/offline.zip'].includes(url.pathname) || /^\/(media|small|thumb|room)\b/.test(url.pathname)) return;
   event.respondWith((async () => {
     const version = await current();
     const kept = version && await (await caches.open(boxOf(version))).match(url.pathname === '/index.html' ? '/' : url.pathname);

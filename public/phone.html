@@ -10,8 +10,9 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/css/phone.css">
 </head>
-<body>
+<body data-view="show">
 <div id="stick">
+  <nav aria-label="Screens"><button data-go="show">Show</button><button data-go="prepare">Prepare</button><button data-go="check">Check</button></nav>
   <p id="line" role="status">Connecting…</p>
   <section id="now" hidden>
     <div class="flood"></div>
@@ -22,6 +23,17 @@
   <div id="main"></div>
 </div>
 <main id="rest"></main>
+<main id="prepare">
+  <div class="drop" id="drop"></div>
+  <div class="folder" id="folder"></div>
+  <div id="news"></div>
+  <ol class="lines" id="pBefore"></ol>
+  <section class="edit" id="edit" hidden aria-label="The open part"></section>
+  <ol class="lines" id="pAfter"></ol>
+  <div id="always"></div>
+  <input type="file" id="pick" multiple hidden>
+</main>
+<main id="check"></main>
 <script type="module" src="/js/phone.js"></script>
 </body>
 </html>

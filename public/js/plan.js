@@ -7,7 +7,7 @@ export const PLAN = [
     { what: 'Someone speaks while music plays', do: 'Press Quieter for speech (Q). Press it again after the speech.', self: 'The next part starts at normal volume.' },
     { what: 'There is a gap, or someone is late', do: 'Press Backup music (M).', self: 'It repeats until you play the next part.' },
     { what: 'The music must stop now', do: 'Press Fade out (F).', self: 'Sound and picture go away softly.' },
-    { what: 'A new video or photo arrives today', do: 'Open Prepare and drop the file in. Watch it on the laptop first.', self: 'It checks that the file can play. The show carries on.' },
+    { what: 'A new video or photo arrives today', do: 'Add it in Prepare, on a phone or on the laptop. Then press “Download all for offline” on the laptop.', self: 'It checks that the file can play. The show carries on.' },
   ] },
   { group: 'Faults and mistakes', rows: [
     { what: 'The wrong part was pressed', do: 'Press “Back to …”, under the small picture.', self: 'The part before carries on from the same second.' },
@@ -17,7 +17,7 @@ export const PLAN = [
     { what: 'There is no sound', do: 'Check the speaker cable, then the mixer, then the sound output in Windows. Connecting a screen often changes that output.', self: 'The picture carries on.' },
     { what: 'The window closes, or the laptop restarts', do: 'Open the software and the big screen again. Then press “Back to …”.', self: 'It remembers the part and the second for 12 hours.' },
     { what: 'The phone control stops, or someone presses by mistake', do: 'Use the laptop. In “Something wrong?”, turn Phone control off.', self: 'The laptop never needs the phone.' },
-    { what: 'The internet is gone', do: 'Nothing.', self: 'Everything is already on the laptop.' },
+    { what: 'The internet is gone', do: 'Nothing, if “Download all for offline” was pressed before.', self: 'The files on the laptop play as normal. Only the phone control stops.' },
     { what: 'The power goes out', do: 'Press Pause. When power is back, check the screen and speakers, then press Play.', self: 'The laptop runs on its battery and keeps the place.' },
   ] },
   { group: 'The laptop is dead', rows: [
@@ -30,5 +30,5 @@ export const PLAN = [
 export const BEFORE = [
   { group: 'Bring', rows: ['Two laptops, both with the finished show and both checked', 'USB stick with the backup', 'Both chargers and an extension cable', 'Two screen cables (HDMI) and any adapter the laptops need', 'Two sound cables, and an adapter for a phone', 'A phone with the backup music saved on it, and a small torch'] },
   { group: 'The day before, at the venue', rows: ['Play every part once on the real screen and speakers', 'Set the loudest and the quietest part from the back of the hall', 'Practise three things: the “Back to …” button, Backup music, and changing to the second laptop', 'Make sure two people can run the show'] },
-  { group: 'One hour before', rows: ['In Windows: Do not disturb on, updates paused, sleep set to Never', 'Close every other program, and turn off phone calls on the laptop', 'Open Check. Everything must have a tick', 'Agree on one hand signal with the MC that means “play now”', 'Decide if Automatic is on or off, and tell the second person'] },
+  { group: 'One hour before', rows: ['In Windows: Do not disturb on, updates paused, sleep set to Never', 'In Prepare, press “Download all for offline” on both laptops', 'Close every other program, and turn off phone calls on the laptop', 'Open Check. Everything must have a tick', 'Agree on one hand signal with the MC that means “play now”', 'Decide if Automatic is on or off, and tell the second person'] },
 ];

@@ -58,7 +58,7 @@ button#bigNow:not(:disabled):hover{text-decoration:underline;text-underline-offs
 .lines{display:flex;flex-direction:column;min-height:0}
 #before{justify-content:flex-end}
 #after{overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
-.line{position:relative;flex:none;height:var(--row);display:grid;align-items:center;grid-template-columns:var(--col-no) 15.75rem 12rem minmax(0,1fr) 6rem var(--col-pic);border-top:1px solid var(--rule)}
+.line{position:relative;flex:none;height:var(--row);display:grid;align-items:center;grid-template-columns:var(--col-no) 19.25rem 8.5rem minmax(0,1fr) 6rem var(--col-pic);border-top:1px solid var(--rule)}
 #after .line:first-child{border-top:0}
 #after .line:last-of-type{box-shadow:0 1px 0 var(--rule)}
 .line:hover{background:var(--sheet-up)}
@@ -90,7 +90,7 @@ button#bigNow:not(:disabled):hover{text-decoration:underline;text-underline-offs
 .head{padding:.75rem var(--edge) .375rem var(--col-no);color:var(--text-soft);font-weight:600}
 /* The chosen line: same height, white, waiting for a second press */
 .chosen,.chosen:hover{background:var(--wait);color:var(--ink);--text-soft:var(--ink-soft)}
-.line.chosen{grid-template-columns:var(--col-no) 15.75rem minmax(0,1fr) auto;padding-right:var(--edge);border-top-color:var(--wait)}
+.line.chosen{grid-template-columns:var(--col-no) 19.25rem minmax(0,1fr) auto;padding-right:var(--edge);border-top-color:var(--wait)}
 .chosen .no,.chosen .pick{color:var(--ink)}
 .chosen p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chosen .small:hover{background:var(--ink);border-color:var(--ink);color:#fff}
@@ -284,7 +284,7 @@ body.busy #prepare,body.busy #check{height:calc(100vh - 5.625rem)}
 .lost{display:flex;align-items:center;gap:1rem;padding:.75rem 1rem;background:var(--warn);--hole:var(--warn);font-weight:600}
 .lost .solid{margin-left:auto}
 #always .head{padding-top:1.25rem}
-#always .line{grid-template-columns:var(--col-no) 15.75rem minmax(0,1fr) auto;padding-right:var(--edge)}
+#always .line{grid-template-columns:var(--col-no) 19.25rem minmax(0,1fr) auto;padding-right:var(--edge)}
 
 /* ---------- Check ---------- */
 #check{overflow-y:auto;padding:1rem var(--edge) 2rem;display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:0 2.5rem;align-content:start;scrollbar-width:thin}
@@ -298,3 +298,10 @@ body.busy #prepare,body.busy #check{height:calc(100vh - 5.625rem)}
 .checks .i{margin-top:.0625rem}
 .verdict{font-size:1.25rem;font-weight:700}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.says .seg{flex:none}
+#prepare .side{gap:.75rem}
+.note b{font-weight:700;margin-right:.375rem}
+#eTime{width:9rem}
+#nowNote.long{font-size:1.0625rem;line-height:1.25rem;height:2.5rem;margin-top:.125rem;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#prepare .side .then{flex:1;min-width:0;overflow:hidden}
+#prepare .side .state:empty{display:none}

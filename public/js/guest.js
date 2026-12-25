@@ -1,56 +1,30 @@
 // The big screen window. Guests see only pictures here. Everything the team reads goes to the control window.
 import { Player } from './player.js';
-import { BACKUP, partLength, partProblem } from './logic.js';
+import { BACKUP } from './logic.js';
 import { KEYS } from './keys.js';
-import { Room } from './room.js';
-import { getFile, loadShow, missingFiles } from './store.js';
+import { startRelay } from './relay.js';
+import { getFile, lacking, loadShow, lowQuality, missingFiles, onlinePart, setLowQuality, streamUrl } from './store.js';
 
 const stage = document.getElementById('stage'), setup = document.getElementById('setup');
 const line = new BroadcastChannel('wedding-show');
-const player = new Player({ stage, getFile });
+// The copy on this laptop first. Only a file that isn't here is streamed.
+const source = async (f, low) => { const blob = await getFile(f); return blob ? URL.createObjectURL(blob) : f.online && onlinePart ? streamUrl(f, low) : null; };
+const player = new Player({ stage, source }); player.low = lowQuality();
 let ready = false, wake = null, preview = 0, unplugged = false;
 
 const send = message => line.postMessage({ to: 'control', ...message });
 
 async function reload() {
   const show = await loadShow();
-  await player.setShow(show, await missingFiles(show));
+  const away = await missingFiles(show);
+  await player.setShow(show, lacking(show, away), away);
 }
 
 function tell() {
-  tellPhones();
-  send({ type: 'status', status: { ...player.status(), ready, phones, phonesAllowed, online: !!room?.open, last, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, size: [innerWidth, innerHeight] } });
-}
-
-// ---- phones ----
-const offlineVersion = location.port === '8722'; // the localhost version has no internet part
-let room = null, phones = 0, phonesAllowed = localStorage.getItem('phones') !== 'off', last = null, sentPhones = 0, sentKey = '';
-const SAID = { pause: 'Paused', resume: 'Continued', play: 'Part started', choose: 'Next part chosen', cancel: 'Choice cancelled', keepPlaying: 'Kept playing', fadeOut: 'Faded out', goBack: 'Went back', black: 'Black screen changed', quiet: 'Quieter changed', backup: 'Backup music started', keep: 'Keep repeating changed', master: 'Volume changed' };
-function tellPhones(force = false) {
-  if (!phones || !room?.open) return;
-  const s = player.status();
-  const key = JSON.stringify([s.state, s.currentId, s.nextId, s.black, s.quiet, s.keep, s.auto, s.master, s.problem, s.undo?.id, s.doneIds, !!s.fading, phonesAllowed, player.show?.changed]);
-  if (!force && key === sentKey && performance.now() - sentPhones < 2000) return;
-  sentKey = key; sentPhones = performance.now();
-  const files = player.show?.files || {};
-  room.send({ status: { ...s, missing: undefined }, ready, allowed: phonesAllowed, backup: !!player.show?.backup.songs.length,
-    parts: (player.show?.parts || []).map(p => ({ id: p.id, name: p.name, kind: p.kind, note: p.note, length: partLength(p, files), problem: partProblem(p, files, player.missing) })) });
-}
-function joinRoom() {
-  if (offlineVersion || room) return;
-  room = new Room('laptop');
-  room.addEventListener('change', tell);
-  room.addEventListener('message', ({ detail }) => {
-    if (detail.type === 'phones') { phones = detail.count; if (detail.hello) tellPhones(true); tell(); }
-    if (detail.type !== 'order' || !ready || !Object.hasOwn(orders, detail.order)) return;
-    if (!phonesAllowed) return tellPhones(true);
-    last = { text: `${SAID[detail.order] || 'Changed'} from a phone`, at: Date.now() };
-    Promise.resolve(orders[detail.order](detail)).then(tell, error => console.error(error));
-  });
+  send({ type: 'status', status: { ...player.status(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, size: [innerWidth, innerHeight] } });
 }
 
 const orders = {
-  phones: ({ on }) => { phonesAllowed = !!on; localStorage.setItem('phones', on ? 'on' : 'off'); tellPhones(true); },
   hello: tell,
   reload,
   choose: ({ id }) => player.choose(id),
@@ -73,6 +47,7 @@ const orders = {
   jump: ({ seconds }) => player.jump(seconds),
   moveTo: ({ at }) => player.moveTo(at),
   startOver: () => player.startOver(),
+  quality: ({ low }) => { setLowQuality(low); player.setLow(low); },
   preview: () => { preview = performance.now(); },
   testSound: () => { const a = new Audio('/test-sound.mp3'); a.volume = player.master; return a.play(); },
   close: () => window.close(),
@@ -133,7 +108,7 @@ screen.addEventListener?.('change', () => {
   two = now; tell();
 });
 player.addEventListener('status', tell);
-setup.addEventListener('click', enter);
+setup.addEventListener('click', enter); setup.disabled = false; // a click before this point would be lost
 stage.addEventListener('dblclick', () => document.documentElement.requestFullscreen().catch(() => {}));
 stage.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', stayAwake);
@@ -147,6 +122,7 @@ addEventListener('keydown', e => {
 // Media keys on the keyboard go through the same controls instead of stopping the music on their own.
 if (navigator.mediaSession) for (const [key, order] of [['play', 'space'], ['pause', 'space'], ['nexttrack', 'next'], ['stop', 'fadeOut'], ['previoustrack', null], ['seekbackward', null], ['seekforward', null], ['seekto', null]])
   try { navigator.mediaSession.setActionHandler(key, () => order && orders[order]({})); } catch { /* not supported */ }
+for (const t of ['online', 'offline']) addEventListener(t, () => reload().then(tell));
 addEventListener('beforeunload', e => { if (player.state === 'playing') e.preventDefault(); player.remember(); });
 
 navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock => {
@@ -156,7 +132,7 @@ navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock 
     setup.querySelector('span').textContent = 'You can close this window.';
     return;
   }
-  await reload(); player.recall(); joinRoom(); tell();
+  await reload(); player.recall(); startRelay(true); tell();
   setInterval(drawPreview, 200);
   await new Promise(() => {}); // keeps the lock while this window is open
 });

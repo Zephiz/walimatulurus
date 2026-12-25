@@ -1,73 +1,92 @@
-// The phone page: it sends presses to the laptop through the internet. The laptop does the playing.
-import { BACKUP, clock } from './logic.js';
-import { Room } from './room.js';
-import { $, esc, icon, put, words } from './ui.js';
+// The phone page. It can do what the laptop page can do. The laptop does the playing and keeps the files.
+import { BACKUP, clock, dayTime, fileSize, partLength, planned } from './logic.js';
+import { PLAN } from './plan.js';
+import { startPrepare } from './prepare.js';
+import { RemoteLink, RemoteState } from './remote.js';
+import { $, esc, icon, put, what, words } from './ui.js';
 
-const laptops = new Map(); // more than one laptop can be on: the second one is the spare
-let room = null, mine = null, sent = null, signedOut = false, quietFor = 0;
-const say = (order, extra = {}) => {
-  if (!mine || !room.send({ order, laptop: mine, ...extra })) return void (sent = { failed: true, at: Date.now() });
-  sent = { at: Date.now() }; navigator.vibrate?.(15); keepOn(); draw();
-};
+const link = new RemoteLink(), state = new RemoteState(link), prepare = startPrepare(state, link);
+const view = () => document.body.dataset.view;
 let wake = null; // the phone stays on while someone is using it
 async function keepOn() { if (wake || document.visibilityState !== 'visible') return; try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch { /* it may go dark */ } }
 
+const lapt = () => !!link.box && link.room.open;
 const key = (cls, order, sign, text, small = '', more = '') => `<button class="key ${cls}" data-order="${order}" ${more}>${sign ? icon(sign) : ''}<span>${text}${small ? `<small>${small}</small>` : ''}</span></button>`;
 
 function draw() {
-  const now = Date.now(), all = [...laptops].filter(([, x]) => now - x.heard < 7000);
-  if (!all.some(([id]) => id === mine)) mine = (all.find(([, x]) => x.status.state === 'playing') || all[0])?.[0] ?? null;
-  const box = laptops.get(mine), s = box?.status;
-  const lost = sent && (sent.failed ? now - sent.at < 6000 : now - sent.at > 2500 && now - sent.at < 9000);
-  const line = $('#line');
-  const says = signedOut ? '<a href="/login">Sign in again</a> to control the show.' : !room.open ? 'No connection. Trying again. The show on the laptop carries on.' : !s ? 'The laptop isn’t connected. On the laptop, open the big screen and check its internet.'
-    : !box.allowed ? 'Phone control is turned off on the laptop.' : !box.ready ? 'The big screen on the laptop isn’t started yet.' : lost ? 'The laptop didn’t answer. Press it on the laptop.' : s.problem ? esc(s.problem.text) : '';
-  line.className = says ? 'bad' : ''; put(line, says ? `${icon('warn')} ${says}` : `${icon('tick')} Connected to the laptop${all.length > 1 ? ` (${all.length} laptops are on)` : ''}`);
-  const can = !!s && room.open && box.allowed && box.ready;
-  $('#now').hidden = !s; if (!s) { put($('#main'), ''); put($('#rest'), `<p class="foot">Pause, black screen and the other buttons show here as soon as the laptop is connected.</p>`); return; }
+  const { box, status: s } = link, { show } = state, now = Date.now(), sent = link.sent, on = link.room.open || !!show, can = !!box && link.room.open && link.allowed && !!s?.ready;
+  const lost = sent && (sent.failed ? now - sent.at < 6000 : now - sent.at > 3000 && now - sent.at < 9000), line = $('#line');
+  let says = link.signedOut && !link.room.open ? '<a href="/login">Sign in again</a> to control the show.' : !link.room.open ? 'No connection. Trying again. The show on the laptop carries on.'
+    : !show ? 'Opening the show…' : !box ? view() === 'prepare' ? '' : 'The laptop isn’t connected. You can still prepare. To play, open this software on the laptop.' : !box.allowed ? 'Phone control is turned off on the laptop.' : lost ? 'The laptop didn’t answer. Press it on the laptop.'
+    : s?.problem ? esc(s.problem.text) : s?.unplugged && !s.twoScreens ? 'The big screen is unplugged. Check its cable and the projector.' : view() === 'show' && !s ? 'On the laptop, press “Open the big screen”. Only the laptop can do that.' : view() === 'show' && !s.ready ? 'On the laptop, finish opening the big screen.' : '';
+  if (!says && s?.note) says = esc(s.note);
+  line.className = says ? 'bad' : ''; put(line, says ? `${icon('warn')} ${says}` : !box ? `${icon('tick')} Saved online. The laptop isn’t connected, and that’s fine here` : `${icon('tick')} Connected to the laptop${link.laptops.size > 1 ? `. ${link.laptops.size} laptops are on, this is the one that plays` : ''}`);
+  document.body.classList.toggle('away', !on || !show);
+  for (const b of document.querySelectorAll('nav button')) b.dataset.go === view() ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  drawNow(s, show, can);
+  if (!show || !on) { put($('#rest'), '<p class="foot">Everything shows here as soon as this phone is connected.</p>'); return; }
+  if (view() === 'show') drawRest(s, show, can);
+  if (view() === 'prepare') prepare.draw();
+  if (view() === 'check') drawCheck(s);
+}
 
-  const get = id => id === BACKUP ? { id, name: 'Backup music', length: s.length } : box.parts.find(p => p.id === id), live = s.state !== 'waiting', fading = !live && s.fading;
-  const part = get(live ? s.currentId : fading ? fading.id : s.nextId ?? s.lastId), next = get(s.nextId), chosen = live && s.chosen;
-  const at = live ? Math.min(s.length, s.position + (s.state === 'playing' ? (now - box.heard) / 1000 : 0)) : fading ? fading.position : 0, length = live ? s.length : part?.length || 0;
-  const end = !live && !fading && !s.nextId;
-  $('#now').className = live ? s.state : fading ? 'playing' : 'waiting'; $('#now').style.setProperty('--p', length ? (at / length).toFixed(4) : 0);
+function drawNow(s, show, can) {
+  const box = $('#now'); box.hidden = !s || !show; if (box.hidden) { put($('#main'), ''); return; }
+  const get = id => id === BACKUP ? show.backup : show.parts.find(p => p.id === id), live = s.state !== 'waiting', fading = !live && s.fading;
+  const part = get(live ? s.currentId : fading ? fading.id : s.nextId ?? s.lastId), next = get(s.nextId), chosen = live && s.chosen, end = !live && !fading && !s.nextId;
+  const at = live ? link.position : fading ? fading.position : 0, length = live ? s.length : part ? partLength(part, show.files) : 0;
+  box.className = live ? s.state : fading ? 'playing' : 'waiting'; box.style.setProperty('--p', length ? (at / length).toFixed(4) : 0);
   words($('#state'), end ? 'Finished' : fading ? 'Fading out' : { playing: 'Playing now', paused: 'PAUSED', waiting: 'Ready. Not playing yet.' }[s.state]);
-  words($('#name'), end ? 'That was the last part' : part?.name || 'No parts yet'); words($('#left'), end || !part ? '' : clock(length - at));
-  words($('#then'), s.black ? 'The screen is black for the guests' : s.quiet ? 'Quieter, for a speech' : part?.note || '');
+  words($('#name'), end ? show.parts.length ? 'That was the last part' : 'No parts yet' : part?.name || ''); words($('#left'), end || !part ? '' : clock(length - at));
+  words($('#then'), s.black ? 'The screen is black for the guests' : s.quiet ? 'Quieter, for a speech' : s.keep ? 'It repeats until you go on' : [!live && planned(part), part?.note].filter(Boolean).join('. '));
   const dis = x => can && !x ? '' : 'disabled';
-  put($('#main'), (fading ? key('big', 'keepPlaying', 'play', 'Keep playing', '', dis()) : s.state === 'playing' ? key('big', 'pause', 'pause', 'Pause', '', dis()) : s.state === 'paused' ? key('big', 'resume', 'play', 'Play', '', dis())
-    : key('big', 'play', 'play', end ? 'Nothing left' : `Play ${esc(part?.name)}`, '', `data-id="${s.nextId}" ${dis(end || s.justEnded)}`))
-    + (!live ? '' : chosen ? `<div class="two">${key('go', 'play', 'play', `Play ${esc(next?.name)}`, 'Guests don’t have it yet', `data-id="${s.nextId}" ${dis()}`)}${key('', 'cancel', '', 'Cancel', '', dis())}</div>` : key('', 'choose', '', `Next: ${esc(next?.name || 'nothing')}`, next ? 'Press to choose it' : '', `data-id="${s.nextId}" ${dis(!next)}`)));
-  const volume = Math.round(s.master * 100);
-  put($('#rest'), `<div class="grid">${key('', 'quiet', '', 'Quieter for speech', '', `aria-pressed="${s.quiet}" ${dis(!live)}`)}${key('', 'backup', 'music', 'Backup music', '', `aria-pressed="${part?.id === BACKUP}" ${dis(!box.backup || part?.id === BACKUP)}`)}
-    ${key('', 'fadeOut', 'fade', 'Fade out', 'then stop', dis(!live))}${key('dark', 'black', 'black', s.black ? 'Show picture' : 'Black screen', '', `aria-pressed="${s.black}" ${dis()}`)}
-    ${s.undo && !fading && get(s.undo.id) ? `<div style="grid-column:1/-1">${key('', 'goBack', 'back', `Back to ${esc(s.undo.name)}`, `at ${clock(s.undo.at)}`, dis())}</div>` : ''}
-    <div class="vol"><button class="key" data-volume="-5" aria-label="Quieter" ${dis()}>${icon('minus')}</button>Volume ${volume}%<button class="key" data-volume="5" aria-label="Louder" ${dis()}>${icon('plus')}</button></div></div>
-    <h2>Parts of the day. Press one to choose it.</h2><ol>${box.parts.map((p, i) => {
-      const on = live && p.id === s.currentId, picked = p.id === s.nextId && (chosen || !live);
-      return `<li><button data-order="choose" data-id="${p.id}" class="${on ? 'on' : picked ? 'chosen' : s.doneIds.includes(p.id) ? 'done' : ''}" ${dis(on || p.problem)}><i>${i + 1}</i><b>${esc(p.name)}</b><time>${clock(p.length)}</time><small class="${p.problem ? 'bad' : ''}">${esc(on ? 'Playing now' : p.problem || (picked ? 'Chosen. Press Play above.' : s.doneIds.includes(p.id) ? 'Played' : p.note || ''))}</small></button></li>`;
-    }).join('')}</ol><p class="foot">The videos stay on the laptop. This phone only sends your presses. <a href="/?laptop">Open the laptop page</a></p>`);
+  const first = fading ? key('big', 'keepPlaying', 'play', 'Keep playing', '', dis()) : s.state === 'playing' ? key('big', 'pause', 'pause', 'Pause', '', dis()) : s.state === 'paused' ? key('big', 'resume', 'play', 'Play', '', dis())
+    : key('big', 'play', 'play', end ? 'Nothing left' : `Play ${esc(part?.name)}`, '', `data-id="${s.nextId}" ${dis(end || s.justEnded)}`);
+  put($('#main'), view() !== 'show' ? (live ? first : '') : first + (!live ? '' : chosen ? `<div class="pair">${key('go', 'play', 'play', `Play ${esc(next?.name)}`, 'Guests don’t have it yet', `data-id="${s.nextId}" ${dis()}`)}${key('', 'cancel', '', 'Cancel', '', dis())}</div>`
+    : key('', 'choose', '', `Next: ${esc(next?.name || 'nothing')}`, next ? 'Press to choose it' : '', `data-id="${s.nextId}" ${dis(!next)}`)));
 }
 
-document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b || b.disabled) return;
-  if (b.dataset.volume) { const s = laptops.get(mine)?.status; if (s) { s.master = Math.min(1, Math.max(0, Math.round((s.master * 100 + Number(b.dataset.volume)) / 5) * 5 / 100)); say('master', { value: s.master }); } return; }
-  if (b.dataset.order) say(b.dataset.order, b.dataset.id ? { id: b.dataset.id } : {});
-  if (b.dataset.order === 'choose') scrollTo({ top: 0, behavior: 'smooth' });
-});
-// A lost sign-in and lost internet look the same to the live line, so ask the front door which one it is.
-async function why() {
-  if (room.open) { signedOut = false; quietFor = 0; return; }
-  if (++quietFor % 4 !== 1) return;
-  try { signedOut = (await fetch('/files.json', { cache: 'no-store' })).status === 401; } catch { signedOut = false; }
+function drawRest(s, show, can) {
+  const live = !!s && s.state !== 'waiting', fading = s && !live && s.fading, dis = x => can && !x ? '' : 'disabled', volume = Math.round((s?.master ?? 0.8) * 100), auto = s ? s.auto : show.auto;
+  const undo = s?.undo && !fading && (s.undo.id === BACKUP || state.part(s.undo.id)) ? s.undo : null, current = s?.currentId === BACKUP ? show.backup : state.part(s?.currentId);
+  put($('#rest'), `<div class="grid">${key('', 'quiet', '', 'Quieter for speech', '', `aria-pressed="${!!s?.quiet}" ${dis(!live)}`)}${key('', 'backup', 'music', 'Backup music', '', `aria-pressed="${s?.currentId === BACKUP}" ${dis(!show.backup.songs.length || s?.currentId === BACKUP)}`)}
+    ${key('', 'fadeOut', 'fade', 'Fade out', 'then stop', dis(!live))}${key('dark', 'black', 'black', s?.black ? 'Show picture' : 'Black screen', '', `aria-pressed="${!!s?.black}" ${dis()}`)}
+    ${undo ? `<div class="full">${key('', 'goBack', 'back', `Back to ${esc(undo.name)}`, `at ${clock(undo.at)}`, dis())}</div>` : ''}
+    <div class="vol full"><button class="key" data-volume="-5" aria-label="Quieter" ${dis()}>${icon('minus')}</button>Volume ${volume}%<button class="key" data-volume="5" aria-label="Louder" ${dis()}>${icon('plus')}</button></div>
+    ${key('', 'keep', 'repeat', current?.atEnd === 'repeat' ? 'Repeats already' : 'Keep repeating', '', `aria-pressed="${!!s?.keep}" ${dis(!live || current?.atEnd === 'repeat')}`)}
+    <button class="key" data-auto aria-pressed="${auto}"><span>Automatic ${auto ? 'on' : 'off'}<small>${auto ? 'Parts can follow by themselves' : 'Nothing starts by itself'}</small></span></button></div>
+    ${s?.ready ? `<h2>What guests see now</h2><div class="seen">${link.picture ? '<img id="seen" alt="What guests see now">' : ''}</div>` : ''}
+    <h2>Parts of the day. Press one to choose it.</h2><ol class="parts">${show.parts.map((p, i) => {
+      const on = live && p.id === s.currentId, picked = p.id === s?.nextId && (s.chosen || !live), wrong = state.problem(p), done = s?.doneIds.includes(p.id);
+      return `<li><button data-order="choose" data-id="${p.id}" class="${on ? 'on' : picked ? 'chosen' : done ? 'done' : ''}" ${dis(on || wrong)}><i>${i + 1}</i><b>${esc(p.name)}</b><time>${clock(partLength(p, show.files))}</time><small class="${wrong ? 'bad' : ''}">${esc(on ? 'Playing now' : wrong || (picked && live ? 'Chosen. Press Play above.' : done ? 'Played' : [dayTime(p.time), p.note || what(p)].filter(Boolean).join('. ')))}</small></button></li>`;
+    }).join('')}</ol><p class="foot">The laptop plays everything. If the phone loses its connection, the show carries on.</p>`);
+  const seen = $('#seen'); if (seen && seen.src !== link.picture) seen.src = link.picture;
 }
-room = new Room('phone');
-room.addEventListener('change', () => { if (!room.open) laptops.clear(); draw(); });
-room.addEventListener('message', ({ detail }) => {
-  if (detail.type === 'state') { laptops.set(detail.laptop, { ...detail, heard: Date.now() }); if (sent && !sent.failed) sent = null; }
-  if (detail.type === 'gone') laptops.delete(detail.laptop);
-  draw();
+
+function drawCheck(s) {
+  const list = state.checked || [], bad = list.filter(x => !x.ok), playing = s && s.state !== 'waiting';
+  put($('#check'), `<h2>Check before the show</h2><p class="verdict">${!list.length ? 'Press Check now to look at the laptop.' : bad.length ? `${bad.length} thing${bad.length > 1 ? 's' : ''} to fix on the laptop` : 'Everything on this list is ready'}</p>
+    <ul class="checks">${list.map(x => `<li class="${x.ok ? '' : 'bad'}">${icon(x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul>
+    <div class="grid"><button class="key go" data-check${lapt() ? '' : ' disabled'}>${icon('tick')}<span>Check now</span></button>${key('', 'testSound', 'music', 'Test sound', '', s?.ready ? '' : 'disabled')}<div class="full">${key('', 'startOver', 'up', 'Start from the top', 'Clears the “Played” marks after a rehearsal', s?.ready && !playing ? '' : 'disabled')}</div></div>
+    ${state.desk?.away ? `<h2>Files on the laptop</h2><div class="grid"><button class="key full" data-download>${icon('add')}<span>Download all for offline<small>To the laptop. ${state.desk.away} file${state.desk.away > 1 ? 's' : ''}, ${fileSize(state.desk.awaySize)}</small></span></button><button class="key" data-low="full" aria-pressed="${!state.desk.low}"><span>Stream in full quality</span></button><button class="key" data-low="low" aria-pressed="${!!state.desk.low}"><span>Stream in lower quality</span></button></div>` : ''}
+    <p class="foot">Three things need a click on the laptop itself: opening the big screen, choosing the shared folder, and saving to a USB stick. The browser doesn’t allow them from a phone.</p>
+    <h2>If something goes wrong</h2>${[PLAN[1], PLAN[0], PLAN[2]].map(g => `<section class="plan"><h3>${g.group}</h3>${g.rows.map(r => `<details><summary>${r.what}</summary><p><b>${r.do}</b> ${r.self}</p></details>`).join('')}</section>`).join('')}`);
+}
+
+function go(to) { document.body.dataset.view = to; scrollTo(0, 0); if (to === 'check' && !state.checked && lapt()) state.checks(); draw(); }
+let wanted = null;
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return; keepOn(); const d = b.dataset;
+  if (d.go) return go(d.go);
+  if (d.check !== undefined) return state.checks();
+  if (d.auto !== undefined) { const on = !(link.status ? link.status.auto : state.show.auto); link.say('auto', { on }); state.edit(show => { show.auto = on; }); if (link.status) link.status.auto = on; return draw(); }
+  if (d.low) { state.desk.low = d.low === 'low'; state.job(d.low); return draw(); }
+  if (d.download !== undefined) return state.download();
+  if (d.volume) { wanted = Math.min(1, Math.max(0, Math.round(((wanted ?? link.status.master) * 100 + Number(d.volume)) / 5) * 5 / 100)); clearTimeout(go.timer); go.timer = setTimeout(() => { wanted = null; }, 900); link.status.master = wanted; return link.say('master', { value: wanted }); }
+  if (d.order) { link.say(d.order, d.id ? { id: d.id } : {}); if (d.order === 'choose') scrollTo({ top: 0, behavior: 'smooth' }); }
 });
-setInterval(() => { why(); draw(); }, 500);
+link.addEventListener('status', draw); state.addEventListener('change', draw);
+const watch = () => { if (document.visibilityState === 'visible' && view() === 'show' && link.status?.ready) link.order('watch'); }; setInterval(watch, 3000);
+addEventListener('beforeunload', e => { if (state.busy || state.timer) e.preventDefault(); });
 draw(); document.body.dataset.app = 'phone';
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

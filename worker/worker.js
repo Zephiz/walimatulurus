@@ -1,5 +1,5 @@
 // The front door. Nothing of the app is sent before the password is right.
-// Videos, music, photos and the running order never come here: they stay on the team's laptops and in their shared folder.
+// Videos, music and photos are kept in the private storage of this account, and only someone with the password can reach them.
 const COOKIE = 'wedding_show', DAYS = 30;
 const enc = new TextEncoder();
 const hex = buffer => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -33,6 +33,37 @@ const withSafe = (response, extra = {}) => {
   return r;
 };
 
+const TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif' };
+const PIECE = 10 * 1024 * 1024, say = (text, status = 400) => new Response(text, { status });
+
+// One file: watched in pieces, saved in pieces of 10 MB, or removed.
+async function media(request, env, url) {
+  const [, kind, id, ext] = url.pathname.match(/^\/(media|small|thumb)\/([a-f0-9]{16})(?:\.([a-z0-9]{1,5}))?$/) || [];
+  if (!id || (kind === 'media' ? !TYPES[ext] : kind === 'small' ? ext !== 'mp4' : ext)) return say('This kind of file can’t be saved.');
+  const key = { media: `files/${id}.${ext}`, small: `small/${id}.mp4`, thumb: `thumbs/${id}.jpg` }[kind], type = kind === 'thumb' ? 'image/jpeg' : TYPES[ext], q = url.searchParams, length = Number(request.headers.get('Content-Length'));
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=2592000, immutable' };
+    if (request.method === 'HEAD') { const o = await env.MEDIA.head(key); return o ? new Response(null, { headers: { ...headers, 'Content-Length': String(o.size), 'Cache-Control': 'no-store' } }) : say('', 404); }
+    let o; try { o = await env.MEDIA.get(key, { range: request.headers }); } catch { return say('', 416); }
+    if (!o) return new Response('', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    const r = request.headers.has('Range') && o.range; if (!r) return new Response(o.body, { headers: { ...headers, 'Content-Length': String(o.size) } });
+    const from = r.offset ?? o.size - r.suffix, size = r.length ?? o.size - from;
+    return new Response(o.body, { status: 206, headers: { ...headers, 'Content-Range': `bytes ${from}-${from + size - 1}/${o.size}`, 'Content-Length': String(size) } });
+  }
+  if (request.headers.get('Origin') !== url.origin) return say('', 403); // another website can't use a team member's sign-in
+  if (request.method === 'DELETE') { await env.MEDIA.delete(kind === 'media' ? [key, `small/${id}.mp4`, `thumbs/${id}.jpg`] : key); return new Response(null, { status: 204 }); }
+  if (kind === 'thumb') { if (request.method !== 'PUT' || !(length > 0 && length < 300000)) return say('', 413); await env.MEDIA.put(key, request.body); return new Response(null, { status: 204 }); }
+  if (request.method === 'POST' && q.has('start')) return Response.json({ upload: (await env.MEDIA.createMultipartUpload(key, { httpMetadata: { contentType: type } })).uploadId });
+  const part = Number(q.get('part'));
+  if (request.method === 'PUT' && q.has('upload') && part >= 1 && part <= 1000) { if (!(length > 0 && length <= PIECE)) return say('', 413); return Response.json(await env.MEDIA.resumeMultipartUpload(key, q.get('upload')).uploadPart(part, request.body)); }
+  if (request.method === 'POST' && q.has('finish')) {
+    const { parts, size } = await request.json(), o = await env.MEDIA.resumeMultipartUpload(key, q.get('finish')).complete(parts);
+    if (o.size !== size) { await env.MEDIA.delete(key); return say('This file didn’t arrive completely. Add it again.'); }
+    return Response.json({ size: o.size });
+  }
+  return say('', 405);
+}
+
 const page = message => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sign in</title>
 <style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#102765;color:#eef2ff;font:400 17px/1.5 "Segoe UI",system-ui,sans-serif}form{width:min(360px,88vw);display:grid;gap:12px}h1{font-size:28px;line-height:1.2;margin:0 0 8px;font-weight:600}label{font-weight:600}input,button{font:inherit;padding:12px 14px;width:100%}input{border:0;background:#fff;color:#0b1a4a}button{border:0;background:#eef2ff;color:#0b1a4a;font-weight:600;cursor:pointer}input:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}p{margin:0;color:#ffd84a}</style></head>
 <body><form method="post" action="/login"><h1>Wedding show</h1><label for="p">Team password</label><input id="p" name="password" type="password" autocomplete="current-password" autofocus required>${message ? `<p role="alert">${message}</p>` : ''}<button>Open</button></form></body></html>`;
@@ -55,13 +86,15 @@ export default {
       const until = String(Date.now() + DAYS * 864e5);
       return withSafe(new Response(null, { status: 303, headers: { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': `${COOKIE}=${until}.${await sign(`v1.${until}.${env.PASSWORD}`, env)}; Path=/; Max-Age=${DAYS * 86400}; HttpOnly; Secure; SameSite=Lax` } }));
     }
-    if (request.method !== 'GET' && request.method !== 'HEAD') return withSafe(new Response(null, { status: 405 }));
     if (!await signedIn(request, env)) return request.headers.get('Sec-Fetch-Dest') === 'document' || url.pathname === '/' ? login(401) : withSafe(new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } }));
+    if (/^\/(media|small|thumb)\//.test(url.pathname)) return withSafe(await media(request, env, url).catch(error => { console.error(error); return say('', 502); }));
+    if (request.method !== 'GET' && request.method !== 'HEAD') return withSafe(new Response(null, { status: 405 }));
     if (url.pathname === '/room') { // phone control
       if (request.headers.get('Upgrade') !== 'websocket') return withSafe(new Response(null, { status: 426 }));
       if (request.headers.get('Origin') !== url.origin) return withSafe(new Response(null, { status: 403 })); // another website can't use a team member's sign-in
       return env.ROOM.get(env.ROOM.idFromName('the-wedding')).fetch(request);
     }
+    if (url.pathname === '/') request = new Request(new URL('/index.html', url), request); // the storage of the app doesn't add this name by itself
     return withSafe(await env.ASSETS.fetch(request), { 'Cache-Control': 'private, no-cache' });
   },
 };
