@@ -1,6 +1,7 @@
 // The front door. Nothing of the app is sent before the password is right.
 // Videos, music and photos are kept in the private storage of this account, and only someone with the password can reach them.
-const COOKIE = 'wedding_show', DAYS = 30;
+import { waitText } from './door-rules.js';
+const COOKIE = 'wedding_show', DEVICE = 'wedding_device', DAYS = 30;
 const enc = new TextEncoder();
 const hex = buffer => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, '0')).join('');
 
@@ -14,12 +15,21 @@ async function same(a, b) {
   let diff = 0; for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
 }
+const cookie = (request, name) => (request.headers.get('Cookie') || '').split(/;\s*/).find(c => c.startsWith(`${name}=`))?.slice(name.length + 1);
 export async function signedIn(request, env, now = Date.now()) {
-  const value = (request.headers.get('Cookie') || '').split(/;\s*/).find(c => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+  const value = cookie(request, COOKIE);
   const [until, mark] = (value || '').split('.');
   if (!/^\d{10,16}$/.test(until || '') || !mark || Number(until) < now) return false;
   return same(mark, await sign(`v1.${until}.${env.PASSWORD}`, env)); // a new password signs everyone out
 }
+// Who is trying: a device that was signed in before, or an address. Neither is kept as it is, only a mark made from it.
+async function whoTries(request, env) {
+  const [id, mark] = (cookie(request, DEVICE) || '').split('.');
+  if (/^[a-f0-9]{32}$/.test(id || '') && mark && await same(mark, await sign(`device.${id}`, env))) return { key: `d${id}`, id, known: true };
+  const from = request.headers.get('CF-Connecting-IP') || 'none', net = from.includes(':') ? full(from).slice(0, 4).join(':') : from; // one home or phone has a whole block of the long addresses
+  return { key: `a${(await sign(`address.${net}`, env)).slice(0, 32)}`, known: false };
+}
+const full = ip => { const [a, b = ''] = ip.split('::'), x = a.split(':').filter(Boolean), y = b.split(':').filter(Boolean); return [...x, ...Array(Math.max(0, 8 - x.length - y.length)).fill('0'), ...y].map(p => p.toLowerCase().replace(/^0+(?=.)/, '')); };
 
 const SAFE = {
   'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
@@ -72,22 +82,29 @@ const login = (status, message = '') => withSafe(new Response(page(message), { s
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!env.PASSWORD || !env.SESSION_KEY) return withSafe(new Response('Not set up yet.', { status: 503 }));
+    if (!env.PASSWORD || !env.SESSION_KEY || !env.DOOR) return withSafe(new Response('Not set up yet.', { status: 503 }));
     if (url.pathname === '/login') {
       if (request.method !== 'POST') return await signedIn(request, env) ? withSafe(new Response(null, { status: 303, headers: { Location: '/' } })) : login(200);
       if (request.headers.get('Origin') !== url.origin) return login(403, 'Open the page again and retry.');
-      if (env.LIMIT) { // per address, so one person's mistakes never lock out the others
-        const { success } = await env.LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') || 'none' });
-        if (!success) return login(429, 'Too many tries. Wait one minute, then try again.');
-      }
       if (Number(request.headers.get('Content-Length') || 0) > 2000) return login(413, 'That password is too long.');
       const given = String((await request.formData().catch(() => new FormData())).get('password') || '').trim();
+      const who = await whoTries(request, env), door = env.DOOR.get(env.DOOR.idFromName('the-door'));
+      if (env.LIMIT && !(await env.LIMIT.limit({ key: who.key })).success) return login(429, 'Too many tries. Wait one minute, then try again.');
+      let wait; try { wait = await door.knock(who.key, who.known); } catch (error) { console.error(error); return login(503, 'Something went wrong here. Try again in a moment.'); }
+      if (wait) return login(429, `Too many wrong passwords. Wait ${waitText(wait)}, or ask someone who is signed in to press “Let a new device in” under Check.`);
       if (!await same(given, env.PASSWORD)) return login(401, 'That password isn’t right. Try again.');
+      await door.welcome(who.key, who.known).catch(error => console.error(error));
       const until = String(Date.now() + DAYS * 864e5);
-      return withSafe(new Response(null, { status: 303, headers: { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': `${COOKIE}=${until}.${await sign(`v1.${until}.${env.PASSWORD}`, env)}; Path=/; Max-Age=${DAYS * 86400}; HttpOnly; Secure; SameSite=Lax` } }));
+      const id = who.id || crypto.randomUUID().replaceAll('-', ''), answer = withSafe(new Response(null, { status: 303, headers: { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': `${COOKIE}=${until}.${await sign(`v1.${until}.${env.PASSWORD}`, env)}; Path=/; Max-Age=${DAYS * 86400}; HttpOnly; Secure; SameSite=Lax` } }));
+      answer.headers.append('Set-Cookie', `${DEVICE}=${id}.${await sign(`device.${id}`, env)}; Path=/login; Max-Age=${400 * 86400}; HttpOnly; Secure; SameSite=Lax`); return answer;
     }
     if (!await signedIn(request, env)) return request.headers.get('Sec-Fetch-Dest') === 'document' || url.pathname === '/' ? login(401) : withSafe(new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } }));
     if (/^\/(media|small|thumb)\//.test(url.pathname)) return withSafe(await media(request, env, url).catch(error => { console.error(error); return say('', 502); }));
+    if (url.pathname === '/door') { // wrong passwords today, and letting new devices try again
+      const door = env.DOOR.get(env.DOOR.idFromName('the-door'));
+      if (request.method === 'POST') { if (request.headers.get('Origin') !== url.origin) return withSafe(new Response(null, { status: 403 })); await door.letIn(); }
+      return withSafe(Response.json({ wrong: await door.wrongToday() }), { 'Cache-Control': 'no-store' });
+    }
     if (request.method !== 'GET' && request.method !== 'HEAD') return withSafe(new Response(null, { status: 405 }));
     if (url.pathname === '/room') { // phone control
       if (request.headers.get('Upgrade') !== 'websocket') return withSafe(new Response(null, { status: 426 }));

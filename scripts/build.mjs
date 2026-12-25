@@ -7,7 +7,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const walk = d => readdirSync(d).sort().flatMap(n => n.startsWith('.') ? [] : statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]);
 if (!existsSync(join(from, 'offline.zip'))) throw new Error('Run "node scripts/pack.mjs" first: offline.zip is missing');
 rmSync(to, { recursive: true, force: true }); mkdirSync(to);
-let top = "import worker from '../worker/worker.js';\nexport { Room } from '../worker/room.js';\n", list = '';
+let top = "import worker from '../worker/worker.js';\nexport { Room } from '../worker/room.js';\nexport { Door } from '../worker/door.js';\n", list = '';
 walk(from).forEach((f, i) => {
   const type = TYPES[extname(f)]; if (!type) throw new Error(`No type known for ${f}`);
   cpSync(f, join(to, `${i}.bin`)); top += `import f${i} from './${i}.bin';\n`;

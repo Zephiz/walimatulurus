@@ -1,4 +1,5 @@
 // The phone page. It can do what the laptop page can do. The laptop does the playing and keeps the files.
+import { askDoor, doorHtml } from './door.js';
 import { BACKUP, clock, dayTime, endless, fileSize, partLength, planned, repeats } from './logic.js';
 import { PLAN } from './plan.js';
 import { startPrepare } from './prepare.js';
@@ -69,15 +70,17 @@ function drawCheck(s) {
     <ul class="checks">${list.map(x => `<li class="${x.ok ? '' : 'bad'}">${icon(x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul>
     <div class="grid"><button class="key go" data-check${lapt() ? '' : ' disabled'}>${icon('tick')}<span>Check now</span></button>${key('', 'testSound', 'music', 'Test sound', '', s?.ready ? '' : 'disabled')}<div class="full">${key('', 'startOver', 'up', 'Start from the top', 'Clears the “Played” marks after a rehearsal', s?.ready && !playing ? '' : 'disabled')}</div></div>
     ${state.desk?.away ? `<h2>Files on the laptop</h2><div class="grid"><button class="key full" data-download>${icon('add')}<span>Download all for offline<small>To the laptop. ${state.desk.away} file${state.desk.away > 1 ? 's' : ''}, ${fileSize(state.desk.awaySize)}</small></span></button><button class="key" data-low="full" aria-pressed="${!state.desk.low}"><span>Stream in full quality</span></button><button class="key" data-low="low" aria-pressed="${!!state.desk.low}"><span>Stream in lower quality</span></button></div>` : ''}
+    ${doorHtml('h2', 'key')}
     <p class="foot">Three things need a click on the laptop itself: opening the big screen, choosing the shared folder, and saving to a USB stick. The browser doesn’t allow them from a phone.</p>
     <h2>If something goes wrong</h2>${[PLAN[1], PLAN[0], PLAN[2]].map(g => `<section class="plan"><h3>${g.group}</h3>${g.rows.map(r => `<details><summary>${r.what}</summary><p><b>${r.do}</b> ${r.self}</p></details>`).join('')}</section>`).join('')}`);
 }
 
-function go(to) { document.body.dataset.view = to; scrollTo(0, 0); if (to === 'check' && !state.checked && lapt()) state.checks(); draw(); }
+function go(to) { document.body.dataset.view = to; scrollTo(0, 0); if (to === 'check') askDoor(draw); if (to === 'check' && !state.checked && lapt()) state.checks(); draw(); }
 let wanted = null;
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; keepOn(); const d = b.dataset;
   if (d.go) return go(d.go);
+  if (d.door !== undefined) return askDoor(draw, true);
   if (d.check !== undefined) return state.checks();
   if (d.auto !== undefined) { const on = !(link.status ? link.status.auto : state.show.auto); link.say('auto', { on }); state.edit(show => { show.auto = on; }); if (link.status) link.status.auto = on; return draw(); }
   if (d.low) { state.desk.low = d.low === 'low'; state.job(d.low); return draw(); }

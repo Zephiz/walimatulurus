@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker/worker.js';
+import { doorHere } from '../scripts/serve.mjs';
 
-const env = { PASSWORD: 'four quiet words here', SESSION_KEY: 'k', ASSETS: { fetch: async () => new Response('the app') } };
+const env = { PASSWORD: 'four quiet words here', SESSION_KEY: 'k', DOOR: doorHere(), ASSETS: { fetch: async () => new Response('the app') } };
 const at = 'https://show.test';
 const get = (path, cookie, more = {}) => worker.fetch(new Request(at + path, { headers: { ...(cookie && { Cookie: cookie }), ...more } }), { ...env, ...more.env });
 const enter = (password, extra = {}, e = env) => worker.fetch(new Request(`${at}/login`, { method: 'POST', headers: { Origin: at, 'Content-Type': 'application/x-www-form-urlencoded', ...extra }, body: new URLSearchParams({ password }) }), e);
@@ -26,10 +27,10 @@ test('a wrong password, another website and a changed cookie are refused', async
   assert.equal((await get('/', `${name}=${until}.${'0'.repeat(64)}`)).status, 401);
   assert.equal((await worker.fetch(new Request(at, { headers: { Cookie: good } }), { ...env, PASSWORD: 'a new one' })).status, 401);
 });
-test('too many tries only stops the address that made them', async () => {
-  const busy = { ...env, LIMIT: { limit: async ({ key }) => ({ success: key !== '1.1.1.1' }) } };
+test('a very fast sender only stops the address it comes from, and addresses are never passed on as they are', async () => {
+  const keys = []; let stop; const busy = { ...env, LIMIT: { limit: async ({ key }) => { keys.push(key); stop ??= key; return { success: key !== stop }; } } };
   assert.equal((await enter(env.PASSWORD, { 'CF-Connecting-IP': '1.1.1.1' }, busy)).status, 429);
-  assert.equal((await enter(env.PASSWORD, { 'CF-Connecting-IP': '2.2.2.2' }, busy)).status, 303);
+  assert.equal((await enter(env.PASSWORD, { 'CF-Connecting-IP': '2.2.2.2' }, busy)).status, 303); assert.ok(keys.every(k => !k.includes('.')));
 });
 test('it stays closed when it is not set up', async () => {
   assert.equal((await worker.fetch(new Request(at), { ASSETS: env.ASSETS })).status, 503);
@@ -52,3 +53,29 @@ test('files need the password, and only this site can change them', async () => 
   const some = await ask(url, { headers: { Range: 'bytes=1-3' } }); assert.equal(some.status, 206); assert.equal(some.headers.get('Content-Range'), 'bytes 1-3/5'); assert.equal(await some.text(), 'ell'); assert.equal(some.headers.get('Content-Type'), 'video/mp4');
   assert.equal((await ask(url, { method: 'DELETE' })).status, 204); assert.equal((await ask(url)).status, 404);
 });
+
+// ---- guessing the password ----
+const place = ip => ({ 'CF-Connecting-IP': ip });
+test('guessing gets slower and slower, even with many tries at once', async () => {
+  let now = 1e12; const e = { ...env, PASSWORD: '0101', DOOR: doorHere(() => now) }, guess = async (n, ip = '9.9.9.9') => (await Promise.all(Array.from({ length: n }, (_, i) => enter(String(2000 + i), place(ip), e)))).filter(r => r.status === 401).length;
+  assert.equal(await guess(50), 5); assert.equal((await enter('0101', place('9.9.9.9'), e)).status, 429); // the right one has to wait too, or waiting would mean nothing
+  let tries = 0; for (let m = 0; m < 24 * 60; m++) { now += 60e3; tries += await guess(3); } assert.ok(tries < 110, `${tries} tries in a day from one place`);
+  const text = await (await enter('0101', place('9.9.9.9'), e)).text(); assert.match(text, /Wait \d+ minutes?, or ask someone who is signed in/);
+});
+test('guessing from many places at once has a limit for all of them together, long addresses count by block', async () => {
+  let now = 1e12; const e = { ...env, PASSWORD: '0101', DOOR: doorHere(() => now) }; let tries = 0; for (let i = 0; i < 400; i++) if ((await enter('9999', place(`10.0.${i >> 8}.${i & 255}`), e)).status === 401) tries++; assert.equal(tries, 120);
+  const f = { ...env, DOOR: doorHere(() => now) }; let six = 0; for (let i = 0; i < 30; i++) if ((await enter('x', place(`2001:db8:1:2::${i + 1}`), f)).status === 401) six++; assert.equal(six, 5); assert.equal((await enter('x', place('2001:db8:1:3::1'), f)).status, 401);
+});
+test('someone guessing on the same Wi-Fi never shuts out a device that was signed in before, also after a new password', async () => {
+  const e = { ...env, DOOR: doorHere() }, first = await enter(env.PASSWORD, place('7.7.7.7'), e), device = first.headers.getSetCookie().find(c => c.startsWith('wedding_device=')); assert.match(device, /HttpOnly; Secure; SameSite=Lax/);
+  for (let i = 0; i < 200; i++) await enter('guess', place(`7.7.${i >> 6}.7`), e); const now = { ...e, PASSWORD: '0101' }, Cookie = device.split(';')[0];
+  assert.equal((await enter('0101', place('7.7.0.7'), now)).status, 429); assert.equal((await enter('0101', { ...place('7.7.0.7'), Cookie }, now)).status, 303); assert.equal((await enter('0101', { ...place('7.7.0.7'), Cookie: `${Cookie}0` }, now)).status, 429);
+  let own = 0; for (let i = 0; i < 20; i++) if ((await enter('wrong', { ...place('7.7.0.7'), Cookie }, now)).status === 401) own++; assert.equal(own, 5); // a lost phone can't be used to guess either
+});
+test('someone who is signed in can let new devices in again, and nobody else can', async () => {
+  const e = { ...env, DOOR: doorHere() }; for (let i = 0; i < 9; i++) await enter('guess', place('8.8.8.8'), e); assert.equal((await enter(env.PASSWORD, place('8.8.8.8'), e)).status, 429);
+  const door = (Cookie, o = {}) => worker.fetch(new Request(`${at}/door`, { method: 'POST', headers: { Origin: at, ...(Cookie && { Cookie }), ...o } }), e); assert.equal((await door()).status, 401);
+  const Cookie = (await enter(env.PASSWORD, place('6.6.6.6'), e)).headers.getSetCookie()[0].split(';')[0]; assert.equal((await worker.fetch(new Request(`${at}/door`, { headers: { Cookie } }), e)).status, 200); assert.equal((await door(Cookie, { Origin: 'https://evil.test' })).status, 403);
+  assert.deepEqual(await (await door(Cookie)).json(), { wrong: 0 }); assert.equal((await enter(env.PASSWORD, place('8.8.8.8'), e)).status, 303);
+});
+test('right passwords cost nothing, however many people share one address', async () => { const e = { ...env, DOOR: doorHere() }; for (let i = 0; i < 40; i++) assert.equal((await enter(env.PASSWORD, place('5.5.5.5'), e)).status, 303); });

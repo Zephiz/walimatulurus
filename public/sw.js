@@ -32,7 +32,7 @@ self.addEventListener('message', event => {
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== location.origin || ['/files.json', '/login', '/offline.zip'].includes(url.pathname) || /^\/(media|small|thumb|room)\b/.test(url.pathname)) return;
+  if (event.request.method !== 'GET' || url.origin !== location.origin || ['/files.json', '/login', '/offline.zip'].includes(url.pathname) || /^\/(media|small|thumb|room|door)\b/.test(url.pathname)) return;
   if (event.request.mode === 'navigate' && isPhone(event.request.url)) event.waitUntil(refresh());
   event.respondWith((async () => {
     const version = await current();
