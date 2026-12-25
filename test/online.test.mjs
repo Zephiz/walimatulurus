@@ -95,3 +95,10 @@ test('a file added on the laptop goes online by itself', async () => {
   await until('the phone sees it, saved online', async () => { const row = phone.locator('[data-row]', { hasText: 'Thank you' }); return await row.count() && /Ready/.test(await row.first().textContent()); }, 30000);
   assert.deepEqual(errors, []);
 });
+
+test('the phone adds a song to a part that is there already, and the laptop gets it', async () => {
+  const row = phone.locator('[data-row]', { hasText: 'Photo slideshow' }).first(); await row.locator('[data-open]').click();
+  const [pick] = await Promise.all([phone.waitForEvent('filechooser', { timeout: 5000 }), phone.locator('[data-add^="audio"]').first().click()]); await pick.setFiles([join(media, 'Music/Song 2.mp3')]);
+  await until('the song is in the slideshow on the laptop', async () => desk.evaluate(async () => { const s = await (await import('/js/store.js')).loadShow(); return s.parts.some(p => p.kind === 'photos' && p.songs.some(id => s.files[id]?.name === 'Song 2.mp3')); }), 30000);
+  assert.deepEqual(errors, []);
+});

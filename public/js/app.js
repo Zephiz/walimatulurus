@@ -6,7 +6,7 @@ import { State } from './state.js';
 import { $ } from './ui.js';
 import { drawHelp, drawShow, drawTop, openBig } from './show.js';
 import { startPrepare } from './prepare.js';
-import { drawCheck, startCheck } from './check.js';
+import { drawCheck, openCheck, startCheck } from './check.js';
 import { startRelay } from './relay.js';
 
 if (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600 && location.search !== '?laptop') location.replace('/phone.html');
@@ -27,7 +27,7 @@ export function go(to) {
   document.body.dataset.view = to; if (to !== 'prepare') prepare.stopListening(); $('#where').textContent = { show: 'The show', prepare: 'Prepare the show', check: 'Check the show' }[to];
   for (const b of document.querySelectorAll('.views button')) b.dataset.go === to ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   history.replaceState(null, '', to === 'show' ? '/' + location.search : `${location.search || '/'}#${to}`);
-  if (to === 'check') state.checks(); draw();
+  if (to === 'check') openCheck(state); draw();
 }
 function help(open = $('#help').hidden) {
   if (open && view() !== 'show') go('show');

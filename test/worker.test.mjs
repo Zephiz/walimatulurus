@@ -27,6 +27,11 @@ test('a wrong password, another website and a changed cookie are refused', async
   assert.equal((await get('/', `${name}=${until}.${'0'.repeat(64)}`)).status, 401);
   assert.equal((await worker.fetch(new Request(at, { headers: { Cookie: good } }), { ...env, PASSWORD: 'a new one' })).status, 401);
 });
+test('a sender that hides the length of a huge form is stopped early', async () => {
+  let sent = 0; const body = new ReadableStream({ pull(c) { if (++sent > 500) return c.close(); c.enqueue(new Uint8Array(65536)); } });
+  const r = await worker.fetch(new Request(`${at}/login`, { method: 'POST', duplex: 'half', body, headers: { Origin: at, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '9.9.9.9' } }), env);
+  assert.equal(r.status, 413); assert.ok(sent < 10);
+});
 test('a very fast sender only stops the address it comes from, and addresses are never passed on as they are', async () => {
   const keys = []; let stop; const busy = { ...env, LIMIT: { limit: async ({ key }) => { keys.push(key); stop ??= key; return { success: key !== stop }; } } };
   assert.equal((await enter(env.PASSWORD, { 'CF-Connecting-IP': '1.1.1.1' }, busy)).status, 429);

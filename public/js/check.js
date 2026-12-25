@@ -23,18 +23,21 @@ export function drawCheck(state, link) {
     <div><h3>Second laptop</h3><p>${onlinePart ? 'Open the same address there, and press Download all for offline in Prepare.' : 'Open this software there, connect the USB stick in Prepare, and press Get new files.'}</p></div>
     <div><h3>Backup plan</h3><p>What to do when something goes wrong, on two pages. Print it and keep it beside the laptop.</p><a class="solid" href="/backup-plan.html" target="_blank">Open and print</a></div></div></section>
   <section class="panel"><div class="bar"><h2>Phone and version</h2></div><div class="inside">
-    <div><h3>Control from a phone</h3>${offlineVersion ? '<p>The version you are using has no phone control. Use the online version for that. The rest is the same.</p>' : `<p>On the phone, open <b>${location.host}</b> and give the same password. It can do what this page does. Adding files and changing the order also work when this laptop is off. To play from the phone, both need internet and this page stays open.</p><div class="buttons"><span class="two"><button data-say="phones" data-extra='{"on":true}' aria-pressed="${phones}">On</button><button data-say="phones" data-extra='{"on":false}' aria-pressed="${!phones}">Off</button></span><b>${r?.phones ? `${r.phones} connected` : r?.online ? 'Ready, no phone connected' : 'This laptop has no internet now'}</b></div>`}</div>
+    <div><h3>Control from a phone</h3>${offlineVersion ? '<p>The version you are using has no phone control. Use the online version for that. The rest is the same.</p>' : `<p>On the phone, open <b>${location.host}</b> and give the same password. It can do what this page does. Adding files and changing the order also work when this laptop is off. To play from the phone, both need internet and this page stays open. Off stops Play and the other buttons. Changes to the files and the order still arrive.</p><div class="buttons"><span class="two"><button data-say="phones" data-extra='{"on":true}' aria-pressed="${phones}">On</button><button data-say="phones" data-extra='{"on":false}' aria-pressed="${!phones}">Off</button></span><b>${r?.phones ? `${r.phones} connected` : r?.online ? 'Ready, no phone connected' : 'This laptop has no internet now'}</b></div>`}</div>
     ${onlinePart ? `<div>${doorHtml()}</div>` : ''}
     ${offlineVersion ? '' : '<div><h3>Version for a laptop without internet</h3><p>Download it, unzip it, and open “Start wedding show”. It runs on localhost. Save a USB stick first, then use it there: the files are kept apart from this page.</p><a class="plain" href="/offline.zip" download>Download it</a></div>'}
     <div><h3>Version ${esc(version)}</h3><p>The software never changes by itself. Don’t update on the day of the wedding.</p>${note ? `<p><b>${esc(note)}</b></p>` : ''}<button class="plain" data-check="update"${playing ? ' disabled' : ''}>Get the newest version</button></div></div></section>`);
 }
+
+// Check was opened: look at everything again, the door too.
+export function openCheck(state) { if (onlinePart) askDoor(() => state.fire()); return state.checks(); }
 
 export function startCheck(state, link) {
   readVersion().then(() => state.fire());
   $('#check').addEventListener('click', async e => {
     if (e.target.closest('[data-door]')) return askDoor(() => state.fire(), true);
     const job = e.target.closest('button')?.dataset.check; if (!job) return;
-    if (job === 'again') { if (onlinePart) askDoor(() => state.fire()); await state.checks(); }
+    if (job === 'again') await openCheck(state);
     if (job === 'sound') link.say('testSound');
     if (job === 'clear') { link.say('startOver'); cleared = true; setTimeout(() => { cleared = false; }, 3000); }
     if (job === 'usb') await state.backup().catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The backup', why: error.message }]; } });

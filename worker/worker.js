@@ -79,6 +79,13 @@ const page = message => `<!doctype html><html lang="en"><head><meta charset="utf
 <body><form method="post" action="/login"><header><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="17" rx="3"/><path d="M11 27.500h10M13.500 10v7l6-3.500z"/></svg>Wedding show</header><h1>Team sign-in</h1><p>Enter the team password to run or prepare the show.</p><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" autofocus required${message ? ' aria-describedby="m"' : ''}>${message ? `<p class="wrong" id="m" role="alert">${message}</p>` : ''}<button>Open the show</button></form></body></html>`;
 const login = (status, message = '') => withSafe(new Response(page(message), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }));
 
+// The sender may leave out the length, so stop reading as soon as it is too much.
+async function shortText(request, most) {
+  let text = '', size = 0; const words = new TextDecoder();
+  try { for await (const piece of request.body || []) { size += piece.length; if (size > most) return null; text += words.decode(piece, { stream: true }); } } catch { return ''; }
+  return text + words.decode();
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -87,9 +94,10 @@ export default {
       if (request.method !== 'POST') return await signedIn(request, env) ? withSafe(new Response(null, { status: 303, headers: { Location: '/' } })) : login(200);
       if (request.headers.get('Origin') !== url.origin) return login(403, 'Open the page again and retry.');
       if (Number(request.headers.get('Content-Length') || 0) > 2000) return login(413, 'That password is too long.');
-      const given = String((await request.formData().catch(() => new FormData())).get('password') || '').trim();
       const who = await whoTries(request, env), door = env.DOOR.get(env.DOOR.idFromName('the-door'));
       if (env.LIMIT && !(await env.LIMIT.limit({ key: who.key })).success) return login(429, 'Too many tries. Wait one minute, then try again.');
+      const form = await shortText(request, 2000); if (form === null) return login(413, 'That password is too long.');
+      const given = (new URLSearchParams(form).get('password') || '').trim();
       let wait; try { wait = await door.knock(who.key, who.known); } catch (error) { console.error(error); return login(503, 'Something went wrong here. Try again in a moment.'); }
       if (wait) return login(429, `Too many wrong passwords. Wait ${waitText(wait)}, or ask someone who is signed in to press “Let a new device in” under Check.`);
       if (!await same(given, env.PASSWORD)) return login(401, 'That password isn’t right. Try again.');
