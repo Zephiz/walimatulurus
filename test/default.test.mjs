@@ -82,6 +82,7 @@ test('the default travels with the show, survives cleaning, and never holds anot
 });
 test('a reset puts back the key, keeps what was found out about a file, and leaves what another device adds at that moment', () => {
   const s = made(), base = structuredClone(s); s.files.bbbbbbbb.key = -3; s.files.bbbbbbbb.small = 77; s.files.cccccccc = F('cccccccc', 'C.mp3'); s.parts.push(Object.assign(L.newPart('music', 'Three'), { songs: ['cccccccc'] })); const before = structuredClone(s), news = L.resetNews(s); assert.deepEqual(news.files.map(f => f.name), ['C.mp3']); assert.deepEqual(news.removed, ['Three']); assert.equal(news.settings, true);
+  assert.equal(news.order, false); const turned = structuredClone(s); turned.parts.reverse(); assert.equal(L.resetNews(turned).order, true, 'also when parts were added');
   L.toDefault(s); assert.equal(s.files.bbbbbbbb.key, 2); assert.equal(s.files.bbbbbbbb.small, 77); assert.equal(s.files.cccccccc, undefined); assert.ok(s.reset); assert.ok(s.def, 'the default stays'); assert.equal(base.parts.length, s.parts.length);
   const other = structuredClone(before); other.files.dddddddd = F('dddddddd', 'D.mp3'); other.parts.push(Object.assign(L.newPart('music', 'Four'), { songs: ['dddddddd'] })); const both = L.applyDiff(other, L.diffShow(before, s)); assert.deepEqual(both.parts.map(p => p.name), ['One', 'Two', 'Four']); assert.equal(both.files.bbbbbbbb.key, 2);
 });

@@ -110,8 +110,8 @@ export function toDefault(show, at = new Date().toISOString()) {
 // What a reset would do. Null when nothing is different.
 export function resetNews(show) {
   if (!show.def) return null; const after = structuredClone(show); toDefault(after, show.reset); const d = diffShow(show, after); if (noChange(d)) return null;
-  const was = new Set(show.parts.map(p => p.id)), names = ids => ids.map(id => (show.parts.find(p => p.id === id) || after.parts.find(p => p.id === id)).name), both = Object.keys(d.parts), back = both.filter(id => !was.has(id));
-  return { files: d.noFiles.map(id => show.files[id]), again: Object.keys(d.files).filter(id => !show.files[id]).length, removed: names(d.gone), back: names(back), changed: names(both.filter(id => was.has(id))), order: !!d.order && !d.gone.length && !back.length, settings: !!(Object.keys(d.top).length || Object.keys(d.marks).length) };
+  const was = new Set(show.parts.map(p => p.id)), names = ids => ids.map(id => (show.parts.find(p => p.id === id) || after.parts.find(p => p.id === id)).name), both = Object.keys(d.parts), back = both.filter(id => !was.has(id)), stay = s => s.parts.map(p => p.id).filter(id => was.has(id) && after.parts.some(p => p.id === id)).join();
+  return { files: d.noFiles.map(id => show.files[id]), again: Object.keys(d.files).filter(id => !show.files[id]).length, removed: names(d.gone), back: names(back), changed: names(both.filter(id => was.has(id))), order: stay(show) !== stay(after), settings: !!(Object.keys(d.top).length || Object.keys(d.marks).length) };
 }
 
 export const tracksOf = part => part.kind === 'video' ? (part.video ? [part.video] : []) : part.songs;
