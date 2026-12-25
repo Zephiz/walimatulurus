@@ -22,10 +22,12 @@ test('photos are spread over the music, or stay for the chosen time', () => {
 });
 test('what happens when a part ends', () => {
   const next = music({});
-  assert.equal(endAction(music({}), { keepRepeating: false, next }), 'next');
-  assert.equal(endAction(music({}), { keepRepeating: false, next: null }), 'stop');
-  assert.equal(endAction(music({}), { keepRepeating: true, next }), 'repeat');
-  assert.equal(endAction(music({ atEnd: 'repeat' }), { keepRepeating: false, next }), 'repeat');
+  assert.equal(endAction(music({}), { next }), 'next');
+  assert.equal(endAction(music({}), { next: null }), 'stop');
+  assert.equal(endAction(music({ atEnd: 'repeat' }), { next }), 'repeat');
+  // goes: what somebody pressed for this time only
+  assert.equal(endAction(music({}), { goes: true, next }), 'repeat');
+  assert.equal(endAction(music({ atEnd: 'repeat' }), { goes: false, next }), 'next'); assert.equal(endAction(music({ atEnd: 'endless' }), { goes: false, next: null }), 'stop');
 });
 test('the part after the last one is nothing', () => {
   const parts = [{ id: 'a' }, { id: 'b' }];

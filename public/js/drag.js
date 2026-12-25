@@ -13,7 +13,7 @@ export function drags(find) {
   function move(e) {
     if (e.pointerId !== from.id) return; const x = e.clientX, y = e.clientY;
     if (!on) {
-      if (Math.hypot(x - from.x, y - from.y) < 6) return; on = true; const r = got.el.getBoundingClientRect(); ghost = got.el.cloneNode(true); ghost.classList.add('ghost'); ghost.removeAttribute('data-row'); ghost.removeAttribute('data-file'); ghost.style.width = `${r.width}px`; ghost.style.height = `${r.height}px`; from.dx = from.x - r.left; from.dy = from.y - r.top;
+      if (Math.hypot(x - from.x, y - from.y) < 6) return; on = true; const r = got.el.getBoundingClientRect(); ghost = got.el.cloneNode(true); ghost.classList.remove('lifted'); ghost.classList.add('ghost'); ghost.removeAttribute('data-row'); ghost.removeAttribute('data-file'); ghost.style.width = `${r.width}px`; ghost.style.height = `${r.height}px`; from.dx = from.x - r.left; from.dy = from.y - r.top;
       if (got.near) { from.dx = Math.min(from.dx, 150); } (got.el.closest('ol') ? wrap(ghost, got.el) : document.body).append(ghost); document.body.classList.add('dragging'); getSelection()?.removeAllRanges(); got.begin?.(); timer = setInterval(roll, 30);
     }
     e.preventDefault(); last = { x, y }; ghost.style.left = `${x - from.dx}px`; ghost.style.top = `${y - from.dy}px`; got.over(x, y);
