@@ -37,7 +37,7 @@ export class RemoteLink extends EventTarget {
   // With two laptops on, follow the one with the big screen, and of those the one that is playing. Right after connecting they answer one after the other. Then it stays with that one.
   pick() {
     const all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < 7000), was = this.mine, now = all.find(([id]) => id === was), ready = all.filter(([, x]) => x.status?.ready);
-    const first = Date.now() - this.openedAt < 4000 && !(this.sent || this.pressedAt > this.openedAt) && now?.[1].status?.state === 'waiting' && ready.some(([, x]) => x.status.state !== 'waiting');
+    const first = Date.now() - this.openedAt < 4000 && !(this.sent || this.pressedAt >= this.openedAt) && now?.[1].status?.state === 'waiting' && ready.some(([, x]) => x.status.state !== 'waiting');
     if (!now || first || ready.length && !ready.includes(now)) this.mine = (ready.find(([, x]) => x.status.state !== 'waiting') || ready[0] || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
     if (this.mine && this.mine !== was) this.order('hello');
   }
