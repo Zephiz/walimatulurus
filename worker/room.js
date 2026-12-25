@@ -2,7 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { applyDiff, cleanShow, emptyShow } from '../public/js/logic.js';
 
-const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'choose', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'testSound', 'startOver', 'job']);
+const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'choose', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'key', 'photoAway', 'testSound', 'startOver', 'job']);
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
 
 export class Room extends DurableObject {

@@ -2,7 +2,7 @@
 // Run it with: npm run test:online (it starts "wrangler dev" by itself, with its own empty storage).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,4 +101,25 @@ test('the phone adds a song to a part that is there already, and the laptop gets
   const [pick] = await Promise.all([phone.waitForEvent('filechooser', { timeout: 5000 }), phone.locator('[data-add^="audio"]').first().click()]); await pick.setFiles([join(media, 'Music/Song 2.mp3')]);
   await until('the song is in the slideshow on the laptop', async () => desk.evaluate(async () => { const s = await (await import('/js/store.js')).loadShow(); return s.parts.some(p => p.kind === 'photos' && p.songs.some(id => s.files[id]?.name === 'Song 2.mp3')); }), 30000);
   assert.deepEqual(errors, []);
+});
+
+// ---- the lists, the switches and the key, from the phone ----
+const saved = () => desk.evaluate(async () => (await import('/js/store.js')).loadShow());
+test('a karaoke video added on the phone comes in the Karaoke list of both, and not in the day', async () => {
+  if (await phone.locator('#edit [data-close]').isVisible()) await phone.click('#edit [data-close]');
+  await phone.click('#pTabs [data-list=karaoke]'); const parts = (await saved()).parts.length, film = readFileSync(join(media, 'Videos/Thank you.mp4'));
+  const [chooser] = await Promise.all([phone.waitForEvent('filechooser'), phone.click('#drop [data-add]')]); await chooser.setFiles([{ name: 'Dia karaoke.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([film, Buffer.from('words')]) }]);
+  await until('it is in the list on the phone', async () => await phone.locator('#pLib .card').count() === 1); await until('the laptop has it as karaoke', async () => { const s = await saved(); return s.parts.length === parts && Object.values(s.files).some(f => f.karaoke && f.name === 'Dia karaoke.mp4'); }, 30000);
+  await phone.waitForTimeout(1500); assert.equal(await phone.locator('#pLib .card').count(), 1, 'it stays there');
+});
+test('the phone searches a song, plays it, changes its key, and shows a photo over it', async () => {
+  await desk.click('[data-go=show]'); await phone.click('nav [data-go=show]'); await phone.click('#tabs [data-list=music]'); await phone.fill('#find input', 'song 4'); await until('one song is left', async () => await phone.locator('#lib .row').count() === 1); await phone.click('#lib .pick');
+  await until('it is chosen', async () => (await status()).nextId?.startsWith('file:')); await phone.click('#main .big'); await until('it plays', async () => { const s = await status(); return s.state === 'playing' && s.currentId.startsWith('file:') && s.position > 0.2; }); const song = (await status()).currentId;
+  await phone.click('[data-key="1"]'); await phone.click('[data-key="1"]'); await until('two higher', async () => (await status()).key === 2); await until('and remembered', async () => (await saved()).files[song.slice(5)].key === 2);
+  await phone.click('#tabs [data-list=photos]'); await phone.click('#lib .pick >> nth=0'); await until('the photo can be shown', () => phone.locator('#main .go').isEnabled()); await phone.click('#main .go'); await until('guests see the photo and hear the song', async () => { const s = await status(); return s.still && s.currentId === song && s.state === 'playing'; });
+  await phone.click('[data-order=photoAway]'); await until('the photo is away', async () => !(await status()).still);
+});
+test('Autoplay and Background music can be switched on the phone, and the laptop keeps it', async () => {
+  await phone.click('[data-auto]'); await until('Autoplay is on', async () => (await status()).autoplay && (await saved()).autoplay); await phone.click('[data-bed]'); await until('Background music is off', async () => !(await status()).background && !(await saved()).background);
+  await phone.click('[data-auto]'); await phone.click('[data-bed]'); await until('both as before', async () => { const s = await status(), k = await saved(); return !s.autoplay && s.background && !k.autoplay && k.background; }); await phone.click('[data-order=fadeOut]'); assert.deepEqual(errors, []);
 });

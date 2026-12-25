@@ -25,16 +25,15 @@ export function tile(part, files) {
 // What guests see and hear, in words.
 export function guestsHave(s, part, show) {
   const live = s.state !== 'waiting', volume = Math.round((s.master ?? 0.8) * 100);
-  const sees = !live || part.kind === 'music' && !part.picture ? show.restPicture ? 'the resting picture' : 'a black screen' : part.kind === 'video' ? 'this video' : part.kind === 'photos' ? 'these photos' : 'this picture';
-  const hears = s.state !== 'playing' || !s.tracks ? 'hear nothing' : volume === 0 ? 'the volume is 0' : `hear ${part.kind === 'video' ? 'its sound' : 'the music'}${s.quiet ? ', quieter' : ''}`;
+  const sees = !live || part.kind === 'music' && !part.picture ? s.still ? `the photo “${s.still.name}”` : show.restPicture ? 'the resting picture' : 'a black screen' : part.kind === 'video' ? 'this video' : part.kind === 'photos' ? 'these photos' : 'this picture';
+  const hears = !live && s.bed ? volume === 0 ? 'the volume is 0' : `hear the background music${s.quiet ? ', quieter' : ''}` : s.state !== 'playing' || !s.tracks ? 'hear nothing' : volume === 0 ? 'the volume is 0' : `hear ${part.kind === 'video' ? 'its sound' : 'the music'}${s.quiet ? ', quieter' : ''}`;
   return `Guests see ${s.black ? 'a black screen' : sees} and ${hears}`;
 }
-// What the list says about the end of a part. With Automatic off, nothing new starts by itself.
-export function ending(part, next, auto) {
+// What the list says about the end of a part. next: the one that Autoplay starts after it, or nothing.
+export function ending(part, next) {
   if (endless(part)) return ['endless', 'Endless'];
   if (repeats(part)) return ['repeat', 'Repeats'];
-  if (part.atEnd === 'next' && auto && next) return ['next', `Then ${next.name}`];
-  return ['stop', 'Waits'];
+  return next ? ['next', `Then ${next.name}`] : part.atEnd === 'silence' ? ['stop', 'Then silence'] : ['stop', ''];
 }
 export const lengthOf = (part, files) => clock(partLength(part, files));
 export { AT_END };
@@ -61,6 +60,7 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-grip" viewBox="0 0 24 24"><path stroke-width="3.400" d="M9 5v.1M9 12v.1M9 19v.1M16 5v.1M16 12v.1M16 19v.1"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path stroke-width="3" d="M5 12h14"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path stroke-width="3" d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path stroke-width="2.600" d="M5 5l14 14M19 5L5 19"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5L3 11l6 6M4 11h10a6 6 0 0 1 0 12"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20"/><path d="M10.500 18.500h3"/></symbol>

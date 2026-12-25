@@ -1,7 +1,7 @@
 // Plays one song without an end. Every jump is planned ahead on the sound card's own clock, so a busy laptop can't make a gap.
 // It has the same buttons as an audio element (play, pause, currentTime, volume), so the player treats both the same.
 let ctx = null;
-const sound = () => ctx ||= new AudioContext({ latencyHint: 'playback' });
+export const sound = () => ctx ||= new AudioContext({ latencyHint: 'playback' });
 export const wakeSound = () => ctx?.resume().catch(() => {});
 export const decodeSong = bytes => sound().decodeAudioData(bytes);
 

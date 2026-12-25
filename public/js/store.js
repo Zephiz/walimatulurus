@@ -229,7 +229,7 @@ export async function inspect(file, { path = null, strict = true, as = null, id 
   return { data, record: { id, type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, loop: null, ...info } };
 }
 // What this device knew about a file stays: that it is online, its smaller copy, its loops. A photo made smaller by another device keeps the size of the online copy.
-export const joined = (record, was) => was ? { ...record, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
+export const joined = (record, was) => was ? { ...record, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, key: was.key || 0, karaoke: !!was.karaoke, size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
 // Checks one file, then copies it into the app. Returns its record for show.files.
 export async function addFile(file, { path = null, onProgress = () => {}, signal, as = null, id = null, using = [], was = null } = {}) {
   const { data, record: made } = await inspect(file, { path, as, id }), record = joined(made, was);
@@ -279,7 +279,7 @@ export async function download(f, onProgress = () => {}, stopped = () => false, 
 
 // ---- The shared folder (Google Drive on this laptop, or a USB stick) ----
 const ORDER = 'Show order.json', BOX = 'Wedding show backup', PLAIN = 'Play these in order if the software fails';
-const HOME = { video: 'Videos', song: 'Music', photo: 'Photos' };
+const homeOf = f => f.karaoke ? 'Karaoke' : { video: 'Videos', song: 'Music', photo: 'Photos' }[f.type];
 
 const db = () => new Promise((ok, fail) => {
   const open = indexedDB.open('wedding-show', 1);
@@ -335,7 +335,9 @@ export async function getFromFolder(show, dir, { onFile = () => {}, onProgress =
       if (mine && (had.resized || await alike(mine, file).catch(() => true))) { result.same++; continue; }
       const theirs = known.get(item.path), as = theirs?.size === file.size ? theirs : null, id = as?.id || await idOf(file);
       if (show.files[id] && !missing.has(id)) { onRecord({ ...show.files[id], path: item.path }); result.same++; continue; }
-      onRecord(await addFile(file, { path: item.path, onProgress, as, id, was: show.files[id], using })); result.added.push(id);
+      const record = await addFile(file, { path: item.path, onProgress, as, id, was: show.files[id], using });
+      if (!show.files[id]) { record.key = as?.key || 0; record.karaoke = record.type === 'video' && (!!as?.karaoke || /^karaoke\//i.test(item.path)); } // the folder Karaoke has its own list
+      onRecord(record); result.added.push(id);
     } catch (error) {
       result.failed.push({ name: item.name, why: error?.name === 'NotFoundError' || error?.name === 'NotReadableError' ? NOT_READ : error.message });
     }
@@ -354,7 +356,7 @@ async function placeFor(dir, f, taken) {
   const there = async path => { try { const real = await (await (await open(path)).getFileHandle(path.split('/').pop())).getFile(); return real.size ? real : null; } catch { return null; } }, mine = f.path ? null : await getFile(f);
   if (f.path) { const real = await there(f.path), ok = !real || f.resized || real.size === f.size; taken.set(f.path.toLowerCase(), f.id); return { path: f.path, have: !!real, other: !ok, open: () => open(f.path, true) }; }
   for (let n = 1; ; n++) {
-    const path = `${HOME[f.type]}/${folderName(f, n)}`; if (taken.has(path.toLowerCase())) continue;
+    const path = `${homeOf(f)}/${folderName(f, n)}`; if (taken.has(path.toLowerCase())) continue;
     const real = await there(path); if (real && !(mine ? await alike(mine, real).catch(() => false) : real.size === f.size)) continue;
     taken.set(path.toLowerCase(), f.id); return { path, have: !!real, other: false, open: () => open(path, true) };
   }
@@ -380,10 +382,10 @@ export const writeOrder = (show, dir) => writeTo(dir, ORDER, JSON.stringify(show
 export async function saveBackup(show, folder, onProgress = () => {}, onStart = () => {}) {
   const used = usedFiles(show), copy = structuredClone(show), taken = new Map(), paths = {}, jobs = [], lines = [];
   for (const f of Object.values(copy.files)) {
-    if (!used.has(f.id)) { delete copy.files[f.id]; continue; }
-    if (!await getFile(f)) throw new Error(`“${f.name}” isn’t on this laptop yet. ${f.online ? 'Press “Download all for offline” in Prepare first.' : 'Add it again.'} The backup that was on the stick is still there.`);
-    let n = 1, path; do path = `${HOME[f.type]}/${folderName(f, n++)}`; while (taken.has(path.toLowerCase())); taken.set(path.toLowerCase(), f.id); paths[f.id] = path;
-    jobs.push({ f, home: HOME[f.type], name: path.split('/').pop() });
+    const here = await getFile(f); if (!here && !used.has(f.id) && !f.karaoke) { delete copy.files[f.id]; continue; } // only in a list, and not on this laptop
+    if (!here) throw new Error(`“${f.name}” isn’t on this laptop yet. ${f.online ? 'Press “Download all for offline” in Prepare first.' : 'Add it again.'} The backup that was on the stick is still there.`);
+    let n = 1, path; do path = `${homeOf(f)}/${folderName(f, n++)}`; while (taken.has(path.toLowerCase())); taken.set(path.toLowerCase(), f.id); paths[f.id] = path;
+    jobs.push({ f, home: homeOf(f), name: path.split('/').pop() });
   }
   for (const [i, part] of [...show.parts, show.backup].entries()) {
     const ids = tracksOf(part).filter(id => show.files[id]);

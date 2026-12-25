@@ -55,10 +55,10 @@ export async function seed(page) {
     show.parts = [
       part('music', 'Guests arrive', { songs: [by['Song 1'], by['Song 2']], atEnd: 'repeat', volume: 0.5, note: 'Low volume' }),
       part('video', 'Our story', { video: by['Our story'], note: 'Lights down first' }),
-      part('music', 'Cake', { songs: [by['Song 3']], start: 1, end: 4, fadeIn: 0.3, fadeOut: 0.5, atEnd: 'next' }),
+      part('music', 'Cake', { songs: [by['Song 3']], start: 1, end: 4, fadeIn: 0.3, fadeOut: 0.5 }),
       part('photos', 'Photo slideshow', { songs: [by['Song 2']], photos: [1, 2, 3, 4, 5, 6].map(n => by[`Photo ${n}`]) }),
       part('music', 'First dance', { songs: [by['Song 4']], picture: by['Photo 1'], note: 'Tell the MC when ready' }),
-      part('video', 'Thank you', { video: by['Thank you'], atEnd: 'next' }),
+      part('video', 'Thank you', { video: by['Thank you'] }),
       part('music', 'Last song', { songs: [by['Song 4']] }),
     ];
     show.backup.songs = [by['Song 1']];

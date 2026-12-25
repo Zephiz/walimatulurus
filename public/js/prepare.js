@@ -1,18 +1,25 @@
 // The Prepare screen: adding files, the order of the day, and the settings of each part.
 import { LoopMedia, decodeSong } from './loop-player.js';
 import { smooth } from './loop.js';
-import { BACKUP, LONG_SONG, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, partLength, photoTime, readClock } from './logic.js';
+import { BACKUP, KEYS_MOST, LONG_SONG, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, keyText, partLength, photoTime, readClock } from './logic.js';
+import { drawList, drawTabs, searchBox } from './lists.js';
+import { Tuner, isLed } from './key.js';
 import { getFile, mediaUrl, onlinePart, thumbOf } from './store.js';
 import { $, $$, ending, esc, icon, put, tile, what } from './ui.js';
 
 export function startPrepare(state, link) {
-  let openId = null, choose = null, confirmFor = null; // choose: what the file picker is for
+  let openId = null, which = 'day', query = '', choose = null, confirmFor = null; // choose: what the file picker is for
   const box = $('#edit'), picker = $('#pick'), part = () => openId === BACKUP ? state.show.backup : state.part(openId);
   const file = id => state.show.files[id], gone = id => !file(id) || state.missing.has(id);
   const change = fn => state.edit(show => fn(openId === BACKUP ? show.backup : show.parts.find(p => p.id === openId)));
 
   // ---- listening on this laptop, before the show ----
   const song = new Audio(); let ear = null, url = null; // ear: { el, id, index }
+  let tuner = null; // the key can be heard here too
+  async function tune(el, id) {
+    const steps = file(id)?.key || 0; if (!steps && !isLed(el)) return;
+    try { tuner ||= new Tuner(); await tuner.ready(); tuner.lead(el); tuner.set(file(id)?.key || 0); } catch (error) { console.warn(error); }
+  }
   let join = null, joinTurn = 0; // hearing how an endless song jumps back
   function stopJoin() { if (!join) return; clearTimeout(join.timer); const m = join.media; join = null; if (m) { m.volume = 0; setTimeout(() => m.close(), 120); } drawJoin(); }
   async function hearJoin() {
@@ -32,7 +39,7 @@ export function startPrepare(state, link) {
     const start = async at => {
       const from = await state.source(list[index]); if (!from || !ear) return stopListening();
       const el = ear.el; if (el === song) { if (url) URL.revokeObjectURL(url); url = from; } if (el === song || !el.src) el.src = from;
-      el.currentTime = at; el.volume = p.volume; await el.play().catch(stopListening);
+      el.currentTime = at; el.volume = p.volume; await tune(el, list[index]); if (ear) await el.play().catch(stopListening);
     };
     stopListening(); ear = { el: $('#edit video') || song, id: openId };
     ear.timer = setInterval(() => {
@@ -91,25 +98,28 @@ export function startPrepare(state, link) {
   function editor(p) {
     const files = state.show.files, i = state.show.parts.indexOf(p), n = state.show.parts.length, back = p.id === BACKUP;
     const tracks = p.kind === 'video' ? [p.video].filter(Boolean) : p.songs, lost = tracks.filter(gone), one = tracks.length === 1 && !lost.length;
-    const songs = p.kind === 'video' ? '' : `<div><span class="lab">${p.songs.length > 1 ? 'Songs, played in this order. Drag one to move it' : 'Song'}</span><div class="strip" data-list="songs">${p.songs.map((id, k) => `<div class="chip${gone(id) ? ' bad' : ''}" draggable="true" data-item="${k}">${gone(id) ? icon('warn') : ''}<span>${esc(file(id)?.name || 'A song')}${gone(id) ? ' is missing' : `, ${clock(file(id).duration)}`}</span><button data-drop="songs" data-at="${k}" aria-label="Remove this song">${icon('close')}</button></div>`).join('')}<button class="plain" data-add="audio/*,.mp3,.m4a,.wav,.ogg,.flac">${icon('plus')}${p.songs.length ? 'Add another song' : 'Add a song'}</button></div></div>`;
+    const songs = p.kind === 'video' ? '' : `<div><span class="lab">${p.songs.length > 1 ? 'Songs, played in this order. Drag one to move it' : 'Song'}</span><div class="strip" data-list="songs">${p.songs.map((id, k) => `<div class="chip${gone(id) ? ' bad' : ''}" draggable="true" data-item="${k}">${gone(id) ? icon('warn') : ''}<span>${esc(file(id)?.name || 'A song')}${gone(id) ? ' is missing' : `, ${clock(file(id).duration)}`}</span>${p.songs.length > 1 && !back && file(id)?.key ? `<b class="keyed">Key ${keyText(file(id).key)}</b>` : ''}<button data-drop="songs" data-at="${k}" aria-label="Remove this song">${icon('close')}</button></div>`).join('')}<button class="plain" data-add="audio/*,.mp3,.m4a,.wav,.ogg,.flac">${icon('plus')}${p.songs.length ? 'Add another song' : 'Add a song'}</button></div></div>`;
     const photos = p.kind !== 'photos' ? '' : `<div><span class="lab">${p.photos.length} photo${p.photos.length === 1 ? "" : "s"}${p.photos.length > 1 ? '. Drag one to move it' : ''}</span><div class="strip" data-list="photos">${p.photos.map((id, k) => gone(id) ? `<div class="photo bad" draggable="true" data-item="${k}">Missing<button class="x" data-drop="photos" data-at="${k}" aria-label="Remove">${icon('close')}</button></div>` : `<div class="photo" draggable="true" data-item="${k}"><img src="${thumbOf(file(id))}" alt="" draggable="false"><button class="x" data-drop="photos" data-at="${k}" aria-label="Remove this photo">${icon('close')}</button><button class="l" data-shift="-1" data-at="${k}" aria-label="Earlier">${icon('left')}</button><button class="r" data-shift="1" data-at="${k}" aria-label="Later">${icon('right')}</button></div>`).join('')}<button class="plain" data-add="image/*">${icon('plus')}Add photos</button></div></div>`;
     const wave = one ? `<div class="media">${p.kind === 'video' ? `<video playsinline preload="metadata"${state.remote ? ` controls poster="${thumbOf(file(p.video))}"` : ''}></video>` : ''}<div class="wave"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="heard"><polygon/></clipPath></defs><path stroke="#4c666f" stroke-width="2" fill="none"/><polygon fill="#91eed9" fill-opacity=".22"/><path stroke="#91eed9" stroke-width="2" fill="none" clip-path="url(#heard)"/></svg><div class="handle" data-handle="start" tabindex="0" role="slider" aria-label="Start"><span></span></div><div class="handle end" data-handle="end" tabindex="0" role="slider" aria-label="End"><span></span></div><div class="ticks"></div><div class="at" hidden></div></div></div>` : '';
     const missing = lost.length || p.kind === 'video' && !p.video ? `<div class="lost">${icon('warn')}<p>${p.video || lost.length ? `“${esc(file(lost[0])?.name || 'The file')}” is not on this laptop. Drop it here, choose it, or get it from the shared folder.` : 'No video yet.'}</p><button class="solid" data-add="${p.kind === 'video' ? 'video/*,.mp4,.mkv' : 'audio/*'}">Find the file</button></div>` : '';
     const last = file(tracks.at(-1))?.duration || 0, picture = p.kind === 'photos' ? 'photos' : p.picture ? 'one' : 'none';
+    const key = back || p.kind !== 'music' || !one ? '' : `<div><span class="lab">Key, for a singer</span><div class="step">${keyButtons(file(tracks[0]))}</div></div>`;
     return `<div class="bar">${back ? '' : `<div class="order"><button data-move="-1" data-k="up" aria-label="Move up"${i ? '' : ' disabled'}>${icon('up')}</button><b>${i + 1}</b><button data-move="1" data-k="down" aria-label="Move down"${i < n - 1 ? '' : ' disabled'}>${icon('down')}</button></div>`}
-        ${back ? '<h2>Backup music</h2>' : `<input id="eName" data-k="name" data-text="name" aria-label="Name of the part" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(p.name)}">`}<button class="plain" data-close>Close</button></div>
-      <div class="inside"><div class="kindline">${icon(p.kind)}<span>${p.kind === 'video' ? 'Video with its own sound' : back ? 'It repeats until you play the next part' : what(p)}</span>
+        ${back ? '<h2>Background music</h2>' : `<input id="eName" data-k="name" data-text="name" aria-label="Name of the part" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(p.name)}">`}<button class="plain" data-close>Close</button></div>
+      <div class="inside"><div class="kindline">${icon(p.kind)}<span>${p.kind === 'video' ? 'Video with its own sound' : back ? 'Soft songs that go round until you press Play' : what(p)}</span>
         <span class="buttons">${tracks.length && !lost.length && !(state.remote && p.kind === 'video') ? '<button class="solid listen" id="listen" data-k="listen"></button>' : ''}<button class="plain" data-replace="${p.id}">Replace</button>${back ? '' : '<button class="plain danger" data-remove>Remove</button>'}</span></div>
       ${missing}${endless(p) ? `<div class="looped">${songs}<div>${loopLine(p)}</div></div>` : songs}${wave}${photos}
-      <div class="r3">${tracks.length ? step('start', tracks.length > 1 ? 'Start the first song at' : 'Start at', clock(p.start)) + step('end', tracks.length > 1 ? 'End the last song at' : 'End at', clock(p.end ?? last)) + step('fadeIn', 'Fade in, seconds', p.fadeIn) + step('fadeOut', 'Fade out, seconds', p.fadeOut) : ''}
+      <div class="r3">${tracks.length ? step('start', tracks.length > 1 ? 'Start the first song at' : 'Start at', clock(p.start)) + step('end', tracks.length > 1 ? 'End the last song at' : 'End at', clock(p.end ?? last)) + step('fadeIn', 'Fade in, seconds', p.fadeIn) + step('fadeOut', 'Fade out, seconds', p.fadeOut) + key : ''}
         ${p.kind === 'photos' ? step('photoSeconds', `Each photo, seconds${p.photoSeconds ? '' : ' (fits the music)'}`, Math.round(photoTime(p, files))) : ''}
         </div>
       <div class="r3"><div class="grow"><label class="lab" for="eVol">Volume</label><div class="range"><input type="range" id="eVol" data-k="vol" min="0" max="100" step="5" value="${Math.round(p.volume * 100)}"><output>${Math.round(p.volume * 100)}%</output></div></div>${back ? '' : `<div><label class="lab" for="eTime">Planned time, a guide only</label><input class="text" id="eTime" data-k="time" type="time" value="${p.time || ''}"></div>`}</div>
-      ${back ? '' : `<div class="r3">${seg('atEnd', 'When it ends', [['stop', 'Stop', 'stop'], ['next', 'Next part', 'next'], ['repeat', 'Repeat', 'repeat'], ...(canLoop(p) ? [['endless', 'Endless', 'endless']] : [])], p.atEnd === 'endless' && !canLoop(p) ? 'repeat' : p.atEnd)}
+      ${back ? '' : `<div class="r3">${seg('atEnd', 'When it ends', [['stop', 'Background music', 'music'], ['silence', 'Silence', 'stop'], ['repeat', 'Repeat', 'repeat'], ...(canLoop(p) ? [['endless', 'Endless', 'endless']] : [])], p.atEnd === 'endless' && !canLoop(p) ? 'repeat' : p.atEnd)}
+        ${seg('wait', 'With Autoplay on, this part', [['no', 'Starts by itself'], ['yes', 'Always waits for me']], p.wait ? 'yes' : 'no')}
         ${p.kind === 'video' ? '' : `<div class="with">${seg('screen', 'Big screen shows', [['none', state.show.restPicture ? 'Resting picture' : 'Black'], ['one', 'A picture'], ['photos', 'Slideshow']], picture)}${p.picture && p.kind === 'music' && thumbOf(file(p.picture)) ? `<img class="thumb" src="${thumbOf(file(p.picture))}" alt="">` : ''}</div>`}
         <div class="grow"><label class="lab" for="eNote">Note for the person who presses Play</label><input class="text" id="eNote" data-k="note" data-text="note" maxlength="200" autocomplete="off" placeholder="For example: wait for the MC" value="${esc(p.note)}"></div></div>`}</div>`;
   }
 
+  const keyButtons = f => `<button data-key="-1" data-of="${f.id}" data-k="key-" aria-label="Lower key"${(f.key || 0) <= -KEYS_MOST ? ' disabled' : ''}>${icon('minus')}</button><output>${keyText(f.key || 0)}</output><button data-key="1" data-of="${f.id}" data-k="key+" aria-label="Higher key"${(f.key || 0) >= KEYS_MOST ? ' disabled' : ''}>${icon('plus')}</button>`;
   // What was found in an endless song, in words, and a button to hear it.
   function loopLine(p) {
     if (!endless(p)) return ''; const id = p.songs[0], loop = file(id)?.loop, n = smooth(loop?.filter(j => j[1] >= p.start && j[0] + j[2] <= (p.end ?? Infinity)));
@@ -121,8 +131,8 @@ export function startPrepare(state, link) {
 
   // ---- the whole screen ----
   function row(p, i) {
-    const wrong = state.problem(p), playing = link.on && link.status.state !== 'waiting' && link.status.currentId === p.id, [, says] = ending(p, state.show.parts[i + 1], state.show.auto);
-    const small = wrong ? `${icon('warn')} ${esc(wrong)}` : [placed(p) ? '<span class="tag">Placeholder</span>' : '', p.time ? `<b>${dayTime(p.time)}</b>` : '', what(p), esc(says), esc(p.note)].filter(Boolean).join(' · ');
+    const wrong = state.problem(p), playing = link.on && link.status.state !== 'waiting' && link.status.currentId === p.id, follow = state.show.parts[i + 1], [, says] = ending(p, state.show.autoplay && follow && !follow.wait ? follow : null);
+    const small = wrong ? `${icon('warn')} ${esc(wrong)}` : [placed(p) ? '<span class="tag">Placeholder</span>' : '', p.time ? `<b>${dayTime(p.time)}</b>` : '', p.wait ? '<b class="waits">Waits for you</b>' : '', what(p), esc(says), esc(p.note)].filter(Boolean).join(' · ');
     const streams = !state.remote && used(p).some(id => state.away.has(id)), sideWord = wrong ? '' : playing ? `<span class="state live">${state.remote ? 'Now' : 'Playing now'}</span>` : streams ? '<span class="state quiet">Streams</span>' : `<span class="state quiet">${icon('tick')}Ready</span>`;
     return `<li class="row${wrong ? ' broken' : ''}${playing ? ' live' : ''}${p.id === openId ? ' white' : ''}" draggable="true" data-row="${p.id}"><span class="no"><span class="grip" title="Drag to move">${icon('grip')}</span>${i + 1}</span>${tile(p, state.show.files)}
       <span class="words"><button class="pick" data-open="${p.id}" title="${esc(p.name)}">${esc(p.name)}</button><small title="${esc(p.note)}">${small}</small></span>
@@ -130,9 +140,20 @@ export function startPrepare(state, link) {
   }
   const used = p => [p.video, p.picture, ...p.songs, ...p.photos].filter(Boolean), placed = p => used(p).some(id => isPlaceholder(file(id)));
   let kept = '';
+  const ADDS = { music: 'songs', videos: 'videos', photos: 'photos', karaoke: 'karaoke videos' }, HERE = 'They go only in this list. The order of the day stays as it is.';
+  const WHERE = { music: HERE, videos: HERE, photos: HERE, karaoke: 'MP4 videos with the words on them. They stay out of the order of the day, so Autoplay never starts one.' };
+  const finder = searchBox($('#pFind'), { change: text => { query = text; draw(); } });
+  function list(to) { which = to; query = ''; finder.open(to); if (to !== 'day' && openId) open(null); draw(); }
+  function drawLib() {
+    const day = which === 'day'; drawTabs($('#pTabs'), state.show, which); $('#pDay').hidden = !day; $('#pLibBox').hidden = $('#pFind').hidden = day; if (day) return;
+    const parts = f => state.show.parts.find(p => p.video === f.id || p.songs.includes(f.id) || p.photos.includes(f.id) || p.picture === f.id);
+    drawList($('#pLib'), { show: state.show, which, query, s: link.on ? { ...link.status, nextId: null, doneIds: [] } : null, wrong: id => gone(id.slice(5)) ? 'The file is missing' : state.cant.has(id.slice(5)) ? 'The laptop can’t play it' : null,
+      press: (id, { f }) => parts(f) ? `data-open="${parts(f).id}"` : 'disabled', more: f => ['music', 'karaoke'].includes(which) ? `<span class="tune" title="For a singer, in half tones. The speed stays the same."><span>Key</span>${keyButtons(f)}</span>` : '' });
+  }
   function draw() {
+    drawLib();
     const { show } = state, parts = show.parts; if (openId && !part()) openId = null;
-    put($('#drop'), state.remote ? `<button class="solid" data-add="">${icon('plus')}Add videos, music or photos</button><p>They are saved online, behind the password. The laptop doesn’t have to be on.</p>` : `${icon('add')}<p>Drop files here to add parts<em>MP4 videos, MP3 songs, JPG photos. They are kept here${onlinePart ? ' and online' : ''}.</em></p><button class="solid" data-add="">Choose files</button>`);
+    put($('#drop'), state.remote ? `<button class="solid" data-add="">${icon('plus')}${which === 'day' ? 'Add videos, music or photos' : `Add ${ADDS[which]}`}</button><p>${which === 'day' ? 'They are saved online, behind the password. The laptop doesn’t have to be on.' : WHERE[which]}</p>` : `${icon('add')}<p>${which === 'day' ? 'Drop files here to add parts' : `Drop ${ADDS[which]} here`}<em>${which === 'day' ? `MP4 videos, MP3 songs, JPG photos. They are kept here${onlinePart ? ' and online' : ''}.` : WHERE[which]}</em></p><button class="solid" data-add="">Choose files</button>`);
     const f = state.folder, far = state.toDownload, r = link.relay, inFolder = state.notInFolder.length, left = Object.values(show.files).filter(x => !x.online).length, size = fileSize(far.reduce((a, x) => a + x.size, 0));
     put($('#folder'), state.remote ? '' : !onlinePart ? !f ? '<p>Folder or USB stick</p><button class="solid" data-job="connect">Connect it</button>'
       : `<p title="${esc(f.name)}">${esc(f.name)}</p><button class="solid" data-job="get">Get new files</button><button class="plain" data-job="send">Send the order</button><button class="plain" data-job="connect" title="Choose another folder">Change</button>`
@@ -149,20 +170,20 @@ export function startPrepare(state, link) {
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${(theirs.parts.length ?? theirs.parts)} parts)` : ''}.</p><button class="solid" data-job="theirs">Use that order</button><button class="plain" data-job="mine">Keep mine and send it</button></div>`);
     if (state.filled?.length) says.push(`<div class="says"><p>Placeholders replaced: ${state.filled.map(x => `“${esc(x.name)}” in ${esc(x.names.join(' and '))}`).join(', ')}.</p><button class="plain" data-job="forgetFilled">OK</button></div>`);
     if (state.removed) says.push(`<div class="says"><p>Removed “${esc(state.removed.part.name)}”.</p><button class="plain" data-job="undo">Put it back</button><button class="plain" data-job="forgetRemoved">OK</button></div>`);
-    if (fresh.length && !busy) says.push(`<div class="says"><p>${fresh.length === 1 ? `“${esc(fresh[0].name)}” is not in the show yet` : `${fresh.length} files are not in the show yet: ${esc(fresh.slice(0, 3).map(x => x.name).join(', '))}${fresh.length > 3 ? ' and more' : ''}`}. ${fileSize(fresh.reduce((a, x) => a + x.size, 0))}</p><button class="solid" data-job="addAll">Add ${fresh.length === 1 ? 'it' : 'them'} to the end</button><button class="plain" data-job="deleteAll">${confirmFor === 'delete' ? onlinePart ? 'Press again to delete here and online' : 'Press again to delete' : 'Delete'}</button></div>`);
+    if (fresh.length && !busy && which === 'day') says.push(`<div class="says"><p>${fresh.length === 1 ? `“${esc(fresh[0].name)}” is in the lists, but not in the day` : `${fresh.length} files are in the lists, but not in the day: ${esc(fresh.slice(0, 3).map(x => x.name).join(', '))}${fresh.length > 3 ? ' and more' : ''}`}. ${fileSize(fresh.reduce((a, x) => a + x.size, 0))}</p><button class="solid" data-job="addAll">Add ${fresh.length === 1 ? 'it' : 'them'} to the end</button><button class="plain" data-job="deleteAll">${confirmFor === 'delete' ? onlinePart ? 'Press again to delete here and online' : 'Press again to delete' : 'Delete'}</button></div>`);
     put($('#news'), says.join(''));
 
     const at = parts.findIndex(p => p.id === openId), split = at < 0 || !state.remote ? parts.length : at;
     put($('#pBefore'), parts.length ? parts.slice(0, split).map((p, i) => row(p, i)).join('') : state.remote ? '<li class="empty"><h2>No parts yet</h2><p>Press the button above and choose files from this phone. The laptop gets them by itself.</p></li>' : `<li class="empty"><h2>Start with your files</h2><ol><li>1. Add videos, songs and photos on a phone, or drop them on the left.</li><li>2. Each video or song becomes one part. Photos become one slideshow.</li><li>3. Put the parts in the order of the day, then press <b>Show</b>.</li></ol></li>`);
     put($('#pAfter'), at < 0 || !state.remote ? '' : parts.slice(at + 1).map((p, i) => row(p, at + 1 + i)).join(''));
     const rest = file(show.restPicture), b = show.backup;
-    put($('#always'), !parts.length ? '' : `<p class="head">Always ready</p><ol class="rows"><li class="row${openId === BACKUP ? ' white' : ''}${b.songs.some(gone) || !b.songs.length ? ' broken' : ''}"><span class="no"></span><span class="tile">${icon('music')}</span><span class="words"><button class="pick" data-open="${BACKUP}">Backup music</button><small>${b.songs.some(gone) ? `${icon('warn')} A song is missing` : b.songs.length ? `${b.songs.length} song${b.songs.length > 1 ? 's' : ''}, ${clock(partLength(b, show.files))}. It repeats until the next part` : `${icon('warn')} Add one or more soft songs, for any gap`}</small></span><span class="end"><button class="small" data-open="${BACKUP}">${b.songs.length ? 'Change' : 'Add songs'}</button></span></li>
+    put($('#always'), !parts.length ? '' : `<p class="head">Always ready</p><ol class="rows"><li class="row${openId === BACKUP ? ' white' : ''}${b.songs.some(gone) || !b.songs.length ? ' broken' : ''}"><span class="no"></span><span class="tile">${icon('music')}</span><span class="words"><button class="pick" data-open="${BACKUP}">Background music</button><small>${b.songs.some(gone) ? `${icon('warn')} A song is missing` : b.songs.length ? `${b.songs.length} song${b.songs.length > 1 ? 's' : ''}, ${clock(partLength(b, show.files))}. It plays softly after a part, until you press Play` : `${icon('warn')} Add one or more soft songs, for after a part and for any gap`}</small></span><span class="end"><button class="small" data-open="${BACKUP}">${b.songs.length ? 'Change' : 'Add songs'}</button></span></li>
       <li class="row"><span class="no"></span><span class="tile">${icon('black')}${rest && thumbOf(rest) ? `<img src="${esc(thumbOf(rest))}" alt="">` : ''}</span><span class="words"><b class="pick">When nothing plays</b><small>${rest ? `Guests see “${esc(rest.name)}”` : 'Guests see a black screen'}</small></span><span class="end">${rest ? '<button class="small" data-job="noRest">Use black</button>' : ''}<button class="small" data-job="rest">Choose a picture</button></span></li></ol>`);
 
     // The open part is drawn again only when its shape changes, so typing is never disturbed.
     const p = part(); box.hidden = !p;
-    if (!state.remote) $('#files').hidden = !!p; else if (openId === BACKUP) $('#always').after(box); else $('#pBefore').after(box);
-    const key = p ? JSON.stringify([p.id, at, parts.length, p.kind, p.video, p.songs, p.photos, p.picture, p.start, p.end, p.fadeIn, p.fadeOut, p.atEnd, endless(p) && [file(p.songs[0])?.loop?.length, state.deaf.has(p.songs[0])], p.photoSeconds, show.restPicture, [...state.missing]]) : '';
+    if (!state.remote) $('#files').hidden = !!p; else if (which !== 'day') $('#pBefore').after(box); else if (openId === BACKUP) $('#always').after(box); else $('#pBefore').after(box);
+    const key = p ? JSON.stringify([p.id, at, parts.length, p.kind, p.video, p.songs, p.photos, p.picture, p.start, p.end, p.fadeIn, p.fadeOut, p.atEnd, endless(p) && [file(p.songs[0])?.loop?.length, state.deaf.has(p.songs[0])], p.photoSeconds, p.wait, p.songs.map(id => file(id)?.key), show.restPicture, [...state.missing]]) : '';
     if (key === kept) { if (p) { drawListen(); drawJoin(); } return; }
     const had = document.activeElement?.dataset?.k, same = kept.startsWith(`["${p?.id}"`); kept = key;
     if (!p) { box.innerHTML = ''; return; }
@@ -172,13 +193,14 @@ export function startPrepare(state, link) {
     drawWave(); drawListen(); drawJoin(); if (had && same) $(`[data-k="${had}"]`, box)?.focus({ preventScroll: true });
   }
   async function showVideo(el, id) { el.dataset.id = id; const from = await state.source(id); if (from) { el.src = from; el.currentTime = part()?.start || 0; } }
-  function open(id) { stopListening(); openId = id; draw(); box.scrollIntoView({ block: 'nearest' }); }
+  function open(id) { stopListening(); if (id && which !== 'day') { which = 'day'; } openId = id; draw(); box.scrollIntoView({ block: 'nearest' }); }
 
   // ---- presses ----
   const ask = (accept, then) => { choose = then; picker.accept = accept; picker.click(); };
   picker.addEventListener('change', async () => { const files = [...picker.files]; picker.value = ''; if (files.length) await take(files, choose); });
   async function take(files, to) {
-    const ids = await state.addFiles(files); if (!ids.length) return;
+    const into = to ? null : which, ids = await state.addFiles(files); if (!ids.length) return;
+    if (into && into !== 'day') return state.intoList(ids, into);
     if (to === 'rest') { const id = ids.find(x => file(x).type === 'photo'); if (id) state.edit(show => { show.restPicture = id; }); }
     else if (typeof to === 'object' && to) state.replace(to.replace, ids); // a part's id is text, and text has a "replace" of its own
     else if (to) state.assign(to, ids);
@@ -197,15 +219,18 @@ export function startPrepare(state, link) {
     const svg = e.target.closest('.wave svg');
     if (svg) { const r = svg.getBoundingClientRect(), p = part(), id = p.kind === 'video' ? p.video : p.songs[0]; if (!loud()) listen(Math.max(0, (e.clientX - r.left) / r.width * file(id).duration)); return; }
     const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
+    if (d.list && b.closest('#pTabs')) return list(d.list);
+    if (d.key) { state.setKey(d.of, Math.max(-KEYS_MOST, Math.min(KEYS_MOST, (file(d.of)?.key || 0) + Number(d.key)))); if (ear) tune(ear.el, d.of); return; }
     if (d.open) return d.open === openId ? open(null) : open(d.open);
     if (d.job) { await jobs[d.job](); return draw(); }
     if (d.replace) return ask('', { replace: d.replace });
     if (d.quality) return state.setQuality(d.quality === 'low');
-    if (d.add !== undefined) return ask(d.add, b.closest('#edit') ? openId : null);
+    if (d.add !== undefined) return ask(d.add || { music: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', videos: 'video/*,.mp4,.mkv', karaoke: 'video/*,.mp4,.mkv', photos: 'image/*' }[which] || '', b.closest('#edit') ? openId : null);
     if (d.close !== undefined) return open(null);
     if (d.remove !== undefined) { stopListening(); return state.remove(openId); }
     if (d.move) return state.move(openId, state.show.parts.indexOf(part()) + Number(d.move));
     if (d.step) return change(p => { const list = p.kind === 'video' ? [p.video] : p.songs; if (d.step === 'end') p.end ??= file(list.at(-1)).duration; if (d.step === 'photoSeconds') p.photoSeconds ??= Math.round(photoTime(p, state.show.files)); p[d.step] += Number(d.by); if (d.step === 'photoSeconds') p.photoSeconds = Math.max(2, Math.min(120, p.photoSeconds)); limit(p); });
+    if (d.set === 'wait') return change(p => { p.wait = d.value === 'yes'; });
     if (d.set === 'atEnd') return change(p => { p.atEnd = d.value; });
     if (d.set === 'screen') return setScreen(d.value);
     if (d.drop) return change(p => { p[d.drop].splice(Number(d.at), 1); if (d.drop === 'songs' && !p.songs.length) { p.start = 0; p.end = null; } });
@@ -272,5 +297,5 @@ export function startPrepare(state, link) {
   });
   addEventListener('dragend', () => { held = null; clear(); });
   addEventListener('dragleave', e => { if (!e.relatedTarget) clear(); });
-  return { draw, open, stopListening };
+  return { draw, open, list, stopListening };
 }

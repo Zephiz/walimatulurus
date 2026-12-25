@@ -20,12 +20,12 @@ test('photos are spread over the music, or stay for the chosen time', () => {
   assert.equal(photoTime({ ...show, photoSeconds: 7 }, files), 7);
   assert.equal(partLength({ ...show, songs: [] }, files), 20);
 });
-test('with automatic timing off, nothing new starts by itself', () => {
-  const next = music({ atEnd: 'next' });
-  assert.equal(endAction(next, { auto: true, keepRepeating: false }), 'next');
-  assert.equal(endAction(next, { auto: false, keepRepeating: false }), 'stop');
-  assert.equal(endAction(next, { auto: false, keepRepeating: true }), 'repeat');
-  assert.equal(endAction(music({ atEnd: 'repeat' }), { auto: false, keepRepeating: false }), 'repeat');
+test('what happens when a part ends', () => {
+  const next = music({});
+  assert.equal(endAction(music({}), { keepRepeating: false, next }), 'next');
+  assert.equal(endAction(music({}), { keepRepeating: false, next: null }), 'stop');
+  assert.equal(endAction(music({}), { keepRepeating: true, next }), 'repeat');
+  assert.equal(endAction(music({ atEnd: 'repeat' }), { keepRepeating: false, next }), 'repeat');
 });
 test('the part after the last one is nothing', () => {
   const parts = [{ id: 'a' }, { id: 'b' }];
@@ -48,6 +48,39 @@ test('a damaged or hostile saved show can not break the software', () => {
   assert.deepEqual(show.parts[0].songs, []); assert.equal(show.parts[0].volume, 1); assert.equal(show.parts[0].start, 0); assert.equal(show.parts[0].atEnd, 'stop');
   assert.notEqual(show.parts[0].id, show.parts[1].id);
   assert.deepEqual(Object.keys(show.files), ['okokok']); assert.equal(show.files.okokok.thumb, null); assert.equal(show.files.okokok.mime, ''); assert.equal(show.files.okokok.ext, 'bin');
+});
+
+// ---- the lists, the key and a show that was saved before there were lists ----
+const lib = () => {
+  const f = (id, type, name, more) => ({ id, type, name, ext: { video: 'mp4', song: 'mp3', photo: 'jpg' }[type], size: 9, duration: type === 'photo' ? 0 : 60, ...more });
+  const s = L.emptyShow(); s.files = Object.fromEntries([f('song0001', 'song', 'Placeholder Turning Page.mp3'), f('song0002', 'song', 'Janji Suci.mp3'), f('song0003', 'song', 'Áwan Nano.mp3'), f('song0004', 'song', 'Dia.mp3'), f('film0001', 'video', 'Our story.mp4'), f('film0002', 'video', 'Montaj.mp4'), f('sing0001', 'video', 'Dia (karaoke).mp4', { karaoke: true, key: -2 }), f('foto0001', 'photo', 'Couple.jpg')].map(x => [x.id, x]));
+  s.parts = [P('music', 'Family walks in', { songs: ['song0002'], start: 5, volume: 0.4 }), P('video', 'Pre-wed', { video: 'film0002', wait: true }), P('music', 'Cake', { songs: ['song0001'], note: 'Violinist plays along' })]; return L.cleanShow(s);
+};
+test('each list holds its own kind, first in the order of the day, then by name', () => {
+  const s = lib(), names = Object.fromEntries(Object.entries(L.lists(s)).map(([k, v]) => [k, v.map(L.titleOf)]));
+  assert.deepEqual(names, { music: ['Janji Suci', 'Turning Page', 'Áwan Nano', 'Dia'], videos: ['Montaj', 'Our story'], photos: ['Couple'], karaoke: ['Dia (karaoke)'] });
+});
+test('the search finds a file by its name, by its part and by the note, without accents', () => {
+  const s = lib(), find = q => L.search(s, L.lists(s).music, q).map(L.titleOf);
+  assert.deepEqual(find('awan'), ['Áwan Nano']); assert.deepEqual(find('CAKE'), ['Turning Page']); assert.deepEqual(find('violin page'), ['Turning Page']); assert.deepEqual(find('nothing like it'), []); assert.equal(find('  ').length, 4); assert.deepEqual(find('3'), [], 'the 3 of mp3 is not a name');
+});
+test('something from a list plays with the cut and volume of its part, and Autoplay follows that list', () => {
+  const s = lib(), song = L.partOf(s, L.pickId('song0002')); assert.equal(song.start, 5); assert.equal(song.volume, 0.4); assert.equal(song.name, 'Janji Suci'); assert.equal(song.list, 'music');
+  assert.equal(L.follower(s, L.pickId('song0002')).name, 'Turning Page'); assert.equal(L.follower(s, L.pickId('song0004')), null); assert.equal(L.follower(s, s.parts[0].id).name, 'Pre-wed');
+  assert.equal(L.follower(s, L.pickId('sing0001')), null); assert.equal(L.follower(s, L.pickId('foto0001')), null); assert.equal(L.partOf(s, L.pickId('gone')), null);
+  assert.equal(L.waits(s, L.partOf(s, L.pickId('film0002'))), true); assert.equal(L.waits(s, L.partOf(s, L.pickId('film0001'))), false);
+});
+test('the key and the karaoke mark reach the other device, also when two changes are sent one after the other', () => {
+  const start = lib(), here = structuredClone(start); here.files.song0004.key = 3; let there = L.applyDiff(start, L.diffShow(start, here)); assert.equal(there.files.song0004.key, 3);
+  const old = structuredClone(start); old.files.song0004.online = true; there = L.applyDiff(there, L.diffShow(start, old)); assert.equal(there.files.song0004.key, 3, 'a file that is saved online later does not bring the old key back');
+  const added = structuredClone(start); added.files.sing0002 = F('sing0002', 'video', 'New.mp4'); const first = L.diffShow(start, added), marked = structuredClone(added); marked.files.sing0002.karaoke = true; const second = L.diffShow(start, marked); // the first answer isn't back yet
+  assert.equal(L.applyDiff(L.applyDiff(start, first), second).files.sing0002.karaoke, true);
+  const less = structuredClone(there); less.files.song0004.key = 0; assert.equal(L.applyDiff(there, L.diffShow(there, less)).files.song0004.key, 0);
+});
+test('a show from before the lists opens as it should', () => {
+  const s = L.cleanShow({ auto: true, parts: [{ kind: 'music', id: 'aaaa0001', atEnd: 'next' }, { kind: 'music', id: 'aaaa0002', atEnd: 'silence', wait: true }], files: { song0009: { type: 'song', name: 'x.mp3', ext: 'mp3', key: 99, karaoke: true } } });
+  assert.equal(s.autoplay, false); assert.equal(s.background, true); assert.equal(s.parts[0].atEnd, 'stop'); assert.equal(s.parts[0].wait, false); assert.equal(s.parts[1].atEnd, 'silence'); assert.equal(s.parts[1].wait, true);
+  assert.equal(s.files.song0009.key, L.KEYS_MOST); assert.equal(s.files.song0009.karaoke, false);
 });
 
 // ---- two devices, placeholders and planned times ----

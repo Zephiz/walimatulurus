@@ -1,7 +1,6 @@
 // The big screen window. Guests see only pictures here. Everything the team reads goes to the control window.
 import { every } from './beat.js';
 import { Player } from './player.js';
-import { BACKUP } from './logic.js';
 import { KEYS } from './keys.js';
 import { wakeSound } from './loop-player.js';
 import { startRelay } from './relay.js';
@@ -44,8 +43,11 @@ const orders = {
   black: ({ on }) => player.setBlack(on ?? !player.black),
   keep: ({ on }) => player.setKeep(on ?? !player.keep),
   quiet: ({ on }) => player.setQuiet(on ?? !player.quiet),
-  backup: () => player.play(BACKUP),
+  backup: () => player.toBackground(),
   auto: ({ on }) => player.setAuto(on),
+  background: ({ on }) => player.setBackground(on),
+  key: ({ id, value }) => player.setKey(id, value),
+  photoAway: () => player.dropStill(),
   master: ({ value }) => player.setMaster(value),
   jump: ({ seconds }) => player.jump(seconds),
   moveTo: ({ at }) => player.moveTo(at),
@@ -82,6 +84,7 @@ async function drawPreview() {
   try {
     ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
     if (player.restUrl) { if (restPicture.src !== player.restUrl) restPicture.src = player.restUrl; if (restPicture.complete) fit(restPicture, restPicture.naturalWidth, restPicture.naturalHeight); }
+    for (const img of [...player.stills].sort((a, b) => a.style.zIndex - b.style.zIndex)) { const a = img.getAttribute('src') ? seen(img) : 0; if (a) { ctx.globalAlpha = a; ctx.fillRect(0, 0, W, H); if (img.complete) fit(img, img.naturalWidth, img.naturalHeight); } }
     const slots = player.slots.map(s => ({ s, a: seen(s.box), z: Number(s.box.style.zIndex) || 0 })).filter(x => x.a > 0).sort((a, b) => a.z - b.z);
     for (const { s, a } of slots) {
       ctx.globalAlpha = a; ctx.fillRect(0, 0, W, H);

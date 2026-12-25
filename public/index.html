@@ -15,7 +15,8 @@
   <nav class="segment views" aria-label="Screens"><button data-go="show">Show</button><button data-go="prepare">Prepare</button><button data-go="check">Check</button></nav>
   <span class="fill"></span>
   <button class="problem" id="problem" hidden></button>
-  <span class="auto" role="group" aria-label="Automatic"><span id="autoSays"></span><span class="two"><button data-auto="on">On</button><button data-auto="off">Off</button></span></span>
+  <span class="auto" role="group" aria-label="Autoplay" id="autoplay"><span>Autoplay</span><span class="two"><button data-auto="on">On</button><button data-auto="off">Off</button></span></span>
+  <span class="auto" role="group" aria-label="Background music" id="bedplay"><span>Background music</span><span class="two"><button data-bed="on">On</button><button data-bed="off">Off</button></span></span>
   <span id="phonesNow" class="ok" hidden></span>
   <button id="bigNow"></button>
   <time id="clock"></time>
@@ -28,16 +29,18 @@
       <div class="who"><p class="meta" id="nowMeta"></p><h2 id="nowName"></h2><p id="nowNote"></p></div>
       <div class="left"><strong id="nowLeft"></strong><span id="nowThen"></span></div>
     </div>
-    <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden><div class="blank" id="blank"></div><p class="pill" id="cap"></p><div id="under"></div></div>
+    <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden><div class="blank" id="blank"></div><p class="pill" id="cap"></p><div id="tune"></div><div id="under"></div></div>
     <div class="far"><span id="nowAt"></span><span class="seek" id="seek"><i></i></span><span id="nowLong"></span></div>
     <div class="keys" id="keys"></div>
     <div class="extras" id="extras"></div>
   </section>
   <section id="day" class="panel" aria-label="Parts of the day">
-    <div class="bar"><h2 id="dayTitle">Parts of the day</h2><span id="phoneSwitch"></span><button class="small" id="helpKey" data-help aria-expanded="false">Something wrong?</button></div>
+    <div class="bar"><h2 id="dayTitle" hidden>If something goes wrong</h2><div class="tabs" id="tabs" role="tablist" aria-label="Lists"></div><span id="phoneSwitch"></span></div>
+    <div class="find" id="find" hidden></div>
     <div class="rows" id="list"></div>
+    <div class="lib" id="lib" hidden></div>
     <div id="help" hidden></div>
-    <p class="foot" id="tip"></p>
+    <div class="foot"><span id="tip"></span><button class="small" id="helpKey" data-help aria-expanded="false">Something wrong?</button></div>
   </section>
 </main>
 
@@ -52,8 +55,10 @@
     </section>
   </div>
   <section class="panel" aria-label="Parts of the day">
-    <div class="bar"><h2>Parts of the day</h2><span class="hint">Drag to change the order</span></div>
-    <div class="scroll"><ol class="rows" id="pBefore"></ol><ol class="rows" id="pAfter"></ol><div id="always"></div></div>
+    <div class="bar"><div class="tabs" id="pTabs" role="tablist" aria-label="Lists"></div></div>
+    <div class="find" id="pFind" hidden></div>
+    <div class="scroll" id="pLibBox" hidden><div class="lib" id="pLib"></div></div>
+    <div class="scroll" id="pDay"><p class="hint">Press a part to change it. Drag it to change the order.</p><ol class="rows" id="pBefore"></ol><ol class="rows" id="pAfter"></ol><div id="always"></div></div>
   </section>
   <input type="file" id="pick" multiple hidden>
 </main>

@@ -38,7 +38,7 @@ export class State extends EventTarget {
   // A film that was added on a phone may be one that this laptop can't play. Each file is opened once, while nothing plays.
   async testFiles() {
     if (this.testing || !this.show || this.busy || this.link.on && this.link.status.state !== 'waiting') return;
-    const known = store.playsHere(), used = store.usedFiles(this.show), f = Object.values(this.show.files).find(x => x.type !== 'photo' && used.has(x.id) && !(x.id in known) && (this.late.get(x.id) || 0) < Date.now() && !this.missing.has(x.id)); if (!f) return;
+    const known = store.playsHere(), used = store.usedFiles(this.show), all = Object.values(this.show.files).filter(x => x.type !== 'photo'), f = [...all.filter(x => used.has(x.id)), ...all].find(x => !(x.id in known) && (this.late.get(x.id) || 0) < Date.now() && !this.missing.has(x.id)); if (!f) return;
     this.testing = true; const ok = await store.testFile(f).catch(() => null); this.testing = false;
     if (ok === null) this.late.set(f.id, Date.now() + 300000); this.cant = new Set(store.cantPlay()); this.fire();
   }
@@ -65,6 +65,8 @@ export class State extends EventTarget {
     await this.look(); this.fire();
   }
   part(id) { return this.show.parts.find(p => p.id === id); }
+  // Heard at once on the big screen, and kept with the song for every device.
+  setKey(id, value) { this.link.say('key', { id, value }); this.edit(show => { if (show.files[id]) show.files[id].key = value; }); }
 
   async addFiles(files) {
     const list = [...files], added = []; this.failures = [];
@@ -83,6 +85,11 @@ export class State extends EventTarget {
     this.busy = null; await this.save();
     if (store.onlinePart && this.folderReady && added.length) this.toFolder().catch(() => {});
     return added;
+  }
+  // Files added in one of the lists stay out of the day. A placeholder with the same name makes way for the real file.
+  intoList(ids, which) {
+    const rest = which === 'karaoke' ? ids : this.fill(ids);
+    this.edit(show => { for (const id of rest) if (show.files[id]?.type === 'video') show.files[id].karaoke = which === 'karaoke'; });
   }
   makeParts(ids) { const made = partsFrom(this.show.files, ids); this.edit(show => show.parts.push(...made)); return made; }
   replace(partId, ids) {
@@ -135,7 +142,7 @@ export class State extends EventTarget {
 
   get unused() {
     const used = store.usedFiles(this.show);
-    return Object.values(this.show.files).filter(f => !used.has(f.id));
+    return Object.values(this.show.files).filter(f => !used.has(f.id) && !f.karaoke);
   }
 
   // ---- shared folder ----

@@ -7,7 +7,7 @@ import { Room } from './room.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
 
-const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Part started', choose: 'Next part chosen', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Black screen changed', quiet: 'Quieter changed', backup: 'Backup music started', keep: 'Keep repeating changed', master: 'Volume changed', auto: 'Automatic changed', testSound: 'Test sound played', startOver: 'Started from the top' };
+const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Part started', choose: 'Next part chosen', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Black screen changed', quiet: 'Quieter changed', backup: 'Background music pressed', background: 'Background music changed', key: 'Key changed', photoAway: 'Photo taken away', keep: 'Keep repeating changed', master: 'Volume changed', auto: 'Autoplay changed', testSound: 'Test sound played', startOver: 'Started from the top' };
 
 class Relay {
   constructor() {
