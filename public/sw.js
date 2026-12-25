@@ -23,7 +23,8 @@ async function take(onlyNew = false) {
 }
 
 self.addEventListener('install', event => { self.skipWaiting(); event.waitUntil(current().then(v => v || take())); });
-async function refresh() { if (await current() && await take(true).catch(() => null)) for (const c of await self.clients.matchAll()) if (isPhone(c.url)) c.postMessage('new-version'); }
+// On a laptop the page for phones never brings a new version while the show is open there.
+async function refresh() { if (!/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) && (await self.clients.matchAll({ includeUncontrolled: true })).some(c => !isPhone(c.url))) return; if (await current() && await take(true).catch(() => null)) for (const c of await self.clients.matchAll()) if (isPhone(c.url)) c.postMessage('new-version'); }
 const isPhone = address => new URL(address).pathname === '/phone.html';
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('message', event => {
@@ -35,6 +36,8 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || url.origin !== location.origin || ['/files.json', '/login', '/offline.zip'].includes(url.pathname) || /^\/(media|small|thumb|room|door)\b/.test(url.pathname)) return;
   if (event.request.mode === 'navigate' && isPhone(event.request.url)) event.waitUntil(refresh());
   event.respondWith((async () => {
+    // On localhost the files are in the folder that was unzipped. A newer folder counts, unless the show is open.
+    if (location.port === '8722' && event.request.mode === 'navigate' && !(await self.clients.matchAll({ includeUncontrolled: true })).some(c => c.id !== event.resultingClientId && c.id !== event.clientId)) await Promise.race([take(true).catch(() => null), new Promise(ok => setTimeout(ok, 5000))]);
     const version = await current();
     const kept = version && await (await caches.open(boxOf(version))).match(url.pathname === '/index.html' ? '/' : url.pathname);
     return kept || fetch(event.request);

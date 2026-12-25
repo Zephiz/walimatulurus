@@ -1,7 +1,7 @@
 // The Prepare screen: adding files, the order of the day, and the settings of each part.
 import { LoopMedia, decodeSong } from './loop-player.js';
 import { smooth } from './loop.js';
-import { BACKUP, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, partLength, photoTime, readClock } from './logic.js';
+import { BACKUP, LONG_SONG, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, partLength, photoTime, readClock } from './logic.js';
 import { getFile, mediaUrl, onlinePart, thumbOf } from './store.js';
 import { $, $$, ending, esc, icon, put, tile, what } from './ui.js';
 
@@ -114,6 +114,7 @@ export function startPrepare(state, link) {
   function loopLine(p) {
     if (!endless(p)) return ''; const id = p.songs[0], loop = file(id)?.loop, n = smooth(loop?.filter(j => j[1] >= p.start && j[0] + j[2] <= (p.end ?? Infinity)));
     if (gone(id)) return '';
+    if (file(id).duration > LONG_SONG) return '<p class="loop">This song is longer than 15 minutes, so it starts again at its end.</p>';
     if (!loop) return `<p class="loop">${state.deaf.has(id) ? 'This song can’t be read for endless music, so it repeats from the start.' : 'Looking for places where it can loop without a gap…'}</p>`;
     return `<p class="loop">${n ? `${n === 1 ? '1 place' : `${n} places`} found where it can loop without a gap.` : 'This song never repeats itself, so its end blends into its start.'}</p><button class="plain" id="join" data-k="join"></button>`;
   }
@@ -142,6 +143,7 @@ export function startPrepare(state, link) {
     const quality = `<div class="seg" role="group" aria-label="Streaming quality"><button data-quality="full" aria-pressed="${!state.low}">Full quality</button><button data-quality="low" aria-pressed="${state.low}">Lower quality</button></div>`;
     if (state.remote && onlinePart && Object.values(show.files).some(x => x.type === 'video')) says.push(`<div class="says quality"><p>Watching on this phone</p>${quality}</div>`);
     if ($('#quality')) put($('#quality'), onlinePart && far.length ? `<span class="hint">Streaming</span>${quality}` : '');
+    if (link.relay?.full && !state.saveError) says.push(`<div class="says bad">${icon('warn')}<p>The laptop is full, so changes from the phones can’t be saved here. Delete files that Windows doesn’t need.</p></div>`);
     if (state.saveError) says.push(`<div class="says bad">${icon('warn')}<p>${esc(state.saveError)}</p><button class="solid" data-job="save">Save again</button></div>`);
     if (failures.length) says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p><button class="plain" data-job="seen">OK</button></div>`);
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${(theirs.parts.length ?? theirs.parts)} parts)` : ''}.</p><button class="solid" data-job="theirs">Use that order</button><button class="plain" data-job="mine">Keep mine and send it</button></div>`);
@@ -247,17 +249,19 @@ export function startPrepare(state, link) {
   });
 
   // ---- dragging: rows, songs and photos to another place, and files from the laptop ----
+  // A file from the laptop lands on a row only when that row still waits for one. A finished part is never changed by a drop.
+  const waits = r => { const p = r && state.part(r.dataset.row); return p && (state.problem(p) || placed(p)) ? used(p).length > 1 && p.kind !== 'video' ? p.id : { replace: p.id } : null; };
   let held = null; const clear = () => $$('.target,.over').forEach(x => x.classList.remove('target', 'over'));
   const root = $('#prepare'), isFile = e => e.dataTransfer?.types.includes('Files');
   root.addEventListener('dragstart', e => { const item = e.target.closest('[data-item]'), r = e.target.closest('[data-row]'); held = item ? { list: item.parentElement.dataset.list, at: Number(item.dataset.item) } : r ? { row: r.dataset.row } : null; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); });
   addEventListener('dragover', e => {
-    if (isFile(e)) { e.preventDefault(); if (document.body.dataset.view !== 'prepare') return; clear(); (e.target.closest?.('[data-row],#edit') || $('#drop')).classList.add('over'); return; }
+    if (isFile(e)) { e.preventDefault(); if (document.body.dataset.view !== 'prepare') return; clear(); const r = e.target.closest?.('[data-row]'); (e.target.closest?.('#edit') || (waits(r) ? r : $('#drop'))).classList.add('over'); return; }
     const t = held && e.target.closest?.(held.list ? `[data-list=${held.list}] [data-item]` : '[data-row],#edit'); if (!t) return; e.preventDefault(); clear(); t.classList.add('target');
   });
   addEventListener('drop', e => {
     clear(); if (isFile(e)) {
       e.preventDefault(); if (document.body.dataset.view !== 'prepare') return;
-      const r = e.target.closest?.('[data-row]'), to = e.target.closest?.('#edit') ? openId : r && state.problem(state.part(r.dataset.row)) ? r.dataset.row : null; return void take([...e.dataTransfer.files], to);
+      const r = e.target.closest?.('[data-row]'), to = e.target.closest?.('#edit') ? openId : waits(r); return void take([...e.dataTransfer.files], to);
     }
     if (!held) return; e.preventDefault();
     const item = e.target.closest?.('[data-item]'), r = e.target.closest?.('[data-row]');

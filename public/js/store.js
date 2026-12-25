@@ -1,5 +1,5 @@
 // Keeps the show and its files on this laptop, in the browser's own storage, so the show runs without internet.
-import { applyDiff, cleanShow, copyName, diffShow, emptyShow, tracksOf } from './logic.js';
+import { applyDiff, cleanShow, copyName, diffShow, emptyShow, folderName, tracksOf } from './logic.js';
 
 const FOLDER = 'wedding-show';
 const MAX_PHOTO = 2560;
@@ -9,6 +9,7 @@ const mediaDir = async () => (await root()).getDirectoryHandle('files', { create
 const diskName = f => `${f.id}.${f.ext}`;
 
 async function writeTo(dir, name, data, onBytes, signal) {
+  const before = await dir.getFileHandle(name).then(() => true, () => false); // a full disk must not cost the copy that was there
   const handle = await dir.getFileHandle(name, { create: true });
   const out = await handle.createWritable();
   try {
@@ -19,7 +20,7 @@ async function writeTo(dir, name, data, onBytes, signal) {
     } else { await out.write(data); await out.close(); }
   } catch (error) {
     await out.abort().catch(() => {});
-    await dir.removeEntry(name).catch(() => {});
+    if (!before) await dir.removeEntry(name).catch(() => {});
     throw error;
   }
 }
@@ -59,6 +60,11 @@ export const saveDiff = diff => navigator.locks.request('wedding-save', async ()
   const now = applyDiff(await loadShow(), diff); await saveShow(now); return now;
 });
 
+// Changes only what is new about one file, for example that it is online now. A file that was removed meanwhile stays removed.
+export const saveFile = (id, news) => navigator.locks.request('wedding-save', async () => {
+  const show = await loadShow(); if (!show.files[id]) return null; Object.assign(show.files[id], news); await saveShow(show); return show;
+});
+
 // What the online copy looked like the last time this laptop saw it. Changes made without internet are the difference.
 export const loadOnline = async () => { const raw = await readJson(await root(), 'show-online.json'); return raw?.parts ? cleanShow(raw) : null; };
 export const saveOnline = async show => writeTo(await root(), 'show-online.json', JSON.stringify(show));
@@ -75,8 +81,10 @@ export const thumbOf = f => f?.thumb || (f?.online && f.type !== 'song' ? `/thum
 // Files that can't play now: not on this laptop, and not online either.
 export const lacking = (show, away) => new Set([...away].filter(id => !(show.files[id]?.online && onlinePart && navigator.onLine)));
 
+// Null also when it is only half here, so that the big screen streams it instead.
+const whole = (f, real) => real.size > 0 && (!f.size || f.resized || real.size === f.size);
 export async function getFile(file) {
-  try { return await (await (await mediaDir()).getFileHandle(diskName(file))).getFile(); } catch { return null; }
+  try { const real = await (await (await mediaDir()).getFileHandle(diskName(file))).getFile(); return whole(file, real) ? real : null; } catch { return null; }
 }
 
 // Files the show needs that aren't on this laptop, or are cut short.
@@ -86,7 +94,7 @@ export async function missingFiles(show) {
   await Promise.all(Object.values(show.files).map(async f => {
     try {
       const real = await (await dir.getFileHandle(diskName(f))).getFile();
-      if (!real.size || (f.size && !f.resized && real.size !== f.size)) missing.add(f.id);
+      if (!whole(f, real)) missing.add(f.id);
     } catch { missing.add(f.id); }
   }));
   return missing;
@@ -94,25 +102,38 @@ export async function missingFiles(show) {
 
 export const usedFiles = show => new Set([show.restPicture, ...show.backup.songs, ...show.parts.flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
 
-export async function deleteFile(show, id) {
-  const f = show.files[id];
-  delete show.files[id];
-  if (f) await (await mediaDir()).removeEntry(diskName(f)).catch(() => {});
+export const dropFile = async f => (await mediaDir()).removeEntry(diskName(f)).catch(() => {});
+// Makes room when the laptop is full: removes files that the show doesn't know any more. Never one that is needed or on now.
+async function makeRoom(need, using = []) {
+  const free = async () => { const { quota = Infinity, usage = 0 } = await navigator.storage.estimate(); return quota - usage; };
+  if (await free() > need) return; const show = await loadShow(), dir = await mediaDir();
+  if (show.parts.length) for (const name of await Array.fromAsync(dir.keys())) { const id = name.split('.')[0]; if (!show.files[id] && !busyIds.has(id) && !using.includes(id)) await dir.removeEntry(name).catch(() => {}); }
+  if (await free() < need) throw new Error('There isn’t enough free space on this laptop for this file.');
 }
+const busyIds = new Set(); // being copied now
 
-// The same file gets the same id on every laptop, so an order made on one laptop fits the files on another.
-export async function idFor(name, size) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${name.toLowerCase()}|${size}`));
-  return [...new Uint8Array(hash)].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
+const NOT_READ = 'It can’t be read now. If it is in Google Drive, check the internet and try again.';
+const limit = (work, ms, why) => { let t; return Promise.race([work, new Promise((_, no) => { t = setTimeout(() => no(new Error(why)), ms); })]).finally(() => clearTimeout(t)); };
+// 16 small samples of what is in the file. Two versions with the same name and size are still two files.
+async function samples(blob) {
+  const PIECE = 8192, at = blob.size <= PIECE * 16 ? [[0, blob.size]] : Array.from({ length: 16 }, (_, i) => { const from = Math.floor((blob.size - PIECE) * i / 15); return [from, from + PIECE]; });
+  try { return await limit(new Blob(await Promise.all(at.map(([a, b]) => blob.slice(a, b).arrayBuffer()))).arrayBuffer(), 60000, NOT_READ); } catch { throw new Error(NOT_READ); }
 }
+const hex = async data => [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
+// The same file gets the same id on every device, so an order made on one laptop fits the files on another.
+export const idOf = async file => hex(await new Blob([`${file.name.toLowerCase()}|${file.size}|`, await samples(file)]).arrayBuffer());
+const alike = async (a, b) => a.size === b.size && await hex(await samples(a)) === await hex(await samples(b));
 
 export function kindOf(file) {
   const name = file.name.toLowerCase();
-  if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv)$/.test(name)) return 'video';
-  if (file.type.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|flac|opus)$/.test(name)) return 'song';
-  if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|avif|heic|heif)$/.test(name)) return 'photo';
+  if (file.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|mpe?g|3gp)$/.test(name)) return 'video';
+  if (file.type.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|flac|opus|mpga|m4b)$/.test(name)) return 'song';
+  if (file.type.startsWith('image/') || /\.(jpe?g|jfif|jpe|png|webp|gif|avif|heic|heif)$/.test(name)) return 'photo';
   throw new Error('This isn’t a video, song or photo.');
 }
+// Endings that every place knows. WhatsApp and Windows also use others for the same files.
+const ENDS = { video: ['mp4', 'm4v', 'mov', 'webm', 'mkv'], song: ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac'], photo: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }, SAME = { mp4: 'm4a', m4b: 'm4a', '3gp': 'm4a', webm: 'ogg' };
+const endOf = (name, type) => { const e = name.toLowerCase().match(/\.([a-z0-9]{1,5})$/)?.[1]; return ENDS[type].includes(e) ? e : type === 'song' && SAME[e] || ENDS[type][0]; };
 
 const wait = (target, good, ms) => new Promise((ok, fail) => {
   const timer = setTimeout(() => done(fail, new Error('time')), ms);
@@ -150,15 +171,21 @@ export async function inspectMedia(blob, type, strict = true) {
       const at = Math.min(info.duration * 0.2, 20);
       try { const seeked = wait(el, 'seeked', 10000); el.currentTime = at; await seeked; info.thumb = await smallPicture(el, info.width, info.height); } catch (error) { if (strict) throw error; }
     }
+    if (strict && info.duration > 2) { // a file that was cut short while it was copied opens well, and stops in the middle
+      const last = wait(el, 'seeked', 10000); el.currentTime = info.duration - 0.5;
+      await last.catch(error => { if (error.message !== 'time') throw new Error('short'); });
+    }
     return info;
-  } catch {
+  } catch (error) {
+    const sure = { short: 'This file is cut short: its end is missing. Copy or download it again.', time: 'It took too long to open. Try again. If it is in Google Drive, check the internet.' }[error.message];
+    if (sure) throw Object.assign(new Error(sure), { sure: true, late: error.message === 'time' });
     throw new Error(type === 'video'
       ? 'This video can’t play here. Download it again as MP4 (H.264).'
       : 'This song can’t play here. Download it again as MP3.');
   } finally { el.removeAttribute('src'); el.load(); URL.revokeObjectURL(url); }
 }
 
-async function inspectPhoto(blob, heic) {
+async function inspectPhoto(blob, heic, keep = false) {
   let picture;
   try { picture = await createImageBitmap(blob, { imageOrientation: 'from-image' }); }
   catch { throw new Error(heic ? 'This is an iPhone HEIC photo, which can’t be opened here. Add it from the iPhone, or save it as JPG first.' : 'This photo can’t be opened. Save it as JPG and add it again.'); }
@@ -166,7 +193,7 @@ async function inspectPhoto(blob, heic) {
   const thumb = await smallPicture(picture, width, height);
   let data = blob;
   const scale = Math.min(1, MAX_PHOTO / Math.max(width, height));
-  if (scale < 1 || heic) { // Windows can't show HEIC, and very large phone photos can make a slideshow stutter
+  if (!keep && (scale < 1 || heic)) { // Windows can't show HEIC, and very large phone photos can make a slideshow stutter
     const c = new OffscreenCanvas(Math.round(width * scale), Math.round(height * scale));
     c.getContext('2d').drawImage(picture, 0, 0, c.width, c.height);
     data = await c.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
@@ -175,33 +202,56 @@ async function inspectPhoto(blob, heic) {
   return { data, resized: scale < 1 || heic, info: { duration: 0, width: Math.round(width * scale), height: Math.round(height * scale), thumb } };
 }
 
-// Checks one file and describes it. The phone uses only this part, because it sends the file away instead of keeping it.
-export async function inspect(file, { path = null, strict = true } = {}) {
-  const type = kindOf(file);
-  let data = file, info, resized = false;
-  if (type === 'photo') ({ data, info, resized } = await inspectPhoto(file, /\.(heic|heif)$/i.test(file.name) || /hei[cf]/.test(file.type)));
-  else info = await inspectMedia(file, type, strict);
-  const ext = resized ? 'jpg' : (file.name.toLowerCase().match(/\.([a-z0-9]{1,5})$/)?.[1] || (type === 'video' ? 'mp4' : type === 'song' ? 'mp3' : 'jpg'));
-  return { data, record: { id: await idFor(file.name, file.size), type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, loop: null, ...info } };
+async function lookIn(file, work, otherwise) {
+  try { const M = await import('./lib/mediabunny.js'), input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS }); try { return await limit(work(input), 30000, 'time'); } finally { input.dispose?.(); } } catch { return otherwise; }
 }
+const hasPicture = file => lookIn(file, async input => !!await input.getPrimaryVideoTrack(), true);
+// Some MP3 files don't say how long they are, and then the browser guesses, sometimes by half. So their pieces are counted.
+const trueLength = (file, guess) => lookIn(file, async input => { const n = await input.computeDuration(); return Number.isFinite(n) && n > 1 ? n : guess; }, guess);
+// Checks one file and describes it. The phone uses only this part, because it sends the file away instead of keeping it.
+// as: what another laptop already wrote down about this file. Then it is only checked, and never made smaller a second time.
+export async function inspect(file, { path = null, strict = true, as = null, id = null } = {}) {
+  id ||= as?.id || await idOf(file); // reads a little of it first, so a file that can't be read isn't called broken
+  let type = as?.type || kindOf(file), data = file, info, resized = false;
+  if (type === 'photo') { ({ data, info, resized } = await inspectPhoto(file, /\.(heic|heif)$/i.test(file.name) || /hei[cf]/.test(file.type), !!as)); if (as) return { data: file, record: { ...as, path, thumb: info.thumb } }; }
+  else try { info = await inspectMedia(file, type, strict); } catch (error) { // WhatsApp calls some songs .mpeg or .mp4
+    if (as || type === 'song' || error.sure || await hasPicture(file)) throw error;
+    type = 'song'; info = await inspectMedia(new Blob([file]), type, strict);
+  }
+  if (as) return { data, record: { ...as, path, thumb: info.thumb } };
+  if (type === 'song' && /\.(mp3|mpga|mpe?g|aac)$/i.test(file.name)) info.duration = await trueLength(file, info.duration);
+  const ext = resized ? 'jpg' : endOf(file.name, type);
+  return { data, record: { id, type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, loop: null, ...info } };
+}
+// What this device knew about a file stays: that it is online, its smaller copy, its loops. A photo made smaller by another device keeps the size of the online copy.
+export const joined = (record, was) => was ? { ...record, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
 // Checks one file, then copies it into the app. Returns its record for show.files.
-export async function addFile(file, { path = null, onProgress = () => {}, signal } = {}) {
-  const { data, record } = await inspect(file, { path });
-  const { quota = Infinity, usage = 0 } = await navigator.storage.estimate();
-  if (data.size > quota - usage) throw new Error('There isn’t enough free space on this laptop for this file.');
-  const dir = await mediaDir();
-  await writeTo(dir, diskName(record), data, bytes => onProgress(data.size ? bytes / data.size : 1), signal);
-  const stored = await getFile(record);
-  if (!stored || stored.size !== data.size) throw new Error('This file wasn’t saved completely. Add it again.');
-  return record;
+export async function addFile(file, { path = null, onProgress = () => {}, signal, as = null, id = null, using = [], was = null } = {}) {
+  const { data, record: made } = await inspect(file, { path, as, id }), record = joined(made, was);
+  busyIds.add(record.id);
+  try {
+    await makeRoom(data.size, using);
+    const dir = await mediaDir(); await writeTo(dir, diskName(record), data, bytes => onProgress(data.size ? bytes / data.size : 1), signal);
+    if ((await (await dir.getFileHandle(diskName(record))).getFile()).size !== data.size) throw new Error('This file wasn’t saved completely. Add it again.');
+  } finally { busyIds.delete(record.id); }
+  if (record.type !== 'photo') played(record.id, true); return record;
 }
 
+// Which files this laptop can play. It is written down here, because another laptop or a phone can be different.
+export const playsHere = () => { try { return JSON.parse(localStorage.getItem('plays')) || {}; } catch { return {}; } };
+export const cantPlay = () => Object.entries(playsHere()).filter(([, ok]) => !ok).map(([id]) => id);
+const played = (id, ok) => localStorage.setItem('plays', JSON.stringify({ ...playsHere(), [id]: ok ? 1 : 0 }));
+// True, false, or null when it can't be said now.
+export async function testFile(f) {
+  const here = await getFile(f); if (!here && !(f.online && onlinePart && navigator.onLine)) return null;
+  try { await inspectMedia(here || mediaUrl(f), f.type, !!here); played(f.id, true); return true; }
+  catch (error) { if (error.late || !here && !(await fetch(mediaUrl(f), { method: 'HEAD', cache: 'no-store' }).catch(() => null))?.ok) return null; played(f.id, false); return false; }
+}
 
 const pause = ms => new Promise(ok => setTimeout(ok, ms));
 // For "Download all for offline": brings one online file onto this laptop, in pieces, so a bad connection only repeats the last piece.
-export async function download(f, onProgress = () => {}, stopped = () => false) {
-  const { quota = Infinity, usage = 0 } = await navigator.storage.estimate();
-  if (f.size > quota - usage) throw new Error('There isn’t enough free space on this laptop for this file.');
+export async function download(f, onProgress = () => {}, stopped = () => false, using = []) {
+  await makeRoom(f.size, using);
   const dir = await mediaDir(), out = await (await dir.getFileHandle(diskName(f), { create: true })).createWritable(), PIECE = 8 * 1024 * 1024;
   try {
     for (let at = 0, tries = 0; at < f.size;) {
@@ -213,17 +263,17 @@ export async function download(f, onProgress = () => {}, stopped = () => false) 
         if (!got.ok) throw new Error('answer');
         const data = await got.arrayBuffer(); if (!data.byteLength) throw new Error('empty');
         await out.write(data); at += data.byteLength; tries = 0; onProgress(at / f.size);
-      } catch (error) { if (error.final) throw error; if (++tries > 6) throw new Error('The internet stopped. Press download again to carry on.'); await pause(500 * 2 ** tries); }
+      } catch (error) { if (error.final) throw error; if (++tries > 45) throw new Error('The internet stopped. Press download again.'); await pause(Math.min(15000, 500 * 2 ** tries)); } // it waits about ten minutes for the internet to come back
     }
     await out.close();
   } catch (error) { await out.abort().catch(() => {}); await dir.removeEntry(diskName(f)).catch(() => {}); throw error; }
   const kept = await getFile(f); if (kept?.size !== f.size) { await dir.removeEntry(diskName(f)).catch(() => {}); throw new Error('This file wasn’t saved completely. Press download again.'); }
-  return f.type === 'photo' ? { thumb: (await inspectPhoto(kept)).info.thumb } : { thumb: (await inspectMedia(kept, f.type)).thumb }; // also proves that this laptop can play it
+  return f.type === 'photo' ? { thumb: (await inspectPhoto(kept)).info.thumb } : { thumb: await inspectMedia(kept, f.type).then(info => { played(f.id, true); return info.thumb; }, error => { if (!error.late) played(f.id, false); throw error; }) }; // also proves that this laptop can play it
 }
 
 
 // ---- The shared folder (Google Drive on this laptop, or a USB stick) ----
-const ORDER = 'Show order.json';
+const ORDER = 'Show order.json', BOX = 'Wedding show backup', PLAIN = 'Play these in order if the software fails';
 const HOME = { video: 'Videos', song: 'Music', photo: 'Photos' };
 
 const db = () => new Promise((ok, fail) => {
@@ -242,9 +292,14 @@ async function keep(key, value) {
 
 export const savedFolder = () => keep('folder').catch(() => null);
 export async function chooseFolder() {
-  const dir = await window.showDirectoryPicker({ id: 'wedding-show', mode: 'readwrite' });
+  const picked = await window.showDirectoryPicker({ id: 'wedding-show', mode: 'readwrite' }), dir = await inBackup(picked);
   await keep('folder', dir);
   return dir;
+}
+// On a USB stick the show is one folder deeper. Choosing the stick itself is fine too.
+export async function inBackup(dir) {
+  const has = name => dir.getFileHandle(name).then(() => true, () => false), inside = await dir.getDirectoryHandle(BOX).catch(() => null);
+  return inside && !await has(ORDER) && await inside.getFileHandle(ORDER).then(() => true, () => false) ? inside : dir;
 }
 export async function allowFolder(dir, ask = false) {
   if (!dir.queryPermission) return true;
@@ -256,28 +311,28 @@ export async function allowFolder(dir, ask = false) {
 export async function listFolder(dir, before = '', depth = 0) {
   const found = [];
   for await (const [name, handle] of dir.entries()) {
-    if (name.startsWith('.') || name.startsWith('~') || name === 'Software') continue;
+    if (name.startsWith('.') || name.startsWith('~') || name === 'Software' || name === PLAIN || name === BOX) continue;
     if (handle.kind === 'directory') { if (depth < 3) found.push(...await listFolder(handle, `${before}${name}/`, depth + 1)); continue; }
-    if (/\.(mp4|m4v|mov|webm|mkv|mp3|m4a|aac|wav|ogg|flac|opus|jpe?g|png|webp|gif|avif|heic|heif)$/i.test(name)) found.push({ path: before + name, name, handle });
+    try { kindOf({ name, type: '' }); found.push({ path: before + name, name, handle }); } catch { /* not a video, song or photo */ }
   }
   return found.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
 }
 
 // Copies every new file onto this laptop. One bad file never stops the others.
-export async function getFromFolder(show, dir, { onFile = () => {}, onProgress = () => {} } = {}) {
-  const list = await listFolder(dir), missing = await missingFiles(show);
-  const result = { added: [], same: 0, failed: [] };
+// onRecord gets each file's record at once, because the show can change while the copying goes on.
+export async function getFromFolder(show, dir, { onFile = () => {}, onProgress = () => {}, onRecord = () => {}, using = [] } = {}) {
+  const list = await listFolder(dir), missing = await missingFiles(show), order = await folderOrder(dir).catch(() => null);
+  const known = new Map(Object.values(order?.files || {}).filter(f => f.path).map(f => [f.path, f])), result = { added: [], same: 0, failed: [] };
   for (const [i, item] of list.entries()) {
     onFile({ index: i + 1, count: list.length, name: item.name });
     try {
-      const file = await item.handle.getFile();
-      const id = await idFor(file.name, file.size);
-      if (show.files[id] && !missing.has(id)) { show.files[id].path = item.path; result.same++; continue; }
-      if (Object.values(show.files).some(f => f.path === item.path && f.size === file.size && !missing.has(f.id))) { result.same++; continue; } // a photo this software made smaller itself
-      const was = show.files[id]; show.files[id] = Object.assign(await addFile(file, { path: item.path, onProgress }), { online: !!was?.online, small: was?.small || 0, loop: was?.loop || null });
-      result.added.push(id);
+      const file = await item.handle.getFile(), had = Object.values(show.files).find(f => f.path === item.path && f.size === file.size && !missing.has(f.id)), mine = had && await getFile(had);
+      if (mine && (had.resized || await alike(mine, file).catch(() => true))) { result.same++; continue; }
+      const theirs = known.get(item.path), as = theirs?.size === file.size ? theirs : null, id = as?.id || await idOf(file);
+      if (show.files[id] && !missing.has(id)) { onRecord({ ...show.files[id], path: item.path }); result.same++; continue; }
+      onRecord(await addFile(file, { path: item.path, onProgress, as, id, was: show.files[id], using })); result.added.push(id);
     } catch (error) {
-      result.failed.push({ name: item.name, why: error?.name === 'NotFoundError' || error?.name === 'NotReadableError' ? 'It can’t be read. If it is in Google Drive, check the internet.' : error.message });
+      result.failed.push({ name: item.name, why: error?.name === 'NotFoundError' || error?.name === 'NotReadableError' ? NOT_READ : error.message });
     }
   }
   return result;
@@ -288,55 +343,50 @@ export async function folderOrder(dir) {
   return raw?.parts ? cleanShow(raw) : null;
 }
 
-// "Download all for offline" also puts every original file in the shared folder. A file that is there already stays as it is.
-const nameIn = f => f.resized ? `${f.name.replace(/\.[^.]+$/, '')}.${f.ext}` : f.name;
-export async function saveToFolder(show, dir, onProgress = () => {}, stopped = () => false) {
-  const list = Object.values(show.files), all = list.reduce((a, f) => a + f.size, 0) || 1, paths = {}; let before = 0, copied = 0;
+// Where one file belongs in a folder. A file with that name and another size is somebody else's, or a newer one, and is never written over.
+async function placeFor(dir, f, taken) {
+  const open = async (path, create) => { let at = dir; for (const step of path.split('/').slice(0, -1)) at = await at.getDirectoryHandle(step, { create }); return at; };
+  const there = async path => { try { const real = await (await (await open(path)).getFileHandle(path.split('/').pop())).getFile(); return real.size ? real : null; } catch { return null; } }, mine = f.path ? null : await getFile(f);
+  if (f.path) { const real = await there(f.path), ok = !real || f.resized || real.size === f.size; taken.set(f.path.toLowerCase(), f.id); return { path: f.path, have: !!real, other: !ok, open: () => open(f.path, true) }; }
+  for (let n = 1; ; n++) {
+    const path = `${HOME[f.type]}/${folderName(f, n)}`; if (taken.has(path.toLowerCase())) continue;
+    const real = await there(path); if (real && !(mine ? await alike(mine, real).catch(() => false) : real.size === f.size)) continue;
+    taken.set(path.toLowerCase(), f.id); return { path, have: !!real, other: false, open: () => open(path, true) };
+  }
+}
+const pathsOf = files => new Map(files.filter(f => f.path).map(f => [f.path.toLowerCase(), f.id]));
+// Puts every file that isn't there yet in the shared folder. One that can't be saved doesn't stop the others.
+export async function putFiles(show, dir, onProgress = () => {}, stopped = () => false) {
+  const list = Object.values(show.files), all = list.reduce((a, f) => a + f.size, 0) || 1, taken = pathsOf(list), out = { copied: 0, paths: {}, newer: [], failed: [] }; let before = 0;
   for (const f of list) {
     if (stopped()) break;
-    const cut = f.path?.lastIndexOf('/') ?? -1, folder = f.path ? f.path.slice(0, Math.max(0, cut)) : HOME[f.type], name = f.path ? f.path.slice(cut + 1) : nameIn(f);
-    let home = dir; for (const step of folder.split('/').filter(Boolean)) home = await home.getDirectoryHandle(step, { create: true });
-    const there = await home.getFileHandle(name).then(h => h.getFile(), () => null);
-    if (!there || there.size !== f.size && !f.resized) {
-      const blob = await getFile(f); if (!blob) { before += f.size; continue; }
-      await writeTo(home, name, blob, b => onProgress(name, (before + b) / all)); copied++;
-    }
-    paths[f.id] = folder ? `${folder}/${name}` : name; before += f.size;
+    try {
+      const place = await placeFor(dir, f, taken);
+      if (place.other) { if (!list.some(x => x !== f && x.path === f.path)) out.newer.push(f.name); }
+      else if (!place.have) { const blob = await getFile(f); if (!blob) { before += f.size; continue; } await writeTo(await place.open(), place.path.split('/').pop(), blob, b => onProgress(f.name, (before + b) / all)); out.copied++; }
+      out.paths[f.id] = place.path;
+    } catch (error) { if (error.name === 'NotFoundError') throw error; out.failed.push({ name: f.name, why: `It couldn’t be saved in the folder. ${error.message}` }); }
+    before += f.size;
   }
-  await writeTo(dir, ORDER, JSON.stringify({ ...show, files: Object.fromEntries(list.map(f => [f.id, { ...f, path: paths[f.id] ?? f.path }])) }, null, 1));
-  return { copied, paths };
+  return out;
 }
-
-// Puts the running order in the folder, with any file that was added only on this laptop.
-export async function sendToFolder(show, dir, onProgress = () => {}) {
-  for (const f of Object.values(show.files)) {
-    if (f.path) continue;
-    const blob = await getFile(f); if (!blob) continue;
-    const home = await dir.getDirectoryHandle(HOME[f.type], { create: true });
-    await writeTo(home, f.name, blob, b => onProgress(f.name, b / (f.size || 1)));
-    f.path = `${HOME[f.type]}/${f.name}`;
-  }
-  show.unsent = false;
-  await saveShow(show);
-  await writeTo(dir, ORDER, JSON.stringify(show, null, 1));
-  await keep('sent', show.changed);
-}
+export const writeOrder = (show, dir) => writeTo(dir, ORDER, JSON.stringify(show, null, 1));
 // Everything a second laptop needs, plus plain numbered files that any player can open if the software itself fails.
-export async function saveBackup(show, folder, onProgress = () => {}) {
-  const dir = await folder.getDirectoryHandle('Wedding show backup', { create: true });
-  const plain = await dir.getDirectoryHandle('Play these in order if the software fails', { create: true });
-  for await (const name of plain.keys()) await plain.removeEntry(name); // only this folder's own old copies
-  const jobs = [], used = usedFiles(show), copy = structuredClone(show);
+export async function saveBackup(show, folder, onProgress = () => {}, onStart = () => {}) {
+  const used = usedFiles(show), copy = structuredClone(show), taken = new Map(), paths = {}, jobs = [], lines = [];
   for (const f of Object.values(copy.files)) {
     if (!used.has(f.id)) { delete copy.files[f.id]; continue; }
-    f.path = `${HOME[f.type]}/${f.name}`; jobs.push({ f, home: HOME[f.type], name: f.name });
+    if (!await getFile(f)) throw new Error(`“${f.name}” isn’t on this laptop yet. ${f.online ? 'Press “Download all for offline” in Prepare first.' : 'Add it again.'} The backup that was on the stick is still there.`);
+    let n = 1, path; do path = `${HOME[f.type]}/${folderName(f, n++)}`; while (taken.has(path.toLowerCase())); taken.set(path.toLowerCase(), f.id); paths[f.id] = path;
+    jobs.push({ f, home: HOME[f.type], name: path.split('/').pop() });
   }
-  const lines = [];
   for (const [i, part] of [...show.parts, show.backup].entries()) {
     const ids = tracksOf(part).filter(id => show.files[id]);
     ids.forEach((id, n) => jobs.push({ f: show.files[id], plain: true, name: copyName(i + 1, part, show.files[id], n, ids.length) }));
     if (part !== show.backup || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note})` : ''}`);
   }
+  onStart();
+  const dir = await folder.getDirectoryHandle(BOX, { create: true }), plain = await dir.getDirectoryHandle(PLAIN, { create: true });
   const total = jobs.reduce((s, j) => s + j.f.size, 0) || 1; let before = 0;
   for (const j of jobs) {
     const blob = await getFile(j.f);
@@ -346,8 +396,11 @@ export async function saveBackup(show, folder, onProgress = () => {}) {
     if ((await (await to.getFileHandle(j.name)).getFile()).size !== blob.size) throw new Error(`“${j.f.name}” wasn’t copied completely.`);
     before += j.f.size;
   }
+  const keepNames = new Set(['00 Running order.txt', ...jobs.filter(j => j.plain).map(j => j.name)]);
+  for (const name of await Array.fromAsync(plain.keys())) if (!keepNames.has(name)) await plain.removeEntry(name); // this folder's own old copies, only now that the new ones are there
   await writeTo(plain, '00 Running order.txt', `${show.name}\r\n\r\n${lines.join('\r\n')}\r\n`);
-  await writeTo(dir, ORDER, JSON.stringify(copy, null, 1)); // last, so a half-made backup is never opened
+  for (const f of Object.values(copy.files)) f.path = paths[f.id];
+  await writeOrder(copy, dir); // last, so a half-made backup is never opened
   return { files: jobs.length, bytes: before };
 }
 export const lastShared = () => keep('sent').catch(() => null);

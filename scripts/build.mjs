@@ -1,11 +1,11 @@
 // Puts the app's own files inside the worker, so that they can only be reached through its password door.
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 const here = new URL('..', import.meta.url).pathname, from = join(here, 'public'), to = join(here, 'build');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8', '.zip': 'application/zip', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' };
 const walk = d => readdirSync(d).sort().flatMap(n => n.startsWith('.') ? [] : statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]);
-if (!existsSync(join(from, 'offline.zip'))) throw new Error('Run "node scripts/pack.mjs" first: offline.zip is missing');
+await import('./files.mjs'); await import('./pack.mjs'); // so that nothing old is ever published
 rmSync(to, { recursive: true, force: true }); mkdirSync(to);
 let top = "import worker from '../worker/worker.js';\nexport { Room } from '../worker/room.js';\nexport { Door } from '../worker/door.js';\n", list = '';
 walk(from).forEach((f, i) => {

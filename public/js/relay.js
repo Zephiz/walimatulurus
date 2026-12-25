@@ -1,7 +1,8 @@
 // The laptop's internet side: phone control, the online copy of the order, and saving files online. One window of the laptop holds the line: the big screen window when it is open, otherwise the control window.
 // The show never waits for anything in this file.
-import { upload, uploadSmall } from './cloud.js';
-import { applyDiff, diffShow, emptyShow, noChange } from './logic.js';
+import { removeOnline, upload, uploadSmall } from './cloud.js';
+import { every } from './beat.js';
+import { applyDiff, cleanShow, diffShow, emptyShow, noChange } from './logic.js';
 import { Room } from './room.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
@@ -16,13 +17,13 @@ class Relay {
     this.room = new Room('laptop');
     this.room.addEventListener('change', () => this.tell());
     this.room.addEventListener('message', ({ detail }) => this.phone(detail).catch(error => console.error(error)));
-    this.timer = setInterval(() => { this.state(); this.tell(); this.saveFiles(); }, 1000);
+    this.stopBeat = every(1000, () => { this.state(); this.tell(); this.saveFiles(); });
     this.say({ to: 'guest', order: 'hello' }); this.say({ to: 'control', type: 'job', job: 'desk' });
   }
   say(message) { this.line.postMessage(message); }
   get allowed() { return localStorage.getItem('phones') !== 'off'; }
   // Tells the laptop's own windows how the phones are doing.
-  tell() { this.say({ to: 'control', type: 'relay', relay: { phones: this.phones, allowed: this.allowed, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut } }); }
+  tell() { this.say({ to: 'control', type: 'relay', relay: { phones: this.phones, allowed: this.allowed, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut, full: this.full } }); }
 
   // ---- from the laptop's windows ----
   local(data) {
@@ -57,16 +58,20 @@ class Relay {
 
   // ---- the online copy of the order ----
   // theirs: the newest online copy. Without it, this laptop's own changes go out. One at a time, so nothing is mixed up.
-  sync(theirs) { this.work = this.work.then(() => this.merge(theirs)).catch(error => console.error(error)); return this.work; }
+  sync(theirs) { this.work = this.work.then(() => this.merge(theirs)).catch(error => { if (error.name === 'QuotaExceededError') { this.full = true; this.tell(); } else console.error(error); }); return this.work; }
   async merge(m) {
     if (this.over) return;
     if (m) this.known = true;
     let base = await store.loadOnline(), here = await store.loadShow();
     if (m?.show) {
-      const mine = diffShow(base || emptyShow(), here), now = applyDiff({ ...m.show, files: { ...m.show.files } }, mine);
+      const theirs = cleanShow(m.show), same = !base && here.id === theirs.id && theirs.parts.length; // what this laptop had seen before was lost. Its order comes from there, so the newest one online counts
+      const mine = same ? diffShow(here, here) : diffShow(base || emptyShow(), here), now = applyDiff(theirs, mine);
+      if (same) for (const [id, f] of Object.entries(here.files)) if (!f.online) now.files[id] ??= f;
       for (const [id, f] of Object.entries(now.files)) f.thumb ||= here.files[id]?.thumb || null; // small pictures and folder places belong to this laptop
-      now.id = m.show.id; now.unsent = here.unsent; await store.saveOnline(m.show); base = m.show;
-      if (!noChange(diffShow(here, now))) { here = await store.saveMerged(here, now); this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); }
+      now.id = theirs.id; now.unsent = here.unsent;
+      // First this laptop's own copy, then the note of what was seen online. The other way round, a full disk would look like a change made here, and undo theirs.
+      if (!noChange(diffShow(here, now)) || here.id !== now.id) { here = await store.saveMerged(here, now); this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); }
+      await store.saveOnline(theirs); base = theirs; this.full = false;
     }
     if (!this.known || !this.room.open) return; // nothing goes out before the online copy was read
     const out = diffShow(base || emptyShow(), here); if (noChange(out)) return;
@@ -80,8 +85,8 @@ class Relay {
     if (!list.length) return this.smaller(show); if (this.saving || this.making) return; const f = list[0], blob = await store.getFile(f); if (!blob) { this.gaveUp.set(f.id, Date.now() + 60000); return; }
     this.saving = { name: f.name, done: 0, left: list.length }; this.tell();
     try {
-      await upload(f, blob, done => { if (this.saving) this.saving.done = done; }, () => this.over || this.status?.state === 'playing');
-      const now = await store.saveDiff({ files: { [f.id]: { ...f, online: true } } }); if (now) { this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); this.sync(); }
+      await upload(f, blob, done => { if (this.saving) this.saving.done = done; }, () => this.over || this.status?.state === 'playing' && Date.now() - this.heard < 3000 && 'wait');
+      const now = await store.saveFile(f.id, { online: true }); if (!now) removeOnline({ ...f, online: true }); else { this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); this.sync(); }
     } catch (error) { this.signedOut = /Sign in/.test(error.message); this.gaveUp.set(f.id, Date.now() + (error.message === 'stopped' ? 2000 : 30000)); }
     this.saving = null; this.tell();
   }
@@ -91,12 +96,12 @@ class Relay {
     this.making = { name: f.name, done: 0 }; const stop = () => this.over || this.status?.state === 'playing' && Date.now() - this.heard < 3000; let again = 24 * 3600e3;
     try {
       const blob = await store.getFile(f), copy = blob && await makeSmall(blob, done => { this.making.done = done * 0.7; }, stop);
-      if (copy) { await uploadSmall(f, copy, done => { this.making.done = 0.7 + done * 0.3; }, stop); await store.saveDiff({ files: { [f.id]: { ...f, small: copy.size } } }); this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); this.sync(); }
+      if (copy) { await uploadSmall(f, copy, done => { this.making.done = 0.7 + done * 0.3; }, stop); await store.saveFile(f.id, { small: copy.size }); this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); this.sync(); }
       if (!blob) again = 60000;
     } catch (error) { again = error.message === 'stopped' ? 20000 : 600000; if (error.message !== 'stopped') console.warn(error); }
     this.gaveUp.set(`${f.id}s`, Date.now() + again); this.making = null; this.tell();
   }
-  end() { this.over = true; clearInterval(this.timer); this.line.close(); this.room.stop(); }
+  end() { this.over = true; this.stopBeat(); this.line.close(); this.room.stop(); }
 }
 
 // The localhost version has no internet part, so there is nothing to start there.

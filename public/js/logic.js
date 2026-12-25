@@ -133,6 +133,9 @@ export function partProblem(part, files, missing = new Set()) {
   return null;
 }
 
+// Found by opening each file once on the laptop that will play it.
+export const cantPlay = (part, cant) => tracksOf(part).some(id => cant.has(id)) ? `The laptop can’t play it. Replace it with ${part.kind === 'video' ? 'an MP4 (H.264)' : 'an MP3'}` : null;
+
 export function after(parts, id) {
   const i = parts.findIndex(p => p.id === id);
   return i < 0 ? parts[0] || null : parts[i + 1] || null;
@@ -142,8 +145,10 @@ export function after(parts, id) {
 export const canLoop = part => part.kind === 'music' && part.songs.length === 1;
 export const endless = part => part.atEnd === 'endless' && canLoop(part);
 export const repeats = part => part.atEnd === 'repeat' || part.atEnd === 'endless';
+// An endless song is kept in memory in full. A longer one would take gigabytes, so it starts again at its end instead.
+export const LONG_SONG = 900;
 // Songs that should play without an end, and nobody looked for their loops yet.
-export const toLoop = show => [...new Set(show.parts.filter(endless).map(p => p.songs[0]))].filter(id => show.files[id] && !show.files[id].loop);
+export const toLoop = show => [...new Set(show.parts.filter(endless).map(p => p.songs[0]))].filter(id => show.files[id] && !show.files[id].loop && show.files[id].duration <= LONG_SONG);
 
 // What happens when a part reaches its end. With automatic off, nothing new starts by itself.
 export function endAction(part, { auto, keepRepeating }) {
@@ -176,20 +181,34 @@ export function fileSize(bytes) {
   return bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
 }
 
+// Windows refuses some signs in the name of a file.
+const safe = s => s.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim() || 'Part';
+// The name a file gets in a folder: "Where are you?.mp3" becomes "Where are you.mp3", and a second "IMG_1.jpg" becomes "IMG_1 (2).jpg".
+export function folderName(file, n = 1) {
+  const cut = file.name.lastIndexOf('.'), name = cut > 0 ? file.name.slice(0, cut) : file.name, end = file.resized || cut <= 0 ? file.ext : file.name.slice(cut + 1);
+  return `${safe(name).slice(0, 120)}${n > 1 ? ` (${n})` : ''}.${safe(end)}`;
+}
 // A name any other player can show in the right order, such as "03 Our story.mp4".
 export function copyName(position, part, file, index, count) {
-  const safe = s => s.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim() || 'Part';
   return `${String(position).padStart(2, '0')} ${safe(part.name).slice(0, 60)}${count > 1 ? ` ${String(index + 1).padStart(2, '0')}` : ''}.${file.ext}`;
 }
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'auto', 'restPicture', 'backup'];
+const TOP = ['name', 'auto', 'restPicture', 'backup'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+// Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
+function changedIn(was, p) {
+  if (!was) return p; const d = {};
+  for (const keys of [WHAT, CUT, ...Object.keys(p).filter(k => ![...WHAT, ...CUT].includes(k)).map(k => [k])]) if (keys.some(k => text(was[k]) !== text(p[k]))) for (const k of keys) d[k] = p[k];
+  if (!Object.keys(d).length) return null;
+  if ('start' in d) d.of = tracksOf(p); // the cut belongs to this song or video
+  return { ...d, id: p.id };
+}
 // What changed between two versions of the show, part by part, so a phone and the laptop never overwrite each other's work.
 export function diffShow(before, now) {
   const was = new Map(before.parts.map(p => [p.id, p])), is = new Map(now.parts.map(p => [p.id, p])), d = { top: {}, parts: {}, gone: [], files: {}, noFiles: [] };
   for (const k of TOP) if (text(before[k]) !== text(now[k])) d.top[k] = now[k];
-  for (const [id, p] of is) if (text(was.get(id)) !== text(p)) d.parts[id] = p;
+  for (const [id, p] of is) { const c = changedIn(was.get(id), p); if (c) d.parts[id] = c; }
   for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
   if (text([...was.keys()]) !== text([...is.keys()])) d.order = [...is.keys()];
   for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop) d.files[id] = f;
@@ -197,13 +216,21 @@ export function diffShow(before, now) {
   return d;
 }
 export const noChange = d => !Object.keys(d.top).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !Object.keys(d.files).length && !d.noFiles.length;
+// One changed part on top of the same part here.
+function blend(old, { of, ...p }, files) {
+  if (!old) return p.kind ? p : null; // it was removed here, and the other side only changed something in it
+  const out = { ...old, ...p }, gone = id => id && !files[id], lost = list => list?.length && list.every(gone);
+  if ('kind' in p && (gone(p.video) || lost(p.songs) || lost(p.photos))) for (const k of [...WHAT, ...CUT]) out[k] = old[k]; // its file was replaced here: keep the new one
+  else if (of && text(of) !== text(tracksOf(out))) for (const k of CUT) out[k] = old[k];
+  return out;
+}
 export function applyDiff(show, d) {
   const out = structuredClone(show);
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
   for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, thumb: f?.thumb || out.files[id]?.thumb || null };
   for (const id of d?.noFiles || []) delete out.files[id];
-  const parts = new Map(out.parts.map(p => [p.id, p])), gone = new Set(d?.gone || []);
-  const fresh = Object.values(d?.parts || {}).filter(p => !parts.has(p.id)); for (const p of Object.values(d?.parts || {})) parts.set(p.id, p);
+  const parts = new Map(out.parts.map(p => [p.id, p])), gone = new Set(d?.gone || []), fresh = [];
+  for (const p of Object.values(d?.parts || {})) { const now = p && blend(parts.get(p.id), p, out.files); if (!now) continue; if (!parts.has(p.id)) fresh.push(p); parts.set(p.id, now); }
   let ids = d?.order ? [...d.order.filter(id => parts.has(id)), ...out.parts.map(p => p.id).filter(id => !d.order.includes(id))] : [...out.parts.map(p => p.id), ...fresh.map(p => p.id)];
   out.parts = [...new Set(ids)].filter(id => !gone.has(id)).map(id => parts.get(id));
   return cleanShow({ ...out, unsent: true });

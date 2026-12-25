@@ -33,7 +33,7 @@ function draw() {
 
 function drawNow(s, show, can) {
   const box = $('#now'); box.hidden = !s || !show; document.body.classList.toggle('docked', !box.hidden && (view() === 'show' || s.state !== 'waiting')); if (box.hidden) { put($('#main'), ''); return; }
-  const get = id => id === BACKUP ? show.backup : show.parts.find(p => p.id === id), live = s.state !== 'waiting', fading = !live && s.fading;
+  const get = id => id === BACKUP ? show.backup : show.parts.find(p => p.id === id) || (s.gone && s.gone.id === id ? s.gone : undefined), live = s.state !== 'waiting', fading = !live && s.fading;
   const part = get(live ? s.currentId : fading ? fading.id : s.nextId ?? s.lastId), next = get(s.nextId), chosen = live && s.chosen, end = !live && !fading && !s.nextId;
   const at = live ? link.position : fading ? fading.position : 0, length = live ? s.length : part ? partLength(part, show.files) : 0, line = live && !s.endless && length, i = show.parts.indexOf(part);
   box.className = `panel ${live ? s.state : fading ? 'playing' : 'waiting'}`; document.body.style.setProperty('--p', line ? (at / length).toFixed(4) : 0);
@@ -55,7 +55,7 @@ function drawNow(s, show, can) {
 
 function drawRest(s, show, can) {
   const live = !!s && s.state !== 'waiting', fading = s && !live && s.fading, dis = x => can && !x ? '' : 'disabled', volume = Math.round((s?.master ?? 0.8) * 100), auto = s ? s.auto : show.auto;
-  const undo = s?.undo && !fading && (s.undo.id === BACKUP || state.part(s.undo.id)) ? s.undo : null, current = s?.currentId === BACKUP ? show.backup : state.part(s?.currentId);
+  const undo = s?.undo && !fading && (s.undo.id === BACKUP || state.part(s.undo.id)) ? s.undo : null, current = s?.currentId === BACKUP ? show.backup : state.part(s?.currentId) || s?.gone;
   const controls = !s ? '' : `<section class="panel controls" aria-label="Controls"><div class="grid">${undo ? `<div class="full">${key('', 'goBack', 'back', `Back to ${esc(undo.name)}`, `at ${clock(undo.at)}`, dis())}</div>` : ''}
     ${key('', 'fadeOut', 'fade', 'Fade out', 'then stop', dis(!live))}${key('dark', 'black', 'black', s?.black ? 'Show picture' : 'Black screen', '', `aria-pressed="${!!s?.black}" ${dis()}`)}
     ${key('', 'quiet', 'down', 'Quieter for speech', '', `aria-pressed="${!!s?.quiet}" ${dis(!live)}`)}${key('', 'backup', 'music', 'Backup music', '', `aria-pressed="${s?.currentId === BACKUP}" ${dis(!show.backup.songs.length || s?.currentId === BACKUP)}`)}
@@ -96,7 +96,7 @@ document.addEventListener('click', e => {
   if (d.order) link.say(d.order, d.id ? { id: d.id } : {});
 });
 link.addEventListener('status', draw); state.addEventListener('change', draw); state.addEventListener('change', () => state.findLoops());
-const watch = () => { if (document.visibilityState === 'visible' && view() === 'show' && link.status?.ready) link.order('watch'); }; setInterval(watch, 3000);
+const watch = () => { if (document.visibilityState === 'visible' && view() === 'show' && link.status?.ready) link.order('watch'); }; setInterval(watch, 3000); setInterval(() => state.show && state.tidy(), 20000);
 addEventListener('beforeunload', e => { if (state.busy || state.timer) e.preventDefault(); });
 new IntersectionObserver(([e]) => document.body.classList.toggle('past', !e.isIntersecting)).observe($('#now .bar')); // the name moves down to the buttons when it has scrolled away
 draw(); document.body.dataset.app = 'phone';
