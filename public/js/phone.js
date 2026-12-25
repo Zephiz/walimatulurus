@@ -89,4 +89,7 @@ link.addEventListener('status', draw); state.addEventListener('change', draw); s
 const watch = () => { if (document.visibilityState === 'visible' && view() === 'show' && link.status?.ready) link.order('watch'); }; setInterval(watch, 3000);
 addEventListener('beforeunload', e => { if (state.busy || state.timer) e.preventDefault(); });
 draw(); document.body.dataset.app = 'phone';
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data !== 'new-version') return; const go = () => state.busy || state.making || state.timer || document.activeElement?.matches('input') ? setTimeout(go, 2000) : location.reload(); go(); });
+}
