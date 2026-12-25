@@ -109,12 +109,20 @@ export async function missingFiles(show) {
 export const usedFiles = show => new Set([show.restPicture, ...show.backup.songs, ...show.parts.flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
 
 export const dropFile = async f => { const dir = await mediaDir(); for (const name of [diskName(f), partName(f)]) await dir.removeEntry(name).catch(() => {}); };
-// Makes room when this device is full: removes files that the show doesn't know any more. Never one that is needed or on now.
+// Removes files that the show doesn't know any more. Never one that is needed or on now. True when there was one.
+async function clean(using, known) {
+  const show = known || await loadShow(), dir = await mediaDir(); let any = false; if (!show.parts.length) return any;
+  for (const name of await Array.fromAsync(dir.keys())) { const id = name.split('.')[0]; if (!show.files[id] && !busyIds.has(id) && !using.includes(id)) await dir.removeEntry(name).then(() => { any = true; }, () => {}); } return any;
+}
+const noRoom = () => Object.assign(new Error(`There isn’t enough free space on this ${HERE} for this file.`), { full: true }), isFull = e => e.full || e.name === 'QuotaExceededError';
+// Chrome doesn't tell how much room there really is. So when a write fails because the device is full, old files go and it is tried once more.
+async function withRoom(work, using, known = null) {
+  try { return await work(); } catch (error) { if (!isFull(error)) throw error; if (!await clean(using, known)) throw error.full ? error : noRoom(); }
+  try { return await work(); } catch (error) { throw !error.full && isFull(error) ? noRoom() : error; }
+}
 async function makeRoom(need, using = [], known = null) {
   const free = async () => { const { quota = Infinity, usage = 0 } = await navigator.storage.estimate(); return quota - usage; };
-  if (await free() > need) return; const show = known || await loadShow(), dir = await mediaDir();
-  if (show.parts.length) for (const name of await Array.fromAsync(dir.keys())) { const id = name.split('.')[0]; if (!show.files[id] && !busyIds.has(id) && !using.includes(id)) await dir.removeEntry(name).catch(() => {}); }
-  if (await free() < need) throw Object.assign(new Error(`There isn’t enough free space on this ${HERE} for this file.`), { full: true });
+  if (await free() > need) return; await clean(using, known); if (await free() < need) throw noRoom();
 }
 const busyIds = new Set(); // being copied now
 
@@ -242,7 +250,7 @@ export async function addFile(file, { path = null, onProgress = () => {}, signal
   busyIds.add(record.id);
   try {
     await makeRoom(data.size, using);
-    const dir = await mediaDir(); await writeTo(dir, diskName(record), data, bytes => onProgress(data.size ? bytes / data.size : 1), signal);
+    const dir = await mediaDir(); await withRoom(() => writeTo(dir, diskName(record), data, bytes => onProgress(data.size ? bytes / data.size : 1), signal), using);
     if ((await (await dir.getFileHandle(diskName(record))).getFile()).size !== data.size) throw new Error('This file wasn’t saved completely. Add it again.');
   } finally { busyIds.delete(record.id); }
   if (record.type !== 'photo') played(record.id, true); return record;
@@ -281,7 +289,7 @@ const PIECE = 8 * 1024 * 1024, WRITE = 1024 * 1024;
 export async function download(f, { onProgress = () => {}, stopped = () => false, using = [], show = null } = {}) {
   busyIds.add(f.id); const dir = await mediaDir(); let part = null;
   try {
-    const before = (await begun([f])).get(f.id) || 0; await makeRoom(f.size - before, using, show); part = await openPart(f);
+    const before = (await begun([f])).get(f.id) || 0; await makeRoom(f.size - before, using, show); part = await withRoom(() => openPart(f), using, show);
     let at = Math.max(0, part.size - WRITE), tries = 0; // the last piece may not have reached the disk
     while (at < f.size) {
       if (stopped()) throw new Error('stopped');
@@ -293,10 +301,10 @@ export async function download(f, { onProgress = () => {}, stopped = () => false
         if (got.status > 401 && got.status < 500 && ![408, 429].includes(got.status) || got.status === 400) throw new Error('It can’t be downloaded.');
         if (!got.ok || !got.body) throw Object.assign(new Error('The internet stopped.'), { net: true });
         const reader = got.body.getReader(); let held = [], size = 0;
-        const save = async () => { if (!size) return; const data = await new Blob(held).arrayBuffer(); held = []; const n = size; size = 0; await part.write(data, at); at += n; onProgress(at / f.size); };
+        const save = async () => { if (!size) return; const piece = new Blob(held), n = size; held = []; size = 0; await withRoom(async () => part.write(await piece.arrayBuffer(), at), using, show); at += n; onProgress(at / f.size); };
         try { for (;;) { const { done, value } = await reader.read().catch(() => { throw Object.assign(new Error('The internet stopped.'), { net: true }); }); if (done) break; alive(); held.push(value); size += value.length; if (stopped()) break; if (size >= WRITE) await save(); } } finally { await save(); reader.cancel().catch(() => {}); }
         if (at === from && !stopped()) throw Object.assign(new Error('The internet stopped.'), { net: true }); tries = 0;
-      } catch (error) { if (stopped()) throw new Error('stopped'); if (at > from) tries = 0; if (!error.net || ++tries > 3) throw error; await pause(500 * 2 ** tries); } finally { clearTimeout(timer); clearInterval(asks); }
+      } catch (error) { if (stopped()) throw new Error('stopped'); if (at > from) tries = 0; if (!error.net || ++tries > 3) throw error; for (let ms = 500 * 2 ** tries; ms > 0 && !stopped(); ms -= 200) await pause(200); } finally { clearTimeout(timer); clearInterval(asks); }
     }
     await part.close(); part = null; await finished(dir, f);
   } catch (error) { // half a file that can't be finished would take the room of the others

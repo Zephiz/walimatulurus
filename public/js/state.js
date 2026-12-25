@@ -224,10 +224,10 @@ export class State extends EventTarget {
       const f = this.show.files[id]; if (!f || !this.away.has(id)) { g.over.add(id); continue; } g.now = id; this.progress();
       try {
         const { thumb } = await store.download(f, { onProgress: done => { since = Date.now(); this.begun.set(id, done * f.size); this.progress(); }, stopped: () => this.stopped, using: this.using, show: this.remote ? this.show : null });
-        if (thumb && !this.remote && this.show.files[id]) this.show.files[id].thumb = thumb; g.over.add(id); this.arrived(id);
+        if (thumb && !this.remote && this.show.files[id]) this.show.files[id].thumb = thumb; g.over.add(id); this.full = false; this.arrived(id);
       } catch (error) {
         if (error.message === 'stopped') break; if (error.net) { later.push(id); continue; }
-        g.over.add(id); this.failures.push({ name: f.name, why: error.message }); if (error.signIn) { later = []; break; }
+        if (error.full) this.full = true; g.over.add(id); this.failures.push({ name: f.name, why: error.message }); if (error.signIn) { later = []; break; }
       }
     }
     const left = g.list.filter(id => !g.over.has(id)).length; if (left && !this.stopped && later.length) this.failures.push({ name: left === 1 ? '1 file' : `${left} files`, why: 'The internet stopped. Press Continue download when it is back.' });
@@ -299,7 +299,7 @@ export class State extends EventTarget {
     try { const b = await navigator.getBattery?.(); if (b) add(b.charging, 'The laptop is charging', `The laptop is on battery (${Math.round(b.level * 100)}%). Plug it in`); } catch { /* not told */ }
     add(s ? !!s.awake : false, 'The laptop won’t go to sleep during the show', s?.ready ? 'The laptop may go to sleep. In Windows, set Sleep and Screen off to Never' : 'Open the big screen first to stop the laptop from sleeping');
     const { quota = 0, usage = 0 } = await navigator.storage.estimate();
-    add(quota - usage > 2e9, 'There is enough free space', 'The laptop is almost full. Free some space');
+    add(!this.full && quota - usage > 2e9, 'There is enough free space', 'The laptop is almost full. Free some space');
     this.checked = list; this.fire(); return list;
   }
 }

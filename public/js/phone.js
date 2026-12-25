@@ -20,20 +20,21 @@ const lapt = () => !!link.box && link.room.open;
 // ---- who plays: the laptop, or this phone ----
 // A phone that has followed a laptop changes over only when somebody asks for it. So a press that was meant for the guests never plays something here.
 // It is written down with the place where the laptop was, because a phone often opens the page again by itself.
-const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null, settled = 0, noted = 0;
+const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null, settled = 0, noted = 0, stays = false; // stays: somebody asked for this phone, so only somebody can end it
 try { const was = JSON.parse(localStorage.getItem('followed')); if (opened - was.at < KEEP) { followed = true; last = was.last; } } catch { /* it never followed one */ }
 function follow() {
   followed = true; const s = link.box?.status; if (!s?.ready || !state.show) return; const on = s.state !== 'waiting' && partOf(state.show, s.currentId);
   last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : s.undo, nextId: s.nextId, lastId: on && !isPick(on.id) ? on.id : s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, master: s.master, when: Date.now(), show: state.show.id };
   if (Date.now() - noted > 1000) { noted = Date.now(); try { localStorage.setItem('followed', JSON.stringify({ at: noted, last })); } catch { /* the phone is full */ } }
 }
-function change(to) {
+function change(to, asked = false) {
+  stays = to === 'phone' && asked; if (stays && link.laptopReady) own.used = true;
   settled = link.status ? Date.now() + 700 : 0; link.own = to === 'phone' ? own : null; // a press that was on its way to the other one doesn't count
   if (link.own) { followed = false; localStorage.removeItem('followed'); own.start(last); last = null; } else { followed = true; own.stop(); link.order('hello'); } draw();
 }
 function whoPlays() {
   if (!state.show) { if (Date.now() - opened > 3000 && !link.room.open && !link.signedOut) state.load(); return; }
-  if (link.own) { if (!own.busy && link.laptopReady) change('laptop'); else own.update(); } else if (link.laptopReady) follow(); else if (!followed && Date.now() - opened > 2500) change('phone');
+  if (link.own) { const busy = own.busy; if (link.laptopReady && !busy && !(stays && own.used)) change('laptop'); else own.update(); } else if (link.laptopReady) follow(); else if (!followed && Date.now() - opened > 2500) change('phone');
 }
 const key = (cls, order, sign, text, small = '', more = '') => `<button class="key ${cls}" data-order="${order}" ${more}>${sign ? icon(sign) : ''}<span>${text}${small ? `<small>${small}</small>` : ''}</span></button>`;
 
@@ -44,7 +45,7 @@ function draw() {
     : !show ? 'Opening the show…' : mine ? s?.problem ? esc(s.problem.text) : '' : !box ? view() === 'prepare' ? '' : 'The laptop isn’t connected' : !box.allowed ? 'Phone control is turned off on the laptop.' : lost ? 'The laptop didn’t answer. Press it on the laptop.'
     : s && !('background' in s) ? 'The laptop has an older version. In Check there, press “Get the newest version”.' : s?.problem ? esc(s.problem.text) : s?.unplugged && !s.twoScreens ? 'The big screen is unplugged. Check its cable and the projector.' : view() === 'show' && !s ? 'On the laptop, press “Open the big screen”.' : view() === 'show' && !s.ready ? 'On the laptop, finish opening the big screen.' : '';
   if (!says && s?.note) says = esc(s.note);
-  const offer = mine && link.laptopReady, take = '<button class="small" data-side="laptop">Control the laptop</button>'; line.className = says ? 'bad' : offer ? 'offer' : ''; put(line, says ? `${icon('warn')} <span>${says}</span>${offer ? take : ''}` : offer ? `${icon('black')} The laptop is on ${take}` : mine && view() !== 'prepare' ? !box ? 'The laptop isn’t connected' : !box.allowed ? 'Phone control is turned off on the laptop' : 'The big screen isn’t open on the laptop' : !box || mine ? `${icon('tick')} Saved` : `${icon('tick')} Connected to the laptop${link.laptops.size > 1 ? `. ${link.laptops.size} laptops are on` : ''}`);
+  const offer = mine && link.laptopReady, take = '<button class="small" data-side="laptop">Control the laptop</button>'; line.className = says ? 'bad' : offer ? 'offer' : ''; put(line, says ? `${icon('warn')} <span>${says}</span>${offer ? take : ''}` : offer ? `${icon('black')} The laptop is on ${take}` : mine && view() !== 'prepare' ? !box ? 'The laptop isn’t connected' : !box.allowed ? 'Phone control is turned off on the laptop' : 'The big screen isn’t open on the laptop' : !box || mine ? `${icon('tick')} Saved` : `${icon('tick')} Connected to the laptop${link.laptops.size > 1 ? `. ${link.laptops.size} laptops are on` : ''}${link.others.length ? '<button class="small" data-other>Use the other one</button>' : ''}`);
   document.body.classList.toggle('away', !on || !show);
   for (const b of document.querySelectorAll('nav button')) b.dataset.go === view() ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   drawNow(s, show, can);
@@ -104,19 +105,19 @@ function drawCheck(s) {
   put($('#check'), `<section class="panel"><div class="bar"><h2>The laptop</h2><button class="solid" data-check${lapt() ? '' : ' disabled'}>Check now</button></div><div class="inside"><p class="verdict">${!list.length ? 'Not checked yet' : bad.length ? `${bad.length} thing${bad.length > 1 ? 's' : ''} to fix on the laptop` : 'Everything on this list is ready'}</p>
     <ul class="checks">${list.map(x => `<li class="${x.ok ? '' : 'bad'}">${icon(x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul>
     ${link.own ? '' : keys}</div></section>
-    ${link.own ? `<section class="panel"><div class="bar"><h2>This phone</h2></div><div class="inside">${keys}</div></section>` : ''}
+    ${link.own || s?.ready ? `<section class="panel"><div class="bar"><h2>This phone</h2></div><div class="inside">${link.own ? keys : `<div class="grid"><button class="key full" data-side="phone">${icon('phone')}<span>Play on this phone</span></button></div>`}</div></section>` : ''}
     ${state.desk?.away ? `<section class="panel"><div class="bar"><h2>Files on the laptop</h2></div><div class="inside"><p>${state.desk.away} file${state.desk.away > 1 ? 's play' : ' plays'} from the internet there.</p><button class="solid wide" data-download>${icon('add')}Download all, ${fileSize(state.desk.awaySize)}</button></div></section>` : ''}
     <section class="panel"><div class="bar"><h2>Signing in</h2></div><div class="inside">${doorHtml('', 'plain')}</div></section>
     <section class="panel plan"><div class="bar"><h2>If something goes wrong</h2></div><div class="inside">${[PLAN[1], PLAN[0], PLAN[2]].map(g => `<h3>${g.group}</h3>${g.rows.map(r => `<details><summary>${r.what}</summary><p><b>${r.do}</b> ${r.self}</p></details>`).join('')}`).join('')}</div></section>`);
 }
 
 function go(to) { document.body.dataset.view = to; scrollTo(0, 0); if (to !== 'prepare') prepare.stopListening(); if (to === 'check') askDoor(draw); if (to === 'check' && !state.checked && lapt()) state.checks(); draw(); }
-let wanted = null;
+let wanted = null; for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => own.touch(), { passive: true });
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; keepOn(); const d = b.dataset;
   if (d.go) { if (d.list) prepare.list(d.list); return go(d.go); }
   if (d.list && b.closest('#tabs')) return openList(d.list);
-  if (d.side) return change(d.side);
+  if (d.other !== undefined) return link.other(); if (d.side) return change(d.side, true);
   if (Date.now() < settled && (d.order || d.key || d.volume)) return;
   if (d.key && b.closest('#rest')) { const value = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, ((link.own || state).show.files[d.of]?.key || 0) + Number(d.key))); return link.own ? link.say('key', { id: d.of, value }) : state.setKey(d.of, value); }
   if (d.door !== undefined) return askDoor(draw, true);

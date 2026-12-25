@@ -11,7 +11,7 @@ export class Own extends EventTarget {
   constructor(stage, state) { super(); this.stage = stage; this.state = state; this.on = false; this.used = false; this.ready = false; this.player = null; this.mine = { keys: {} }; this.kept = ''; this.fixed = APPLE; } // used: somebody played something here
   // last: where the laptop was, when this phone takes over from it.
   start(last = null) {
-    if (this.on) return; this.on = true; this.stage.hidden = false; if (last) { this.last = last; this.ready = false; this.kept = ''; }
+    if (this.on) return; this.on = true; this.stage.hidden = false; if (last) { this.mine = { keys: {} }; this.last = last; this.ready = false; this.kept = ''; }
     if (this.player) this.player.beat(true);
     else {
       this.player = new Player({ stage: this.stage, source: addressOf, bytes: contentOf, net: this.state.net, place: 'wedding-show-phone', fixed: APPLE, allow: 'Press Play again to allow sound' }); this.orders = ordersOf(this.player);
@@ -24,7 +24,8 @@ export class Own extends EventTarget {
     if (!this.on) return; this.on = this.used = false; this.stage.hidden = true; mediaKeys(null); const p = this.player, { bed } = p;
     p.fadeOut(0.6); if (p.leaving?.ramp) p.fade(p.leaving, 0, 0.6, p.leaving.ramp.done); if (bed.ramp) bed.fade(0, 0.6, bed.ramp.done); setTimeout(() => this.on || p.beat(false), 1500);
   }
-  // Somebody plays something here, or did a moment ago.
+  // Somebody plays something here, or did a moment ago. Each touch counts.
+  touch() { this.usedAt = Date.now(); }
   get busy() { const s = this.status; if (s && (s.state !== 'waiting' || s.bed || s.still || s.fading || s.starting)) this.usedAt = Date.now(); return this.used && Date.now() - this.usedAt < 60000; }
   // The show, with what was pressed on this phone.
   get show() {
@@ -41,7 +42,7 @@ export class Own extends EventTarget {
   get status() { return this.ready ? { ...this.player.status(), ready: true } : null; }
   get position() { return this.player.position(); }
   say(order, extra = {}) {
-    if (!this.ready || !Object.hasOwn(this.orders, order)) return; navigator.vibrate?.(15); this.unlock(); this.usedAt = Date.now(); if (STARTS.includes(order)) this.used = true;
+    if (!this.ready || !Object.hasOwn(this.orders, order)) return; navigator.vibrate?.(15); this.unlock(); this.touch(); if (STARTS.includes(order)) this.used = true;
     if (order === 'auto') this.mine.autoplay = extra.on; if (order === 'background') this.mine.background = extra.on; if (order === 'key') this.mine.keys[extra.id] = extra.value;
     Promise.resolve(this.orders[order](extra)).catch(error => console.error(error));
   }

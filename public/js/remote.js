@@ -10,7 +10,7 @@ export class RemoteLink extends EventTarget {
   constructor() {
     super(); this.own = null; this.laptops = new Map(); // own: this phone plays the show itself, because no laptop does this.mine = null; this.picture = null; this.sent = null; this.signedOut = false;
     this.room = new Room('phone');
-    this.room.addEventListener('change', () => { if (this.room.open) this.order('hello'); else { this.laptops.clear(); this.pick(); } this.fire('status'); });
+    this.room.addEventListener('change', () => { if (this.room.open) { this.openedAt = Date.now(); this.order('hello'); } else { this.laptops.clear(); this.pick(); } this.fire('status'); });
     this.room.addEventListener('message', ({ detail }) => this.take(detail));
     this.room.addEventListener('piece', ({ detail }) => {
       if (new TextDecoder().decode(new Uint8Array(detail, 0, 8)) !== this.mine) return;
@@ -34,14 +34,18 @@ export class RemoteLink extends EventTarget {
     if (!this.mine) this.mine = m.laptop;
     if (m.laptop === this.mine) this.fire('message', m);
   }
-  // With two laptops on, follow the one with the big screen, and of those the one that is playing. It stays with that one.
+  // With two laptops on, follow the one with the big screen, and of those the one that is playing. Right after connecting they answer one after the other. Then it stays with that one.
   pick() {
     const all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < 7000), was = this.mine, now = all.find(([id]) => id === was), ready = all.filter(([, x]) => x.status?.ready);
-    if (!now || ready.length && !ready.includes(now)) this.mine = (ready.find(([, x]) => x.status.state !== 'waiting') || ready[0] || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
+    const first = Date.now() - this.openedAt < 4000 && !(this.sent || this.pressedAt > this.openedAt) && now?.[1].status?.state === 'waiting' && ready.some(([, x]) => x.status.state !== 'waiting');
+    if (!now || first || ready.length && !ready.includes(now)) this.mine = (ready.find(([, x]) => x.status.state !== 'waiting') || ready[0] || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
     if (this.mine && this.mine !== was) this.order('hello');
   }
+  // The other laptop, when two have the big screen open.
+  get others() { return [...this.laptops].filter(([id, x]) => id !== this.mine && x.status?.ready).map(([id]) => id); }
+  other() { const [id] = this.others; if (!id) return; this.mine = id; this.pressedAt = Date.now(); this.order('hello'); this.fire('status'); }
   order(order, extra = {}) { return this.room.send({ order, laptop: this.mine || undefined, ...extra }); }
-  say(order, extra = {}) { if (order === 'reload') return true; if (this.own && order !== 'job') { this.own.say(order, extra); return this.fire('status'); } navigator.vibrate?.(15); this.sent = { at: Date.now(), failed: !this.mine || !this.order(order, extra) }; this.fire('status'); }
+  say(order, extra = {}) { if (order === 'reload') return true; if (this.own && order !== 'job') { this.own.say(order, extra); return this.fire('status'); } navigator.vibrate?.(15); this.pressedAt = Date.now(); this.sent = { at: Date.now(), failed: !this.mine || !this.order(order, extra) }; this.fire('status'); }
   // Lost internet and a lost sign-in look the same from here, so ask the front door which one it is.
   async why() { try { this.signedOut = (await fetch('/files.json', { cache: 'no-store' })).status === 401; } catch { this.signedOut = false; } }
 }

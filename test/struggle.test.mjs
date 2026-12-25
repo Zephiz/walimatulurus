@@ -32,6 +32,13 @@ test('a full laptop: only the big film doesn’t come, and it leaves the room to
   await cdp.send('Storage.overrideQuotaForOrigin', { origin: app.at, quotaSize: was + 8e6 }); const r = await going; await cdp.send('Storage.overrideQuotaForOrigin', { origin: app.at });
   assert.equal(r.said.length, 1, r.said.join()); assert.match(r.said[0], /Other.*space/); assert.ok(!r.left.includes('Song 1.mp3') && !r.left.includes('Song 3.mp3'), r.left.join()); assert.deepEqual(r.begun, {});
 });
+test('a full laptop with an old film that isn’t in the show any more: that one goes, and the new film comes', async () => {
+  const cdp = await app.context.newCDPSession(page), old = '9999999999999999'; await page.setInputFiles('#zz', new URL('./media/Long/film.mp4', import.meta.url).pathname);
+  const on = () => page.evaluate(async () => { const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files'); return Array.fromAsync(dir.keys()); });
+  await page.evaluate(async id => { const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files'), w = await (await dir.getFileHandle(`${id}.mp4`, { create: true })).createWritable(); await w.write(document.querySelector('#zz').files[0]); await w.close(); }, old); assert.ok((await on()).includes(`${old}.mp4`));
+  net.rate = 2e7; await cdp.send('Storage.overrideQuotaForOrigin', { origin: app.at, quotaSize: await page.evaluate(async () => (await navigator.storage.estimate()).usage) + 8e6 }); const r = await run([id('b')], 'room'); await cdp.send('Storage.overrideQuotaForOrigin', { origin: app.at });
+  assert.deepEqual(r.said, []); assert.ok(!r.left.includes('Other.mp4')); assert.ok(!(await on()).includes(`${old}.mp4`));
+});
 test('Stop works at once, also while the internet hangs, and keeps what is here', async () => {
   net.rate = 3e6; const going = run([id('c')], 'halt'); await page.waitForFunction(id => window.halt?.begun?.get(id) > 2e6, id('c')); net.hang = 'media'; await wait(400); const from = Date.now(); await page.evaluate(() => halt.stop()); const r = await going; assert.ok(Date.now() - from < 2500, `after ${Date.now() - from} ms`); assert.ok(r.begun[id('c')] > 1.9e6); assert.deepEqual(r.said, []);
   assert.deepEqual(app.errors.filter(e => !/ERR_|status of (404|416)/.test(e)), []);

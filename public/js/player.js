@@ -367,7 +367,7 @@ export class Player extends EventTarget {
     if (slot.changing) { this.state = 'playing'; this.fade(slot, 1, 0.35); return this.changed(); } // it starts when it is loaded
     this.state = 'playing'; this.problem = null; this.stuckSince = 0; slot.box.classList.add('on');
     if (slot.ending) { slot.ending = false; slot.ramp = null; slot.level = Math.min(1, Math.max(0, this.length(slot) - this.position(slot)) / slot.part.fadeOut); } else this.fade(slot, 1, 0.35); this.changed();
-    try { if (slot.tracks.length) await slot.media.play(); } // with slow internet this can take a while. The smaller copy may be on by then
+    try { if (slot.tracks.length && !slot.media.ended) await slot.media.play(); } // one that is at its end would begin again. With slow internet this can take a while, and the smaller copy may be on by then
     catch (error) { if (error?.name !== 'NotAllowedError') return this.failed(slot, error); if (this.on !== slot || this.state !== 'playing') return; this.state = 'paused'; slot.ramp = null; slot.level = 0; this.problem = { part: slot.part.id, text: this.allow }; this.changed(); }
   }
   // Sound and picture go away softly. The place is kept, so Undo can bring the part back.
@@ -419,7 +419,7 @@ export class Player extends EventTarget {
   volumeOf(slot, level = slot.level) { return Math.min(1, Math.max(0, (slot.part?.volume ?? 1) * this.master * level * slot.duck)); }
   volumes() { for (const s of this.slots) if (s.part) s.media.volume = this.volumeOf(s); }
   fade(slot, to, seconds, done) {
-    if (this.fixed && slot.part) slot.media.muted = !to && !slot.ending;
+    if (this.fixed && slot.part) slot.media.muted = !to && !(slot.ending && slot === this.on); // the last seconds of a part are played to the end
     if (!seconds) { slot.level = to; slot.ramp = null; if (slot.part) slot.media.volume = this.volumeOf(slot); done?.(); return; }
     slot.ramp = { from: slot.level, to, start: performance.now(), ms: seconds * 1000, done };
   }
@@ -538,8 +538,8 @@ export class Player extends EventTarget {
       const w = last || JSON.parse(localStorage.getItem(this.where));
       if (!w || w.show !== this.show?.id || Date.now() - w.when > 12 * 3600e3) return;
       this.doneIds = (w.doneIds || []).filter(id => this.part(id)); this.master = Number.isFinite(w.master) ? w.master : 0.8;
-      this.chosen = false; this.plan = null; if (this.part(w.nextId)) this.nextId = w.nextId;
-      this.lastId = w.lastId ?? null;
+      this.chosen = false; this.plan = null; this.lastId = w.lastId ?? null;
+      if (this.part(w.nextId)) this.nextId = w.nextId; else if (this.part(this.lastId)) this.nextId = this.following(this.lastId);
       this.undo = w.on && w.on.id !== BACKUP && this.part(w.on.id) ? w.on : null;
       this.prepare(); this.changed();
     } catch { /* nothing to recall */ }

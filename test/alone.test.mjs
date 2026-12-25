@@ -69,9 +69,10 @@ test('the phone plays its own copy, also without internet', async () => {
 test('with two laptops the phone takes the one with the big screen, and stays with it', async () => {
   const r = await phone.evaluate(async () => {
     const { RemoteLink } = await import('/js/remote.js'), link = new RemoteLink(), out = [], state = (laptop, ready, playing = false) => { link.take({ type: 'state', laptop, allowed: true, status: ready === null ? null : { ready, state: playing ? 'playing' : 'waiting' } }); out.push(link.mine); }; link.room.send = () => true;
-    state('spare', null); state('show', true); state('other', true); state('show', true); state('show', null); state('other', true); state('show', true, true); state('other', null); return out;
+    state('spare', null); state('show', true); state('other', true); state('show', true); state('show', null); state('other', true); state('show', true, true); state('other', null);
+    link.laptops.clear(); link.openedAt = Date.now(); state('spare', true); state('show', true, true); link.other(); out.push(link.mine); state('show', true, true); return out; // both with a big screen, and the one that waits answers first
   });
-  assert.deepEqual(r, ['spare', 'show', 'show', 'show', 'other', 'other', 'other', 'show']);
+  assert.deepEqual(r, ['spare', 'show', 'show', 'show', 'other', 'other', 'other', 'show', 'spare', 'show', 'spare', 'spare']);
 });
 // ---- an iPhone ----
 test('on an iPhone, where a page can’t change how loud it is: Fade out is silent at once, and the buttons that can’t work aren’t there', async () => {
@@ -81,6 +82,7 @@ test('on an iPhone, where a page can’t change how loud it is: Fade out is sile
   const heard = () => p.evaluate(() => [...songs, ...document.querySelectorAll('#own video')].filter(a => !a.paused && !a.muted && a.currentTime > 0.1).length), big = () => p.textContent('#main .big');
   await until('it is ready', () => p.locator('#main .big').isEnabled()); assert.equal(await p.locator('[data-order=quiet], [data-volume]').count(), 0); await p.locator('#list .pick', { hasText: 'Guests arrive' }).click(); await until('Guests arrive', async () => /Guests arrive/.test(await big())); await p.click('#main .big'); await until('one song', async () => await heard() === 1);
   await p.waitForTimeout(1100); await p.locator('#list .pick', { hasText: 'Our story' }).click(); await until('chosen', () => p.locator('#main .go').isEnabled()); await p.waitForTimeout(700); await p.click('#main .go'); await until('Our story plays', async () => /Our story/.test(await p.textContent('#name'))); await p.waitForTimeout(300); assert.equal(await heard(), 1, 'never two at once'); await p.screenshot({ path: join(shots, 'iphone.png') });
-  await p.waitForTimeout(1000); await p.click('#main .big'); await until('paused', async () => await heard() === 0); await p.waitForTimeout(700); await p.click('#main .big'); await until('heard again', async () => await heard() === 1); await p.click('[data-order=fadeOut]'); await p.waitForTimeout(400); assert.equal(await heard(), 0, 'silent at once'); await box.close();
+  await p.waitForTimeout(1000); await p.click('#main .big'); await until('paused', async () => await heard() === 0); await p.waitForTimeout(700); await p.click('#main .big'); await until('heard again', async () => await heard() === 1); await p.click('[data-order=fadeOut]'); await p.waitForTimeout(400); assert.equal(await heard(), 0, 'silent at once');
+  await until('Ready', async () => /Ready/.test(await p.textContent('#state'))); await p.waitForTimeout(1100); await p.locator('#list .pick', { hasText: 'Cake' }).click(); await until('Cake', async () => /Cake/.test(await big())); await p.click('#main .big'); await until('Cake is heard', async () => await heard() === 1); await p.waitForTimeout(2600); assert.equal(await heard(), 1, 'the last seconds are heard'); await p.click('[data-order=fadeOut]'); await p.waitForTimeout(300); assert.equal(await heard(), 0, 'also silent at once in the last seconds'); await box.close();
   assert.deepEqual(app.errors.filter(e => !/ERR_|status of (404|416|503)|WebSocket/.test(e)), []);
 });

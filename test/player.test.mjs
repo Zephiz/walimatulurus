@@ -37,6 +37,10 @@ test('Fade out while paused stays silent', async () => {
   await play('Our story'); await wait(1100); await say('pause'); await until(s => s.state === 'paused' && s.level === 0, 'paused');
   await say('fadeOut', { seconds: 3 }); for (let i = 0; i < 5; i++) { assert.equal(await big.evaluate(() => [...document.querySelectorAll('video')].some(v => v.src && !v.paused && v.volume > 0)), false); await wait(80); }
 });
+test('Pause in the last moment, then Play: the part is over, and doesn’t begin again in silence', async () => {
+  await play('Our story'); await wait(1100); await say('moveTo', { at: 19 }); await until(s => s.position > 19.05, 'near the end'); await page.evaluate(() => new Promise(ok => setTimeout(() => { line.postMessage({ to: 'guest', order: 'pause' }); ok(); }, (19.78 - st.position) * 1000))); await wait(900);
+  if ((await status()).state === 'paused') await say('resume'); const s = await until(s => s.state === 'waiting', 'it is over', 1500); assert.equal(s.currentId, null); await wait(1100);
+});
 test('a late Space after the end does not start the next part', async () => {
   await play('Cake'); await say('moveTo', { at: 2.4 }); await until(s => s.state === 'waiting', 'ended'); await say('space'); await wait(500);
   assert.equal((await status()).state, 'waiting'); await wait(1100); await say('space'); await until(s => s.currentId === ids['Photo slideshow'], 'then it starts');
