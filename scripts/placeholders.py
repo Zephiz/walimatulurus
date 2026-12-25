@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-out = Path(sys.argv[1]); font = str(Path(__file__).parent.parent / 'public/fonts/archivo.woff2')
+out = Path(sys.argv[1]); font = str(Path(__file__).parent.parent / 'scripts/font/archivo.woff2')
 for d in ('Videos', 'Music', 'Photos'): (out / d).mkdir(parents=True, exist_ok=True)
 RATE = 44100
 COLORS = [('#1d3b8f', '#7fa3ff'), ('#6b2346', '#ff9db8'), ('#17574a', '#8fe0c4'), ('#5b3a12', '#ffcf7a'), ('#3d2a75', '#bda6ff'), ('#0f4a63', '#8fd6f2')]

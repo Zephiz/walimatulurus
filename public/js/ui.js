@@ -1,5 +1,6 @@
 // Small helpers and the icons, shared by the laptop screens and the phone page.
 import { AT_END, clock, endless, partLength, repeats } from './logic.js';
+import { thumbOf } from './store.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -15,6 +16,18 @@ export function what(part) {
   if (part.kind === 'photos') return `${part.photos.length} photo${part.photos.length === 1 ? '' : 's'}`;
   if (part.songs.length > 1) return `${part.songs.length} songs`;
   return part.start ? `From ${clock(part.start)}` : 'Music only';
+}
+// The small picture of a part in the lists: a still of the video, the first photo, or a sign for music.
+export function tile(part, files) {
+  const id = part.kind === 'video' ? part.video : part.kind === 'photos' ? part.photos[0] : part.picture, small = id && thumbOf(files[id]);
+  return `<span class="tile">${icon(part.kind)}${small ? `<img src="${esc(small)}" alt="" loading="lazy">` : ''}</span>`;
+}
+// What guests see and hear, in words.
+export function guestsHave(s, part, show) {
+  const live = s.state !== 'waiting', volume = Math.round((s.master ?? 0.8) * 100);
+  const sees = !live || part.kind === 'music' && !part.picture ? show.restPicture ? 'the resting picture' : 'a black screen' : part.kind === 'video' ? 'this video' : part.kind === 'photos' ? 'these photos' : 'this picture';
+  const hears = s.state !== 'playing' || !s.tracks ? 'hear nothing' : volume === 0 ? 'the volume is 0' : `hear ${part.kind === 'video' ? 'its sound' : 'the music'}${s.quiet ? ', quieter' : ''}`;
+  return `Guests see ${s.black ? 'a black screen' : sees} and ${hears}`;
 }
 // What the list says about the end of a part. With Automatic off, nothing new starts by itself.
 export function ending(part, next, auto) {
@@ -36,7 +49,7 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-4.500L20.500 9M20.500 3.500V9H15M20 13a8 8 0 0 1-14 4.500L3.500 15M3.500 20.500V15H9"/></symbol>
   <symbol id="i-endless" viewBox="0 0 24 24"><path d="M12 12C10 9 8.300 7.500 6 7.500a4.500 4.500 0 0 0 0 9C8.300 16.500 10 15 12 12s3.700-4.500 6-4.500a4.500 4.500 0 0 1 0 9c-2.300 0-4-1.500-6-4.500z"/></symbol>
   <symbol id="i-tick" viewBox="0 0 24 24"><path d="M4 13l5.500 5.500L20.500 6"/></symbol>
-  <symbol id="i-warn" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3L22.500 21h-21z"/><path stroke="var(--hole,#102765)" stroke-width="2.400" d="M12 9.500v5M12 17.700v.1"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3L22.500 21h-21z"/><path stroke="var(--hole,#152228)" stroke-width="2.400" d="M12 9.500v5M12 17.700v.1"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4l13 8-13 8z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 4h5v16H5zM14 4h5v16h-5z"/></symbol>
   <symbol id="i-skip" viewBox="0 0 24 24"><path fill="currentColor" d="M4 5l11 7-11 7z"/><path stroke-width="3" d="M19.500 5v14"/></symbol>

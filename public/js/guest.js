@@ -66,12 +66,12 @@ async function stayAwake() {
 }
 
 // What guests really see now, drawn small for the control window.
-const canvas = new OffscreenCanvas(480, 270), ctx = canvas.getContext('2d');
+const W = 640, H = 360, canvas = new OffscreenCanvas(W, H), ctx = canvas.getContext('2d');
 const restPicture = new Image();
 const fit = (el, w, h) => {
   if (!w || !h) return;
-  const s = Math.min(480 / w, 270 / h);
-  ctx.drawImage(el, (480 - w * s) / 2, (270 - h * s) / 2, w * s, h * s);
+  const s = Math.min(W / w, H / h);
+  ctx.drawImage(el, (W - w * s) / 2, (H - h * s) / 2, w * s, h * s);
 };
 const seen = el => parseFloat(getComputedStyle(el).opacity) || 0;
 let drawing = false;
@@ -79,15 +79,15 @@ async function drawPreview() {
   if (drawing || performance.now() - preview > 3000) return; // nobody is looking
   drawing = true;
   try {
-    ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 480, 270);
+    ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
     if (player.restUrl) { if (restPicture.src !== player.restUrl) restPicture.src = player.restUrl; if (restPicture.complete) fit(restPicture, restPicture.naturalWidth, restPicture.naturalHeight); }
     const slots = player.slots.map(s => ({ s, a: seen(s.box), z: Number(s.box.style.zIndex) || 0 })).filter(x => x.a > 0).sort((a, b) => a.z - b.z);
     for (const { s, a } of slots) {
-      ctx.globalAlpha = a; ctx.fillRect(0, 0, 480, 270);
+      ctx.globalAlpha = a; ctx.fillRect(0, 0, W, H);
       if (s.video.readyState >= 2) fit(s.video, s.video.videoWidth, s.video.videoHeight);
       for (const img of s.images) { const b = img.complete && img.naturalWidth ? seen(img) : 0; if (b) { ctx.globalAlpha = a * b; fit(img, img.naturalWidth, img.naturalHeight); } }
     }
-    ctx.globalAlpha = seen(player.curtain); if (ctx.globalAlpha) ctx.fillRect(0, 0, 480, 270);
+    ctx.globalAlpha = seen(player.curtain); if (ctx.globalAlpha) ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = 1;
     send({ type: 'picture', picture: await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.6 }) });
   } catch { /* the preview is only a help */ } finally { drawing = false; }

@@ -12,6 +12,6 @@ html,body{height:100%;background:#000;overflow:hidden}
 .slot img.on{opacity:1}
 .curtain{background:#000;opacity:0;pointer-events:none;transition:opacity .4s linear;z-index:9}
 .curtain.on{opacity:1}
-.setup{position:absolute;inset:0;z-index:10;width:100%;border:0;background:#10151c;color:#fff;font:400 20px/1.5 system-ui,"Segoe UI",sans-serif;display:grid;place-content:center;gap:8px;padding:8vw;text-align:center;cursor:pointer}
-.setup strong{font-size:clamp(24px,3.4vw,52px);line-height:1.2;font-weight:600}
+.setup{position:absolute;inset:0;z-index:10;width:100%;border:0;background:#0b1419;color:#a8bdc6;font:400 20px/1.5 "Segoe UI",system-ui,sans-serif;display:grid;place-content:center;gap:8px;padding:8vw;text-align:center;cursor:pointer}
+.setup strong{color:#ebf5f9;letter-spacing:-.025em;font-size:clamp(24px,3.4vw,52px);line-height:1.2;font-weight:620}
 .setup[hidden]{display:none}

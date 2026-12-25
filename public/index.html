@@ -7,63 +7,58 @@
 <title>Wedding show</title>
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/look.css"><link rel="stylesheet" href="/css/app.css">
 </head>
 <body data-view="show">
 <header id="top">
-  <strong class="title">Wedding show</strong>
-  <nav class="views" aria-label="Screens"><button data-go="show">Show</button><button data-go="prepare">Prepare</button><button data-go="check">Check</button></nav>
-  <div class="auto" role="group" aria-label="Automatic"><span>Automatic</span><span class="two"><button data-auto="on">On</button><button data-auto="off">Off</button></span><span id="autoSays"></span></div>
+  <div class="title"><p class="eyebrow">Wedding show</p><h1 id="where">The show</h1></div>
+  <nav class="segment views" aria-label="Screens"><button data-go="show">Show</button><button data-go="prepare">Prepare</button><button data-go="check">Check</button></nav>
   <span class="fill"></span>
   <button class="problem" id="problem" hidden></button>
+  <span class="auto" role="group" aria-label="Automatic"><span id="autoSays"></span><span class="two"><button data-auto="on">On</button><button data-auto="off">Off</button></span></span>
   <span id="phonesNow" class="ok" hidden></span>
   <button id="bigNow"></button>
-  <button id="helpKey" data-help aria-expanded="false">Something wrong?</button>
-  <time class="clock" id="clock"></time>
+  <time id="clock"></time>
 </header>
+<div id="still" hidden></div>
 
-<main id="show">
-  <ol class="lines" id="before"></ol>
-  <section id="now" aria-label="The open part">
-    <div class="field">
-      <div class="flood"></div>
-      <div class="in">
-        <span class="bigno" id="nowNo"></span>
-        <p class="meta" id="nowMeta"></p>
-        <h1 id="nowName"></h1>
-        <p id="nowNote"></p>
-        <div class="left"><strong id="nowLeft"></strong><span id="nowThen"></span></div>
-      </div>
-      <div class="extras" id="extras"></div>
-      <div class="keys" id="keys"></div>
+<main id="show" class="deck">
+  <section id="now" class="panel" aria-label="The open part">
+    <div class="bar">
+      <div class="who"><p class="meta" id="nowMeta"></p><h2 id="nowName"></h2><p id="nowNote"></p></div>
+      <div class="left"><strong id="nowLeft"></strong><span id="nowThen"></span></div>
     </div>
-    <div class="pic">
-      <div class="screen"><img id="seen" alt="What guests see now" hidden></div>
-      <p class="cap" id="cap"></p>
-      <div class="under" id="under"></div>
-    </div>
+    <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden><div class="blank" id="blank"></div><p class="pill" id="cap"></p><div id="under"></div></div>
+    <div class="far"><span id="nowAt"></span><span class="seek" id="seek"><i></i></span><span id="nowLong"></span></div>
+    <div class="keys" id="keys"></div>
+    <div class="extras" id="extras"></div>
   </section>
-  <ol class="lines" id="after"></ol>
-  <section id="help" aria-label="If something goes wrong" hidden></section>
+  <section id="day" class="panel" aria-label="Parts of the day">
+    <div class="bar"><h2 id="dayTitle">Parts of the day</h2><span id="phoneSwitch"></span><button class="small" id="helpKey" data-help aria-expanded="false">Something wrong?</button></div>
+    <div class="rows" id="list"></div>
+    <div id="help" hidden></div>
+    <p class="foot" id="tip"></p>
+  </section>
 </main>
 
-<div id="still" hidden></div>
-<main id="prepare">
-  <div class="tools">
-    <div class="drop" id="drop"></div>
-    <div class="folder" id="folder"></div>
+<main id="prepare" class="deck">
+  <div class="column">
+    <div id="news"></div>
+    <section class="panel edit" id="edit" hidden aria-label="The open part"></section>
+    <section class="panel" id="files" aria-label="Files">
+      <div class="bar"><h2>Files</h2><span id="quality"></span></div>
+      <div class="drop" id="drop"></div>
+      <div class="folder" id="folder"></div>
+    </section>
   </div>
-  <div id="news"></div>
-  <div class="sheet">
-    <ol class="lines" id="pBefore"></ol>
-    <section class="edit" id="edit" hidden aria-label="The open part"></section>
-    <ol class="lines" id="pAfter"></ol>
-    <div id="always"></div>
-  </div>
+  <section class="panel" aria-label="Parts of the day">
+    <div class="bar"><h2>Parts of the day</h2><span class="hint">Drag to change the order</span></div>
+    <div class="scroll"><ol class="rows" id="pBefore"></ol><ol class="rows" id="pAfter"></ol><div id="always"></div></div>
+  </section>
   <input type="file" id="pick" multiple hidden>
 </main>
 
-<main id="check"></main>
+<main id="check" class="deck"></main>
 <script type="module" src="/js/app.js"></script>
 </body>
 </html>

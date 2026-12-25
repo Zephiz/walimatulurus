@@ -21,10 +21,10 @@ function draw() {
   if (view() === 'show') drawShow(state, link);
   if (view() === 'prepare') prepare.draw();
   if (view() === 'check') drawCheck(state, link);
-  if (!$('#help').hidden) drawHelp(link);
+  drawHelp(link, !$('#help').hidden);
 }
 export function go(to) {
-  document.body.dataset.view = to; if (to !== 'prepare') prepare.stopListening();
+  document.body.dataset.view = to; if (to !== 'prepare') prepare.stopListening(); $('#where').textContent = { show: 'The show', prepare: 'Prepare the show', check: 'Check the show' }[to];
   for (const b of document.querySelectorAll('.views button')) b.dataset.go === to ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   history.replaceState(null, '', to === 'show' ? '/' + location.search : `${location.search || '/'}#${to}`);
   if (to === 'check') state.checks(); draw();

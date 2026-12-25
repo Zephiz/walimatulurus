@@ -10,7 +10,7 @@ export const PLAN = [
     { what: 'A new video or photo arrives today', do: 'Add it in Prepare, on a phone or on the laptop. Then press “Download all for offline” on the laptop.', self: 'It checks that the file can play. The show carries on.' },
   ] },
   { group: 'Faults and mistakes', rows: [
-    { what: 'The wrong part was pressed', do: 'Press “Back to …”, under the small picture.', self: 'The part before carries on from the same second.' },
+    { what: 'The wrong part was pressed', do: 'Press “Back to …”, on the picture.', self: 'The part before carries on from the same second.' },
     { what: 'Guests shouldn’t see the picture', do: 'Press Black screen (B).', self: 'The music keeps playing.' },
     { what: 'A video or song doesn’t start', do: 'Press Backup music (M), then play that file from the USB stick.', self: 'Guests keep what they had before. No error is shown to them.' },
     { what: 'The big screen goes off, or its cable comes out', do: 'Check the cable and the projector. Then press “Put it back on the big screen”.', self: 'The music keeps playing, and the controls stay free.' },
