@@ -98,7 +98,6 @@ body:not([data-view=show]) #main .key{min-height:3.25rem;font-size:1.125rem}
 .grip{display:none}
 #prepare .row.song{grid-template-columns:1.375rem minmax(0,1fr);row-gap:.4375rem;padding-block:.625rem}
 #prepare .row.song .end{grid-column:2;flex-wrap:wrap;justify-content:space-between}
-.row.song .get .w{display:none}
 #prepare .row .state.quiet{display:none}
 .lib .tune{min-height:2.75rem}.lib .tune button{width:2.5rem}
 #prepare .row time{display:none}

@@ -149,6 +149,7 @@ button:active:enabled{filter:brightness(1.12)}
 .find input::-webkit-search-cancel-button{display:none}
 .find button{width:2rem;height:2rem;display:grid;place-items:center}
 .row.song{grid-template-columns:1.5rem minmax(0,1fr) auto}
+.row.song .get .w{display:none}
 .lib:has(.card){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem .8125rem}
 .card{position:relative;display:flex;flex-direction:column;min-width:0;border-radius:.75rem}
 .card .pic{position:relative;aspect-ratio:16/10;border-radius:.625rem;background:var(--black);border:1px solid var(--thin);overflow:hidden;display:grid;place-items:center;color:#5f7a84;margin-bottom:.4375rem}
