@@ -136,8 +136,7 @@ addEventListener('beforeunload', e => { if (player.state === 'playing') e.preven
 navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock => {
   if (!lock) {
     line.close(); player.stopBeat();
-    setup.disabled = true; setup.querySelector('strong').textContent = 'The big screen is already open';
-    setup.querySelector('span').textContent = 'You can close this window.';
+    setup.disabled = true; setup.querySelector('strong').textContent = 'The big screen is already open. Close this window.';
     return;
   }
   await reload(); player.recall(); startRelay(true); tell();

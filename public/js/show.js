@@ -34,13 +34,12 @@ export function drawShow(state, link) {
     const wrong = bad.get(p.id), on = live && p === part, white = p === chosen, was = done.has(p.id), skipped = !was && !on && !white && i < openAt, [, says] = ending(p, auto && parts[i + 1] && !parts[i + 1].wait && !bad.has(parts[i + 1].id) ? parts[i + 1] : null);
     const side = on ? `<span class="state live">${s.state === 'paused' ? 'Paused' : 'Playing now'}</span>` : white ? `<button class="small" ${act('cancel')}>Cancel ${kbd('Esc')}</button>` : wrong ? `<button class="small" data-fix="${p.id}">Fix in Prepare</button>`
       : p === next && !chosen || !live && s?.ready && p.id === s.nextId ? '<span class="state ready">Next</span>' : was ? `<span class="state quiet">${icon('tick')}Played</span>` : skipped ? '<span class="state quiet">Not played</span>' : '';
-    const small = white ? '<b>Chosen. Guests don’t see or hear it yet.</b>' : wrong ? `${icon('warn')} ${esc(wrong)}` : [p.time ? `<b>${dayTime(p.time)}</b>` : '', auto && p.wait ? '<b class="waits">Waits for you</b>' : '', what(p), esc(says), esc(p.note)].filter(Boolean).join(' · ');
+    const small = white ? '<b>Chosen</b>' : wrong ? `${icon('warn')} ${esc(wrong)}` : [p.time ? `<b>${dayTime(p.time)}</b>` : '', auto && p.wait ? '<b class="waits">Waits for you</b>' : '', what(p), esc(says), esc(p.note)].filter(Boolean).join(' · ');
     return `<div class="row${on ? ' live' : white ? ' white' : ''}${was && !white && !on ? ' gone' : ''}${wrong ? ' broken' : ''}" data-row="${p.id}"${on ? ' aria-current="true"' : ''}><span class="no">${i + 1}</span>${tile(p, files)}
       <span class="words"><button class="pick" ${on || white ? 'disabled' : wrong ? `data-fix="${p.id}"` : act('choose', { id: p.id })} title="${esc(p.name)}">${esc(p.name)}</button><small title="${esc(p.note)}">${small}</small></span>
       <span class="end">${side}<time>${clock(partLength(p, files))}</time></span></div>`;
   }).join(''));
   if (!day && !helping) drawList($('#lib'), { show, which: pick.list, query: pick.query, s, wrong: id => state.problem(get(id)), press: (id, { on, white, bad }) => on || white || bad || !s?.ready ? 'disabled' : act('choose', { id }), none: `<button class="plain" data-go="prepare" data-list="${pick.list}">Add in Prepare</button>` });
-  words($('#tip'), s?.ready && (parts.length > 1 || !day) ? chosen ? `Press Play when it is time for ${chosen.name}.` : day ? 'Press a part, then Play. Guests notice nothing before that.' : pick.list === 'photos' ? 'Press a photo, then Show. The music goes on.' : 'Press one, then Play. The order of the day stays as it is.' : '');
   // The list follows the show: the part that matters now stays in view.
   const focusOn = chosen?.id || part?.id || ''; if (focusOn !== shown && !list.hidden) { shown = focusOn; const r = focusOn && list.querySelector(`[data-row="${CSS.escape(focusOn)}"]`); if (r) { const h = r.offsetHeight + 3; list.scrollTop = Math.max(r.offsetTop + 2 * h - list.clientHeight, Math.min(list.scrollTop, r.offsetTop - h)); } }
 
@@ -57,13 +56,13 @@ export function drawShow(state, link) {
   words($('#nowName'), mode === 'empty' ? 'No parts yet' : mode === 'finished' ? 'That was the last part' : part.name);
   $('#nowName').classList.toggle('long', (part?.name.length || 0) > 17 && !['empty', 'finished'].includes(mode));
   const seenLast = link.relay?.last, phone = seenLast && Date.now() - seenLast.at < 20000 ? `<span>${icon('phone')}${esc(seenLast.text)}</span>` : '';
-  const [look, says] = { empty: ['', 'Start in Prepare'], off: ['', 'The big screen is off'], setup: ['', 'One more step'], waiting: ['ready', 'Ready. Not playing yet.'], ended: ['', 'Ended'], finished: ['', 'Finished'], playing: ['live', 'Playing now'], paused: ['white', 'PAUSED'], fading: ['live', 'Fading out'] }[mode];
+  const [look, says] = { empty: ['', 'Start in Prepare'], off: ['', 'The big screen is off'], setup: ['', 'One more step'], waiting: ['ready', 'Ready'], ended: ['', 'Ended'], finished: ['', 'Finished'], playing: ['live', 'Playing now'], paused: ['white', 'PAUSED'], fading: ['live', 'Fading out'] }[mode];
   put($('#nowMeta'), `<b class="state ${look}">${says}</b>${part && mode !== 'finished' ? `<span>${listed ? `Part ${parts.indexOf(part) + 1} · ` : isPick(part.id) ? `From ${nameOf(part.list)} · ` : 'Not in the list any more · '}${photo ? 'One photo' : what(real)}${part.time && ['off', 'setup', 'waiting'].includes(mode) ? ` · ${planned(part)}` : ''}</span>` : ''}${phone}`);
   const stuck = s?.problem;
   put($('#nowNote'), stuck ? `<span class="tag">${icon('warn')}${esc(stuck.part !== part?.id && get(stuck.part) ? `${get(stuck.part).name}: ${lower(stuck.text)}` : stuck.text)}</span>`
     : mode === 'fading' ? `In ${Math.max(1, Math.ceil(fading.left))} seconds guests see ${s.black ? 'black' : s.still ? 'the photo' : show.restPicture ? 'the resting picture' : 'black'} and hear ${s.bed ? 'the background music' : 'nothing'}.`
-    : s?.note ? esc(s.note) : mode === 'setup' ? esc(told || 'Click the big screen window once. It has a dark message on it.') : mode === 'off' && told ? esc(told)
-    : mode === 'finished' ? 'Background music (M) can play until everyone has left.' : mode === 'ended' ? '' : esc(part?.note || (photo ? 'Guests see it until a video or another photo comes.' : '')));
+    : s?.note ? esc(s.note) : mode === 'setup' ? esc(told || 'Click the big screen window once.') : mode === 'off' && told ? esc(told)
+    : ['finished', 'ended'].includes(mode) ? '' : esc(part?.note || ''));
   $('#nowNote').classList.toggle('long', !stuck && $('#nowNote').textContent.length > 52);
   const big = $('#nowLeft'); const blank = ['finished', 'empty', 'ended'].includes(mode) || ['setup', 'off'].includes(mode) && told; words(big, part && !blank && !photo ? clock(live && free ? s.played : left) : ''); big.classList.toggle('hours', left >= 3600);
   $('#nowName').title = part?.name || '';
@@ -127,7 +126,7 @@ export function drawTop(state, link) {
 
 export function drawHelp(link, open) {
   const day = pick.list === 'day'; $('#dayTitle').hidden = !open; $('#tabs').hidden = open; words($('#helpKey'), open ? 'Back to the show' : 'Something wrong?');
-  $('#list').hidden = open || !day; $('#lib').hidden = $('#find').hidden = open || day; $('#tip').hidden = open; const phones = link.relay?.allowed !== false;
+  $('#list').hidden = open || !day; $('#lib').hidden = $('#find').hidden = open || day; const phones = link.relay?.allowed !== false;
   put($('#phoneSwitch'), !open ? '' : `<span class="auto"><span>Phone control</span><span class="two"><button ${act('phones', { on: true })} aria-pressed="${phones}">On</button><button ${act('phones', { on: false })} aria-pressed="${!phones}">Off</button></span></span>`);
   if (open) put($('#help'), [PLAN[1], PLAN[0], PLAN[2]].map(g => `<section><h3>${g.group}</h3><dl>${g.rows.map(r => `<div><dt>${r.what}</dt><dd><b>${r.do}</b> ${r.self}</dd></div>`).join('')}</dl></section>`).join(''));
 }
