@@ -1,0 +1,11 @@
+{
+  "name": "wedding-show",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "files": "node scripts/files.mjs",
+    "start": "node scripts/files.mjs && node scripts/serve.mjs",
+    "test": "node --test test/logic.test.mjs test/worker.test.mjs",
+    "test:browser": "node scripts/files.mjs && node --test --test-concurrency=1 test/browser.test.mjs"
+  }
+}

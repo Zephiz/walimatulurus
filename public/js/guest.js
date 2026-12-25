@@ -1,0 +1,116 @@
+// The big screen window. Guests see only pictures here. Everything the team reads goes to the control window.
+import { Player } from './player.js';
+import { getFile, loadShow, missingFiles } from './store.js';
+
+const stage = document.getElementById('stage'), setup = document.getElementById('setup');
+const line = new BroadcastChannel('wedding-show');
+const player = new Player({ stage, getFile });
+let ready = false, wake = null, preview = 0;
+
+const send = message => line.postMessage({ to: 'control', ...message });
+
+async function reload() {
+  const show = await loadShow();
+  await player.setShow(show, await missingFiles(show));
+}
+
+function tell() {
+  send({ type: 'status', status: { ...player.status(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, twoScreens: !!screen.isExtended, size: [innerWidth, innerHeight] } });
+}
+
+const orders = {
+  hello: tell,
+  reload,
+  choose: ({ id }) => player.choose(id),
+  play: ({ id, at }) => { player.setBlack(false); return player.play(id, at); },
+  next: () => player.playNext(),
+  toggle: () => player.state === 'playing' ? player.pause() : player.state === 'paused' ? player.resume() : player.playNext(),
+  pause: () => player.pause(),
+  resume: () => player.resume(),
+  fadeOut: ({ seconds }) => player.fadeOut(seconds),
+  goBack: () => { player.setBlack(false); player.goBack(); },
+  black: ({ on }) => player.setBlack(on ?? !player.black),
+  keep: ({ on }) => player.setKeep(on),
+  auto: ({ on }) => player.setAuto(on),
+  master: ({ value }) => player.setMaster(value),
+  jump: ({ seconds }) => player.jump(seconds),
+  moveTo: ({ at }) => player.moveTo(at),
+  startOver: () => player.startOver(),
+  preview: () => { preview = performance.now(); },
+  close: () => window.close(),
+};
+
+async function enter() {
+  ready = true; setup.hidden = true; stage.classList.add('hide-pointer');
+  await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+  await stayAwake(); player.blocked = false; player.problem = null; tell();
+}
+async function stayAwake() {
+  if (wake || document.visibilityState !== 'visible') return;
+  try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch { wake = null; }
+}
+
+// What guests really see now, drawn small for the control window.
+const canvas = new OffscreenCanvas(480, 270), ctx = canvas.getContext('2d');
+const restPicture = new Image();
+const fit = (el, w, h) => {
+  if (!w || !h) return;
+  const s = Math.min(480 / w, 270 / h);
+  ctx.drawImage(el, (480 - w * s) / 2, (270 - h * s) / 2, w * s, h * s);
+};
+const seen = el => parseFloat(getComputedStyle(el).opacity) || 0;
+let drawing = false;
+async function drawPreview() {
+  if (drawing || performance.now() - preview > 3000) return; // nobody is looking
+  drawing = true;
+  try {
+    ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 480, 270);
+    if (player.restUrl) { if (restPicture.src !== player.restUrl) restPicture.src = player.restUrl; if (restPicture.complete) fit(restPicture, restPicture.naturalWidth, restPicture.naturalHeight); }
+    const slots = player.slots.map(s => ({ s, a: seen(s.box), z: Number(s.box.style.zIndex) || 0 })).filter(x => x.a > 0).sort((a, b) => a.z - b.z);
+    for (const { s, a } of slots) {
+      ctx.globalAlpha = a; ctx.fillRect(0, 0, 480, 270);
+      if (s.video.readyState >= 2) fit(s.video, s.video.videoWidth, s.video.videoHeight);
+      for (const img of s.images) { const b = img.complete && img.naturalWidth ? seen(img) : 0; if (b) { ctx.globalAlpha = a * b; fit(img, img.naturalWidth, img.naturalHeight); } }
+    }
+    ctx.globalAlpha = seen(player.curtain); if (ctx.globalAlpha) ctx.fillRect(0, 0, 480, 270);
+    ctx.globalAlpha = 1;
+    send({ type: 'picture', picture: await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.6 }) });
+  } catch { /* the preview is only a help */ } finally { drawing = false; }
+}
+
+line.onmessage = ({ data }) => {
+  if (data?.to !== 'guest' || !orders[data.order]) return;
+  Promise.resolve(orders[data.order](data)).then(tell, error => console.error(error));
+};
+// The control window lends its click, so this window can fill the big screen without being touched.
+addEventListener('message', event => {
+  if (event.origin === location.origin && event.data === 'fill-the-screen') document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+});
+player.addEventListener('status', tell);
+setup.addEventListener('click', enter);
+stage.addEventListener('dblclick', () => document.documentElement.requestFullscreen().catch(() => {}));
+stage.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('visibilitychange', stayAwake);
+document.addEventListener('fullscreenchange', tell);
+// Keys and clickers also work when this window has the focus.
+addEventListener('keydown', e => {
+  if (!ready || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+  const order = { ' ': 'toggle', ArrowRight: 'next', PageDown: 'next', PageUp: 'goBack', b: 'black', B: 'black' }[e.key];
+  if (order) { e.preventDefault(); Promise.resolve(orders[order]({})).then(tell); }
+});
+// Media keys on the keyboard go through the same controls instead of stopping the music on their own.
+if (navigator.mediaSession) for (const [key, order] of [['play', 'toggle'], ['pause', 'toggle'], ['nexttrack', 'next'], ['stop', 'fadeOut'], ['previoustrack', null], ['seekbackward', null], ['seekforward', null], ['seekto', null]])
+  try { navigator.mediaSession.setActionHandler(key, () => order && orders[order]({})); } catch { /* not supported */ }
+addEventListener('beforeunload', e => { if (player.state === 'playing') e.preventDefault(); player.remember(); });
+
+navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock => {
+  if (!lock) {
+    line.close(); clearInterval(player.timer);
+    setup.disabled = true; setup.querySelector('strong').textContent = 'The big screen is already open';
+    setup.querySelector('span').textContent = 'You can close this window.';
+    return;
+  }
+  await reload(); player.recall(); tell();
+  setInterval(drawPreview, 200);
+  await new Promise(() => {}); // keeps the lock while this window is open
+});

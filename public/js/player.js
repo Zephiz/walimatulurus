@@ -1,0 +1,315 @@
+// The big screen's player. It owns the picture, the sound and the running order,
+// so the show carries on even if the control window is reloaded or closed.
+import { after, endAction, photoAt, photoTime, tracksToPlay, partLength, partProblem } from './logic.js';
+
+const REMEMBER = 'wedding-show-where';
+
+class Slot {
+  constructor(root, onError) {
+    this.box = root;
+    this.box.innerHTML = '<video playsinline disablepictureinpicture></video><img alt=""><img alt="">';
+    this.video = this.box.querySelector('video');
+    this.images = [...this.box.querySelectorAll('img')];
+    this.audio = new Audio();
+    this.level = 0; this.ramp = null; this.urls = new Map(); this.token = 0;
+    for (const el of [this.video, this.audio]) {
+      el.preload = 'auto';
+      el.addEventListener('error', () => { if (el.getAttribute('src')) onError(this, el.error); });
+    }
+    this.clear();
+  }
+  get media() { return this.part?.kind === 'video' ? this.video : this.audio; }
+  clear() {
+    this.token++;
+    for (const el of [this.video, this.audio]) { el.pause(); if (el.getAttribute('src')) { el.removeAttribute('src'); el.load(); } }
+    for (const img of this.images) { img.removeAttribute('src'); img.classList.remove('on'); }
+    for (const url of this.urls.values()) URL.revokeObjectURL(url);
+    this.urls.clear();
+    this.part = null; this.tracks = []; this.track = 0; this.photo = -1; this.face = 0; this.level = 0; this.ramp = null;
+    this.silentTime = 0; this.box.classList.remove('on', 'has-picture');
+  }
+}
+
+export class Player extends EventTarget {
+  constructor({ stage, getFile }) {
+    super();
+    this.getFile = getFile;
+    this.slots = [...stage.querySelectorAll('.slot')].map(el => new Slot(el, (slot, error) => this.failed(slot, error)));
+    this.rest = stage.querySelector('.rest'); this.curtain = stage.querySelector('.curtain');
+    this.show = null; this.missing = new Set();
+    this.on = null;         // the slot guests see and hear
+    this.leaving = null;    // the slot that is fading away
+    this.state = 'waiting'; // waiting, playing, paused
+    this.nextId = null; this.auto = true; this.keep = false; this.black = false; this.master = 1;
+    this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false;
+    this.timer = setInterval(() => this.tick(), 50);
+  }
+
+  // ---- the show ----
+  async setShow(show, missing) {
+    this.show = show; this.missing = missing; this.auto = show.auto;
+    if (!show.parts.some(p => p.id === this.nextId)) this.nextId = this.on?.part ? after(show.parts, this.on.part.id)?.id ?? null : show.parts[0]?.id ?? null;
+    if (this.on?.part) { // volume, fades and what happens at the end can change while it plays
+      const fresh = show.parts.find(p => p.id === this.on.part.id);
+      if (fresh) for (const k of ['name', 'note', 'volume', 'fadeOut', 'atEnd']) this.on.part[k] = fresh[k];
+    }
+    const file = show.restPicture && show.files[show.restPicture];
+    const blob = file && await this.getFile(file);
+    if (this.restUrl) URL.revokeObjectURL(this.restUrl);
+    this.restUrl = blob ? URL.createObjectURL(blob) : null;
+    this.rest.style.backgroundImage = this.restUrl ? `url("${this.restUrl}")` : 'none';
+    this.prepare(); this.changed();
+  }
+  part(id) { return this.show?.parts.find(p => p.id === id) || null; }
+  get current() { return this.on?.part || null; }
+  get idle() {
+    const free = this.slots.filter(s => s !== this.on && s !== this.leaving);
+    return free.find(s => s.part && !s.used) || free[0] || null;
+  }
+
+  async url(slot, id) {
+    if (slot.urls.has(id)) return slot.urls.get(id);
+    const file = this.show.files[id]; const token = slot.token;
+    const blob = file && await this.getFile(file);
+    if (token !== slot.token) return null;
+    if (!blob) throw new Error('missing');
+    if (!slot.urls.has(id)) slot.urls.set(id, URL.createObjectURL(blob));
+    return slot.urls.get(id);
+  }
+
+  async load(slot, part, at = 0) {
+    slot.clear();
+    const token = slot.token;
+    slot.part = structuredClone(part);
+    slot.tracks = tracksToPlay(part, this.show.files);
+    let left = at, index = 0;
+    while (index < slot.tracks.length - 1 && left >= slot.tracks[index].to - slot.tracks[index].from) { left -= slot.tracks[index].to - slot.tracks[index].from; index++; }
+    slot.track = index; slot.silentTime = at;
+    slot.box.classList.toggle('has-picture', part.kind === 'video' || part.kind === 'photos' || !!part.picture);
+    slot.ready = (async () => {
+      if (part.kind === 'photos') await this.showPhoto(slot, Math.max(0, photoAt(part, this.show.files, at)), true);
+      if (part.kind === 'music' && part.picture) { slot.images[0].src = await this.url(slot, part.picture) || ''; slot.images[0].classList.add('on'); }
+      if (slot.tracks.length) await this.loadTrack(slot, index, left);
+      return token === slot.token;
+    })();
+    slot.ready.catch(() => {});
+    return slot.ready;
+  }
+
+  async loadTrack(slot, index, offset = 0) {
+    const track = slot.tracks[index]; const url = await this.url(slot, track.id);
+    if (!url) return;
+    slot.track = index;
+    slot.media.src = url;
+    slot.media.currentTime = track.from + offset;
+    slot.media.volume = this.volumeOf(slot);
+  }
+
+  async showPhoto(slot, index, first = false) {
+    const id = slot.part?.photos[index];
+    if (!id || slot.photo === index) return;
+    slot.photo = index;
+    const url = await this.url(slot, id).catch(() => null);
+    if (!url || slot.photo !== index) return;
+    const img = slot.images[first ? slot.face : 1 - slot.face];
+    img.src = url;
+    await img.decode().catch(() => {});
+    if (slot.photo !== index) return;
+    if (!first) slot.face = 1 - slot.face;
+    slot.images.forEach((el, i) => el.classList.toggle('on', i === slot.face));
+    const nextId = slot.part.photos[(index + 1) % slot.part.photos.length];
+    this.url(slot, nextId).then(u => { if (u) { const warm = new Image(); warm.src = u; warm.decode?.().catch(() => {}); } }).catch(() => {});
+  }
+
+  // Loads the next part ahead of time, so it starts at once.
+  prepare() {
+    const slot = this.idle, part = this.part(this.nextId);
+    if (!slot || !part || !this.show) return;
+    if (partProblem(part, this.show.files, this.missing)) { if (slot.part) slot.clear(); return; }
+    if (slot.part?.id === part.id && slot.made === JSON.stringify(part) && !slot.used) return;
+    this.load(slot, part); slot.made = JSON.stringify(part); slot.used = false;
+  }
+
+  // ---- what the operator does ----
+  // "Play" and "Next" from the keyboard or a clicker. A nervous double press must not skip a part.
+  playNext() { if (performance.now() - (this.on?.startedAt || -9999) < 1500) return; this.setBlack(false); return this.play(this.nextId); }
+  choose(id) { if (this.part(id)) { this.nextId = id; this.prepare(); this.changed(); } }
+
+  async play(id = this.nextId, at = 0) {
+    const part = this.part(id);
+    if (!part) return;
+    const problem = partProblem(part, this.show.files, this.missing);
+    if (problem) { this.problem = { part: part.id, text: problem }; this.changed(); return; } // guests keep what they have
+    const ask = this.asked = (this.asked || 0) + 1;
+    if (this.leaving) { this.leaving.clear(); this.leaving = null; }
+    const slot = this.idle;
+    let ok = true;
+    try {
+      if (!(slot.part?.id === id && slot.made === JSON.stringify(part) && !slot.used && !at)) { this.load(slot, part, at); slot.made = JSON.stringify(part); }
+      slot.used = true;
+      ok = await slot.ready;
+      if (ask !== this.asked || !ok) return;
+      if (slot.tracks.length) { slot.media.volume = part.fadeIn ? 0 : this.volumeOf(slot, 1); await slot.media.play(); }
+    } catch (error) {
+      if (ask !== this.asked) return;
+      this.blocked = error?.name === 'NotAllowedError';
+      this.problem = { part: id, text: this.blocked ? 'Click once on the big screen window to allow sound' : 'This part didn’t start. The one before is still on.' };
+      slot.clear(); this.changed(); return;
+    }
+    if (ask !== this.asked) { slot.media?.pause(); return; }
+    this.blocked = false; this.problem = null;
+    const old = this.on;
+    if (old) {
+      if (this.state !== 'waiting') this.undo = { id: old.part.id, at: this.position(old), name: old.part.name };
+      if (old.part.id !== id && !this.doneIds.includes(old.part.id)) this.doneIds.push(old.part.id);
+      this.leaving = old; this.fade(old, 0, Math.min(old.part.fadeOut, 2), () => { old.clear(); if (this.leaving === old) this.leaving = null; this.prepare(); });
+    }
+    this.on = slot; this.state = 'playing'; this.keep = false; slot.ending = false; slot.startedAt = performance.now();
+    slot.box.style.zIndex = 2; if (old) old.box.style.zIndex = 1;
+    slot.level = part.fadeIn ? 0 : 1; this.fade(slot, 1, part.fadeIn);
+    slot.box.style.transitionDuration = `${Math.max(0.4, Math.min(part.fadeIn, 2))}s`;
+    slot.box.classList.add('on');
+    this.nextId = after(this.show.parts, id)?.id ?? null;
+    this.prepare(); this.changed();
+  }
+
+  pause() {
+    if (this.state !== 'playing') return;
+    this.state = 'paused'; const slot = this.on;
+    this.fade(slot, 0, 0.35, () => { if (this.state === 'paused' && this.on === slot) slot.media.pause(); });
+    this.changed();
+  }
+  async resume() {
+    if (this.state !== 'paused') return;
+    const slot = this.on;
+    try { if (slot.tracks.length) await slot.media.play(); } catch { this.problem = { part: slot.part.id, text: 'Click once on the big screen window to allow sound' }; this.changed(); return; }
+    this.state = 'playing'; this.problem = null; slot.box.classList.add('on');
+    this.fade(slot, 1, 0.35); this.changed();
+  }
+  // Sound and picture go away softly. The place is kept, so Undo can bring the part back.
+  fadeOut(seconds = this.current?.fadeOut || 3) {
+    const slot = this.on; if (!slot || this.state === 'waiting') return;
+    const back = { id: slot.part.id, at: this.position(slot), name: slot.part.name };
+    this.finish(Math.max(1, seconds)); this.undo = back; this.changed();
+  }
+  finish(seconds) {
+    const slot = this.on; if (!slot) return;
+    if (!this.doneIds.includes(slot.part.id)) this.doneIds.push(slot.part.id);
+    if (this.leaving) this.leaving.clear();
+    this.on = null; this.state = 'waiting'; this.leaving = slot; this.keep = false;
+    slot.box.style.transitionDuration = `${Math.max(0.5, seconds)}s`; slot.box.classList.remove('on');
+    this.fade(slot, 0, seconds, () => { slot.clear(); if (this.leaving === slot) this.leaving = null; this.prepare(); });
+    this.changed();
+  }
+  goBack() { const u = this.undo; if (u) { this.undo = null; this.play(u.id, u.at); } }
+  setBlack(on) { this.black = !!on; this.curtain.classList.toggle('on', this.black); this.changed(); }
+  setKeep(on) { this.keep = !!on && !!this.on; this.changed(); }
+  setAuto(on) { this.auto = !!on; this.changed(); }
+  setMaster(v) { this.master = Math.min(1, Math.max(0, Number(v))); this.volumes(); this.changed(); }
+  jump(seconds) { if (this.on) this.moveTo(this.position() + seconds); }
+  async moveTo(at) { // moves inside the part that is on, without the picture leaving
+    const slot = this.on; if (!slot) return;
+    at = Math.max(0, Math.min(this.length() - 1, at)); let index = 0, left = at;
+    while (index < slot.tracks.length - 1 && left >= slot.tracks[index].to - slot.tracks[index].from) { left -= slot.tracks[index].to - slot.tracks[index].from; index++; }
+    slot.silentTime = at; slot.ending = false; if (this.state === 'playing') { slot.level = 1; slot.ramp = null; }
+    if (!slot.tracks.length) return this.changed();
+    if (index === slot.track) slot.media.currentTime = slot.tracks[index].from + left;
+    else { await this.loadTrack(slot, index, left); if (this.state === 'playing') await slot.media.play().catch(() => {}); }
+    this.volumes(); this.changed();
+  }
+
+  // ---- sound ----
+  volumeOf(slot, level = slot.level) { return Math.min(1, Math.max(0, (slot.part?.volume ?? 1) * this.master * level)); }
+  volumes() { for (const s of this.slots) if (s.part) s.media.volume = this.volumeOf(s); }
+  fade(slot, to, seconds, done) {
+    if (!seconds) { slot.level = to; slot.ramp = null; if (slot.part) slot.media.volume = this.volumeOf(slot); done?.(); return; }
+    slot.ramp = { from: slot.level, to, start: performance.now(), ms: seconds * 1000, done };
+    if (to === 0 && slot !== this.on) { slot.box.style.transitionDuration = `${seconds}s`; slot.box.classList.remove('on'); }
+  }
+
+  // ---- time ----
+  position(slot = this.on) {
+    if (!slot?.part) return 0;
+    if (!slot.tracks.length) return slot.silentTime;
+    const before = slot.tracks.slice(0, slot.track).reduce((s, t) => s + t.to - t.from, 0);
+    return Math.max(0, before + slot.media.currentTime - slot.tracks[slot.track].from);
+  }
+  length(slot = this.on) { return slot?.part ? partLength(slot.part, this.show.files) : 0; }
+
+  tick() {
+    const now = performance.now(), step = Math.min(1, (now - (this.last || now)) / 1000); this.last = now;
+    for (const slot of this.slots) {
+      const r = slot.ramp; if (!r) continue;
+      const t = Math.min(1, (now - r.start) / r.ms);
+      slot.level = r.from + (r.to - r.from) * t;
+      if (slot.part) slot.media.volume = this.volumeOf(slot);
+      if (t === 1) { slot.ramp = null; r.done?.(); }
+    }
+    const slot = this.on;
+    if (slot && this.state === 'playing') {
+      const part = slot.part;
+      if (!slot.tracks.length) slot.silentTime += step;
+      if (part.kind === 'photos') this.showPhoto(slot, photoAt(part, this.show.files, this.position(slot)));
+      const track = slot.tracks[slot.track], media = slot.media;
+      const lastTrack = slot.track >= slot.tracks.length - 1;
+      const left = this.length(slot) - this.position(slot);
+      const action = endAction(part, { auto: this.auto, keepRepeating: this.keep });
+      const over = track ? media.ended || media.currentTime >= track.to - 0.06 : left <= 0;
+      if (over && !lastTrack) { if (!slot.changing) { slot.changing = true; this.loadTrack(slot, slot.track + 1).then(() => this.state === 'playing' && slot === this.on && media.play()).catch(e => this.failed(slot, e)).finally(() => { slot.changing = false; }); } }
+      else if (over && !slot.changing) this.ended(slot, action);
+      else if (action !== 'repeat' && lastTrack && part.fadeOut && left <= part.fadeOut && !slot.ending) { slot.ending = true; this.fade(slot, 0, Math.max(0.05, left)); }
+      else if (action === 'repeat' && slot.ending) { slot.ending = false; this.fade(slot, 1, 0.5); } // Keep repeating was pressed during the last fade
+    }
+    if (now - (this.told || 0) > 200) this.changed();
+    if (now - (this.saved || 0) > 1000) { this.saved = now; this.remember(); }
+  }
+
+  ended(slot, action) {
+    if (action === 'repeat') {
+      slot.ending = false; slot.silentTime = 0; slot.level = 1; slot.ramp = null;
+      if (!slot.tracks.length) return;
+      if (slot.tracks.length === 1) { slot.media.currentTime = slot.tracks[0].from; slot.media.play().catch(e => this.failed(slot, e)); this.volumes(); return; }
+      slot.changing = true;
+      this.loadTrack(slot, 0).then(() => slot === this.on && this.state === 'playing' && slot.media.play()).catch(e => this.failed(slot, e)).finally(() => { slot.changing = false; });
+      return;
+    }
+    const next = action === 'next' ? after(this.show.parts, slot.part.id) : null;
+    if (next && !partProblem(next, this.show.files, this.missing)) { slot.changing = true; this.play(next.id).finally(() => { slot.changing = false; if (this.on === slot) this.finish(0.5); }); return; }
+    if (next) this.problem = { part: next.id, text: `${partProblem(next, this.show.files, this.missing)}, so it didn’t start` };
+    this.undo = null; this.finish(0.5);
+  }
+
+  failed(slot, error) {
+    if (slot !== this.on) { if (slot.part && slot !== this.leaving) { this.missing.add(slot.media === slot.video ? slot.part.video : slot.tracks[slot.track]?.id); this.changed(); } return; }
+    if (error?.name === 'AbortError') return;
+    this.problem = { part: slot.part.id, text: 'This file stopped playing. Choose another part.' };
+    this.finish(0.3);
+  }
+
+  // ---- telling the control window, and remembering the place ----
+  remember() {
+    const p = this.on && { id: this.on.part.id, at: Math.max(0, this.position() - 1), name: this.on.part.name };
+    try { localStorage.setItem(REMEMBER, JSON.stringify({ on: p, nextId: this.nextId, doneIds: this.doneIds, auto: this.auto, master: this.master, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
+  }
+  recall() {
+    try {
+      const w = JSON.parse(localStorage.getItem(REMEMBER));
+      if (!w || w.show !== this.show?.id || Date.now() - w.when > 12 * 3600e3) return;
+      this.doneIds = (w.doneIds || []).filter(id => this.part(id)); this.auto = w.auto !== false; this.master = Number.isFinite(w.master) ? w.master : 1;
+      if (this.part(w.nextId)) this.nextId = w.nextId;
+      if (w.on && this.part(w.on.id)) this.undo = w.on;
+      this.prepare(); this.changed();
+    } catch { /* nothing to recall */ }
+  }
+  startOver() { this.doneIds = []; this.undo = null; this.problem = null; this.nextId = this.show?.parts[0]?.id ?? null; this.prepare(); this.changed(); }
+
+  status() {
+    const slot = this.on;
+    return {
+      state: this.state, currentId: slot?.part.id ?? null, position: this.position(), length: this.length(), track: slot ? slot.track : 0, tracks: slot ? slot.tracks.length : 0,
+      photo: slot?.photo ?? -1, nextId: this.nextId, auto: this.auto, keep: this.keep, black: this.black, master: this.master, level: slot ? slot.level : 0,
+      problem: this.problem, undo: this.undo, doneIds: this.doneIds, blocked: this.blocked, missing: [...this.missing], leaving: !!this.leaving, changedShow: this.show?.changed ?? null,
+    };
+  }
+  changed() { this.told = performance.now(); this.dispatchEvent(new CustomEvent('status', { detail: this.status() })); }
+}
