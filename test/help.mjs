@@ -1,0 +1,56 @@
+// Shared by the browser tests: starts the real front door, signs in, and gives the page sample files.
+import { createRequire } from 'node:module';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { serve } from '../scripts/serve.mjs';
+const { chromium } = createRequire(import.meta.url)('playwright');
+export const media = new URL('./media/', import.meta.url).pathname;
+export const shots = new URL('./shots/', import.meta.url).pathname; mkdirSync(shots, { recursive: true });
+
+export function makeMedia() {
+  if (existsSync(join(media, 'Photos/Photo 6.jpg'))) return;
+  for (const d of ['Videos', 'Music', 'Photos']) mkdirSync(join(media, d), { recursive: true });
+  const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a], { cwd: media });
+  const video = (name, from, secs, hz) => ff('-f', 'lavfi', '-i', `${from}:d=${secs}`, '-f', 'lavfi', '-i', `sine=f=${hz}:d=${secs}`, '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', `Videos/${name}.mp4`);
+  video('Our story', 'testsrc2=s=1280x720:r=25', 20, 330); video('Thank you', 'smptebars=s=1280x720:r=25', 6, 440);
+  for (const [n, hz, secs] of [[1, 220, 12], [2, 262, 8], [3, 294, 5], [4, 349, 30]]) ff('-f', 'lavfi', '-i', `sine=f=${hz}:d=${secs}`, '-c:a', 'libmp3lame', '-q:a', '6', `Music/Song ${n}.mp3`);
+  for (let i = 1; i <= 6; i++) ff('-f', 'lavfi', '-i', `gradients=s=${i % 2 ? '4000x3000' : '1200x1800'}:seed=${i}:d=1:r=1`, '-frames:v', '1', '-q:v', '3', `Photos/Photo ${i}.jpg`);
+}
+export const all = () => ['Videos', 'Music', 'Photos'].flatMap(d => readdirSync(join(media, d)).filter(f => !f.startsWith('Broken')).map(f => join(media, d, f)));
+
+export async function start(port, { width = 1366, height = 768, args = [] } = {}) {
+  makeMedia();
+  const server = await serve({ port });
+  const browser = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required', ...args] });
+  const context = await browser.newContext({ viewport: { width, height } });
+  const errors = [];
+  context.on('page', p => { p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/status of 40[13]/.test(m.text())) errors.push(m.text()); }); });
+  const page = await context.newPage(), at = `http://localhost:${port}`;
+  await page.goto(at); await page.fill('input[name=password]', 'try it here'); await page.click('button'); await page.waitForSelector('body[data-app]');
+  return { page, context, errors, at, stop: async () => { await browser.close(); server.close(); } };
+}
+
+// A small show made straight in the laptop's storage, for the tests that aren't about adding files.
+export async function seed(page) {
+  await page.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.id = 'seed'; i.hidden = true; document.body.append(i); });
+  await page.setInputFiles('#seed', all());
+  const ids = await page.evaluate(async () => {
+    const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = L.emptyShow(), by = {};
+    for (const f of document.querySelector('#seed').files) { const r = await S.addFile(f); show.files[r.id] = r; by[f.name.replace(/\.\w+$/, '')] = r.id; }
+    const part = (kind, name, more) => Object.assign(L.newPart(kind, name), more);
+    show.parts = [
+      part('music', 'Guests arrive', { songs: [by['Song 1'], by['Song 2']], atEnd: 'repeat', volume: 0.5, note: 'Low volume' }),
+      part('video', 'Our story', { video: by['Our story'], note: 'Lights down first' }),
+      part('music', 'Cake', { songs: [by['Song 3']], start: 1, end: 4, fadeIn: 0.3, fadeOut: 0.5, atEnd: 'next' }),
+      part('photos', 'Photo slideshow', { songs: [by['Song 2']], photos: [1, 2, 3, 4, 5, 6].map(n => by[`Photo ${n}`]) }),
+      part('music', 'First dance', { songs: [by['Song 4']], picture: by['Photo 1'], note: 'Tell the MC when ready' }),
+      part('video', 'Thank you', { video: by['Thank you'], atEnd: 'next' }),
+      part('music', 'Last song', { songs: [by['Song 4']] }),
+    ];
+    show.backup.songs = [by['Song 1']];
+    await S.saveShow(show); document.querySelector('#seed').remove();
+    return Object.fromEntries(show.parts.map(p => [p.name, p.id]));
+  });
+  return ids;
+}

@@ -1,0 +1,72 @@
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { seed, start } from './help.mjs';
+
+let app, page, big, ids;
+const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
+const status = () => page.evaluate(() => st);
+const wait = ms => page.waitForTimeout(ms);
+const until = async (good, what, ms = 4000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(60); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s)}`); };
+
+before(async () => {
+  app = await start(8741); page = app.page; ids = await seed(page);
+  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
+  await big.waitForLoadState(); await big.click('#setup'); await until(s => s.ready, 'ready');
+});
+after(() => app?.stop());
+const play = async name => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && s.position > 0.05, `${name} plays`); };
+
+test('a nervous double press moves one part, not two', async () => {
+  await play('Our story'); await wait(1600);
+  await say('next'); await wait(200); await say('next'); await wait(400);
+  assert.equal((await status()).currentId, ids.Cake);
+});
+test('Go back returns to the same second', async () => {
+  await play('Our story'); await say('moveTo', { at: 9 }); await until(s => s.position > 9, 'moved');
+  await play('First dance'); await say('goBack');
+  const s = await until(s => s.currentId === ids['Our story'], 'back'); assert.ok(Math.abs(s.position - 9.5) < 1.2, `at ${s.position}`);
+});
+test('Fade out: the sound falls, a second press is silent at once, and Go back still works', async () => {
+  await play('Our story'); await say('fadeOut', { seconds: 3 }); await until(s => s.fading, 'fading'); await wait(300);
+  await say('toggle'); const s = await until(s => !s.fading && !s.leaving, 'silent', 800);
+  assert.equal(s.state, 'waiting'); assert.equal(s.undo.name, 'Our story');
+});
+test('Fade out while paused stays silent', async () => {
+  await play('Our story'); await say('pause'); await until(s => s.state === 'paused' && s.level === 0, 'paused');
+  await say('fadeOut', { seconds: 3 }); for (let i = 0; i < 5; i++) { assert.equal(await big.evaluate(() => [...document.querySelectorAll('video')].some(v => v.src && !v.paused && v.volume > 0)), false); await wait(80); }
+});
+test('a late Space after the end does not start the next part', async () => {
+  await play('Cake'); await say('auto', { on: false }); await say('moveTo', { at: 2.4 }); await until(s => s.state === 'waiting', 'ended'); await say('toggle'); await wait(500);
+  assert.equal((await status()).state, 'waiting'); await wait(1100); await say('toggle'); await until(s => s.currentId === ids['Photo slideshow'], 'then it starts'); await say('auto', { on: true });
+});
+test('with Automatic on, "play the next one" does that', async () => {
+  await play('Cake'); await say('moveTo', { at: 2.4 }); await until(s => s.currentId === ids['Photo slideshow'], 'next started');
+});
+test('a part chosen by hand waits for Play, even after "play the next one"', async () => {
+  await play('Cake'); await say('choose', { id: ids['First dance'] }); await say('moveTo', { at: 2.4 });
+  const s = await until(s => s.state === 'waiting', 'waits'); assert.equal(s.nextId, ids['First dance']);
+});
+test('Keep repeating holds the part', async () => {
+  await play('Cake'); await say('keep', { on: true }); await say('moveTo', { at: 2.5 }); await wait(1300);
+  const s = await status(); assert.equal(s.currentId, ids.Cake); assert.ok(s.position < 2);
+});
+test('Quieter lowers the sound and the next part is normal again', async () => {
+  await play('First dance'); await wait(1200);
+  await say('quiet', { on: true }); await until(s => s.quiet && s.sound < 0.25, 'quiet'); await say('quiet', { on: false }); await until(s => s.sound > 0.95, 'loud again');
+  await say('quiet', { on: true }); await play('Last song'); await until(s => !s.quiet && s.sound > 0.95, 'normal');
+});
+test('Backup music starts at once and leaves the plan as it was', async () => {
+  await play('Our story'); await say('backup'); const s = await until(s => s.currentId === 'backupmusic' && s.state === 'playing', 'backup');
+  assert.equal(s.nextId, ids.Cake); assert.equal(s.undo.name, 'Our story'); assert.ok(!s.doneIds.includes('backupmusic'));
+});
+test('a part with a missing file never reaches guests', async () => {
+  await play('Our story');
+  await page.evaluate(async id => { const S = await import('/js/store.js'); const show = await S.loadShow(); const f = show.files[show.parts.find(p => p.id === id).video]; const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files'); await d.removeEntry(`${f.id}.${f.ext}`); }, ids['Thank you']);
+  await say('reload'); await wait(300); await say('play', { id: ids['Thank you'] }); const s = await until(s => s.problem, 'problem said');
+  assert.match(s.problem.text, /missing/); assert.equal(s.currentId, ids['Our story']); assert.equal(s.state, 'playing');
+});
+test('the big screen shows nothing but the show', async () => {
+  assert.equal((await big.evaluate(() => document.body.innerText)).trim(), ''); assert.equal(await big.evaluate(() => getComputedStyle(document.getElementById('stage')).cursor), 'none');
+});
+test('no errors along the way', () => assert.deepEqual(app.errors, []));

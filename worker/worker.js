@@ -57,6 +57,11 @@ export default {
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') return withSafe(new Response(null, { status: 405 }));
     if (!await signedIn(request, env)) return request.headers.get('Sec-Fetch-Dest') === 'document' || url.pathname === '/' ? login(401) : withSafe(new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } }));
+    if (url.pathname === '/room') { // phone control
+      if (request.headers.get('Upgrade') !== 'websocket') return withSafe(new Response(null, { status: 426 }));
+      if (request.headers.get('Origin') !== url.origin) return withSafe(new Response(null, { status: 403 })); // another website can't use a team member's sign-in
+      return env.ROOM.get(env.ROOM.idFromName('the-wedding')).fetch(request);
+    }
     return withSafe(await env.ASSETS.fetch(request), { 'Cache-Control': 'private, no-cache' });
   },
 };

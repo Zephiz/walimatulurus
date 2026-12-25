@@ -1,6 +1,7 @@
 // The big screen window. Guests see only pictures here. Everything the team reads goes to the control window.
 import { Player } from './player.js';
-import { BACKUP } from './logic.js';
+import { BACKUP, partLength, partProblem } from './logic.js';
+import { Room } from './room.js';
 import { getFile, loadShow, missingFiles } from './store.js';
 
 const stage = document.getElementById('stage'), setup = document.getElementById('setup');
@@ -16,10 +17,39 @@ async function reload() {
 }
 
 function tell() {
-  send({ type: 'status', status: { ...player.status(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, size: [innerWidth, innerHeight] } });
+  tellPhones();
+  send({ type: 'status', status: { ...player.status(), ready, phones, phonesAllowed, online: !!room?.open, last, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, size: [innerWidth, innerHeight] } });
+}
+
+// ---- phones ----
+const offlineVersion = location.port === '8722'; // the localhost version has no internet part
+let room = null, phones = 0, phonesAllowed = localStorage.getItem('phones') !== 'off', last = null, sentPhones = 0, sentKey = '';
+const SAID = { pause: 'Paused', resume: 'Continued', play: 'Part started', choose: 'Next part chosen', fadeOut: 'Faded out', goBack: 'Went back', black: 'Black screen changed', quiet: 'Quieter changed', backup: 'Backup music started', keep: 'Keep repeating changed', master: 'Volume changed' };
+function tellPhones(force = false) {
+  if (!phones || !room?.open) return;
+  const s = player.status();
+  const key = JSON.stringify([s.state, s.currentId, s.nextId, s.black, s.quiet, s.keep, s.auto, s.master, s.problem, s.undo?.id, s.doneIds, !!s.fading, phonesAllowed, player.show?.changed]);
+  if (!force && key === sentKey && performance.now() - sentPhones < 2000) return;
+  sentKey = key; sentPhones = performance.now();
+  const files = player.show?.files || {};
+  room.send({ status: { ...s, missing: undefined }, ready, allowed: phonesAllowed, backup: !!player.show?.backup.songs.length,
+    parts: (player.show?.parts || []).map(p => ({ id: p.id, name: p.name, kind: p.kind, note: p.note, length: partLength(p, files), problem: partProblem(p, files, player.missing) })) });
+}
+function joinRoom() {
+  if (offlineVersion || room) return;
+  room = new Room('laptop');
+  room.addEventListener('change', tell);
+  room.addEventListener('message', ({ detail }) => {
+    if (detail.type === 'phones') { phones = detail.count; if (detail.hello) tellPhones(true); tell(); }
+    if (detail.type !== 'order' || !ready || !Object.hasOwn(orders, detail.order)) return;
+    if (!phonesAllowed) return tellPhones(true);
+    last = { text: `${SAID[detail.order] || 'Changed'} from a phone`, at: Date.now() };
+    Promise.resolve(orders[detail.order](detail)).then(tell, error => console.error(error));
+  });
 }
 
 const orders = {
+  phones: ({ on }) => { phonesAllowed = !!on; localStorage.setItem('phones', on ? 'on' : 'off'); tellPhones(true); },
   hello: tell,
   reload,
   choose: ({ id }) => player.choose(id),
@@ -121,7 +151,7 @@ navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock 
     setup.querySelector('span').textContent = 'You can close this window.';
     return;
   }
-  await reload(); player.recall(); tell();
+  await reload(); player.recall(); joinRoom(); tell();
   setInterval(drawPreview, 200);
   await new Promise(() => {}); // keeps the lock while this window is open
 });
