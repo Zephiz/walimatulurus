@@ -171,3 +171,6 @@ body:not([data-view=show]) #main .key{min-height:3.25rem;font-size:1.125rem}
 .row.song{grid-template-columns:1.375rem minmax(0,1fr) auto}
 .vol output small{display:block;font-size:.8125rem;font-weight:450;color:var(--soft);padding:0 .25rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vol output{min-width:0}
+
+@media (max-width:380px){#top .eyebrow{display:none}}
+@media (max-width:400px){.tabs i{display:none}}

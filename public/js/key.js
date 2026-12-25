@@ -24,10 +24,10 @@ export class Tuner {
   }
   // 0 is the song's own key. One step is a half tone.
   set(steps) {
-    if (steps === this.steps) return; const now = this.ctx.currentTime, was = this.steps; this.steps = steps;
+    if (steps === this.steps) return; clearTimeout(this.timer); const now = this.ctx.currentTime, was = this.steps; this.steps = steps;
     if (steps && this.node) { if (!was) this.in.connect(this.node); this.node.schedule({ active: true, semitones: steps, tonalityHz: 8000 }); }
     this.own.gain.setTargetAtTime(steps ? 0 : 1, now, 0.03); this.out.gain.setTargetAtTime(steps ? 1 : 0, now, 0.03);
-    if (!steps && this.node) { const { node } = this; setTimeout(() => { if (this.steps) return; this.in.disconnect(node); node.schedule({ active: false }); }, 400); }
+    if (!steps && this.node) { const { node } = this; this.timer = setTimeout(() => { if (this.steps) return; this.in.disconnect(node); node.schedule({ active: false }); }, 400); }
   }
 }
 // True when this element already goes through the sound card's own path, so it needs a tuner that is on.

@@ -64,7 +64,7 @@ test('the phone presses Play and Pause, and the big screen follows', async () =>
   await until('it plays from the internet', async () => { const s = await status(); return s.state === 'playing' && s.position > 0.7; });
   await until('the phone says Pause', async () => /Pause/.test(await phone.textContent('#main .big')));
   await until('the phone shows the guests’ picture', () => phone.locator('#seen').count()); await shot(phone, 'phone-playing');
-  await phone.click('#main .big'); await until('paused', async () => (await status()).state === 'paused'); await shot(phone, 'phone-paused');
+  await phone.click('#main .big'); await until('paused', async () => (await status()).state === 'paused'); await shot(phone, 'phone-paused'); await new Promise(ok => setTimeout(ok, 700)); // a double press counts as one
   await phone.click('#main .big'); await until('playing', async () => (await status()).state === 'playing');
   await phone.click('[data-order=fadeOut]'); await until('stopped', async () => (await status()).state === 'waiting');
 });
@@ -122,4 +122,10 @@ test('the phone searches a song, plays it, changes its key, and shows a photo ov
 test('Autoplay and Background music can be switched on the phone, and the laptop keeps it', async () => {
   await phone.click('[data-auto]'); await until('Autoplay is on', async () => (await status()).autoplay && (await saved()).autoplay); await phone.click('[data-bed]'); await until('Background music is off', async () => !(await status()).background && !(await saved()).background);
   await phone.click('[data-auto]'); await phone.click('[data-bed]'); await until('both as before', async () => { const s = await status(), k = await saved(); return !s.autoplay && s.background && !k.autoplay && k.background; }); await phone.click('[data-order=fadeOut]'); assert.deepEqual(errors, []);
+});
+test('a switch or key that is quickly put back on the phone stays put back everywhere', async () => {
+  const at = await saved(), song = Object.values(at.files).find(f => f.type === 'song' && !f.key);
+  await phone.click('[data-auto]'); await phone.waitForTimeout(400); await phone.click('[data-auto]'); await phone.waitForTimeout(5000); assert.equal((await saved()).autoplay, false); assert.equal((await status()).autoplay, false); assert.equal(await phone.getAttribute('[data-auto]', 'aria-pressed'), 'false');
+  await phone.click('nav [data-go=prepare]'); await phone.click('#pTabs [data-list=music]'); const key = n => phone.locator(`#pLib [data-file="${song.id}"] [data-key="${n}"]`); await key(1).click(); await until('one press is one step', async () => (await saved()).files[song.id].key === 1); await phone.waitForTimeout(1000); assert.equal((await saved()).files[song.id].key, 1);
+  await key(-1).click(); await until('back again', async () => !(await saved()).files[song.id].key); await phone.waitForTimeout(3000); assert.equal((await saved()).files[song.id].key, 0); assert.deepEqual(errors, []);
 });

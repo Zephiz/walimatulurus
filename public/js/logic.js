@@ -299,6 +299,8 @@ export function placeholderFor(file, files) {
   }
   return best;
 }
+// The same name, apart from words like "video" and what stands in brackets.
+export const sameName = (a, b) => { const bare = f => wordsOf(titleOf(f).replace(/\(.*?\)/g, ' ')).filter(w => !COMMON.has(w)).join(' '); return !!bare(a) && bare(a) === bare(b); };
 // Puts one file everywhere another one was used.
 export function swapFile(show, from, to) {
   const names = [], sw = id => id === from ? to : id;

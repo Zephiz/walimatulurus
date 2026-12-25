@@ -2,7 +2,7 @@
 import * as store from './store.js';
 import { removeOnline } from './cloud.js';
 import { analyse } from './loop-player.js';
-import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, noChange, partProblem, partsFrom, placeholderFor, replaceIn, swapFile, toLoop } from './logic.js';
+import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, swapFile, toLoop } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -42,6 +42,8 @@ export class State extends EventTarget {
     this.testing = true; const ok = await store.testFile(f).catch(() => null); this.testing = false;
     if (ok === null) this.late.set(f.id, Date.now() + 300000); this.cant = new Set(store.cantPlay()); this.fire();
   }
+  // The songs of the background music that can be heard here.
+  get soft() { return this.show.backup.songs.filter(id => this.show.files[id] && !this.missing.has(id) && !this.cant.has(id)); }
   get problems() { return this.show.parts.map(p => ({ part: p, text: this.problem(p) })).filter(x => x.text); }
 
   // Every change goes through here: it is shown at once, saved, and sent to the big screen.
@@ -68,7 +70,7 @@ export class State extends EventTarget {
   // Heard at once on the big screen, and kept with the song for every device.
   setKey(id, value) { this.link.say('key', { id, value }); this.edit(show => { if (show.files[id]) show.files[id].key = value; }); }
 
-  async addFiles(files) {
+  async addFiles(files, into) {
     const list = [...files], added = []; this.failures = [];
     for (const [i, file] of list.entries()) {
       const text = `Copying ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`;
@@ -79,6 +81,7 @@ export class State extends EventTarget {
           const record = await store.addFile(file, { id, was: this.show.files[id], using: this.using, onProgress: done => { this.busy = { text, done }; this.fire(); } });
           this.show.files[id] = store.joined(record, this.show.files[id]); this.missing.delete(id); this.away.delete(id); // the list may be a newer one by now
         }
+        if (into === 'karaoke' && this.show.files[id].type === 'video') this.show.files[id].karaoke = true;
         added.push(id);
       } catch (error) { this.failures.push({ name: file.name, why: error.message }); }
     }
@@ -88,10 +91,15 @@ export class State extends EventTarget {
   }
   // Files added in one of the lists stay out of the day. A placeholder with the same name makes way for the real file.
   intoList(ids, which) {
-    const rest = which === 'karaoke' ? ids : this.fill(ids);
+    const rest = which === 'karaoke' ? ids : this.fill(ids, true);
     this.edit(show => { for (const id of rest) if (show.files[id]?.type === 'video') show.files[id].karaoke = which === 'karaoke'; });
+    // A placeholder that is only in a list has done its work too.
+    const files = this.show.files, used = store.usedFiles(this.show), part = this.removed?.part;
+    for (const id of ids) for (const old of Object.values(files).filter(f => files[id] && f.id !== id && isPlaceholder(f) && f.type === files[id].type && !used.has(f.id) && sameName(f, files[id]))) { if (part) swapFile({ parts: [part], backup: { songs: [], photos: [] } }, old.id, id); this.forget(old.id); }
   }
-  makeParts(ids) { const made = partsFrom(this.show.files, ids); this.edit(show => show.parts.push(...made)); return made; }
+  makeParts(ids) {
+    for (const id of new Set(ids)) if (this.show.files[id]?.karaoke) this.failures.push({ name: this.show.files[id].name, why: 'It is in the Karaoke list, so it stays out of the day.' });
+    const made = partsFrom(this.show.files, ids); this.edit(show => show.parts.push(...made)); return made; }
   replace(partId, ids) {
     const files = this.show.files, held = new Set(store.usedFiles(this.show)); let extra = [];
     this.edit(show => { const part = partId === BACKUP ? show.backup : show.parts.find(p => p.id === partId); if (!part) return; const old = part.video || (part.songs.length === 1 ? part.songs[0] : null); extra = replaceIn(part, files, ids);
@@ -100,9 +108,10 @@ export class State extends EventTarget {
     this.clearPlaceholders(held);
   }
   // Files added all at once go to the placeholders with the same name. The others are returned.
-  fill(ids) {
+  // strict: only a placeholder with exactly the same name, because these files were added in a list.
+  fill(ids, strict = false) {
     const files = this.show.files, held = new Set(store.usedFiles(this.show)), rest = []; this.filled = [];
-    this.edit(show => { for (const id of ids) { const old = placeholderFor(files[id], files), names = old && held.has(old) ? swapFile(show, old, id) : []; if (names.length) { held.add(old); this.filled.push({ name: files[id].name, names }); } else rest.push(id); } });
+    this.edit(show => { for (const id of ids) { let old = placeholderFor(files[id], files); if (strict && old && !sameName(files[old], files[id])) old = null; const names = old && held.has(old) ? swapFile(show, old, id) : []; if (names.length) { held.add(old); this.filled.push({ name: files[id].name, names }); } else rest.push(id); } });
     this.clearPlaceholders(held); return rest;
   }
   // A placeholder that isn't used any more has done its work.
@@ -132,7 +141,7 @@ export class State extends EventTarget {
   putBack() { const r = this.removed; if (!r) return; this.removed = null; this.edit(show => show.parts.splice(r.at, 0, r.part)); return r.part.id; }
   // Takes a file out of the show. The file itself goes when the big screen has no more use for it.
   async forget(id) {
-    const f = this.show.files[id]; if (!f) return; delete this.show.files[id]; this.missing.delete(id);
+    const f = this.show.files[id]; if (!f) return; delete this.show.files[id]; this.missing.delete(id); const r = this.removed?.part; if (r && [r.video, r.picture, ...r.songs, ...r.photos].includes(id)) this.removed = null;
     (this.leftover ||= []).push(f); await this.save(); this.tidy();
   }
   tidy() {
@@ -161,7 +170,7 @@ export class State extends EventTarget {
     const show = done => { this.busy = { text: name, done }; this.fire(); };
     name = 'Reading the shared folder'; show(0);
     try {
-      const result = await store.getFromFolder(this.show, this.folder, { onFile: f => { name = `Copying ${f.name} (${f.index} of ${f.count})`; show(0); }, onProgress: show, onRecord: r => { this.show.files[r.id] = store.joined(r, this.show.files[r.id]); }, using: this.using });
+      const result = await store.getFromFolder(this.show, this.folder, { onFile: f => { name = `Copying ${f.name} (${f.index} of ${f.count})`; show(0); }, onProgress: show, onRecord: r => { this.show.files[r.id] = { ...store.joined(r, this.show.files[r.id]), ...(r.karaoke ? { karaoke: true } : {}) }; }, using: this.using });
       this.failures = result.failed; await this.look();
       const order = await store.folderOrder(this.folder), shared = await store.lastShared();
       this.theirs = order?.parts.length && order.changed !== shared && !(store.onlinePart && this.show.parts.length) ? order : null; // online, everyone already has the newest order
@@ -178,7 +187,7 @@ export class State extends EventTarget {
   async useTheirs() {
     const theirs = this.theirs; if (!theirs) return;
     const files = { ...theirs.files };
-    for (const [id, f] of Object.entries(this.show.files)) if (!files[id] || !this.missing.has(id)) files[id] = f;
+    for (const [id, f] of Object.entries(this.show.files)) if (!files[id] || !this.missing.has(id)) files[id] = theirs.files[id] ? { ...f, key: theirs.files[id].key, karaoke: theirs.files[id].karaoke } : f; // the key and the karaoke mark belong to the order
     this.show = { ...theirs, files, unsent: false }; this.theirs = null;
     await this.look();
     await store.markShared(theirs.changed); const when = theirs.changed;
@@ -250,7 +259,8 @@ export class State extends EventTarget {
     this.failures = []; this.busy = { text: 'Saving the backup', done: 0 }; this.fire();
     try {
       const r = await store.saveBackup(this.show, folder, (name, done) => { this.busy = { text: `Saving ${name}`, done }; this.fire(); }, () => localStorage.removeItem('usb')); // until it is finished, it doesn't count
-      localStorage.setItem('usb', JSON.stringify({ when: Date.now(), changed: this.show.changed, ...r }));
+      localStorage.setItem('usb', JSON.stringify({ when: Date.now(), changed: this.show.changed, files: r.files, bytes: r.bytes }));
+      if (r.skipped.length) this.failures = [{ name: 'The backup', why: `It is saved, but without these, because they aren’t on this laptop: ${r.skipped.map(f => f.name).join(', ')}.${store.onlinePart && r.skipped.some(f => f.online) ? ' Press Download all for offline in Prepare first.' : ''}` }];
     } catch (error) { this.failures = [{ name: 'The backup', why: error.message }]; }
     this.busy = null; this.fire();
   }
@@ -260,8 +270,9 @@ export class State extends EventTarget {
     const s = this.link.on ? this.link.status : null, list = [];
     const add = (ok, good, bad) => list.push({ ok, text: ok ? good : bad });
     await this.look();
-    const bad = this.problems, far = this.toDownload;
+    const bad = this.problems, far = this.toDownload, songs = this.show.backup.songs, soft = this.soft;
     add(!!this.show.parts.length && !bad.length, 'Every part has its files', this.show.parts.length ? `${bad.map(b => b.part.name).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No parts added yet');
+    if (this.show.background || songs.length) add(!!soft.length && soft.length === songs.length, 'The background music is ready', !songs.length ? 'The background music has no song yet. Choose one in Prepare' : `${songs.length - soft.length} song${songs.length - soft.length > 1 ? 's' : ''} of the background music can’t play. In Prepare, press Replace`);
     if (store.onlinePart) add(!far.length, 'Every file is on this laptop, so it plays without internet', `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Prepare, press Download all for offline`);
     const bare = this.show.parts.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => p.name).join(', ')}: the picture is missing. The song plays without it`);
     const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. In Prepare, press Replace`);

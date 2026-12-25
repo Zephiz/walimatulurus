@@ -3,7 +3,7 @@
 import { removeOnline, upload, uploadSmall } from './cloud.js';
 import { every } from './beat.js';
 import { applyDiff, cleanShow, diffShow, emptyShow, noChange } from './logic.js';
-import { Room } from './room.js';
+import { Room, Sent } from './room.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
 
@@ -14,8 +14,8 @@ class Relay {
     this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.work = Promise.resolve();
     this.status = null; this.heard = 0; this.desk = null; this.deskHeard = 0; this.key = ''; this.at = 0;
     this.line.onmessage = ({ data }) => this.local(data);
-    this.room = new Room('laptop');
-    this.room.addEventListener('change', () => this.tell());
+    this.room = new Room('laptop'); this.sent = new Sent();
+    this.room.addEventListener('change', () => { this.sent.clear(); this.tell(); });
     this.room.addEventListener('message', ({ detail }) => this.phone(detail).catch(error => console.error(error)));
     this.stopBeat = every(1000, () => { this.state(); this.tell(); this.saveFiles(); });
     this.say({ to: 'guest', order: 'hello' }); this.say({ to: 'control', type: 'job', job: 'desk' });
@@ -65,7 +65,7 @@ class Relay {
     let base = await store.loadOnline(), here = await store.loadShow();
     if (m?.show) {
       const theirs = cleanShow(m.show), same = !base && here.id === theirs.id && theirs.parts.length; // what this laptop had seen before was lost. Its order comes from there, so the newest one online counts
-      const mine = same ? diffShow(here, here) : diffShow(base || emptyShow(), here), now = applyDiff(theirs, mine);
+      const mine = same ? diffShow(here, here) : diffShow(this.sent.on(base || emptyShow()), here); this.sent.back(m.n); const now = applyDiff(this.sent.on(theirs), mine);
       if (same) for (const [id, f] of Object.entries(here.files)) if (!f.online) now.files[id] ??= f;
       for (const [id, f] of Object.entries(now.files)) f.thumb ||= here.files[id]?.thumb || null; // small pictures and folder places belong to this laptop
       now.id = theirs.id; now.unsent = here.unsent;
@@ -74,9 +74,9 @@ class Relay {
       await store.saveOnline(theirs); base = theirs; this.full = false;
     }
     if (!this.known || !this.room.open) return; // nothing goes out before the online copy was read
-    const out = diffShow(base || emptyShow(), here); if (noChange(out)) return;
+    const out = diffShow(this.sent.on(base || emptyShow()), here); if (noChange(out)) return;
     for (const f of Object.values(out.files)) out.files[f.id] = { ...f, thumb: null };
-    this.room.send({ order: 'edit', id: here.id, diff: out });
+    this.room.send({ order: 'edit', id: here.id, diff: out, n: this.sent.add(out) });
   }
   // Files added on this laptop go online by themselves, but never while guests are watching something.
   async saveFiles() {

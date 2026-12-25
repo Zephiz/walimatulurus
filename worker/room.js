@@ -1,6 +1,6 @@
 // Keeps the running order online and passes presses between the phones and the laptop.
 import { DurableObject } from 'cloudflare:workers';
-import { applyDiff, cleanShow, emptyShow } from '../public/js/logic.js';
+import { applyDiff, cleanShow, diffShow, emptyShow, noChange } from '../public/js/logic.js';
 
 const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'choose', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'key', 'photoAway', 'testSound', 'startOver', 'job']);
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
@@ -26,13 +26,15 @@ export class Room extends DurableObject {
   }
   count(hello, except) { this.send('laptop', { type: 'phones', count: this.ctx.getWebSockets('phone').filter(ws => ws !== except).length, hello }); }
   // Every device sends only what it changed. The result goes to all of them.
-  async edit({ diff, id }) {
-    const kept = parse(await this.ctx.storage.get('show') || 'null');
-    const show = applyDiff(kept ? cleanShow(kept) : cleanShow({ ...emptyShow(), id }), diff);
+  // n: the sender's own number for this change. It comes back with the result, so the sender knows that it arrived.
+  async edit({ diff, id, n }, ws) {
+    const kept = parse(await this.ctx.storage.get('show') || 'null'), was = kept && cleanShow(kept);
+    const show = applyDiff(was || cleanShow({ ...emptyShow(), id }), diff);
+    if (was && noChange(diffShow(was, show))) { if (n) ws.send(JSON.stringify({ type: 'show', show: was, n })); return; }
     for (const f of Object.values(show.files)) f.thumb = null; // the small pictures are kept as files
     show.changed = new Date().toISOString(); show.unsent = false;
     await this.ctx.storage.put('show', JSON.stringify(show));
-    for (const as of ['laptop', 'phone']) this.send(as, { type: 'show', show });
+    for (const as of ['laptop', 'phone']) this.send(as, { type: 'show', show, n });
   }
   async webSocketMessage(ws, data) {
     const me = ws.deserializeAttachment() || {}, laptop = me.as === 'laptop';
@@ -42,7 +44,7 @@ export class Room extends DurableObject {
     }
     if (data.length > 4194304) return;
     const message = parse(data); if (!message || typeof message !== 'object') return;
-    if (message.order === 'edit') return this.edit(message);
+    if (message.order === 'edit') return this.edit(message, ws);
     if (laptop) return this.send('phone', { ...message, laptop: me.id }, message.phone);
     if (PHONE_ORDERS.has(message.order)) this.send('laptop', { ...message, type: 'order', phone: me.id }, message.laptop);
   }

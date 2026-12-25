@@ -81,10 +81,12 @@ document.addEventListener('keydown', e => {
   if (view() !== 'show' || e.ctrlKey || e.altKey || e.metaKey || !state.show || e.target === field) return;
   if (e.key === 'Escape' && !$('#help').hidden) { help(false); return; }
   if (e.key === 'F5' && link.on) return e.preventDefault(); // a clicker's start button. Ctrl+R still opens the page again
+  if (finder.back(e)) return;
   const s = link.on ? link.status : null, all = picks(state.show), parts = all.filter(id => !state.problem(partOf(state.show, id)));
   if (['ArrowDown', 'ArrowUp'].includes(e.key) || /^[1-9]$/.test(e.key)) { // these only choose
     e.preventDefault(); if (!s || !parts.length) return;
-    const id = /^\d$/.test(e.key) ? parts.find(x => x === all[e.key - 1]) : parts[Math.max(0, Math.min(parts.length - 1, parts.indexOf(s.nextId ?? s.currentId) + (e.key === 'ArrowDown' ? 1 : -1)))];
+    const step = e.key === 'ArrowDown' ? 1 : -1, from = parts.indexOf(s.state === 'waiting' || s.chosen ? s.nextId : s.currentId); let to = from < 0 ? 0 : from + step; if (parts[to] === s.currentId) to += from < 0 ? 1 : step; // the one that plays is passed over
+    const id = /^\d$/.test(e.key) ? parts.find(x => x === all[e.key - 1]) : parts[to];
     if (id && id !== s.currentId) link.say('choose', { id });
     return;
   }

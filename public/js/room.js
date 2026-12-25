@@ -1,5 +1,14 @@
+// Changes that were sent and haven't come back yet. Without them a change that is taken back at once looks like no change.
+export class Sent {
+  constructor() { this.list = []; }
+  add(diff) { const n = Math.random().toString(36).slice(2); this.list.push({ n, diff }); return n; }
+  on(show) { return this.list.reduce((s, x) => applyDiff(s, x.diff), show); }
+  back(n) { const i = n ? this.list.findIndex(x => x.n === n) : -1; if (i >= 0) this.list.splice(0, i + 1); }
+  clear() { this.list = []; }
+}
 // The line between a phone and the laptop, over the internet. The show never depends on it.
 import { every } from './beat.js';
+import { applyDiff } from './logic.js';
 export class Room extends EventTarget {
   constructor(as) { super(); this.as = as; this.open = false; this.tries = 0; this.connect(); addEventListener('online', () => this.now()); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.now()); }
   now() { if (this.open) return; clearTimeout(this.again); this.tries = 0; this.connect(); }

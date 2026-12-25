@@ -334,7 +334,7 @@ export async function getFromFolder(show, dir, { onFile = () => {}, onProgress =
       const file = await item.handle.getFile(), had = Object.values(show.files).find(f => f.path === item.path && f.size === file.size && !missing.has(f.id)), mine = had && await getFile(had);
       if (mine && (had.resized || await alike(mine, file).catch(() => true))) { result.same++; continue; }
       const theirs = known.get(item.path), as = theirs?.size === file.size ? theirs : null, id = as?.id || await idOf(file);
-      if (show.files[id] && !missing.has(id)) { onRecord({ ...show.files[id], path: item.path }); result.same++; continue; }
+      if (show.files[id] && !missing.has(id)) { const f = show.files[id]; onRecord({ ...f, path: item.path, karaoke: f.karaoke || f.type === 'video' && /^karaoke\//i.test(item.path) && !list.some(x => x.path === f.path) }); result.same++; continue; } // a video that was moved to the folder Karaoke goes to that list
       const record = await addFile(file, { path: item.path, onProgress, as, id, was: show.files[id], using });
       if (!show.files[id]) { record.key = as?.key || 0; record.karaoke = record.type === 'video' && (!!as?.karaoke || /^karaoke\//i.test(item.path)); } // the folder Karaoke has its own list
       onRecord(record); result.added.push(id);
@@ -380,9 +380,9 @@ export async function putFiles(show, dir, onProgress = () => {}, stopped = () =>
 export const writeOrder = (show, dir) => writeTo(dir, ORDER, JSON.stringify(show, null, 1));
 // Everything a second laptop needs, plus plain numbered files that any player can open if the software itself fails.
 export async function saveBackup(show, folder, onProgress = () => {}, onStart = () => {}) {
-  const used = usedFiles(show), copy = structuredClone(show), taken = new Map(), paths = {}, jobs = [], lines = [];
+  const used = usedFiles(show), copy = structuredClone(show), taken = new Map(), paths = {}, jobs = [], lines = [], skipped = [];
   for (const f of Object.values(copy.files)) {
-    const here = await getFile(f); if (!here && !used.has(f.id) && !f.karaoke) { delete copy.files[f.id]; continue; } // only in a list, and not on this laptop
+    const here = await getFile(f); if (!here && !used.has(f.id) && !f.karaoke) { delete copy.files[f.id]; skipped.push(f); continue; } // only in a list, and not on this laptop
     if (!here) throw new Error(`“${f.name}” isn’t on this laptop yet. ${f.online ? 'Press “Download all for offline” in Prepare first.' : 'Add it again.'} The backup that was on the stick is still there.`);
     let n = 1, path; do path = `${homeOf(f)}/${folderName(f, n++)}`; while (taken.has(path.toLowerCase())); taken.set(path.toLowerCase(), f.id); paths[f.id] = path;
     jobs.push({ f, home: homeOf(f), name: path.split('/').pop() });
@@ -408,7 +408,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
   await writeTo(plain, '00 Running order.txt', `${show.name}\r\n\r\n${lines.join('\r\n')}\r\n`);
   for (const f of Object.values(copy.files)) f.path = paths[f.id];
   await writeOrder(copy, dir); // last, so a half-made backup is never opened
-  return { files: jobs.length, bytes: before };
+  return { files: jobs.length, bytes: before, skipped };
 }
 export const lastShared = () => keep('sent').catch(() => null);
 export const markShared = when => keep('sent', when);

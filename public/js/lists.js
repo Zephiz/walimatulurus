@@ -13,11 +13,11 @@ export function drawTabs(el, show, open) {
 // The search field above a list. The list is drawn again with every letter, the field itself never is.
 export function searchBox(el, { change, enter = () => {}, idle = 0 }) {
   el.innerHTML = `${icon('search')}<input type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" aria-label="Clear the search" hidden>${icon('close')}</button>`;
-  const field = el.querySelector('input'), clear = el.querySelector('button'); let timer = 0;
-  const letGo = () => { clearTimeout(timer); if (idle) timer = setTimeout(() => field.blur(), idle); }, says = () => { clear.hidden = !field.value; letGo(); change(field.value); };
-  field.addEventListener('focus', letGo); field.addEventListener('input', says); clear.addEventListener('click', () => { field.value = ''; says(); field.focus(); });
+  const field = el.querySelector('input'), clear = el.querySelector('button'); let timer = 0, away = false; // away: letters still belong to the search. It let go by itself, or the list was opened a moment ago
+  const letGo = () => { clearTimeout(timer); if (idle) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; } }, idle); }, says = () => { clear.hidden = !field.value; letGo(); change(field.value); };
+  field.addEventListener('focus', () => { away = false; letGo(); }); document.addEventListener('pointerdown', () => { away = false; }, true); field.addEventListener('input', says); clear.addEventListener('click', () => { field.value = ''; says(); field.focus(); });
   field.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); if (field.value) { field.value = ''; says(); } else field.blur(); } if (e.key === 'Enter') { field.blur(); enter(field.value); } });
-  return { field, open(which) { field.value = ''; clear.hidden = true; field.placeholder = `Search in ${nameOf(which)}`; field.setAttribute('aria-label', field.placeholder); } };
+  return { field, back(e) { if (!away) return false; if (e.key === 'Enter' && field.value) { away = false; e.preventDefault(); enter(field.value); return true; } if (e.key.length === 1 && e.key !== ' ') { field.focus(); return true; } return false; }, open(which) { clearTimeout(timer); away = which !== 'day'; if (away) timer = setTimeout(() => { away = false; }, 10000); field.value = ''; clear.hidden = true; field.placeholder = `Search in ${nameOf(which)}`; field.setAttribute('aria-label', field.placeholder); } };
 }
 export const found = (show, which, query) => search(show, lists(show)[which] || [], query);
 

@@ -8,7 +8,7 @@ import { getFile, mediaUrl, onlinePart, thumbOf } from './store.js';
 import { $, $$, ending, esc, icon, put, tile, what } from './ui.js';
 
 export function startPrepare(state, link) {
-  let openId = null, which = 'day', query = '', choose = null, confirmFor = null; // choose: what the file picker is for
+  let openId = null, which = 'day', query = '', choose = null, confirmFor = null, confirmAt = 0; // choose: what the file picker is for
   const box = $('#edit'), picker = $('#pick'), part = () => openId === BACKUP ? state.show.backup : state.part(openId);
   const file = id => state.show.files[id], gone = id => !file(id) || state.missing.has(id);
   const change = fn => state.edit(show => fn(openId === BACKUP ? show.backup : show.parts.find(p => p.id === openId)));
@@ -100,7 +100,7 @@ export function startPrepare(state, link) {
     const tracks = p.kind === 'video' ? [p.video].filter(Boolean) : p.songs, lost = tracks.filter(gone), one = tracks.length === 1 && !lost.length;
     const songs = p.kind === 'video' ? '' : `<div><span class="lab">${p.songs.length > 1 ? 'Songs, played in this order. Drag one to move it' : 'Song'}</span><div class="strip" data-list="songs">${p.songs.map((id, k) => `<div class="chip${gone(id) ? ' bad' : ''}" draggable="true" data-item="${k}">${gone(id) ? icon('warn') : ''}<span>${esc(file(id)?.name || 'A song')}${gone(id) ? ' is missing' : `, ${clock(file(id).duration)}`}</span>${p.songs.length > 1 && !back && file(id)?.key ? `<b class="keyed">Key ${keyText(file(id).key)}</b>` : ''}<button data-drop="songs" data-at="${k}" aria-label="Remove this song">${icon('close')}</button></div>`).join('')}<button class="plain" data-add="audio/*,.mp3,.m4a,.wav,.ogg,.flac">${icon('plus')}${p.songs.length ? 'Add another song' : 'Add a song'}</button></div></div>`;
     const photos = p.kind !== 'photos' ? '' : `<div><span class="lab">${p.photos.length} photo${p.photos.length === 1 ? "" : "s"}${p.photos.length > 1 ? '. Drag one to move it' : ''}</span><div class="strip" data-list="photos">${p.photos.map((id, k) => gone(id) ? `<div class="photo bad" draggable="true" data-item="${k}">Missing<button class="x" data-drop="photos" data-at="${k}" aria-label="Remove">${icon('close')}</button></div>` : `<div class="photo" draggable="true" data-item="${k}"><img src="${thumbOf(file(id))}" alt="" draggable="false"><button class="x" data-drop="photos" data-at="${k}" aria-label="Remove this photo">${icon('close')}</button><button class="l" data-shift="-1" data-at="${k}" aria-label="Earlier">${icon('left')}</button><button class="r" data-shift="1" data-at="${k}" aria-label="Later">${icon('right')}</button></div>`).join('')}<button class="plain" data-add="image/*">${icon('plus')}Add photos</button></div></div>`;
-    const wave = one ? `<div class="media">${p.kind === 'video' ? `<video playsinline preload="metadata"${state.remote ? ` controls poster="${thumbOf(file(p.video))}"` : ''}></video>` : ''}<div class="wave"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="heard"><polygon/></clipPath></defs><path stroke="#4c666f" stroke-width="2" fill="none"/><polygon fill="#91eed9" fill-opacity=".22"/><path stroke="#91eed9" stroke-width="2" fill="none" clip-path="url(#heard)"/></svg><div class="handle" data-handle="start" tabindex="0" role="slider" aria-label="Start"><span></span></div><div class="handle end" data-handle="end" tabindex="0" role="slider" aria-label="End"><span></span></div><div class="ticks"></div><div class="at" hidden></div></div></div>` : '';
+    const wave = one && !back ? `<div class="media">${p.kind === 'video' ? `<video playsinline preload="metadata"${state.remote ? ` controls poster="${thumbOf(file(p.video))}"` : ''}></video>` : ''}<div class="wave"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="heard"><polygon/></clipPath></defs><path stroke="#4c666f" stroke-width="2" fill="none"/><polygon fill="#91eed9" fill-opacity=".22"/><path stroke="#91eed9" stroke-width="2" fill="none" clip-path="url(#heard)"/></svg><div class="handle" data-handle="start" tabindex="0" role="slider" aria-label="Start"><span></span></div><div class="handle end" data-handle="end" tabindex="0" role="slider" aria-label="End"><span></span></div><div class="ticks"></div><div class="at" hidden></div></div></div>` : '';
     const missing = lost.length || p.kind === 'video' && !p.video ? `<div class="lost">${icon('warn')}<p>${p.video || lost.length ? `“${esc(file(lost[0])?.name || 'The file')}” is not on this laptop. Drop it here, choose it, or get it from the shared folder.` : 'No video yet.'}</p><button class="solid" data-add="${p.kind === 'video' ? 'video/*,.mp4,.mkv' : 'audio/*'}">Find the file</button></div>` : '';
     const last = file(tracks.at(-1))?.duration || 0, picture = p.kind === 'photos' ? 'photos' : p.picture ? 'one' : 'none';
     const key = back || p.kind !== 'music' || !one ? '' : `<div><span class="lab">Key, for a singer</span><div class="step">${keyButtons(file(tracks[0]))}</div></div>`;
@@ -109,7 +109,7 @@ export function startPrepare(state, link) {
       <div class="inside"><div class="kindline">${icon(p.kind)}<span>${p.kind === 'video' ? 'Video with its own sound' : back ? 'Soft songs that go round until you press Play' : what(p)}</span>
         <span class="buttons">${tracks.length && !lost.length && !(state.remote && p.kind === 'video') ? '<button class="solid listen" id="listen" data-k="listen"></button>' : ''}<button class="plain" data-replace="${p.id}">Replace</button>${back ? '' : '<button class="plain danger" data-remove>Remove</button>'}</span></div>
       ${missing}${endless(p) ? `<div class="looped">${songs}<div>${loopLine(p)}</div></div>` : songs}${wave}${photos}
-      <div class="r3">${tracks.length ? step('start', tracks.length > 1 ? 'Start the first song at' : 'Start at', clock(p.start)) + step('end', tracks.length > 1 ? 'End the last song at' : 'End at', clock(p.end ?? last)) + step('fadeIn', 'Fade in, seconds', p.fadeIn) + step('fadeOut', 'Fade out, seconds', p.fadeOut) + key : ''}
+      <div class="r3">${tracks.length && !back ? step('start', tracks.length > 1 ? 'Start the first song at' : 'Start at', clock(p.start)) + step('end', tracks.length > 1 ? 'End the last song at' : 'End at', clock(p.end ?? last)) + step('fadeIn', 'Fade in, seconds', p.fadeIn) + step('fadeOut', 'Fade out, seconds', p.fadeOut) + key : ''}
         ${p.kind === 'photos' ? step('photoSeconds', `Each photo, seconds${p.photoSeconds ? '' : ' (fits the music)'}`, Math.round(photoTime(p, files))) : ''}
         </div>
       <div class="r3"><div class="grow"><label class="lab" for="eVol">Volume</label><div class="range"><input type="range" id="eVol" data-k="vol" min="0" max="100" step="5" value="${Math.round(p.volume * 100)}"><output>${Math.round(p.volume * 100)}%</output></div></div>${back ? '' : `<div><label class="lab" for="eTime">Planned time, a guide only</label><input class="text" id="eTime" data-k="time" type="time" value="${p.time || ''}"></div>`}</div>
@@ -131,7 +131,7 @@ export function startPrepare(state, link) {
 
   // ---- the whole screen ----
   function row(p, i) {
-    const wrong = state.problem(p), playing = link.on && link.status.state !== 'waiting' && link.status.currentId === p.id, follow = state.show.parts[i + 1], [, says] = ending(p, state.show.autoplay && follow && !follow.wait ? follow : null);
+    const wrong = state.problem(p), playing = link.on && link.status.state !== 'waiting' && link.status.currentId === p.id, follow = state.show.parts[i + 1], [, says] = ending(p, state.show.autoplay && follow && !follow.wait && !state.problem(follow) ? follow : null);
     const small = wrong ? `${icon('warn')} ${esc(wrong)}` : [placed(p) ? '<span class="tag">Placeholder</span>' : '', p.time ? `<b>${dayTime(p.time)}</b>` : '', p.wait ? '<b class="waits">Waits for you</b>' : '', what(p), esc(says), esc(p.note)].filter(Boolean).join(' · ');
     const streams = !state.remote && used(p).some(id => state.away.has(id)), sideWord = wrong ? '' : playing ? `<span class="state live">${state.remote ? 'Now' : 'Playing now'}</span>` : streams ? '<span class="state quiet">Streams</span>' : `<span class="state quiet">${icon('tick')}Ready</span>`;
     return `<li class="row${wrong ? ' broken' : ''}${playing ? ' live' : ''}${p.id === openId ? ' white' : ''}" draggable="true" data-row="${p.id}"><span class="no"><span class="grip" title="Drag to move">${icon('grip')}</span>${i + 1}</span>${tile(p, state.show.files)}
@@ -148,7 +148,7 @@ export function startPrepare(state, link) {
     const day = which === 'day'; drawTabs($('#pTabs'), state.show, which); $('#pDay').hidden = !day; $('#pLibBox').hidden = $('#pFind').hidden = day; if (day) return;
     const parts = f => state.show.parts.find(p => p.video === f.id || p.songs.includes(f.id) || p.photos.includes(f.id) || p.picture === f.id);
     drawList($('#pLib'), { show: state.show, which, query, s: link.on ? { ...link.status, nextId: null, doneIds: [] } : null, wrong: id => gone(id.slice(5)) ? 'The file is missing' : state.cant.has(id.slice(5)) ? 'The laptop can’t play it' : null,
-      press: (id, { f }) => parts(f) ? `data-open="${parts(f).id}"` : 'disabled', more: f => ['music', 'karaoke'].includes(which) ? `<span class="tune" title="For a singer, in half tones. The speed stays the same."><span>Key</span>${keyButtons(f)}</span>` : '' });
+      press: (id, { f }) => parts(f) ? `data-open="${parts(f).id}"` : 'disabled', more: f => ['music', 'karaoke'].includes(which) || f.key ? `<span class="tune" title="For a singer, in half tones. The speed stays the same."><span>Key</span>${keyButtons(f)}</span>` : '' });
   }
   function draw() {
     drawLib();
@@ -169,8 +169,9 @@ export function startPrepare(state, link) {
     if (failures.length) says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p><button class="plain" data-job="seen">OK</button></div>`);
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${(theirs.parts.length ?? theirs.parts)} parts)` : ''}.</p><button class="solid" data-job="theirs">Use that order</button><button class="plain" data-job="mine">Keep mine and send it</button></div>`);
     if (state.filled?.length) says.push(`<div class="says"><p>Placeholders replaced: ${state.filled.map(x => `“${esc(x.name)}” in ${esc(x.names.join(' and '))}`).join(', ')}.</p><button class="plain" data-job="forgetFilled">OK</button></div>`);
+    if (state.added?.length) says.push(`<div class="says"><p>Added ${state.added.length === 1 ? '1 part' : `${state.added.length} parts`} to the end of the day.</p><button class="plain" data-job="unAdd">Take ${state.added.length === 1 ? 'it' : 'them'} out again</button><button class="plain" data-job="forgetAdded">OK</button></div>`);
     if (state.removed) says.push(`<div class="says"><p>Removed “${esc(state.removed.part.name)}”.</p><button class="plain" data-job="undo">Put it back</button><button class="plain" data-job="forgetRemoved">OK</button></div>`);
-    if (fresh.length && !busy && which === 'day') says.push(`<div class="says"><p>${fresh.length === 1 ? `“${esc(fresh[0].name)}” is in the lists, but not in the day` : `${fresh.length} files are in the lists, but not in the day: ${esc(fresh.slice(0, 3).map(x => x.name).join(', '))}${fresh.length > 3 ? ' and more' : ''}`}. ${fileSize(fresh.reduce((a, x) => a + x.size, 0))}</p><button class="solid" data-job="addAll">Add ${fresh.length === 1 ? 'it' : 'them'} to the end</button><button class="plain" data-job="deleteAll">${confirmFor === 'delete' ? onlinePart ? 'Press again to delete here and online' : 'Press again to delete' : 'Delete'}</button></div>`);
+    if (fresh.length && !busy && which === 'day') says.push(`<div class="says"><p>${fresh.length === 1 ? `“${esc(fresh[0].name)}” is in the lists, but not in the day` : `${fresh.length} files are in the lists, but not in the day: ${esc(fresh.slice(0, 3).map(x => x.name).join(', '))}${fresh.length > 3 ? ' and more' : ''}`}. ${fileSize(fresh.reduce((a, x) => a + x.size, 0))}</p><button class="plain" data-job="addAll">Add ${fresh.length === 1 ? 'it' : 'them'} to the end</button><button class="plain" data-job="deleteAll">${confirmFor === 'delete' ? `Press again to delete ${fresh.length === 1 ? 'it' : `${fresh.length} files`}${onlinePart ? ' here and online' : ''}` : 'Delete'}</button></div>`);
     put($('#news'), says.join(''));
 
     const at = parts.findIndex(p => p.id === openId), split = at < 0 || !state.remote ? parts.length : at;
@@ -199,7 +200,7 @@ export function startPrepare(state, link) {
   const ask = (accept, then) => { choose = then; picker.accept = accept; picker.click(); };
   picker.addEventListener('change', async () => { const files = [...picker.files]; picker.value = ''; if (files.length) await take(files, choose); });
   async function take(files, to) {
-    const into = to ? null : which, ids = await state.addFiles(files); if (!ids.length) return;
+    const into = to ? null : which, ids = await state.addFiles(files, into); if (!ids.length) return;
     if (into && into !== 'day') return state.intoList(ids, into);
     if (to === 'rest') { const id = ids.find(x => file(x).type === 'photo'); if (id) state.edit(show => { show.restPicture = id; }); }
     else if (typeof to === 'object' && to) state.replace(to.replace, ids); // a part's id is text, and text has a "replace" of its own
@@ -211,8 +212,9 @@ export function startPrepare(state, link) {
     connect: () => tried(state.connectFolder().then(ok => ok && state.get())), get: () => tried(state.get()), send: () => tried(state.send()),
     save: () => state.save(), seen: () => { state.failures = []; if (state.remote) state.job('seen'); }, stop: () => state.stop(), download: () => tried(state.download()), toFolder: () => tried(state.needFolder().then(ok => ok && state.toFolder())), theirs: () => { openId = null; return state.useTheirs(); }, mine: () => tried(state.send(true)),
     undo: () => { const id = state.putBack(); if (id) open(id); }, forgetRemoved: () => { state.removed = null; }, forgetFilled: () => { state.filled = null; },
-    addAll: () => { state.makeParts(state.unused.map(f => f.id)); },
-    deleteAll: async () => { if (confirmFor !== 'delete') { confirmFor = 'delete'; setTimeout(() => { if (confirmFor === 'delete') { confirmFor = null; draw(); } }, 4000); return; } confirmFor = null; for (const f of state.unused) await state.forget(f.id); },
+    addAll: () => { state.added = state.makeParts(state.unused.map(f => f.id)).map(p => p.id); }, forgetAdded: () => { state.added = null; },
+    unAdd: () => { const on = link.on && link.status.state !== 'waiting' ? link.status.currentId : null, out = new Set(state.added); state.added = null; state.edit(show => { show.parts = show.parts.filter(p => !out.has(p.id) || p.id === on); }); },
+    deleteAll: async () => { if (confirmFor !== 'delete') { confirmFor = 'delete'; confirmAt = Date.now(); setTimeout(() => { if (confirmFor === 'delete') { confirmFor = null; draw(); } }, 5000); return; } if (Date.now() - confirmAt < 1000) return; confirmFor = null; for (const f of state.unused) await state.forget(f.id); },
     rest: () => ask('image/*', 'rest'), noRest: () => state.edit(show => { show.restPicture = null; }),
   };
   $('#prepare').addEventListener('click', async e => {
@@ -240,8 +242,9 @@ export function startPrepare(state, link) {
   });
   // While the big screen is on, the speakers are the guests' speakers. Ask once.
   function loud(what = openId) {
+    if (confirmFor === what && Date.now() - confirmAt < 1000) return true; // a double press is one press
     if (state.remote || !link.on || !link.status.ready || confirmFor === what) { confirmFor = null; return false; }
-    confirmFor = what; drawListen(); drawJoin(); setTimeout(() => { if (confirmFor === what) { confirmFor = null; drawListen(); drawJoin(); } }, 5000); return true;
+    confirmFor = what; confirmAt = Date.now(); drawListen(); drawJoin(); setTimeout(() => { if (confirmFor === what) { confirmFor = null; drawListen(); drawJoin(); } }, 5000); return true;
   }
   const swap = (list, a, b) => { if (b >= 0 && b < list.length) [list[a], list[b]] = [list[b], list[a]]; };
   function setScreen(to) {

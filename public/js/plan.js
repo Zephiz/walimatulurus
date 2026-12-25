@@ -4,7 +4,7 @@ export const PLAN = [
   { group: 'The day changes', rows: [
     { what: 'The MC starts early, or the order changes', do: 'Press that part, then Play. Any part can go next.', self: 'Your order stays as it was. The part you left can be picked up again.' },
     { what: 'A speech runs long', do: 'Press Keep repeating, so the music doesn’t run out.', self: 'With Autoplay off, no new part starts by itself.' },
-    { what: 'Someone speaks while music plays', do: 'Press Quieter for speech (Q). Press it again after the speech.', self: 'The next part starts at normal volume.' },
+    { what: 'Someone speaks while music plays', do: 'Press Quieter for speech (Q). Press it again after the speech.', self: 'When you press Play, the next part starts at normal volume. With Autoplay it stays quiet until you press Q again.' },
     { what: 'There is a gap, or someone is late', do: 'Nothing. Soft background music comes after a part. If it is silent, press Background music (M).', self: 'It repeats until you press Play.' },
     { what: 'Someone wants another song, video or photo', do: 'Open Music, Videos, Photos or Karaoke, search for it, press it, then Play.', self: 'The order of the day stays as it was.' },
     { what: 'A song is too high or too low for the singer', do: 'Press − or + beside Key.', self: 'The speed stays the same. The key is remembered for that song.' },

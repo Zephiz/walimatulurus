@@ -34,7 +34,7 @@ test('Fade out: the sound falls, a second press is silent at once, and Go back s
   assert.equal(s.state, 'waiting'); assert.equal(s.undo.name, 'Our story');
 });
 test('Fade out while paused stays silent', async () => {
-  await play('Our story'); await say('pause'); await until(s => s.state === 'paused' && s.level === 0, 'paused');
+  await play('Our story'); await wait(1100); await say('pause'); await until(s => s.state === 'paused' && s.level === 0, 'paused');
   await say('fadeOut', { seconds: 3 }); for (let i = 0; i < 5; i++) { assert.equal(await big.evaluate(() => [...document.querySelectorAll('video')].some(v => v.src && !v.paused && v.volume > 0)), false); await wait(80); }
 });
 test('a late Space after the end does not start the next part', async () => {

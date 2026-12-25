@@ -25,8 +25,8 @@ export function tile(part, files) {
 // What guests see and hear, in words.
 export function guestsHave(s, part, show) {
   const live = s.state !== 'waiting', volume = Math.round((s.master ?? 0.8) * 100);
-  const sees = !live || part.kind === 'music' && !part.picture ? s.still ? `the photo “${s.still.name}”` : show.restPicture ? 'the resting picture' : 'a black screen' : part.kind === 'video' ? 'this video' : part.kind === 'photos' ? 'these photos' : 'this picture';
-  const hears = !live && s.bed ? volume === 0 ? 'the volume is 0' : `hear the background music${s.quiet ? ', quieter' : ''}` : s.state !== 'playing' || !s.tracks ? 'hear nothing' : volume === 0 ? 'the volume is 0' : `hear ${part.kind === 'video' ? 'its sound' : 'the music'}${s.quiet ? ', quieter' : ''}`;
+  const sees = s.still ? `the photo “${s.still.name}”` : !live || part.kind === 'music' && !part.picture ? show.restPicture ? 'the resting picture' : 'a black screen' : part.kind === 'video' ? 'this video' : part.kind === 'photos' ? 'these photos' : 'this picture';
+  const hears = s.bed && !(live && s.tracks) ? volume === 0 ? 'the volume is 0' : `hear the background music${s.quiet ? ', quieter' : ''}` : s.state !== 'playing' || !s.tracks ? 'hear nothing' : volume === 0 ? 'the volume is 0' : `hear ${part.kind === 'video' ? 'its sound' : 'the music'}${s.quiet ? ', quieter' : ''}`;
   return `Guests see ${s.black ? 'a black screen' : sees} and ${hears}`;
 }
 // What the list says about the end of a part. next: the one that Autoplay starts after it, or nothing.

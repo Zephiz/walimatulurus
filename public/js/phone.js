@@ -22,7 +22,7 @@ function draw() {
   const lost = sent && (sent.failed ? now - sent.at < 6000 : now - sent.at > 3000 && now - sent.at < 9000), line = $('#line');
   let says = link.signedOut && !link.room.open ? '<a href="/login">Sign in again</a> to control the show.' : !link.room.open ? 'No connection. Trying again. The show on the laptop carries on.'
     : !show ? 'Opening the show…' : !box ? view() === 'prepare' ? '' : 'The laptop isn’t connected. You can still prepare. To play, open this software on the laptop.' : !box.allowed ? 'Phone control is turned off on the laptop.' : lost ? 'The laptop didn’t answer. Press it on the laptop.'
-    : s?.problem ? esc(s.problem.text) : s?.unplugged && !s.twoScreens ? 'The big screen is unplugged. Check its cable and the projector.' : view() === 'show' && !s ? 'On the laptop, press “Open the big screen”. Only the laptop can do that.' : view() === 'show' && !s.ready ? 'On the laptop, finish opening the big screen.' : '';
+    : s && !('background' in s) ? 'The laptop has an older version, so the lists, the key and Autoplay don’t work from here. On the laptop, open Check and press “Get the newest version”.' : s?.problem ? esc(s.problem.text) : s?.unplugged && !s.twoScreens ? 'The big screen is unplugged. Check its cable and the projector.' : view() === 'show' && !s ? 'On the laptop, press “Open the big screen”. Only the laptop can do that.' : view() === 'show' && !s.ready ? 'On the laptop, finish opening the big screen.' : '';
   if (!says && s?.note) says = esc(s.note);
   line.className = says ? 'bad' : ''; put(line, says ? `${icon('warn')} ${says}` : !box ? `${icon('tick')} Saved online. The laptop isn’t connected, and that’s fine here` : `${icon('tick')} Connected to the laptop${link.laptops.size > 1 ? `. ${link.laptops.size} laptops are on, this is the one that plays` : ''}`);
   document.body.classList.toggle('away', !on || !show);
@@ -37,8 +37,8 @@ function draw() {
 function drawNow(s, show, can) {
   const box = $('#now'); box.hidden = !s || !show; document.body.classList.toggle('docked', !box.hidden && (view() === 'show' || s.state !== 'waiting')); if (box.hidden) { put($('#main'), ''); return; }
   const get = id => partOf(show, id) || (s.gone && s.gone.id === id ? s.gone : undefined), live = s.state !== 'waiting', fading = !live && s.fading;
-  const part = get(live ? s.currentId : fading ? fading.id : s.nextId ?? s.lastId), next = get(s.nextId), chosen = live && s.chosen, end = !live && !fading && !s.nextId;
-  const at = live ? link.position : fading ? fading.position : 0, length = live ? s.length : part ? partLength(part, show.files) : 0, line = live && !s.endless && length, i = show.parts.indexOf(part), photo = part?.list === 'photos';
+  const listed = get(live ? s.currentId : fading ? fading.id : s.nextId ?? s.lastId), part = live && listed && s.shows ? { ...listed, ...s.shows } : listed, next = get(s.nextId), chosen = live && s.chosen, end = !live && !fading && !s.nextId;
+  const at = live ? link.position : fading ? fading.position : 0, length = live ? s.length : part ? partLength(part, show.files) : 0, line = live && !s.endless && length, i = show.parts.indexOf(listed), photo = part?.list === 'photos';
   box.className = `panel ${live ? s.state : fading ? 'playing' : 'waiting'}`; document.body.style.setProperty('--p', line ? (at / length).toFixed(4) : 0);
   $('#state').className = `state ${live ? s.state === 'paused' ? 'white' : 'live' : fading ? 'live' : end ? '' : 'ready'}`;
   words($('#state'), end ? 'Finished' : fading ? 'Fading out' : { playing: 'Playing now', paused: 'PAUSED', waiting: 'Ready. Not playing yet.' }[s.state]);
@@ -58,24 +58,24 @@ function drawNow(s, show, can) {
 
 function drawRest(s, show, can) {
   const live = !!s && s.state !== 'waiting', fading = s && !live && s.fading, dis = x => can && !x ? '' : 'disabled', volume = Math.round((s?.master ?? 0.8) * 100), auto = s ? s.autoplay : show.autoplay, soft = s ? s.background : show.background;
-  const undo = s?.undo && !fading && partOf(show, s.undo.id) ? s.undo : null, current = partOf(show, s?.currentId) || s?.gone || null, coming = live ? current : partOf(show, s?.nextId), still = s?.still && !(live && current && (current.kind !== 'music' || current.picture));
-  const song = coming && !fading && show.files[live ? s.trackId : tracksOf(coming)[0]], tuned = song && (song.type === 'song' && coming.kind === 'music' || song.karaoke), k = song?.key || 0;
+  const undo = s?.undo && !fading && partOf(show, s.undo.id) ? s.undo : null, current = partOf(show, s?.currentId) || s?.gone || null, coming = live ? current : partOf(show, s?.nextId), still = s?.still, old = s && !('background' in s); // old: the laptop doesn't know the new things yet
+  const song = coming && !fading && show.files[live ? s.trackId : tracksOf(coming)[0]], tuned = !old && song && (song.type === 'song' && coming.kind === 'music' || song.karaoke || song.key), k = song?.key || 0;
   const controls = !s ? '' : `<section class="panel controls" aria-label="Controls"><div class="grid">${undo ? `<div class="full">${key('', 'goBack', 'back', `Back to ${esc(undo.name)}`, `at ${clock(undo.at)}`, dis())}</div>` : ''}${still ? `<div class="full">${key('', 'photoAway', 'close', 'Take the photo away', esc(s.still.name), dis())}</div>` : ''}
     ${tuned ? `<div class="vol full"><button data-key="-1" data-of="${song.id}" aria-label="Lower key" ${dis(k <= -KEYS_MOST)}>${icon('minus')}</button><output>Key ${keyText(k)}<small>${live ? '' : 'for '}${esc(coming.name)}</small></output><button data-key="1" data-of="${song.id}" aria-label="Higher key" ${dis(k >= KEYS_MOST)}>${icon('plus')}</button></div>` : ''}
     ${key('', 'fadeOut', 'fade', 'Fade out', !live && s?.bed ? 'the background music' : 'then stop', dis(!live && !s?.bed))}${key('dark', 'black', 'black', s?.black ? 'Show picture' : 'Black screen', '', `aria-pressed="${!!s?.black}" ${dis()}`)}
-    ${key('', 'quiet', 'down', 'Quieter for speech', '', `aria-pressed="${!!s?.quiet}" ${dis(!live && !s?.bed)}`)}${key('', 'backup', 'music', 'Background music', s?.bed ? 'press to stop it' : 'play it now', `aria-pressed="${!!s?.bed}" ${dis(!show.backup.songs.length)}`)}
+    ${key('', 'quiet', 'down', 'Quieter for speech', '', `aria-pressed="${!!s?.quiet}" ${dis(!live && !s?.bed)}`)}${key('', 'backup', 'music', 'Background music', s?.bed ? 'press to stop it' : 'play it now', `aria-pressed="${!!s?.bed}" ${dis(!s?.bed && !state.soft.length)}`)}
     ${key('', 'keep', 'repeat', current && endless(current) ? 'Endless already' : current && repeats(current) ? 'Repeats already' : 'Keep repeating', '', `aria-pressed="${!!s?.keep}" ${dis(!live || !current || repeats(current))}`).replace('class="key ', 'class="key full ')}
-    <button class="key" data-auto aria-pressed="${!!auto}"><span>Autoplay ${auto ? 'on' : 'off'}<small>${auto ? 'The next part follows' : 'Nothing new starts by itself'}</small></span></button>
-    <button class="key" data-bed aria-pressed="${!!soft}"><span>Background music ${soft ? 'on' : 'off'}<small>${soft && !show.backup.songs.length ? 'Choose a song in Prepare' : soft ? 'Comes after each part' : 'Silent after a part'}</small></span></button>
+    <button class="key" data-auto aria-pressed="${!!auto}"${old ? ' disabled' : ''}><span>Autoplay ${auto ? 'on' : 'off'}<small>${auto ? 'The next part follows' : 'Nothing new starts by itself'}</small></span></button>
+    <button class="key" data-bed aria-pressed="${!!soft}"${old ? ' disabled' : ''}><span>Background music ${soft ? 'on' : 'off'}<small>${soft && !show.backup.songs.length ? 'Choose a song in Prepare' : soft ? 'Comes after each part' : 'Silent after a part'}</small></span></button>
     <div class="vol full"><button data-volume="-5" aria-label="Quieter" ${dis()}>${icon('minus')}</button><output>Volume ${volume}%</output><button data-volume="5" aria-label="Louder" ${dis()}>${icon('plus')}</button></div></div></section>`;
   put($('#rest'), controls); drawTabs($('#tabs'), show, pick.list); const day = pick.list === 'day'; $('#list').hidden = !day; $('#lib').hidden = $('#find').hidden = day;
   if (day) put($('#list'), show.parts.map((p, i) => {
-      const on = live && p.id === s.currentId, picked = p.id === s?.nextId && (s.chosen || !live), white = picked && live, wrong = state.problem(p), done = s?.doneIds.includes(p.id), after = show.parts[i + 1], [, says] = ending(p, auto && after && !after.wait ? after : null);
+      const on = live && p.id === s.currentId, picked = p.id === s?.nextId && (s.chosen || !live), white = picked && live, wrong = state.problem(p), done = s?.doneIds.includes(p.id), after = show.parts[i + 1], [, says] = ending(p, auto && after && !after.wait && !state.problem(after) ? after : null);
       const small = on ? '' : wrong ? `${icon('warn')} ${esc(wrong)}` : white ? '<b>Chosen. Guests don’t have it yet.</b>' : '';
       return `<div class="row${on ? ' live' : white ? ' white' : ''}${done && !on && !white ? ' gone' : ''}${wrong ? ' broken' : ''}"${on ? ' aria-current="true"' : ''}><span class="no">${i + 1}</span>${tile(p, show.files)}<span class="words"><button class="pick" data-order="choose" data-id="${p.id}" ${dis(on || wrong)}>${esc(p.name)}</button><small>${small || [p.time ? `<b>${dayTime(p.time)}</b>` : '', auto && p.wait ? '<b class="waits">Waits for you</b>' : '', what(p), esc(says), esc(p.note)].filter(Boolean).join(' · ')}</small></span>
         <span class="end">${on ? `<span class="state live">${s.state === 'paused' ? 'Paused' : 'Now'}</span>` : picked && !live && s?.ready ? '<span class="state ready">Next</span>' : done ? icon('tick') : ''}<time>${clock(partLength(p, show.files))}</time></span></div>`;
     }).join(''));
-  else drawList($('#lib'), { show, which: pick.list, query: pick.query, s, wrong: id => state.problem(partOf(show, id)), press: (id, { on, white, bad }) => `data-order="choose" data-id="${id}" ${dis(on || white || bad)}`, none: `<button class="plain" data-go="prepare" data-list="${pick.list}">Add in Prepare</button>` });
+  else drawList($('#lib'), { show, which: pick.list, query: pick.query, s, wrong: id => state.problem(partOf(show, id)), press: (id, { on, white, bad }) => `data-order="choose" data-id="${id}" ${dis(old || on || white || bad)}`, none: `<button class="plain" data-go="prepare" data-list="${pick.list}">Add in Prepare</button>` });
   words($('#last'), day ? 'The laptop plays everything. If the phone loses its connection, the show carries on.' : 'Press one to choose it. Guests notice nothing until you press Play. The order of the day stays as it is.');
   const seen = $('#seen'); seen.hidden = !link.picture || !s?.ready; if (link.picture && seen.src !== link.picture) seen.src = link.picture;
 }
@@ -97,7 +97,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; keepOn(); const d = b.dataset;
   if (d.go) { if (d.list) prepare.list(d.list); return go(d.go); }
   if (d.list && b.closest('#tabs')) return openList(d.list);
-  if (d.key) return state.setKey(d.of, Math.max(-KEYS_MOST, Math.min(KEYS_MOST, (state.show.files[d.of]?.key || 0) + Number(d.key))));
+  if (d.key && b.closest('#rest')) return state.setKey(d.of, Math.max(-KEYS_MOST, Math.min(KEYS_MOST, (state.show.files[d.of]?.key || 0) + Number(d.key))));
   if (d.door !== undefined) return askDoor(draw, true);
   if (d.check !== undefined) return state.checks();
   if (d.auto !== undefined) { const on = !(link.status ? link.status.autoplay : state.show.autoplay); link.say('auto', { on }); if (link.status) link.status.autoplay = on; return state.edit(show => { show.autoplay = on; }); }
