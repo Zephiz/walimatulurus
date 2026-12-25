@@ -1,6 +1,7 @@
 // The big screen's player. It owns the picture, the sound and the running order,
 // so the show carries on even if the control window is reloaded or closed.
-import { BACKUP, after, endAction, photoAt, photoTime, tracksToPlay, partLength, partProblem } from './logic.js';
+import { LoopMedia, decodeSong } from './loop-player.js';
+import { BACKUP, after, endAction, endless, photoAt, photoTime, tracksToPlay, partLength, partProblem } from './logic.js';
 
 const REMEMBER = 'wedding-show-where';
 
@@ -18,9 +19,9 @@ class Slot {
     }
     this.clear();
   }
-  get media() { return this.part?.kind === 'video' ? this.video : this.audio; }
+  get media() { return this.loop || (this.part?.kind === 'video' ? this.video : this.audio); }
   clear() {
-    this.token++;
+    this.token++; this.loop?.close(); this.loop = null; this.played = 0;
     for (const el of [this.video, this.audio]) { el.pause(); if (el.getAttribute('src')) { el.removeAttribute('src'); el.load(); } }
     for (const img of this.images) { img.removeAttribute('src'); img.classList.remove('on'); }
     for (const url of this.urls.values()) URL.revokeObjectURL(url);
@@ -31,9 +32,9 @@ class Slot {
 }
 
 export class Player extends EventTarget {
-  constructor({ stage, source }) {
+  constructor({ stage, source, bytes }) {
     super();
-    this.source = source; // gives the address of a file
+    this.source = source; this.bytes = bytes; // the address of a file, and what is in it
     this.slots = [...stage.querySelectorAll('.slot')].map(el => new Slot(el, (slot, error) => this.failed(slot, error)));
     this.rest = stage.querySelector('.rest'); this.curtain = stage.querySelector('.curtain');
     this.show = null; this.missing = new Set();
@@ -56,6 +57,7 @@ export class Player extends EventTarget {
     if (this.on?.part) { // volume, fades and what happens at the end can change while it plays
       const fresh = this.part(this.on.part.id);
       if (fresh) for (const k of ['name', 'note', 'volume', 'fadeOut', 'atEnd']) this.on.part[k] = fresh[k];
+      if (fresh && this.on.loop) this.on.loop.setJumps(show.files[this.on.part.songs[0]]?.loop);
     }
     const file = show.restPicture && show.files[show.restPicture];
     if (this.restId !== (file?.id ?? null)) { if (this.restUrl) URL.revokeObjectURL(this.restUrl); this.restId = file?.id ?? null; this.restUrl = file ? await this.source(file, false) : null; }
@@ -94,11 +96,20 @@ export class Player extends EventTarget {
     slot.ready = (async () => {
       if (part.kind === 'photos') await this.showPhoto(slot, Math.max(0, photoAt(part, this.show.files, at)), true);
       if (part.kind === 'music' && part.picture) { slot.images[0].src = await this.url(slot, part.picture) || ''; slot.images[0].classList.add('on'); }
-      if (slot.tracks.length) await this.loadTrack(slot, index, left);
+      if (slot.tracks.length && !(this.bytes && endless(part) && await this.loadLoop(slot, at, token))) { if (token === slot.token) await this.loadTrack(slot, index, left); }
       return token === slot.token;
     })();
     slot.ready.catch(() => {});
     return slot.ready;
+  }
+
+  // The whole song is kept in memory, so it also plays on when the internet goes. If anything is wrong with it, it repeats in the usual way.
+  async loadLoop(slot, at, token) {
+    const { id, from, to } = slot.tracks[0], file = this.show.files[id];
+    try {
+      const song = await decodeSong(await this.bytes(file)); if (token !== slot.token) return true;
+      slot.loop = new LoopMedia(song, file.loop, { from, to }); slot.loop.currentTime = from + at; slot.loop.volume = this.volumeOf(slot); return true;
+    } catch (error) { console.warn(error); return false; }
   }
 
   async loadTrack(slot, index, offset = 0) {
@@ -127,11 +138,12 @@ export class Player extends EventTarget {
   }
 
   // Changes when the part changes, and also when a file it needs was downloaded, so the copy on this laptop is used.
-  makeOf(part) { return JSON.stringify([part, [...part.songs, ...part.photos, part.video, part.picture].filter(id => this.away?.has(id)).map(id => id + (this.low || this.slow.has(id)))]); }
+  makeOf(part) { return JSON.stringify([part, [...part.songs, ...part.photos, part.video, part.picture].filter(id => this.away?.has(id)).map(id => id + (this.low || this.slow.has(id))), endless(part) ? this.show.files[part.songs[0]]?.loop : 0]); }
   setLow(on) { this.low = !!on; this.prepare(); this.changed(); } // the part that is on now carries on as it is
 
   // Loads the next part ahead of time, so it starts at once.
   prepare() {
+    if (this.starting) return; // a part is just about to start in the free place. What follows is loaded after that
     const slot = this.idle, part = this.part(this.nextId);
     if (!slot || !part || !this.show) return;
     if (partProblem(part, this.show.files, this.missing)) { if (slot.part) slot.clear(); return; }
@@ -174,7 +186,11 @@ export class Player extends EventTarget {
   }
   enter() { if (this.state === 'waiting') return this.startReady(); if (this.chosen && performance.now() - this.chosenAt >= 300) { this.setBlack(false); return this.play(this.nextId); } }
 
-  async play(id = this.nextId, at = 0) {
+  async play(id, at) {
+    const mine = this.starting = {};
+    try { await this.start(id, at); } finally { if (this.starting === mine) { this.starting = null; if (this.show) this.prepare(); } }
+  }
+  async start(id = this.nextId, at = 0) {
     const part = this.part(id);
     if (!part) return;
     const problem = partProblem(part, this.show.files, this.missing);
@@ -303,14 +319,15 @@ export class Player extends EventTarget {
     if (slot && this.state === 'playing') {
       const part = slot.part;
       this.watch(slot, now);
-      if (!slot.tracks.length) slot.silentTime += step;
+      slot.played += step; if (!slot.tracks.length) slot.silentTime += step;
       if (part.kind === 'photos') this.showPhoto(slot, photoAt(part, this.show.files, this.position(slot)));
       const track = slot.tracks[slot.track], media = slot.media;
       const lastTrack = slot.track >= slot.tracks.length - 1;
       const left = this.length(slot) - this.position(slot);
       let action = endAction(part, { auto: this.auto, keepRepeating: this.keep });
       if (action === 'next' && this.chosen) action = 'stop';
-      const over = track ? media.ended || media.currentTime >= track.to - 0.06 : left <= 0;
+      if (slot.loop) slot.loop.endless = action === 'repeat';
+      const over = slot.loop?.endless ? false : track ? media.ended || media.currentTime >= track.to - 0.06 : left <= 0;
       if (over && !lastTrack) { if (!slot.changing) { slot.changing = true; this.loadTrack(slot, slot.track + 1).then(() => this.state === 'playing' && slot === this.on && media.play()).catch(e => this.failed(slot, e)).finally(() => { slot.changing = false; }); } }
       else if (over && !slot.changing) this.ended(slot, action);
       else if (action !== 'repeat' && lastTrack && part.fadeOut && left <= part.fadeOut && !slot.ending) { slot.ending = true; this.fade(slot, 0, Math.max(0.05, left)); }
@@ -383,7 +400,7 @@ export class Player extends EventTarget {
     const slot = this.on;
     return {
       state: this.state, currentId: slot?.part.id ?? null, position: this.position(), length: this.length(), track: slot ? slot.track : 0, tracks: slot ? slot.tracks.length : 0,
-      photo: slot?.photo ?? -1, nextId: this.nextId, auto: this.auto, keep: this.keep, black: this.black, quiet: this.quiet, master: this.master, level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
+      photo: slot?.photo ?? -1, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, auto: this.auto, keep: this.keep, black: this.black, quiet: this.quiet, master: this.master, level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
       problem: this.problem, note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, low: this.low, undo: this.undo, doneIds: this.doneIds, blocked: this.blocked, missing: [...this.missing], fading: this.leaving?.stopping && this.leaving.ramp ? { id: this.leaving.part.id, name: this.leaving.part.name, position: this.position(this.leaving), left: Math.max(0, this.leaving.ramp.ms * (1 - (performance.now() - this.leaving.ramp.start) / this.leaving.ramp.ms)) / 1000 } : null, chosen: !!this.chosen, justEnded: this.state === 'waiting' && performance.now() - (this.endedAt ?? -9999) < 1000, changedShow: this.show?.changed ?? null,
     };
   }

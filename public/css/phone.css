@@ -182,3 +182,4 @@ body:not([data-view=show]) #then{display:none}
 .line .len{justify-self:end}
 .note b{font-weight:700;margin-right:4px}
 .grid .key small{white-space:normal}
+.looped .loop{font-weight:600;margin:12px 0 10px}

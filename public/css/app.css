@@ -305,3 +305,4 @@ body.busy #prepare,body.busy #check{height:calc(100vh - 5.625rem)}
 #nowNote.long{font-size:1.0625rem;line-height:1.25rem;height:2.5rem;margin-top:.125rem;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 #prepare .side .then{flex:1;min-width:0;overflow:hidden}
 #prepare .side .state:empty{display:none}
+.looped{display:flex;gap:1.5rem;align-items:end}.looped > :first-child{flex:1;min-width:0}.looped > :last-child{display:flex;align-items:center;gap:1rem;min-height:2.25rem}.looped .loop{font-weight:600}

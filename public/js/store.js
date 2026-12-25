@@ -182,7 +182,7 @@ export async function inspect(file, { path = null, strict = true } = {}) {
   if (type === 'photo') ({ data, info, resized } = await inspectPhoto(file, /\.(heic|heif)$/i.test(file.name) || /hei[cf]/.test(file.type)));
   else info = await inspectMedia(file, type, strict);
   const ext = resized ? 'jpg' : (file.name.toLowerCase().match(/\.([a-z0-9]{1,5})$/)?.[1] || (type === 'video' ? 'mp4' : type === 'song' ? 'mp3' : 'jpg'));
-  return { data, record: { id: await idFor(file.name, file.size), type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, ...info } };
+  return { data, record: { id: await idFor(file.name, file.size), type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, loop: null, ...info } };
 }
 // Checks one file, then copies it into the app. Returns its record for show.files.
 export async function addFile(file, { path = null, onProgress = () => {}, signal } = {}) {
@@ -274,7 +274,7 @@ export async function getFromFolder(show, dir, { onFile = () => {}, onProgress =
       const id = await idFor(file.name, file.size);
       if (show.files[id] && !missing.has(id)) { show.files[id].path = item.path; result.same++; continue; }
       if (Object.values(show.files).some(f => f.path === item.path && f.size === file.size && !missing.has(f.id))) { result.same++; continue; } // a photo this software made smaller itself
-      const was = show.files[id]; show.files[id] = Object.assign(await addFile(file, { path: item.path, onProgress }), { online: !!was?.online, small: was?.small || 0 });
+      const was = show.files[id]; show.files[id] = Object.assign(await addFile(file, { path: item.path, onProgress }), { online: !!was?.online, small: was?.small || 0, loop: was?.loop || null });
       result.added.push(id);
     } catch (error) {
       result.failed.push({ name: item.name, why: error?.name === 'NotFoundError' || error?.name === 'NotReadableError' ? 'It can’t be read. If it is in Google Drive, check the internet.' : error.message });

@@ -1,5 +1,5 @@
 // The Show screen: what guests get now, what is next, and the few buttons that change it.
-import { BACKUP, after, clock, dayTime, endAction, partLength, planned } from './logic.js';
+import { BACKUP, after, clock, dayTime, endAction, endless, partLength, planned, repeats } from './logic.js';
 import { PLAN } from './plan.js';
 import { $, ending, esc, icon, kbd, put, what, words } from './ui.js';
 
@@ -43,7 +43,7 @@ export function drawShow(state, link) {
   // ---- the open part ----
   const now = $('#now'), length = part ? (live ? s.length : partLength(part, files)) : 0, at = live ? s.position : fading ? fading.position : 0, left = length - at;
   const action = part && endAction(part, { auto, keepRepeating: live && s.keep }), follow = part && part.id !== BACKUP && after(parts, part.id);
-  const then = action === 'repeat' ? 'then it repeats' : action === 'next' && follow && !chosen ? `then ${follow.name} starts` : 'then it stops and waits';
+  const free = live ? s.endless : part && endless(part), then = action === 'repeat' ? 'then it repeats' : action === 'next' && follow && !chosen ? `then ${follow.name} starts` : 'then it stops and waits';
   const almost = live && action !== 'repeat' && left <= 15 && mode === 'playing';
   now.className = `${['off', 'setup', 'empty'].includes(mode) ? 'off' : ['ended', 'finished'].includes(mode) ? 'waiting' : mode}${almost ? ' ending' : ''}`;
   now.style.setProperty('--p', length ? Math.min(1, at / length).toFixed(4) : 0);
@@ -59,12 +59,12 @@ export function drawShow(state, link) {
     : mode === 'setup' ? esc(told || 'Click the big screen window once. It has a dark message on it.') : mode === 'off' && told ? esc(told)
     : mode === 'finished' ? 'Backup music (M) can play until everyone has left.' : esc(part?.note || ''));
   $('#nowNote').classList.toggle('long', !stuck && $('#nowNote').textContent.length > 52);
-  const big = $('#nowLeft'); const blank = ['finished', 'empty'].includes(mode) || ['setup', 'off'].includes(mode) && told; words(big, part && !blank ? clock(left) : ''); big.classList.toggle('hours', left >= 3600);
-  words($('#nowThen'), !part || blank || mode === 'fading' ? '' : almost ? 'Almost done' : `${live ? 'left' : 'long'}, ${then}`.slice(0, 48));
+  const big = $('#nowLeft'); const blank = ['finished', 'empty'].includes(mode) || ['setup', 'off'].includes(mode) && told; words(big, part && !blank ? clock(live && free ? s.played : left) : ''); big.classList.toggle('hours', left >= 3600);
+  words($('#nowThen'), !part || blank || mode === 'fading' ? '' : almost ? 'Almost done' : free ? live ? 'so far, it has no end' : 'long, then it loops' : `${live ? 'left' : 'long'}, ${then}`.slice(0, 48));
 
   // ---- buttons ----
   const on = !!s?.ready, volume = Math.round((s?.master ?? 0.8) * 100), off = x => x ? ' disabled' : '';
-  put($('#extras'), `<button ${act('keep')} aria-pressed="${!!s?.keep}"${off(!live || part.atEnd === 'repeat')}>${part?.atEnd === 'repeat' && live ? 'Repeats already' : 'Keep repeating'} ${kbd('R')}</button>
+  put($('#extras'), `<button ${act('keep')} aria-pressed="${!!s?.keep}"${off(!live || repeats(part))}>${live && repeats(part) ? free ? 'Endless already' : 'Repeats already' : 'Keep repeating'} ${kbd('R')}</button>
     <button ${act('quiet')} aria-pressed="${!!s?.quiet}"${off(!live)}>Quieter for speech ${kbd('Q')}</button>
     <button ${act('backup')} aria-pressed="${part?.id === BACKUP}"${off(!on || !show.backup.songs.length || part?.id === BACKUP)} title="${show.backup.songs.length ? 'Soft music for any gap. It repeats until you play the next part.' : 'Add a song for this in Prepare'}">Backup music ${kbd('M')}</button>
     <span class="vol"><button data-volume="-5" aria-label="Quieter"${off(!on)}>${icon('minus')}</button><output>Volume ${volume}%</output><button data-volume="5" aria-label="Louder"${off(!on)}>${icon('plus')}</button></span>`);

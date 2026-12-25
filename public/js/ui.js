@@ -1,5 +1,5 @@
 // Small helpers and the icons, shared by the laptop screens and the phone page.
-import { AT_END, clock, partLength } from './logic.js';
+import { AT_END, clock, endless, partLength, repeats } from './logic.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -11,14 +11,15 @@ export function put(el, html) { if (el.kept !== html) { el.kept = html; el.inner
 export function words(el, text) { if (el.textContent !== text) el.textContent = text; }
 
 export function what(part) {
-  if (part.kind === 'video') return part.start ? `Video, from ${clock(part.start)}` : 'Video';
-  if (part.kind === 'photos') return `${part.photos.length} photo${part.photos.length === 1 ? '' : 's'}${part.songs.length ? ' with music' : ''}`;
+  if (part.kind === 'video') return part.start ? `From ${clock(part.start)}` : 'Video';
+  if (part.kind === 'photos') return `${part.photos.length} photo${part.photos.length === 1 ? '' : 's'}`;
   if (part.songs.length > 1) return `${part.songs.length} songs`;
-  return part.start ? `Music, from ${clock(part.start)}` : 'Music only';
+  return part.start ? `From ${clock(part.start)}` : 'Music only';
 }
 // What the list says about the end of a part. With Automatic off, nothing new starts by itself.
 export function ending(part, next, auto) {
-  if (part.atEnd === 'repeat') return ['repeat', 'Repeats'];
+  if (endless(part)) return ['endless', 'Endless'];
+  if (repeats(part)) return ['repeat', 'Repeats'];
   if (part.atEnd === 'next' && auto && next) return ['next', `Then ${next.name}`];
   return ['stop', 'Waits'];
 }
@@ -33,6 +34,7 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="currentColor"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="M12 3v15M5.5 12l6.500 6.500 6.500-6.500"/></symbol>
   <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-4.500L20.500 9M20.500 3.500V9H15M20 13a8 8 0 0 1-14 4.500L3.500 15M3.500 20.500V15H9"/></symbol>
+  <symbol id="i-endless" viewBox="0 0 24 24"><path d="M12 12C10 9 8.300 7.500 6 7.500a4.500 4.500 0 0 0 0 9C8.300 16.500 10 15 12 12s3.700-4.500 6-4.500a4.500 4.500 0 0 1 0 9c-2.300 0-4-1.500-6-4.500z"/></symbol>
   <symbol id="i-tick" viewBox="0 0 24 24"><path d="M4 13l5.500 5.500L20.500 6"/></symbol>
   <symbol id="i-warn" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3L22.500 21h-21z"/><path stroke="var(--hole,#102765)" stroke-width="2.400" d="M12 9.500v5M12 17.700v.1"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4l13 8-13 8z"/></symbol>

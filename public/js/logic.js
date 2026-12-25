@@ -1,7 +1,7 @@
 // Pure rules for the show. No browser calls here, so every rule can be tested.
 
 export const KINDS = { video: 'Video', music: 'Music only', photos: 'Photos with music' };
-export const AT_END = { stop: 'Stop and wait', next: 'Play the next one', repeat: 'Repeat' };
+export const AT_END = { stop: 'Stop and wait', next: 'Play the next one', repeat: 'Repeat', endless: 'Endless' };
 
 export function newId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -30,6 +30,9 @@ const num = (v, min, max, fallback) => {
   return v === null || v === '' || !Number.isFinite(n) ? fallback : Math.min(max, Math.max(min, n));
 };
 
+// Where a song can jump back without a gap: [from, to, fade, how alike]. null means nobody looked yet.
+const cleanLoop = list => Array.isArray(list) ? list.filter(j => Array.isArray(j) && j.length === 4 && j.every(n => Number.isFinite(n) && n >= 0 && n < 1e6) && j[0] > j[1] && j[2] > 0 && j[2] <= 10).slice(0, 12).map(j => j.map(Number)) : null;
+
 // Makes any saved or copied show safe to use. Unknown or broken values fall back instead of stopping the show.
 export function cleanShow(raw) {
   const show = emptyShow();
@@ -46,7 +49,7 @@ export function cleanShow(raw) {
       mime: /^(video|audio|image)\/[\w.+-]+$/.test(f.mime) ? f.mime : '',
       path: typeof f.path === 'string' ? f.path.slice(0, 500) : null, resized: f.resized === true, online: f.online === true, small: num(f.small, 0, 1e12, 0),
       size: num(f.size, 0, 1e13, 0), duration: num(f.duration, 0, 1e6, 0),
-      width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
+      loop: cleanLoop(f.loop), width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
       thumb: typeof f.thumb === 'string' && f.thumb.startsWith('data:image/jpeg;base64,') ? f.thumb : null,
     };
   }
@@ -135,9 +138,16 @@ export function after(parts, id) {
   return i < 0 ? parts[0] || null : parts[i + 1] || null;
 }
 
+// Endless needs exactly one song. Anything else with that choice repeats from the start.
+export const canLoop = part => part.kind === 'music' && part.songs.length === 1;
+export const endless = part => part.atEnd === 'endless' && canLoop(part);
+export const repeats = part => part.atEnd === 'repeat' || part.atEnd === 'endless';
+// Songs that should play without an end, and nobody looked for their loops yet.
+export const toLoop = show => [...new Set(show.parts.filter(endless).map(p => p.songs[0]))].filter(id => show.files[id] && !show.files[id].loop);
+
 // What happens when a part reaches its end. With automatic off, nothing new starts by itself.
 export function endAction(part, { auto, keepRepeating }) {
-  if (keepRepeating || part.atEnd === 'repeat') return 'repeat';
+  if (keepRepeating || repeats(part)) return 'repeat';
   return part.atEnd === 'next' && auto ? 'next' : 'stop';
 }
 
@@ -182,7 +192,7 @@ export function diffShow(before, now) {
   for (const [id, p] of is) if (text(was.get(id)) !== text(p)) d.parts[id] = p;
   for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
   if (text([...was.keys()]) !== text([...is.keys()])) d.order = [...is.keys()];
-  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small) d.files[id] = f;
+  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop) d.files[id] = f;
   for (const id of Object.keys(before.files)) if (!now.files[id]) d.noFiles.push(id);
   return d;
 }
@@ -190,7 +200,7 @@ export const noChange = d => !Object.keys(d.top).length && !Object.keys(d.parts)
 export function applyDiff(show, d) {
   const out = structuredClone(show);
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
-  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, thumb: f?.thumb || out.files[id]?.thumb || null };
+  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, thumb: f?.thumb || out.files[id]?.thumb || null };
   for (const id of d?.noFiles || []) delete out.files[id];
   const parts = new Map(out.parts.map(p => [p.id, p])), gone = new Set(d?.gone || []);
   const fresh = Object.values(d?.parts || {}).filter(p => !parts.has(p.id)); for (const p of Object.values(d?.parts || {})) parts.set(p.id, p);

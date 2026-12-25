@@ -87,7 +87,7 @@ export class RemoteState extends State {
       try {
         const { data, record } = await inspect(file, { strict: false }), was = this.show.files[record.id];
         if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
-        this.show.files[record.id] = { ...record, online: true, small: was?.small || 0 }; ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
+        this.show.files[record.id] = { ...record, online: true, small: was?.small || 0, loop: was?.loop || null }; ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
     }
     wake?.release().catch(() => {}); this.busy = null; await this.save(); this.fire(); this.smaller(big); return ids;

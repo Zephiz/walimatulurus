@@ -71,3 +71,9 @@ test('the big screen shows nothing but the show', async () => {
   assert.equal((await big.evaluate(() => document.body.innerText)).trim(), ''); assert.equal(await big.evaluate(() => getComputedStyle(document.getElementById('stage')).cursor), 'none');
 });
 test('no errors along the way', () => assert.deepEqual(app.errors, []));
+
+test('a change that arrives while a part is starting does not stop it from starting', async () => {
+  await say('fadeOut', { seconds: 1 }); await until(s => s.state === 'waiting' && !s.fading, 'quiet', 6000); await wait(1100);
+  await say('choose', { id: ids['First dance'] }); await wait(300);
+  await say('play', { id: ids.Cake }); await say('reload'); await say('reload'); await until(s => s.currentId === ids.Cake && s.state === 'playing', 'it starts anyway');
+});

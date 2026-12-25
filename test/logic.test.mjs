@@ -84,3 +84,9 @@ test('planned times say how late it is, and are only a guide', () => {
   assert.equal(L.planned({ time: '20:15' }, at(20, 20)), 'Planned 8:15 PM, 5 min late'); assert.equal(L.planned({ time: '20:15' }, at(19, 0)), 'Planned 8:15 PM, in 1 h 15 min'); assert.equal(L.planned({ time: '20:15' }, at(9, 0)), 'Planned 8:15 PM'); assert.equal(L.planned({ time: null }), '');
   assert.equal(L.cleanShow({ parts: [{ kind: 'music', name: 'x', time: '25:99' }] }).parts[0].time, null);
 });
+test('Endless needs one song, and the loops that were found travel with the song', () => {
+  const s = base(); s.parts[0].atEnd = 'endless'; s.parts[2].atEnd = 'endless'; s.parts[2].songs = ['aaaaaaaa', 'cccccccc'];
+  assert.equal(L.endless(s.parts[0]), true); assert.equal(L.endless(s.parts[2]), false); assert.equal(L.endAction(s.parts[2], { auto: false }), 'repeat'); assert.deepEqual(L.toLoop(s), ['aaaaaaaa']);
+  const found = structuredClone(s); found.files.aaaaaaaa.loop = [[40, 10, 0.04, 0.9], [50, 0, 4, 0]]; const got = L.applyDiff(s, L.diffShow(s, found)); assert.deepEqual(got.files.aaaaaaaa.loop, found.files.aaaaaaaa.loop); assert.deepEqual(L.toLoop(got), []);
+  const bad = structuredClone(found); bad.files.aaaaaaaa.loop.push([5, 9, 1, 1], ['x'], null, [9, 1, 99, 1]); assert.equal(L.cleanShow(bad).files.aaaaaaaa.loop.length, 2);
+});

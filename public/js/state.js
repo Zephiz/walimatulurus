@@ -1,7 +1,8 @@
 // The show as the control window sees it: loading, changing, saving, files and the shared folder.
 import * as store from './store.js';
 import { removeOnline } from './cloud.js';
-import { BACKUP, applyDiff, diffShow, isPlaceholder, noChange, partProblem, partsFrom, placeholderFor, replaceIn, swapFile } from './logic.js';
+import { analyse } from './loop-player.js';
+import { BACKUP, applyDiff, diffShow, isPlaceholder, noChange, partProblem, partsFrom, placeholderFor, replaceIn, swapFile, toLoop } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -11,6 +12,7 @@ export class State extends EventTarget {
     this.busy = null;      // { text, done } while files are being copied
     this.failures = [];    // files that could not be added, with the reason
     this.folder = null; this.folderReady = false; this.theirs = null; this.saveError = null;
+    this.looping = null; this.deaf = new Set(); // endless music: the song that is being looked at, and the ones that can't be read
   }
   fire() { this.dispatchEvent(new Event('change')); }
   async load() {
@@ -63,7 +65,7 @@ export class State extends EventTarget {
         if (!this.show.files[id] || this.away.has(id)) {
           const was = this.show.files[id];
           this.show.files[id] = await store.addFile(file, { path: was?.path ?? null, onProgress: done => { this.busy = { text, done }; this.fire(); } });
-          this.show.files[id].online = !!was?.online; this.show.files[id].small = was?.small || 0; this.missing.delete(id); this.away.delete(id);
+          this.show.files[id].online = !!was?.online; this.show.files[id].small = was?.small || 0; this.show.files[id].loop = was?.loop || null; this.missing.delete(id); this.away.delete(id);
         }
         added.push(id);
       } catch (error) { this.failures.push({ name: file.name, why: error.message }); }
@@ -198,6 +200,20 @@ export class State extends EventTarget {
     this.busy = null; await this.save();
   }
   stop() { this.stopped = true; }
+
+  // ---- endless music ----
+  async bytes(id) {
+    const f = this.show.files[id], blob = this.remote ? null : await store.getFile(f); if (blob) return blob.arrayBuffer();
+    const r = await fetch(store.mediaUrl(f)).catch(() => null); if (!r?.ok) throw new Error('away'); return r.arrayBuffer();
+  }
+  // Looks for smooth loops in each song that needs them, one at a time. The answer is kept with the song, for every device.
+  async findLoops() {
+    if (this.looping || !this.show) return; const id = toLoop(this.show).find(x => !this.deaf.has(x) && (this.remote ? this.show.files[x].online : !this.missing.has(x))); if (!id) return;
+    this.looping = id; this.fire();
+    try { const loops = await analyse(await this.bytes(id)); this.edit(show => { if (show.files[id]) show.files[id].loop = loops; }); }
+    catch (error) { console.warn(error); this.deaf.add(id); if (error.message === 'away') setTimeout(() => { this.deaf.delete(id); this.fire(); }, 30000); }
+    this.looping = null; this.fire();
+  }
 
   // ---- USB stick ----
   async backup() {

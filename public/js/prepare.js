@@ -1,5 +1,7 @@
 // The Prepare screen: adding files, the order of the day, and the settings of each part.
-import { BACKUP, clock, dayTime, fileSize, isPlaceholder, partLength, photoTime, readClock } from './logic.js';
+import { LoopMedia, decodeSong } from './loop-player.js';
+import { smooth } from './loop.js';
+import { BACKUP, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, partLength, photoTime, readClock } from './logic.js';
 import { getFile, mediaUrl, onlinePart, thumbOf } from './store.js';
 import { $, $$, ending, esc, icon, put, what } from './ui.js';
 
@@ -11,7 +13,19 @@ export function startPrepare(state, link) {
 
   // ---- listening on this laptop, before the show ----
   const song = new Audio(); let ear = null, url = null; // ear: { el, id, index }
-  function stopListening() { if (!ear) return; ear.el.pause(); clearInterval(ear.timer); ear = null; confirmFor = null; drawListen(); }
+  let join = null, joinTurn = 0; // hearing how an endless song jumps back
+  function stopJoin() { if (!join) return; clearTimeout(join.timer); const m = join.media; join = null; if (m) { m.volume = 0; setTimeout(() => m.close(), 120); } drawJoin(); }
+  async function hearJoin() {
+    const p = part(), id = p.songs[0], mine = { id: openId }; stopListening(); stopJoin(); join = mine; drawJoin();
+    try {
+      const song = await decodeSong(await state.bytes(id)); if (join !== mine) return;
+      const media = new LoopMedia(song, file(id).loop, { from: p.start, to: p.end ?? song.duration }), jump = media.jumps[joinTurn++ % media.jumps.length]; media.jumps = [jump]; media.volume = p.volume; media.currentTime = Math.max(p.start, jump[0] - 4); mine.media = media;
+      await media.play(); mine.timer = setTimeout(() => join === mine && stopJoin(), (jump[2] + 9) * 1000);
+    } catch { if (join === mine) stopJoin(); }
+    drawJoin();
+  }
+  function drawJoin() { const b = $('#join'); if (b) put(b, join ? `${icon('stop')}Stop` : confirmFor === `${openId}join` ? 'Guests will hear this. Play it anyway' : `${icon('play')}Hear how it loops`); }
+  function stopListening() { stopJoin(); if (!ear) return; ear.el.pause(); clearInterval(ear.timer); ear = null; confirmFor = null; drawListen(); }
   async function listen(from) {
     const p = part(); if (!p) return;
     const list = p.kind === 'video' ? [p.video] : p.songs; let index = 0;
@@ -86,14 +100,22 @@ export function startPrepare(state, link) {
       <div class="r1">${back ? '<h2>Backup music</h2>' : `<input id="eName" data-k="name" data-text="name" aria-label="Name of the part" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(p.name)}">`}
         <span class="kind">${icon(p.kind)}<span>${p.kind === 'video' ? 'Video with its own sound' : back ? 'It repeats until you play the next part' : what(p)}</span></span>
         ${tracks.length && !lost.length && !(state.remote && p.kind === 'video') ? '<button class="solid listen" id="listen" data-k="listen"></button>' : ''}<button class="plain" data-replace="${p.id}">Replace</button>${back ? '' : '<button class="plain danger" data-remove>Remove</button>'}<button class="plain" data-close>Close</button></div>
-      ${missing}${songs}${wave}${photos}
+      ${missing}${endless(p) ? `<div class="looped">${songs}<div>${loopLine(p)}</div></div>` : songs}${wave}${photos}
       <div class="r3">${tracks.length ? step('start', tracks.length > 1 ? 'Start the first song at' : 'Start at', clock(p.start)) + step('end', tracks.length > 1 ? 'End the last song at' : 'End at', clock(p.end ?? last)) + step('fadeIn', 'Fade in, seconds', p.fadeIn) + step('fadeOut', 'Fade out, seconds', p.fadeOut) : ''}
         ${p.kind === 'photos' ? step('photoSeconds', `Each photo, seconds${p.photoSeconds ? '' : ' (fits the music)'}`, Math.round(photoTime(p, files))) : ''}
         <div class="grow"><label class="lab" for="eVol">Volume</label><div class="range"><input type="range" id="eVol" data-k="vol" min="0" max="100" step="5" value="${Math.round(p.volume * 100)}"><output>${Math.round(p.volume * 100)}%</output></div></div></div>
-      ${back ? '' : `<div class="r3">${seg('atEnd', 'When it ends', [['stop', 'Stop and wait', 'stop'], ['next', 'Play the next part', 'next'], ['repeat', 'Repeat', 'repeat']], p.atEnd)}
+      ${back ? '' : `<div class="r3">${seg('atEnd', 'When it ends', [['stop', 'Stop', 'stop'], ['next', 'Next part', 'next'], ['repeat', 'Repeat', 'repeat'], ...(canLoop(p) ? [['endless', 'Endless', 'endless']] : [])], p.atEnd === 'endless' && !canLoop(p) ? 'repeat' : p.atEnd)}
         ${p.kind === 'video' ? '' : `<div style="display:flex;align-items:end">${seg('screen', 'Big screen shows', [['none', state.show.restPicture ? 'Resting picture' : 'Black'], ['one', 'A picture'], ['photos', 'Slideshow']], picture)}${p.picture && p.kind === 'music' && thumbOf(file(p.picture)) ? `<img class="thumb" src="${thumbOf(file(p.picture))}" alt="">` : ''}</div>`}
         <div><label class="lab" for="eTime">Planned time, a guide only</label><input class="text" id="eTime" data-k="time" type="time" value="${p.time || ''}"></div>
         <div class="grow"><label class="lab" for="eNote">Note for the person who presses Play</label><input class="text" id="eNote" data-k="note" data-text="note" maxlength="200" autocomplete="off" placeholder="For example: wait for the MC" value="${esc(p.note)}"></div></div>`}`;
+  }
+
+  // What was found in an endless song, in words, and a button to hear it.
+  function loopLine(p) {
+    if (!endless(p)) return ''; const id = p.songs[0], loop = file(id)?.loop, n = smooth(loop?.filter(j => j[1] >= p.start && j[0] + j[2] <= (p.end ?? Infinity)));
+    if (gone(id)) return '';
+    if (!loop) return `<p class="loop">${state.deaf.has(id) ? 'This song can’t be read for endless music, so it repeats from the start.' : 'Looking for places where it can loop without a gap…'}</p>`;
+    return `<p class="loop">${n ? `${n === 1 ? '1 place' : `${n} places`} found where it can loop without a gap.` : 'This song never repeats itself, so its end blends into its start.'}</p><button class="plain" id="join" data-k="join"></button>`;
   }
 
   // ---- the whole screen ----
@@ -134,14 +156,14 @@ export function startPrepare(state, link) {
     // The open part is drawn again only when its shape changes, so typing is never disturbed.
     const p = part(); box.hidden = !p;
     if (openId === BACKUP) $('#always').after(box); else $('#pBefore').after(box);
-    const key = p ? JSON.stringify([p.id, at, parts.length, p.kind, p.video, p.songs, p.photos, p.picture, p.start, p.end, p.fadeIn, p.fadeOut, p.atEnd, p.photoSeconds, show.restPicture, [...state.missing]]) : '';
-    if (key === kept) { if (p) drawListen(); return; }
+    const key = p ? JSON.stringify([p.id, at, parts.length, p.kind, p.video, p.songs, p.photos, p.picture, p.start, p.end, p.fadeIn, p.fadeOut, p.atEnd, endless(p) && [file(p.songs[0])?.loop?.length, state.deaf.has(p.songs[0])], p.photoSeconds, show.restPicture, [...state.missing]]) : '';
+    if (key === kept) { if (p) { drawListen(); drawJoin(); } return; }
     const had = document.activeElement?.dataset?.k, same = kept.startsWith(`["${p?.id}"`); kept = key;
     if (!p) { box.innerHTML = ''; return; }
-    if (ear && ear.id !== p.id) stopListening();
+    if (ear && ear.id !== p.id || join && join.id !== p.id) stopListening();
     const old = same && $('video', box); box.innerHTML = editor(p);
     if ($('video', box)) { if (old && old.dataset.id === p.video) $('video', box).replaceWith(old); else showVideo($('video', box), p.video); }
-    drawWave(); drawListen(); if (had && same) $(`[data-k="${had}"]`, box)?.focus({ preventScroll: true });
+    drawWave(); drawListen(); drawJoin(); if (had && same) $(`[data-k="${had}"]`, box)?.focus({ preventScroll: true });
   }
   async function showVideo(el, id) { el.dataset.id = id; const from = await state.source(id); if (from) { el.src = from; el.currentTime = part()?.start || 0; } }
   function open(id) { stopListening(); openId = id; draw(); box.scrollIntoView({ block: 'nearest' }); }
@@ -182,12 +204,13 @@ export function startPrepare(state, link) {
     if (d.set === 'screen') return setScreen(d.value);
     if (d.drop) return change(p => { p[d.drop].splice(Number(d.at), 1); if (d.drop === 'songs' && !p.songs.length) { p.start = 0; p.end = null; } });
     if (d.shift) return change(p => swap(p.photos, Number(d.at), Number(d.at) + Number(d.shift)));
+    if (b.id === 'join') { if (join) return stopJoin(); if (!loud(`${openId}join`)) hearJoin(); return; }
     if (b.id === 'listen') { if (ear) return stopListening(); if (!loud()) listen(); }
   });
   // While the big screen is on, the speakers are the guests' speakers. Ask once.
-  function loud() {
-    if (state.remote || !link.on || !link.status.ready || confirmFor === openId) { confirmFor = null; return false; }
-    confirmFor = openId; drawListen(); setTimeout(() => { if (confirmFor === openId) { confirmFor = null; drawListen(); } }, 5000); return true;
+  function loud(what = openId) {
+    if (state.remote || !link.on || !link.status.ready || confirmFor === what) { confirmFor = null; return false; }
+    confirmFor = what; drawListen(); drawJoin(); setTimeout(() => { if (confirmFor === what) { confirmFor = null; drawListen(); drawJoin(); } }, 5000); return true;
   }
   const swap = (list, a, b) => { if (b >= 0 && b < list.length) [list[a], list[b]] = [list[b], list[a]]; };
   function setScreen(to) {

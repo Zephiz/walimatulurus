@@ -97,7 +97,7 @@ link.addEventListener('job', ({ detail }) => forPhones[detail]?.()); link.addEve
 for (const t of ['online', 'offline']) addEventListener(t, () => state.show && state.look().then(() => state.fire()));
 state.addEventListener('change', deskSoon); setInterval(desk, 20000);
 
-state.addEventListener('change', draw); link.addEventListener('status', draw);
+state.addEventListener('change', () => state.findLoops()); state.addEventListener('change', draw); link.addEventListener('status', draw);
 link.addEventListener('picture', () => { const i = $('#seen'); i.src = link.picture; i.hidden = false; });
 const tick = () => { const now = new Date(); $('#clock').textContent = dayTime(now.toTimeString().slice(0, 5)); if (!now.getSeconds()) draw(); }; tick(); setInterval(tick, 1000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

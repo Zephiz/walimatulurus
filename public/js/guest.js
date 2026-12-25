@@ -2,6 +2,7 @@
 import { Player } from './player.js';
 import { BACKUP } from './logic.js';
 import { KEYS } from './keys.js';
+import { wakeSound } from './loop-player.js';
 import { startRelay } from './relay.js';
 import { getFile, lacking, loadShow, lowQuality, missingFiles, onlinePart, setLowQuality, streamUrl } from './store.js';
 
@@ -9,7 +10,8 @@ const stage = document.getElementById('stage'), setup = document.getElementById(
 const line = new BroadcastChannel('wedding-show');
 // The copy on this laptop first. Only a file that isn't here is streamed.
 const source = async (f, low) => { const blob = await getFile(f); return blob ? URL.createObjectURL(blob) : f.online && onlinePart ? streamUrl(f, low) : null; };
-const player = new Player({ stage, source }); player.low = lowQuality();
+const bytes = async f => { const blob = await getFile(f); if (blob) return blob.arrayBuffer(); const r = await fetch(streamUrl(f, false)); if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); };
+const player = new Player({ stage, source, bytes }); player.low = lowQuality();
 let ready = false, wake = null, preview = 0, unplugged = false;
 
 const send = message => line.postMessage({ to: 'control', ...message });
@@ -54,7 +56,7 @@ const orders = {
 };
 
 async function enter() {
-  ready = true; setup.hidden = true; stage.classList.add('hide-pointer');
+  wakeSound(); ready = true; setup.hidden = true; stage.classList.add('hide-pointer');
   if (!document.fullscreenElement && screen.isExtended !== false) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   await stayAwake(); player.blocked = false; player.problem = null; tell();
 }

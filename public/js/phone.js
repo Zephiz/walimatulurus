@@ -1,5 +1,5 @@
 // The phone page. It can do what the laptop page can do. The laptop does the playing and keeps the files.
-import { BACKUP, clock, dayTime, fileSize, partLength, planned } from './logic.js';
+import { BACKUP, clock, dayTime, endless, fileSize, partLength, planned, repeats } from './logic.js';
 import { PLAN } from './plan.js';
 import { startPrepare } from './prepare.js';
 import { RemoteLink, RemoteState } from './remote.js';
@@ -37,8 +37,8 @@ function drawNow(s, show, can) {
   const at = live ? link.position : fading ? fading.position : 0, length = live ? s.length : part ? partLength(part, show.files) : 0;
   box.className = live ? s.state : fading ? 'playing' : 'waiting'; box.style.setProperty('--p', length ? (at / length).toFixed(4) : 0);
   words($('#state'), end ? 'Finished' : fading ? 'Fading out' : { playing: 'Playing now', paused: 'PAUSED', waiting: 'Ready. Not playing yet.' }[s.state]);
-  words($('#name'), end ? show.parts.length ? 'That was the last part' : 'No parts yet' : part?.name || ''); words($('#left'), end || !part ? '' : clock(length - at));
-  words($('#then'), s.black ? 'The screen is black for the guests' : s.quiet ? 'Quieter, for a speech' : s.keep ? 'It repeats until you go on' : [!live && planned(part), part?.note].filter(Boolean).join('. '));
+  words($('#name'), end ? show.parts.length ? 'That was the last part' : 'No parts yet' : part?.name || ''); words($('#left'), end || !part ? '' : clock(s.endless ? s.played : length - at));
+  words($('#then'), s.black ? 'The screen is black for the guests' : s.quiet ? 'Quieter, for a speech' : s.endless ? `Endless. It plays until you go on. ${part?.note || ''}` : s.keep ? 'It repeats until you go on' : [!live && planned(part), part?.note].filter(Boolean).join('. '));
   const dis = x => can && !x ? '' : 'disabled';
   const first = fading ? key('big', 'keepPlaying', 'play', 'Keep playing', '', dis()) : s.state === 'playing' ? key('big', 'pause', 'pause', 'Pause', '', dis()) : s.state === 'paused' ? key('big', 'resume', 'play', 'Play', '', dis())
     : key('big', 'play', 'play', end ? 'Nothing left' : `Play ${esc(part?.name)}`, '', `data-id="${s.nextId}" ${dis(end || s.justEnded)}`);
@@ -53,7 +53,7 @@ function drawRest(s, show, can) {
     ${key('', 'fadeOut', 'fade', 'Fade out', 'then stop', dis(!live))}${key('dark', 'black', 'black', s?.black ? 'Show picture' : 'Black screen', '', `aria-pressed="${!!s?.black}" ${dis()}`)}
     ${undo ? `<div class="full">${key('', 'goBack', 'back', `Back to ${esc(undo.name)}`, `at ${clock(undo.at)}`, dis())}</div>` : ''}
     <div class="vol full"><button class="key" data-volume="-5" aria-label="Quieter" ${dis()}>${icon('minus')}</button>Volume ${volume}%<button class="key" data-volume="5" aria-label="Louder" ${dis()}>${icon('plus')}</button></div>
-    ${key('', 'keep', 'repeat', current?.atEnd === 'repeat' ? 'Repeats already' : 'Keep repeating', '', `aria-pressed="${!!s?.keep}" ${dis(!live || current?.atEnd === 'repeat')}`)}
+    ${key('', 'keep', 'repeat', current && endless(current) ? 'Endless already' : current && repeats(current) ? 'Repeats already' : 'Keep repeating', '', `aria-pressed="${!!s?.keep}" ${dis(!live || !current || repeats(current))}`)}
     <button class="key" data-auto aria-pressed="${auto}"><span>Automatic ${auto ? 'on' : 'off'}<small>${auto ? 'Parts can follow by themselves' : 'Nothing starts by itself'}</small></span></button></div>
     ${s?.ready ? `<h2>What guests see now</h2><div class="seen">${link.picture ? '<img id="seen" alt="What guests see now">' : ''}</div>` : ''}
     <h2>Parts of the day. Press one to choose it.</h2><ol class="parts">${show.parts.map((p, i) => {
@@ -85,7 +85,7 @@ document.addEventListener('click', e => {
   if (d.volume) { wanted = Math.min(1, Math.max(0, Math.round(((wanted ?? link.status.master) * 100 + Number(d.volume)) / 5) * 5 / 100)); clearTimeout(go.timer); go.timer = setTimeout(() => { wanted = null; }, 900); link.status.master = wanted; return link.say('master', { value: wanted }); }
   if (d.order) { link.say(d.order, d.id ? { id: d.id } : {}); if (d.order === 'choose') scrollTo({ top: 0, behavior: 'smooth' }); }
 });
-link.addEventListener('status', draw); state.addEventListener('change', draw);
+link.addEventListener('status', draw); state.addEventListener('change', draw); state.addEventListener('change', () => state.findLoops());
 const watch = () => { if (document.visibilityState === 'visible' && view() === 'show' && link.status?.ready) link.order('watch'); }; setInterval(watch, 3000);
 addEventListener('beforeunload', e => { if (state.busy || state.timer) e.preventDefault(); });
 draw(); document.body.dataset.app = 'phone';
