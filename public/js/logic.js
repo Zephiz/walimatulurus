@@ -17,8 +17,12 @@ export function newPart(kind, name) {
   };
 }
 
+// Soft music for any gap: a late guest of honour, a file that fails, a long wait. It is not part of the running order.
+export const BACKUP = 'backupmusic';
+export const newBackup = () => ({ ...newPart('music', 'Backup music'), id: BACKUP, volume: 0.6, fadeIn: 1.5, atEnd: 'repeat' });
+
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], files: {}, auto: true, restPicture: null, changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), files: {}, auto: true, restPicture: null, changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -33,6 +37,7 @@ export function cleanShow(raw) {
   if (typeof raw.id === 'string' && /^[a-z0-9]{6,40}$/.test(raw.id)) show.id = raw.id;
   if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.auto = raw.auto !== false;
+  show.unsent = raw.unsent === true;
   show.changed = typeof raw.changed === 'string' ? raw.changed : null;
   for (const [id, f] of Object.entries(raw.files && typeof raw.files === 'object' ? raw.files : {})) {
     if (!/^[a-z0-9]{6,40}$/.test(id) || !f || !['video', 'song', 'photo'].includes(f.type)) continue;
@@ -46,7 +51,10 @@ export function cleanShow(raw) {
     };
   }
   const has = (id, type) => typeof id === 'string' && show.files[id]?.type === type;
-  const seen = new Set();
+  const back = raw.backup && typeof raw.backup === 'object' ? raw.backup : {};
+  show.backup.songs = (Array.isArray(back.songs) ? back.songs : []).filter(id => has(id, 'song'));
+  show.backup.volume = num(back.volume, 0, 1, 0.6);
+  const seen = new Set([BACKUP]);
   for (const p of Array.isArray(raw.parts) ? raw.parts : []) {
     if (!p || !KINDS[p.kind]) continue;
     const base = newPart(p.kind, String(p.name || KINDS[p.kind]).slice(0, 80));
@@ -148,4 +156,10 @@ export function readClock(text) {
 export function fileSize(bytes) {
   if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
   return bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
+}
+
+// A name any other player can show in the right order, such as "03 Our story.mp4".
+export function copyName(position, part, file, index, count) {
+  const safe = s => s.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim() || 'Part';
+  return `${String(position).padStart(2, '0')} ${safe(part.name).slice(0, 60)}${count > 1 ? ` ${String(index + 1).padStart(2, '0')}` : ''}.${file.ext}`;
 }

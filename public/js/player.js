@@ -1,6 +1,6 @@
 // The big screen's player. It owns the picture, the sound and the running order,
 // so the show carries on even if the control window is reloaded or closed.
-import { after, endAction, photoAt, photoTime, tracksToPlay, partLength, partProblem } from './logic.js';
+import { BACKUP, after, endAction, photoAt, photoTime, tracksToPlay, partLength, partProblem } from './logic.js';
 
 const REMEMBER = 'wedding-show-where';
 
@@ -41,6 +41,7 @@ export class Player extends EventTarget {
     this.leaving = null;    // the slot that is fading away
     this.state = 'waiting'; // waiting, playing, paused
     this.nextId = null; this.auto = true; this.keep = false; this.black = false; this.master = 1;
+    this.quiet = false; this.duck = 1; // quieter while someone speaks
     this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false;
     this.timer = setInterval(() => this.tick(), 50);
   }
@@ -50,7 +51,7 @@ export class Player extends EventTarget {
     this.show = show; this.missing = missing; this.auto = show.auto;
     if (!show.parts.some(p => p.id === this.nextId)) this.nextId = this.on?.part ? after(show.parts, this.on.part.id)?.id ?? null : show.parts[0]?.id ?? null;
     if (this.on?.part) { // volume, fades and what happens at the end can change while it plays
-      const fresh = show.parts.find(p => p.id === this.on.part.id);
+      const fresh = this.part(this.on.part.id);
       if (fresh) for (const k of ['name', 'note', 'volume', 'fadeOut', 'atEnd']) this.on.part[k] = fresh[k];
     }
     const file = show.restPicture && show.files[show.restPicture];
@@ -60,7 +61,7 @@ export class Player extends EventTarget {
     this.rest.style.backgroundImage = this.restUrl ? `url("${this.restUrl}")` : 'none';
     this.prepare(); this.changed();
   }
-  part(id) { return this.show?.parts.find(p => p.id === id) || null; }
+  part(id) { return id === BACKUP ? this.show?.backup || null : this.show?.parts.find(p => p.id === id) || null; }
   get current() { return this.on?.part || null; }
   get idle() {
     const free = this.slots.filter(s => s !== this.on && s !== this.leaving);
@@ -161,7 +162,7 @@ export class Player extends EventTarget {
     const old = this.on;
     if (old) {
       if (this.state !== 'waiting') this.undo = { id: old.part.id, at: this.position(old), name: old.part.name };
-      if (old.part.id !== id && !this.doneIds.includes(old.part.id)) this.doneIds.push(old.part.id);
+      if (old.part.id !== id) this.done(old.part.id);
       this.leaving = old; this.fade(old, 0, Math.min(old.part.fadeOut, 2), () => { old.clear(); if (this.leaving === old) this.leaving = null; this.prepare(); });
     }
     this.on = slot; this.state = 'playing'; this.keep = false; slot.ending = false; slot.startedAt = performance.now();
@@ -169,7 +170,8 @@ export class Player extends EventTarget {
     slot.level = part.fadeIn ? 0 : 1; this.fade(slot, 1, part.fadeIn);
     slot.box.style.transitionDuration = `${Math.max(0.4, Math.min(part.fadeIn, 2))}s`;
     slot.box.classList.add('on');
-    this.nextId = after(this.show.parts, id)?.id ?? null;
+    if (id !== BACKUP) this.nextId = after(this.show.parts, id)?.id ?? null; // backup music leaves the plan as it was
+    this.quiet = false; this.stuckSince = 0;
     this.prepare(); this.changed();
   }
 
@@ -194,16 +196,18 @@ export class Player extends EventTarget {
   }
   finish(seconds) {
     const slot = this.on; if (!slot) return;
-    if (!this.doneIds.includes(slot.part.id)) this.doneIds.push(slot.part.id);
+    this.done(slot.part.id);
     if (this.leaving) this.leaving.clear();
     this.on = null; this.state = 'waiting'; this.leaving = slot; this.keep = false;
     slot.box.style.transitionDuration = `${Math.max(0.5, seconds)}s`; slot.box.classList.remove('on');
     this.fade(slot, 0, seconds, () => { slot.clear(); if (this.leaving === slot) this.leaving = null; this.prepare(); });
     this.changed();
   }
+  done(id) { if (id !== BACKUP && !this.doneIds.includes(id)) this.doneIds.push(id); }
   goBack() { const u = this.undo; if (u) { this.undo = null; this.play(u.id, u.at); } }
   setBlack(on) { this.black = !!on; this.curtain.classList.toggle('on', this.black); this.changed(); }
   setKeep(on) { this.keep = !!on && !!this.on; this.changed(); }
+  setQuiet(on) { this.quiet = !!on && !!this.on; this.changed(); }
   setAuto(on) { this.auto = !!on; this.changed(); }
   setMaster(v) { this.master = Math.min(1, Math.max(0, Number(v))); this.volumes(); this.changed(); }
   jump(seconds) { if (this.on) this.moveTo(this.position() + seconds); }
@@ -219,7 +223,7 @@ export class Player extends EventTarget {
   }
 
   // ---- sound ----
-  volumeOf(slot, level = slot.level) { return Math.min(1, Math.max(0, (slot.part?.volume ?? 1) * this.master * level)); }
+  volumeOf(slot, level = slot.level) { return Math.min(1, Math.max(0, (slot.part?.volume ?? 1) * this.master * level * this.duck)); }
   volumes() { for (const s of this.slots) if (s.part) s.media.volume = this.volumeOf(s); }
   fade(slot, to, seconds, done) {
     if (!seconds) { slot.level = to; slot.ramp = null; if (slot.part) slot.media.volume = this.volumeOf(slot); done?.(); return; }
@@ -245,9 +249,12 @@ export class Player extends EventTarget {
       if (slot.part) slot.media.volume = this.volumeOf(slot);
       if (t === 1) { slot.ramp = null; r.done?.(); }
     }
+    const wanted = this.quiet ? 0.2 : 1;
+    if (this.duck !== wanted) { this.duck = wanted > this.duck ? Math.min(wanted, this.duck + step * 1.3) : Math.max(wanted, this.duck - step * 1.3); this.volumes(); }
     const slot = this.on;
     if (slot && this.state === 'playing') {
       const part = slot.part;
+      this.watch(slot, now);
       if (!slot.tracks.length) slot.silentTime += step;
       if (part.kind === 'photos') this.showPhoto(slot, photoAt(part, this.show.files, this.position(slot)));
       const track = slot.tracks[slot.track], media = slot.media;
@@ -262,6 +269,17 @@ export class Player extends EventTarget {
     }
     if (now - (this.told || 0) > 200) this.changed();
     if (now - (this.saved || 0) > 1000) { this.saved = now; this.remember(); }
+  }
+
+  // Something outside the show can stop a file: a pulled speaker cable, a busy laptop. Try to start it again, then say so.
+  watch(slot, now) {
+    if (!slot.tracks.length || slot.changing) return;
+    const at = slot.media.currentTime;
+    if (at !== this.lastAt || slot.media.ended) { this.lastAt = at; this.stuckSince = now; if (this.problem?.stuck) this.problem = null; return; }
+    if (!this.stuckSince) this.stuckSince = now;
+    const still = now - this.stuckSince;
+    if (still > 1500 && slot.media.paused && !slot.retried) { slot.retried = true; slot.media.play().catch(() => {}).finally(() => setTimeout(() => { slot.retried = false; }, 1500)); }
+    if (still > 4000 && !this.problem) { this.problem = { part: slot.part.id, stuck: true, text: 'This part has stopped moving. Press Backup music, or choose another part' }; this.changed(); }
   }
 
   ended(slot, action) {
@@ -307,7 +325,7 @@ export class Player extends EventTarget {
     const slot = this.on;
     return {
       state: this.state, currentId: slot?.part.id ?? null, position: this.position(), length: this.length(), track: slot ? slot.track : 0, tracks: slot ? slot.tracks.length : 0,
-      photo: slot?.photo ?? -1, nextId: this.nextId, auto: this.auto, keep: this.keep, black: this.black, master: this.master, level: slot ? slot.level : 0,
+      photo: slot?.photo ?? -1, nextId: this.nextId, auto: this.auto, keep: this.keep, black: this.black, quiet: this.quiet, master: this.master, level: slot ? slot.level : 0,
       problem: this.problem, undo: this.undo, doneIds: this.doneIds, blocked: this.blocked, missing: [...this.missing], leaving: !!this.leaving, changedShow: this.show?.changed ?? null,
     };
   }

@@ -1,11 +1,12 @@
 // The big screen window. Guests see only pictures here. Everything the team reads goes to the control window.
 import { Player } from './player.js';
+import { BACKUP } from './logic.js';
 import { getFile, loadShow, missingFiles } from './store.js';
 
 const stage = document.getElementById('stage'), setup = document.getElementById('setup');
 const line = new BroadcastChannel('wedding-show');
 const player = new Player({ stage, getFile });
-let ready = false, wake = null, preview = 0;
+let ready = false, wake = null, preview = 0, unplugged = false;
 
 const send = message => line.postMessage({ to: 'control', ...message });
 
@@ -15,7 +16,7 @@ async function reload() {
 }
 
 function tell() {
-  send({ type: 'status', status: { ...player.status(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, twoScreens: !!screen.isExtended, size: [innerWidth, innerHeight] } });
+  send({ type: 'status', status: { ...player.status(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, size: [innerWidth, innerHeight] } });
 }
 
 const orders = {
@@ -31,6 +32,8 @@ const orders = {
   goBack: () => { player.setBlack(false); player.goBack(); },
   black: ({ on }) => player.setBlack(on ?? !player.black),
   keep: ({ on }) => player.setKeep(on),
+  quiet: ({ on }) => player.setQuiet(on ?? !player.quiet),
+  backup: () => { player.setBlack(false); return player.play(BACKUP); },
   auto: ({ on }) => player.setAuto(on),
   master: ({ value }) => player.setMaster(value),
   jump: ({ seconds }) => player.jump(seconds),
@@ -42,7 +45,7 @@ const orders = {
 
 async function enter() {
   ready = true; setup.hidden = true; stage.classList.add('hide-pointer');
-  await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+  if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   await stayAwake(); player.blocked = false; player.problem = null; tell();
 }
 async function stayAwake() {
@@ -84,18 +87,26 @@ line.onmessage = ({ data }) => {
 };
 // The control window lends its click, so this window can fill the big screen without being touched.
 addEventListener('message', event => {
-  if (event.origin === location.origin && event.data === 'fill-the-screen') document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  if (event.origin === location.origin && event.data === 'fill-the-screen') document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => ready || enter(), () => {});
+});
+// When the cable to the big screen comes out, Windows moves this window on top of the controls.
+// So it leaves full screen and gets small. The music keeps playing.
+let two = !!screen.isExtended;
+screen.addEventListener?.('change', () => {
+  const now = !!screen.isExtended;
+  if (two && !now) { unplugged = true; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}).then(() => resizeTo(480, 320)); else resizeTo(480, 320); }
+  two = now; tell();
 });
 player.addEventListener('status', tell);
 setup.addEventListener('click', enter);
 stage.addEventListener('dblclick', () => document.documentElement.requestFullscreen().catch(() => {}));
 stage.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', stayAwake);
-document.addEventListener('fullscreenchange', tell);
+document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) unplugged = false; tell(); });
 // Keys and clickers also work when this window has the focus.
 addEventListener('keydown', e => {
   if (!ready || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-  const order = { ' ': 'toggle', ArrowRight: 'next', PageDown: 'next', PageUp: 'goBack', b: 'black', B: 'black' }[e.key];
+  const order = { ' ': 'toggle', ArrowRight: 'next', PageDown: 'next', PageUp: 'goBack', b: 'black', B: 'black', q: 'quiet', Q: 'quiet', m: 'backup', M: 'backup' }[e.key];
   if (order) { e.preventDefault(); Promise.resolve(orders[order]({})).then(tell); }
 });
 // Media keys on the keyboard go through the same controls instead of stopping the music on their own.

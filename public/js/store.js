@@ -1,5 +1,5 @@
 // Keeps the show and its files on this laptop, in the browser's own storage. Nothing is uploaded.
-import { cleanShow, emptyShow } from './logic.js';
+import { cleanShow, copyName, emptyShow, tracksOf } from './logic.js';
 
 const FOLDER = 'wedding-show';
 const MAX_PHOTO = 2560;
@@ -65,7 +65,7 @@ export async function missingFiles(show) {
   return missing;
 }
 
-export const usedFiles = show => new Set([show.restPicture, ...show.parts.flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
+export const usedFiles = show => new Set([show.restPicture, ...show.backup.songs, ...show.parts.flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
 
 export async function deleteFile(show, id) {
   const f = show.files[id];
@@ -244,9 +244,39 @@ export async function sendToFolder(show, dir, onProgress = () => {}) {
     await writeTo(home, f.name, blob, b => onProgress(f.name, b / (f.size || 1)));
     f.path = `${HOME[f.type]}/${f.name}`;
   }
+  show.unsent = false;
   await saveShow(show);
   await writeTo(dir, ORDER, JSON.stringify(show, null, 1));
   await keep('sent', show.changed);
+}
+// Everything a second laptop needs, plus plain numbered files that any player can open if the software itself fails.
+export async function saveBackup(show, folder, onProgress = () => {}) {
+  const dir = await folder.getDirectoryHandle('Wedding show backup', { create: true });
+  const plain = await dir.getDirectoryHandle('Play these in order if the software fails', { create: true });
+  for await (const name of plain.keys()) await plain.removeEntry(name); // only this folder's own old copies
+  const jobs = [], used = usedFiles(show), copy = structuredClone(show);
+  for (const f of Object.values(copy.files)) {
+    if (!used.has(f.id)) { delete copy.files[f.id]; continue; }
+    f.path = `${HOME[f.type]}/${f.name}`; jobs.push({ f, home: HOME[f.type], name: f.name });
+  }
+  const lines = [];
+  for (const [i, part] of [...show.parts, show.backup].entries()) {
+    const ids = tracksOf(part).filter(id => show.files[id]);
+    ids.forEach((id, n) => jobs.push({ f: show.files[id], plain: true, name: copyName(i + 1, part, show.files[id], n, ids.length) }));
+    if (part !== show.backup || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note})` : ''}`);
+  }
+  const total = jobs.reduce((s, j) => s + j.f.size, 0) || 1; let before = 0;
+  for (const j of jobs) {
+    const blob = await getFile(j.f);
+    if (!blob) throw new Error(`“${j.f.name}” is missing on this laptop, so the backup isn’t complete.`);
+    const to = j.plain ? plain : await dir.getDirectoryHandle(j.home, { create: true });
+    await writeTo(to, j.name, blob, b => onProgress(j.name, (before + b) / total));
+    if ((await (await to.getFileHandle(j.name)).getFile()).size !== blob.size) throw new Error(`“${j.f.name}” wasn’t copied completely.`);
+    before += j.f.size;
+  }
+  await writeTo(plain, '00 Running order.txt', `${show.name}\r\n\r\n${lines.join('\r\n')}\r\n`);
+  await writeTo(dir, ORDER, JSON.stringify(copy, null, 1)); // last, so a half-made backup is never opened
+  return { files: jobs.length, bytes: before };
 }
 export const lastShared = () => keep('sent').catch(() => null);
 export const markShared = when => keep('sent', when);
