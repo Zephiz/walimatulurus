@@ -36,8 +36,9 @@ export class Bed {
   }
   next() { const id = this.pick(this.id); if (id === this.id) { this.audio.currentTime = 0; this.play(this.turn); return; } this.load(id, ++this.turn); }
   failed() { if (!this.on || this.failing) return; this.failing = true; this.bad.set(this.id, performance.now()); setTimeout(() => { this.failing = false; if (this.on) { const turn = ++this.turn; this.load(this.pick(this.id), turn).then(ok => ok && this.level < 1 && this.fade(1, 2)); } }, 500); }
-  tick(now, step, master, quiet) {
-    const r = this.ramp, wanted = !this.on ? this.duck : quiet ? 0.25 : 1; if (r) { const t = Math.min(1, (now - r.start) / r.ms); this.level = r.from + (r.to - r.from) * t; if (t === 1) { this.ramp = null; r.done?.(); } }
+  // loud: 1, or less while somebody speaks.
+  tick(now, step, master, loud) {
+    const r = this.ramp, wanted = this.on ? loud : this.duck; if (r) { const t = Math.min(1, (now - r.start) / r.ms); this.level = r.from + (r.to - r.from) * t; if (t === 1) { this.ramp = null; r.done?.(); } }
     if (this.duck !== wanted) this.duck = wanted > this.duck ? Math.min(wanted, this.duck + step * 1.3) : Math.max(wanted, this.duck - step * 1.3);
     const v = Math.min(1, Math.max(0, this.volume * master * this.level * this.duck)); if (this.audio.volume !== v) this.audio.volume = v;
   }

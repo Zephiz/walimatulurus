@@ -150,7 +150,7 @@ export function startPrepare(state, link) {
       <span class="end">${sideWord}<time>${clock(partLength(p, state.show.files))}</time><button class="small" data-replace="${p.id}">Replace</button></span></li>`;
   }
   const used = p => [p.video, p.picture, ...p.songs, ...p.photos].filter(Boolean), placed = p => used(p).some(id => isPlaceholder(file(id)));
-  let kept = '';
+  let kept = '', pressed = 0, sliding = false; // sliding: a finger moves Start or End
   const ADDS = { music: 'songs', videos: 'videos', photos: 'photos', karaoke: 'karaoke videos' }, KINDS = { day: 'MP4, MP3 or JPG', music: 'MP3', videos: 'MP4', photos: 'JPG', karaoke: 'MP4' };
   const finder = searchBox($('#pFind'), { change: text => { query = text; draw(); } });
   function list(to) { which = to; query = ''; finder.open(to); if (to !== 'day' && openId) open(null); draw(); }
@@ -198,10 +198,10 @@ export function startPrepare(state, link) {
 
     // The open part is drawn again only when its shape changes, so typing is never disturbed.
     const p = part(); box.hidden = !p;
-    if (!state.remote) $('#files').hidden = !!p; else if (which !== 'day') $('#pBefore').after(box); else if (openId === BACKUP) $('#always').after(box); else $('#pBefore').after(box);
+    if (!state.remote) $('#files').hidden = !!p; else { const above = which === 'day' && openId === BACKUP ? $('#always') : $('#pBefore'); if (above.nextElementSibling !== box) above.after(box); } // only when it has to move: a piece of the page that is put back loses the clock, the keyboard and the finger that are on it
     const key = p ? JSON.stringify([p.id, at, parts.length, p.kind, p.video, p.songs, p.photos, p.picture, p.start, p.end, p.fadeIn, p.fadeOut, p.atEnd, endless(p) && [file(p.songs[0])?.loop?.length, state.deaf.has(p.songs[0])], p.photoSeconds, p.wait, p.songs.map(id => file(id)?.key), show.restPicture, [...state.missing]]) : '';
-    if (key === kept) { if (p) { drawListen(); drawJoin(); } return; }
-    const had = document.activeElement?.dataset?.k, same = kept.startsWith(`["${p?.id}"`); kept = key;
+    if (sliding && p) return; if (key === kept) { const vol = p && $('#eVol'); if (vol && vol !== document.activeElement && Number(vol.value) !== Math.round(p.volume * 100)) { vol.value = Math.round(p.volume * 100); vol.nextElementSibling.textContent = `${vol.value}%`; } if (p) { drawListen(); drawJoin(); } return; }
+    const had = document.activeElement?.dataset?.k, same = kept.startsWith(`["${p?.id}"`); if (same && ['name', 'note', 'time'].includes(had) && box.contains(document.activeElement) && performance.now() - pressed > 1000) return; kept = key; // somebody is typing, so news from another device waits until they are done
     if (!p) { box.innerHTML = ''; return; }
     if (ear && ear.id !== p.id || join && join.id !== p.id) stopListening();
     const old = same && $('video', box); box.innerHTML = editor(p);
@@ -267,6 +267,7 @@ export function startPrepare(state, link) {
     change(p => { p.kind = to === 'photos' ? 'photos' : 'music'; p.picture = null; });
     if (to === 'photos' && !part().photos.length) ask('image/*', openId);
   }
+  box.addEventListener('pointerdown', e => { if (e.target !== document.activeElement) pressed = performance.now(); }, true); box.addEventListener('focusout', () => setTimeout(draw));
   box.addEventListener('input', e => {
     const t = e.target;
     if (t.dataset.text) change(p => { p[t.dataset.text] = t.value; });
@@ -285,10 +286,10 @@ export function startPrepare(state, link) {
     change(p => { p[key] = (p[key] ?? file(p.kind === 'video' ? p.video : p.songs[0]).duration) + by; limit(p); }); $(`.handle[data-handle=${key}]`, box)?.focus();
   });
   box.addEventListener('pointerdown', e => {
-    const h = e.target.closest('.handle'); if (!h) return; e.preventDefault(); h.setPointerCapture(e.pointerId);
-    const r = $('.wave', box).getBoundingClientRect(), p = part(), total = file(p.kind === 'video' ? p.video : p.songs[0]).duration, key = h.dataset.handle;
-    h.onpointermove = m => { p[key] = Math.round(Math.max(0, Math.min(1, (m.clientX - r.left) / r.width)) * total * 10) / 10; limit(p); drawWave(); };
-    h.onpointerup = () => { h.onpointermove = h.onpointerup = null; change(() => {}); };
+    const h = e.target.closest('.handle'); if (!h) return; e.preventDefault(); h.setPointerCapture(e.pointerId); sliding = true;
+    const r = $('.wave', box).getBoundingClientRect(), id = openId, total = file(part().kind === 'video' ? part().video : part().songs[0]).duration, key = h.dataset.handle;
+    h.onpointermove = m => { const p = part(); if (!p || openId !== id) return; p[key] = Math.round(Math.max(0, Math.min(1, (m.clientX - r.left) / r.width)) * total * 10) / 10; limit(p); drawWave(); };
+    h.onpointerup = h.onpointercancel = () => { sliding = false; h.onpointermove = h.onpointerup = h.onpointercancel = null; if (part() && openId === id) change(() => {}); };
   });
 
   // ---- dragging: rows, songs and photos to another place, and files from the laptop ----

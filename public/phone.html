@@ -11,8 +11,9 @@
 <link rel="stylesheet" href="/css/look.css"><link rel="stylesheet" href="/css/player.css"><link rel="stylesheet" href="/css/phone.css">
 </head>
 <body data-view="show">
-<header id="top"><p class="eyebrow">Wedding show</p><nav class="segment" aria-label="Screens"><button data-go="show">Show</button><button data-go="prepare">Prepare</button><button data-go="check">Check</button></nav></header>
+<header id="top"><p class="eyebrow">Wedding show</p><nav class="segment" aria-label="Screens"><button data-go="show">Show</button><button data-go="prepare">Prepare</button><button data-go="check">Check</button></nav><button id="gear" aria-label="Settings" aria-controls="settings" aria-expanded="false" hidden></button></header>
 <p id="line" role="status">Connecting…</p>
+<section id="settings" class="panel" hidden aria-label="Settings"></section>
 <main id="show">
   <section id="now" class="panel" hidden aria-label="The open part">
     <div class="bar"><div class="who"><b id="state" class="state"></b><h1 id="name"></h1></div><strong id="left"></strong></div>

@@ -5,7 +5,7 @@ import { every } from './beat.js';
 import { Bed } from './bed.js';
 import { Tuner, isLed } from './key.js';
 import { Net, ahead } from './net.js';
-import { BACKUP, LONG_SONG, after, endAction, endless, fileOf, follower, isPick, partOf, photoAt, titleOf, tracksToPlay, partLength, partProblem, waits } from './logic.js';
+import { BACKUP, LONG_SONG, after, endAction, endless, fileOf, follower, isPick, ownFade, partOf, photoAt, titleOf, tracksToPlay, partLength, partProblem, waits } from './logic.js';
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 
@@ -371,7 +371,7 @@ export class Player extends EventTarget {
     catch (error) { if (error?.name !== 'NotAllowedError') return this.failed(slot, error); if (this.on !== slot || this.state !== 'playing') return; this.state = 'paused'; slot.ramp = null; slot.level = 0; this.problem = { part: slot.part.id, text: this.allow }; this.changed(); }
   }
   // Sound and picture go away softly. The place is kept, so Undo can bring the part back.
-  fadeOut(seconds = this.current?.fadeOut || 3) {
+  fadeOut(seconds = this.current && ownFade(this.current) ? this.current.fadeOut : this.show?.fade || 3) {
     this.asked = (this.asked || 0) + 1; this.endedItself = false; this.bedAt = 0; // also stops a part that was just about to start
     const slot = this.on; if (!slot || this.state === 'waiting') { this.quiet = false; return this.bed.stop(Math.max(1, seconds)); }
     const back = { id: slot.part.id, at: this.position(slot), name: slot.part.name };
@@ -442,8 +442,8 @@ export class Player extends EventTarget {
       if (slot.part) slot.media.volume = this.volumeOf(slot);
       if (t === 1) { slot.ramp = null; r.done?.(); }
     }
-    this.bed.tick(now, step, this.master, this.quiet && !this.on?.tracks.length); if (this.bedAt && now >= this.bedAt) { this.bedAt = 0; if (this.state === 'waiting' && !this.starting) this.bed.start(3); }
-    const slot = this.on, wanted = this.quiet ? 0.2 : 1;
+    this.bed.tick(now, step, this.master, this.quiet && !this.on?.tracks.length ? this.show?.quietTo ?? 0.2 : 1); if (this.bedAt && now >= this.bedAt) { this.bedAt = 0; if (this.state === 'waiting' && !this.starting) this.bed.start(3); }
+    const slot = this.on, wanted = this.quiet ? this.show?.quietTo ?? 0.2 : 1;
     if (slot && slot.duck !== wanted) { slot.duck = wanted > slot.duck ? Math.min(wanted, slot.duck + step * 1.3) : Math.max(wanted, slot.duck - step * 1.3); slot.media.volume = this.volumeOf(slot); }
     if (slot && this.state === 'playing') {
       const part = slot.part;

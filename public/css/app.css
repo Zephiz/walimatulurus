@@ -5,6 +5,8 @@ body{height:100vh;overflow:hidden;display:flex;flex-direction:column;padding:.87
 body:not([data-view=show]) #show,body:not([data-view=prepare]) #prepare,body:not([data-view=check]) #check{display:none}
 .deck{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.19fr) minmax(0,1fr);gap:1.125rem}
 .fill{flex:1}
+#top{position:relative}
+#settings{position:absolute;right:0;top:3.25rem;z-index:6;width:21rem;white-space:normal;color:var(--light);box-shadow:0 1rem 2.5rem #000a}
 
 /* ---------- The top ---------- */
 #top{flex:none;display:flex;align-items:center;gap:1rem;height:3.125rem;margin-bottom:.875rem;font-size:.875rem;color:var(--soft);white-space:nowrap}

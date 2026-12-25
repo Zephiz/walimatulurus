@@ -9,11 +9,12 @@ import { drawHelp, drawShow, drawTop, openBig, pick, picks } from './show.js';
 import { startPrepare } from './prepare.js';
 import { drawCheck, openCheck, startCheck } from './check.js';
 import { startRelay } from './relay.js';
+import { startSettings } from './settings.js';
 
 if (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600 && location.search !== '?laptop') location.replace('/phone.html');
 
 const link = new Link(), state = new State(link);
-const prepare = startPrepare(state, link); startCheck(state, link);
+const prepare = startPrepare(state, link); startCheck(state, link); startSettings(state);
 const view = () => document.body.dataset.view;
 
 function draw() {

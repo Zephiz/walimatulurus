@@ -27,8 +27,11 @@ export const newBackup = () => ({ ...newPart('music', 'Background music'), id: B
 export const KEYS_MOST = 6;
 export const keyText = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0';
 
+// A part with its own time for fading out. The Fade out button uses that time, and the one from Settings for all other parts.
+export const ownFade = part => part.fadeOut !== (part.kind === 'video' ? 1 : 3);
+
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), files: {}, autoplay: false, background: true, restPicture: null, changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), files: {}, autoplay: false, background: true, restPicture: null, quietTo: 0.2, fade: 3, changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -46,6 +49,7 @@ export function cleanShow(raw) {
   if (typeof raw.id === 'string' && /^[a-z0-9]{6,40}$/.test(raw.id)) show.id = raw.id;
   if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.autoplay = raw.autoplay === true; show.background = raw.background !== false;
+  show.quietTo = num(raw.quietTo, 0, 0.9, 0.2); show.fade = num(raw.fade, 1, 15, 3); // how loud music stays during a speech, and the seconds of the Fade out button
   show.unsent = raw.unsent === true;
   show.changed = typeof raw.changed === 'string' ? raw.changed : null;
   for (const [id, f] of Object.entries(raw.files && typeof raw.files === 'object' ? raw.files : {})) {
@@ -241,7 +245,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'restPicture', 'backup'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'restPicture', 'backup', 'quietTo', 'fade'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};

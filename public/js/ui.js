@@ -68,6 +68,7 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-minus" viewBox="0 0 24 24"><path stroke-width="3" d="M5 12h14"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path stroke-width="3" d="M5 12h14M12 5v14"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="6.6"/><path stroke-width="3.4" stroke-linecap="butt" d="M12 1.800v3.600M12 18.600v3.600M1.800 12h3.600M18.600 12h3.600M4.790 4.790l2.550 2.550M16.660 16.660l2.550 2.550M19.210 4.790l-2.550 2.550M7.340 16.660l-2.550 2.550"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path stroke-width="2.600" d="M5 5l14 14M19 5L5 19"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5L3 11l6 6M4 11h10a6 6 0 0 1 0 12"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20"/><path d="M10.500 18.500h3"/></symbol>
