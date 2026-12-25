@@ -19,14 +19,21 @@ const lapt = () => !!link.box && link.room.open;
 
 // ---- who plays: the laptop, or this phone ----
 // A phone that has followed a laptop changes over only when somebody asks for it. So a press that was meant for the guests never plays something here.
-let followed = false, settled = 0; const opened = Date.now();
+// It is written down with the place where the laptop was, because a phone often opens the page again by itself.
+const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null, settled = 0, noted = 0;
+try { const was = JSON.parse(localStorage.getItem('followed')); if (opened - was.at < KEEP) { followed = true; last = was.last; } } catch { /* it never followed one */ }
+function follow() {
+  followed = true; const s = link.box?.status; if (!s?.ready || !state.show) return; const on = s.state !== 'waiting' && partOf(state.show, s.currentId);
+  last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : s.undo, nextId: s.nextId, lastId: on && !isPick(on.id) ? on.id : s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, master: s.master, when: Date.now(), show: state.show.id };
+  if (Date.now() - noted > 1000) { noted = Date.now(); try { localStorage.setItem('followed', JSON.stringify({ at: noted, last })); } catch { /* the phone is full */ } }
+}
 function change(to) {
   settled = link.status ? Date.now() + 700 : 0; link.own = to === 'phone' ? own : null; // a press that was on its way to the other one doesn't count
-  if (link.own) { followed = false; own.start(); } else { followed = true; own.stop(); link.order('hello'); } draw();
+  if (link.own) { followed = false; localStorage.removeItem('followed'); own.start(last); last = null; } else { followed = true; own.stop(); link.order('hello'); } draw();
 }
 function whoPlays() {
   if (!state.show) { if (Date.now() - opened > 3000 && !link.room.open && !link.signedOut) state.load(); return; }
-  if (link.own) { if (link.laptopReady && !own.used) change('laptop'); else own.update(); } else if (link.laptopReady) followed = true; else if (!followed && Date.now() - opened > 2500) change('phone');
+  if (link.own) { if (!own.busy && link.laptopReady) change('laptop'); else own.update(); } else if (link.laptopReady) follow(); else if (!followed && Date.now() - opened > 2500) change('phone');
 }
 const key = (cls, order, sign, text, small = '', more = '') => `<button class="key ${cls}" data-order="${order}" ${more}>${sign ? icon(sign) : ''}<span>${text}${small ? `<small>${small}</small>` : ''}</span></button>`;
 
@@ -37,7 +44,7 @@ function draw() {
     : !show ? 'Opening the show…' : mine ? s?.problem ? esc(s.problem.text) : '' : !box ? view() === 'prepare' ? '' : 'The laptop isn’t connected' : !box.allowed ? 'Phone control is turned off on the laptop.' : lost ? 'The laptop didn’t answer. Press it on the laptop.'
     : s && !('background' in s) ? 'The laptop has an older version. In Check there, press “Get the newest version”.' : s?.problem ? esc(s.problem.text) : s?.unplugged && !s.twoScreens ? 'The big screen is unplugged. Check its cable and the projector.' : view() === 'show' && !s ? 'On the laptop, press “Open the big screen”.' : view() === 'show' && !s.ready ? 'On the laptop, finish opening the big screen.' : '';
   if (!says && s?.note) says = esc(s.note);
-  const offer = !says && mine && link.laptopReady; line.className = says ? 'bad' : offer ? 'offer' : ''; put(line, says ? `${icon('warn')} ${says}` : offer ? `${icon('black')} The laptop is on <button class="small" data-side="laptop">Control the laptop</button>` : mine && view() !== 'prepare' ? !box ? 'The laptop isn’t connected' : !box.allowed ? 'Phone control is turned off on the laptop' : 'The big screen isn’t open on the laptop' : !box || mine ? `${icon('tick')} Saved` : `${icon('tick')} Connected to the laptop${link.laptops.size > 1 ? `. ${link.laptops.size} laptops are on` : ''}`);
+  const offer = mine && link.laptopReady, take = '<button class="small" data-side="laptop">Control the laptop</button>'; line.className = says ? 'bad' : offer ? 'offer' : ''; put(line, says ? `${icon('warn')} <span>${says}</span>${offer ? take : ''}` : offer ? `${icon('black')} The laptop is on ${take}` : mine && view() !== 'prepare' ? !box ? 'The laptop isn’t connected' : !box.allowed ? 'Phone control is turned off on the laptop' : 'The big screen isn’t open on the laptop' : !box || mine ? `${icon('tick')} Saved` : `${icon('tick')} Connected to the laptop${link.laptops.size > 1 ? `. ${link.laptops.size} laptops are on` : ''}`);
   document.body.classList.toggle('away', !on || !show);
   for (const b of document.querySelectorAll('nav button')) b.dataset.go === view() ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   drawNow(s, show, can);
@@ -71,16 +78,16 @@ function drawNow(s, show, can) {
 
 function drawRest(s, show, can) {
   const live = !!s && s.state !== 'waiting', fading = s && !live && s.fading, dis = x => can && !x ? '' : 'disabled', volume = Math.round((s?.master ?? 0.8) * 100), auto = s ? s.autoplay : show.autoplay, soft = s ? s.background : show.background;
-  const undo = s?.undo && !fading && partOf(show, s.undo.id) ? s.undo : null, current = partOf(show, s?.currentId) || s?.gone || null, coming = live ? current : partOf(show, s?.nextId), still = s?.still, old = s && !('background' in s); // old: the laptop doesn't know the new things yet
+  const undo = s?.undo && !fading && partOf(show, s.undo.id) ? s.undo : null, current = partOf(show, s?.currentId) || s?.gone || null, coming = live ? current : partOf(show, s?.nextId), still = s?.still, old = s && !('background' in s), fixed = link.own && own.fixed; // fixed: only the buttons on the side of an iPhone make it louder. old: the laptop doesn't know the new things yet
   const song = coming && !fading && show.files[live ? s.trackId : tracksOf(coming)[0]], tuned = !old && song && (song.type === 'song' && coming.kind === 'music' || song.karaoke || song.key), k = song?.key || 0;
   const controls = !s ? `<section class="panel controls"><div class="grid"><button class="key full" data-side="phone">${icon('phone')}<span>Play on this phone</span></button></div></section>` : `<section class="panel controls" aria-label="Controls"><div class="grid">${undo ? `<div class="full">${key('', 'goBack', 'back', `Back to ${esc(undo.name)}`, `at ${clock(undo.at)}`, dis())}</div>` : ''}${still ? `<div class="full">${key('', 'photoAway', 'close', 'Take the photo away', esc(s.still.name), dis())}</div>` : ''}
     ${tuned ? `<div class="vol full"><button data-key="-1" data-of="${song.id}" aria-label="Lower key" ${dis(k <= -KEYS_MOST)}>${icon('minus')}</button><output>Key ${keyText(k)}<small>${live ? '' : 'for '}${esc(coming.name)}</small></output><button data-key="1" data-of="${song.id}" aria-label="Higher key" ${dis(k >= KEYS_MOST)}>${icon('plus')}</button></div>` : ''}
     ${key('', 'fadeOut', 'fade', 'Fade out', !live && s?.bed ? 'the background music' : 'then stop', dis(!live && !s?.bed))}${key('dark', 'black', 'black', s?.black ? 'Show picture' : 'Black screen', '', `aria-pressed="${!!s?.black}" ${dis()}`)}
-    ${key('', 'quiet', 'down', 'Quieter for speech', '', `aria-pressed="${!!s?.quiet}" ${dis(!live && !s?.bed)}`)}${key('', 'backup', 'music', 'Background music', s?.bed ? 'stop it' : 'play it now', `aria-pressed="${!!s?.bed}" ${dis(!s?.bed && !state.soft.length)}`)}
+    ${fixed ? '' : key('', 'quiet', 'down', 'Quieter for speech', '', `aria-pressed="${!!s?.quiet}" ${dis(!live && !s?.bed)}`)}${key(fixed ? 'full' : '', 'backup', 'music', 'Background music', s?.bed ? 'stop it' : 'play it now', `aria-pressed="${!!s?.bed}" ${dis(!s?.bed && !state.soft.length)}`)}
     ${key('', 'keep', 'repeat', current && endless(current) ? 'Endless already' : current && repeats(current) ? 'Repeats already' : 'Keep repeating', '', `aria-pressed="${!!s?.keep}" ${dis(!live || !current || repeats(current))}`).replace('class="key ', 'class="key full ')}
     <button class="key" data-auto aria-pressed="${!!auto}"${old ? ' disabled' : ''}><span>Autoplay ${auto ? 'on' : 'off'}</span></button>
     <button class="key" data-bed aria-pressed="${!!soft}"${old ? ' disabled' : ''}><span>Background music ${soft ? 'on' : 'off'}<small>${soft && !show.backup.songs.length ? 'no song yet' : 'after each part'}</small></span></button>
-    <div class="vol full"><button data-volume="-5" aria-label="Quieter" ${dis()}>${icon('minus')}</button><output>Volume ${volume}%</output><button data-volume="5" aria-label="Louder" ${dis()}>${icon('plus')}</button></div></div></section>`;
+    ${fixed ? '' : `<div class="vol full"><button data-volume="-5" aria-label="Quieter" ${dis()}>${icon('minus')}</button><output>Volume ${volume}%</output><button data-volume="5" aria-label="Louder" ${dis()}>${icon('plus')}</button></div>`}</div></section>`;
   put($('#rest'), controls); drawTabs($('#tabs'), show, pick.list); const day = pick.list === 'day'; $('#list').hidden = !day; $('#lib').hidden = $('#find').hidden = day;
   if (day) put($('#list'), show.parts.map((p, i) => {
       const on = live && p.id === s.currentId, picked = p.id === s?.nextId && (s.chosen || !live), white = picked && live, wrong = state.problem(p), done = s?.doneIds.includes(p.id), after = show.parts[i + 1], [, says] = ending(p, auto && after && !after.wait && !state.problem(after) ? after : null);
@@ -127,5 +134,5 @@ new IntersectionObserver(([e]) => document.body.classList.toggle('past', !e.isIn
 draw(); document.body.dataset.app = 'phone';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data !== 'new-version') return; const go = () => state.busy || state.making || state.timer || own.on && own.used || document.activeElement?.matches('input') ? setTimeout(go, 2000) : location.reload(); go(); });
+  navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data !== 'new-version') return; const go = () => state.busy || state.making || state.timer || own.on && own.busy || document.activeElement?.matches('input') ? setTimeout(go, 2000) : location.reload(); go(); });
 }

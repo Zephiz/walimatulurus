@@ -114,7 +114,7 @@ async function makeRoom(need, using = [], known = null) {
   const free = async () => { const { quota = Infinity, usage = 0 } = await navigator.storage.estimate(); return quota - usage; };
   if (await free() > need) return; const show = known || await loadShow(), dir = await mediaDir();
   if (show.parts.length) for (const name of await Array.fromAsync(dir.keys())) { const id = name.split('.')[0]; if (!show.files[id] && !busyIds.has(id) && !using.includes(id)) await dir.removeEntry(name).catch(() => {}); }
-  if (await free() < need) throw new Error(`There isn’t enough free space on this ${HERE} for this file.`);
+  if (await free() < need) throw Object.assign(new Error(`There isn’t enough free space on this ${HERE} for this file.`), { full: true });
 }
 const busyIds = new Set(); // being copied now
 
@@ -271,7 +271,7 @@ export async function begun(files) {
 async function openPart(f) {
   const worker = new Worker('/js/disk-worker.js'), ask = (message, move = []) => new Promise((ok, no) => {
     worker.onerror = () => no(new Error('It can’t be saved here.'));
-    worker.onmessage = ({ data }) => data.error ? no(Object.assign(new Error({ QuotaExceededError: `There isn’t enough free space on this ${HERE} for this file.`, NoModificationAllowedError: 'It is being downloaded in another window.' }[data.error] || 'It can’t be saved here.'), { full: data.error === 'QuotaExceededError' })) : ok(data);
+    worker.onmessage = ({ data }) => data.error ? no(Object.assign(new Error({ QuotaExceededError: `There isn’t enough free space on this ${HERE} for this file.`, NoModificationAllowedError: 'It is being downloaded in another window.' }[data.error] || 'It can’t be saved here.'), { full: data.error !== 'NoModificationAllowedError' })) : ok(data);
     worker.postMessage(message, move);
   });
   try { const { size } = await ask({ open: partName(f), most: f.size }); return { size, write: (data, at) => ask({ data, at }, [data]), close: () => ask({ close: true }).catch(() => {}).finally(() => worker.terminate()) }; } catch (error) { worker.terminate(); throw error; }
@@ -285,7 +285,7 @@ export async function download(f, { onProgress = () => {}, stopped = () => false
     let at = Math.max(0, part.size - WRITE), tries = 0; // the last piece may not have reached the disk
     while (at < f.size) {
       if (stopped()) throw new Error('stopped');
-      const from = at, stop = new AbortController(); let timer = 0; const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 20000); };
+      const from = at, stop = new AbortController(), asks = setInterval(() => stopped() && stop.abort(), 300); let timer = 0; const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 20000); };
       try {
         alive(); const got = await fetch(mediaUrl(f), { headers: { Range: `bytes=${at}-${Math.min(f.size, at + PIECE) - 1}` }, cache: 'no-store', signal: stop.signal }).catch(() => { throw Object.assign(new Error('The internet stopped.'), { net: true }); });
         if (got.status === 401) throw Object.assign(new Error('Sign in again, then download.'), { signIn: true });
@@ -296,9 +296,11 @@ export async function download(f, { onProgress = () => {}, stopped = () => false
         const save = async () => { if (!size) return; const data = await new Blob(held).arrayBuffer(); held = []; const n = size; size = 0; await part.write(data, at); at += n; onProgress(at / f.size); };
         try { for (;;) { const { done, value } = await reader.read().catch(() => { throw Object.assign(new Error('The internet stopped.'), { net: true }); }); if (done) break; alive(); held.push(value); size += value.length; if (stopped()) break; if (size >= WRITE) await save(); } } finally { await save(); reader.cancel().catch(() => {}); }
         if (at === from && !stopped()) throw Object.assign(new Error('The internet stopped.'), { net: true }); tries = 0;
-      } catch (error) { if (at > from) tries = 0; if (!error.net || ++tries > 3) throw error; await pause(500 * 2 ** tries); } finally { clearTimeout(timer); }
+      } catch (error) { if (stopped()) throw new Error('stopped'); if (at > from) tries = 0; if (!error.net || ++tries > 3) throw error; await pause(500 * 2 ** tries); } finally { clearTimeout(timer); clearInterval(asks); }
     }
     await part.close(); part = null; await finished(dir, f);
+  } catch (error) { // half a file that can't be finished would take the room of the others
+    if (error.full) { await part?.close(); part = null; await dir.removeEntry(partName(f)).catch(() => {}); } throw error;
   } finally { await part?.close(); busyIds.delete(f.id); }
   const kept = await getFile(f); if (kept?.size !== f.size) { await dropFile(f); throw new Error('This file wasn’t saved completely. Press download again.'); }
   return f.type === 'photo' ? { thumb: (await inspectPhoto(kept)).info.thumb } : { thumb: await inspectMedia(kept, f.type, HERE === 'laptop').then(info => { played(f.id, true); return info.thumb; }, error => { if (!error.late) played(f.id, false); throw error; }) }; // also proves that this device can play it

@@ -34,10 +34,10 @@ export class RemoteLink extends EventTarget {
     if (!this.mine) this.mine = m.laptop;
     if (m.laptop === this.mine) this.fire('message', m);
   }
-  // With two laptops on, follow the one that is playing.
+  // With two laptops on, follow the one with the big screen, and of those the one that is playing. It stays with that one.
   pick() {
-    const all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < 7000), was = this.mine;
-    if (!all.some(([id]) => id === this.mine)) this.mine = (all.find(([, x]) => x.status && x.status.state !== 'waiting') || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
+    const all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < 7000), was = this.mine, now = all.find(([id]) => id === was), ready = all.filter(([, x]) => x.status?.ready);
+    if (!now || ready.length && !ready.includes(now)) this.mine = (ready.find(([, x]) => x.status.state !== 'waiting') || ready[0] || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
     if (this.mine && this.mine !== was) this.order('hello');
   }
   order(order, extra = {}) { return this.room.send({ order, laptop: this.mine || undefined, ...extra }); }
@@ -102,7 +102,7 @@ export class RemoteState extends State {
       try {
         const { data, record } = await store.inspect(file, { strict: false }), was = this.show.files[record.id];
         if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
-        this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true, ...(into === 'karaoke' && record.type === 'video' ? { karaoke: true } : {}) }; ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
+        this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true, ...(into === 'karaoke' && record.type === 'video' ? { karaoke: true } : {}) }; this.away = this.notHere(); ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
     }
     wake?.release().catch(() => {}); this.busy = null; await this.save(); this.fire(); this.smaller(big); return ids;

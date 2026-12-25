@@ -285,10 +285,10 @@ export class State extends EventTarget {
     const s = this.link.on ? this.link.status : null, list = [];
     const add = (ok, good, bad) => list.push({ ok, text: ok ? good : bad });
     await this.look();
-    const bad = this.problems, far = this.toDownload, songs = this.show.backup.songs, soft = this.soft;
+    const bad = this.problems, far = this.toDownload, late = Object.values(this.show.files).filter(f => !f.online && this.away.has(f.id)), songs = this.show.backup.songs, soft = this.soft;
     add(!!this.show.parts.length && !bad.length, 'Every part has its files', this.show.parts.length ? `${bad.map(b => b.part.name).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No parts added yet');
     if (this.show.background || songs.length) add(!!soft.length && soft.length === songs.length, 'The background music is ready', !songs.length ? 'The background music has no song yet. Choose one in Prepare' : `${songs.length - soft.length} song${songs.length - soft.length > 1 ? 's' : ''} of the background music can’t play. In Prepare, press Replace`);
-    if (store.onlinePart) add(!far.length, 'Every file is on this laptop', `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Prepare, press Download all`);
+    if (store.onlinePart) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Prepare, press Download all`);
     const bare = this.show.parts.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => p.name).join(', ')}: the picture is missing. The song plays without it`);
     const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. In Prepare, press Replace`);
     add(!!s?.ready, 'The big screen window is open', 'The big screen window isn’t open yet');

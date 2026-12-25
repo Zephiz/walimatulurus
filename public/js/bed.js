@@ -1,8 +1,8 @@
 // The background music: soft songs that go round until the next part is played. It has its own sound, so it is never in the way of the parts.
 export class Bed {
   // source: the address of a file. say: something changed.
-  constructor({ source, say, allow = 'Click once on the big screen window to allow sound' }) {
-    this.allow = allow; this.source = source; this.say = say; this.audio = new Audio(); this.audio.preload = 'auto';
+  constructor({ source, say, allow = 'Click once on the big screen window to allow sound', fixed = false }) {
+    this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.audio = new Audio(); this.audio.preload = 'auto';
     this.on = false; this.songs = []; this.files = {}; this.volume = 0.6; this.level = 0; this.ramp = null; this.duck = 1; this.id = null; this.url = null; this.turn = 0; this.bad = new Map(); this.problem = null;
     this.audio.addEventListener('ended', () => this.on && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && this.failed());
   }
@@ -10,7 +10,7 @@ export class Bed {
   set({ songs, volume }, files, missing) { this.songs = songs.filter(id => files[id] && !missing.has(id)); this.files = files; this.volume = volume; if (this.id && !songs.includes(this.id) && !this.on) this.empty(); }
   get name() { return this.on && this.id && this.files[this.id]?.name || null; }
   empty() { this.turn++; this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); } if (this.url) URL.revokeObjectURL(this.url); this.url = null; this.id = null; }
-  fade(to, seconds, done) { this.ramp = { from: this.level, to, start: performance.now(), ms: Math.max(1, seconds * 1000), done }; }
+  fade(to, seconds, done) { if (this.fixed) this.audio.muted = !to; this.ramp = { from: this.level, to, start: performance.now(), ms: Math.max(1, seconds * 1000), done }; }
   // It goes on where it was the last time, so guests don't hear the same beginning after each part.
   async start(seconds = 3) {
     if (this.on || !this.songs.length) return; this.on = true; this.problem = null; const turn = ++this.turn; this.say();

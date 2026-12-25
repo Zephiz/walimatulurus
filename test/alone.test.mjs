@@ -55,8 +55,32 @@ test('Download all on the phone: one file fails, the others come, and the rest c
   await until('one left', async () => /Continue download, 1 left/.test(await text('#folder')), 20000); assert.match(await text('#news'), /Thank you\.mp4.*online/); await phone.click('#pTabs [data-list=videos]'); assert.equal(await phone.locator('#pLib [data-get]').count(), 1); assert.match(await text('#pLib'), /On this phone/); await shot('one-left');
   net.gone.clear(); net.asked.length = 0; await phone.click('#pLib [data-get]'); await until('all here', async () => /All files are on this phone/.test(await text('#folder'))); assert.deepEqual([...new Set(net.asked)], [ids.thanks]); await shot('all-here');
 });
+test('one that isn’t online yet is never called “on this phone”', async () => {
+  const was = await phone.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadCopy(), was = JSON.stringify(show); show.files.dddddddddddddddd = { id: 'dddddddddddddddd', type: 'video', name: 'Still uploading.mp4', ext: 'mp4', duration: 9, size: 5e6, online: false, small: 0 }; await S.saveCopy(show); return was; });
+  await phone.reload(); await phone.click('nav [data-go=prepare]'); await until('said', async () => /1 file isn’t online yet/.test(await text('#folder'))); await phone.evaluate(async was => (await import('/js/store.js')).saveCopy(JSON.parse(was)), was); await phone.reload(); await until('it is ready', () => phone.locator('#main .big').isEnabled());
+});
 test('the phone plays its own copy, also without internet', async () => {
   net.asked.length = 0; await context.setOffline(true); await phone.click('nav [data-go=show]'); await phone.locator('#list .pick', { hasText: 'Our story' }).click(); await until('Our story', async () => /Our story/.test(await text('#main .big'))); await phone.click('#main .big');
   const v = await until('it plays', async () => { const v = await film(); return v?.on && v.at > 0.5 && v; }); assert.match(v.src, /^blob:/); assert.deepEqual(net.asked, []); await phone.click('nav [data-go=prepare]'); await until('the button under the thumb', async () => /Pause/.test(await text('#main'))); await phone.click('nav [data-go=show]'); await phone.click('[data-order=fadeOut]');
+  assert.deepEqual(app.errors.filter(e => !/ERR_|status of (404|416|503)|WebSocket/.test(e)), []);
+});
+
+// ---- which laptop, when there are two ----
+test('with two laptops the phone takes the one with the big screen, and stays with it', async () => {
+  const r = await phone.evaluate(async () => {
+    const { RemoteLink } = await import('/js/remote.js'), link = new RemoteLink(), out = [], state = (laptop, ready, playing = false) => { link.take({ type: 'state', laptop, allowed: true, status: ready === null ? null : { ready, state: playing ? 'playing' : 'waiting' } }); out.push(link.mine); }; link.room.send = () => true;
+    state('spare', null); state('show', true); state('other', true); state('show', true); state('show', null); state('other', true); state('show', true, true); state('other', null); return out;
+  });
+  assert.deepEqual(r, ['spare', 'show', 'show', 'show', 'other', 'other', 'other', 'show']);
+});
+// ---- an iPhone ----
+test('on an iPhone, where a page can’t change how loud it is: Fade out is silent at once, and the buttons that can’t work aren’t there', async () => {
+  const box = await app.page.context().browser().newContext({ ...devices['iPhone 14'], defaultBrowserType: undefined }), p = await box.newPage(); box.setDefaultTimeout(6000); p.on('pageerror', e => app.errors.push(e.message));
+  await box.addInitScript(() => { Object.defineProperty(HTMLMediaElement.prototype, 'volume', { get: () => 1, set() {} }); const A = window.Audio; window.songs = []; window.Audio = function (...a) { const x = new A(...a); songs.push(x); return x; }; });
+  const show = await phone.evaluate(async () => JSON.stringify(await (await import('/js/store.js')).loadCopy())); await p.goto(app.at); await p.fill('input[name=password]', 'try it here'); await p.click('button'); await p.waitForSelector('body[data-app=phone]'); await p.evaluate(async show => (await import('/js/store.js')).saveCopy(JSON.parse(show)), show); await p.reload();
+  const heard = () => p.evaluate(() => [...songs, ...document.querySelectorAll('#own video')].filter(a => !a.paused && !a.muted && a.currentTime > 0.1).length), big = () => p.textContent('#main .big');
+  await until('it is ready', () => p.locator('#main .big').isEnabled()); assert.equal(await p.locator('[data-order=quiet], [data-volume]').count(), 0); await p.locator('#list .pick', { hasText: 'Guests arrive' }).click(); await until('Guests arrive', async () => /Guests arrive/.test(await big())); await p.click('#main .big'); await until('one song', async () => await heard() === 1);
+  await p.waitForTimeout(1100); await p.locator('#list .pick', { hasText: 'Our story' }).click(); await until('chosen', () => p.locator('#main .go').isEnabled()); await p.waitForTimeout(700); await p.click('#main .go'); await until('Our story plays', async () => /Our story/.test(await p.textContent('#name'))); await p.waitForTimeout(300); assert.equal(await heard(), 1, 'never two at once'); await p.screenshot({ path: join(shots, 'iphone.png') });
+  await p.waitForTimeout(1000); await p.click('#main .big'); await until('paused', async () => await heard() === 0); await p.waitForTimeout(700); await p.click('#main .big'); await until('heard again', async () => await heard() === 1); await p.click('[data-order=fadeOut]'); await p.waitForTimeout(400); assert.equal(await heard(), 0, 'silent at once'); await box.close();
   assert.deepEqual(app.errors.filter(e => !/ERR_|status of (404|416|503)|WebSocket/.test(e)), []);
 });

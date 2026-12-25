@@ -8,17 +8,24 @@ import { addressOf, contentOf, lacking } from './store.js';
 const STARTS = ['play', 'space', 'next', 'enter', 'resume', 'goBack', 'backup'], APPLE = /iPhone|iPad/.test(navigator.userAgent) || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 
 export class Own extends EventTarget {
-  constructor(stage, state) { super(); this.stage = stage; this.state = state; this.on = false; this.used = false; this.ready = false; this.player = null; this.mine = { keys: {} }; this.kept = ''; } // used: somebody played something here
-  start() {
-    if (this.on) return; this.on = true; this.stage.hidden = false;
+  constructor(stage, state) { super(); this.stage = stage; this.state = state; this.on = false; this.used = false; this.ready = false; this.player = null; this.mine = { keys: {} }; this.kept = ''; this.fixed = APPLE; } // used: somebody played something here
+  // last: where the laptop was, when this phone takes over from it.
+  start(last = null) {
+    if (this.on) return; this.on = true; this.stage.hidden = false; if (last) { this.last = last; this.ready = false; this.kept = ''; }
     if (this.player) this.player.beat(true);
     else {
-      this.player = new Player({ stage: this.stage, source: addressOf, bytes: contentOf, net: this.state.net, place: 'wedding-show-phone', allow: 'Press Play again to allow sound' }); this.orders = ordersOf(this.player);
+      this.player = new Player({ stage: this.stage, source: addressOf, bytes: contentOf, net: this.state.net, place: 'wedding-show-phone', fixed: APPLE, allow: 'Press Play again to allow sound' }); this.orders = ordersOf(this.player);
       this.player.addEventListener('status', () => this.on && this.dispatchEvent(new Event('status')));
     }
     mediaKeys(this.orders); this.update();
   }
-  stop() { if (!this.on) return; this.on = this.used = false; this.stage.hidden = true; mediaKeys(null); this.player.fadeOut(0.6); setTimeout(() => this.on || this.player.beat(false), 1500); }
+  // A fade that was going on already ends sooner too, so all is silent before the clock stops.
+  stop() {
+    if (!this.on) return; this.on = this.used = false; this.stage.hidden = true; mediaKeys(null); const p = this.player, { bed } = p;
+    p.fadeOut(0.6); if (p.leaving?.ramp) p.fade(p.leaving, 0, 0.6, p.leaving.ramp.done); if (bed.ramp) bed.fade(0, 0.6, bed.ramp.done); setTimeout(() => this.on || p.beat(false), 1500);
+  }
+  // Somebody plays something here, or did a moment ago.
+  get busy() { const s = this.status; if (s && (s.state !== 'waiting' || s.bed || s.still || s.fading || s.starting)) this.usedAt = Date.now(); return this.used && Date.now() - this.usedAt < 60000; }
   // The show, with what was pressed on this phone.
   get show() {
     const { show } = this.state, { autoplay = show.autoplay, background = show.background, keys } = this.mine, files = { ...show.files };
@@ -27,14 +34,14 @@ export class Own extends EventTarget {
   // The order, or what is on this phone, may have changed.
   async update() {
     if (!this.on || !this.state.show) return; const { away } = this.state, show = this.show, gone = lacking(show, away), key = JSON.stringify([show, [...away], [...gone]]); if (key === this.kept) return; this.kept = key;
-    await this.player.setShow(structuredClone(show), gone, new Set(away)); if (!this.ready) { this.ready = true; this.player.recall(); } this.dispatchEvent(new Event('status'));
+    await this.player.setShow(structuredClone(show), gone, new Set(away)); if (!this.ready) { this.ready = true; this.player.recall(this.last); this.last = null; } this.dispatchEvent(new Event('status'));
   }
   // The key was changed in Prepare, for everyone.
   forget(id) { delete this.mine.keys[id]; }
   get status() { return this.ready ? { ...this.player.status(), ready: true } : null; }
   get position() { return this.player.position(); }
   say(order, extra = {}) {
-    if (!this.ready || !Object.hasOwn(this.orders, order)) return; navigator.vibrate?.(15); this.unlock(); if (STARTS.includes(order)) this.used = true;
+    if (!this.ready || !Object.hasOwn(this.orders, order)) return; navigator.vibrate?.(15); this.unlock(); this.usedAt = Date.now(); if (STARTS.includes(order)) this.used = true;
     if (order === 'auto') this.mine.autoplay = extra.on; if (order === 'background') this.mine.background = extra.on; if (order === 'key') this.mine.keys[extra.id] = extra.value;
     Promise.resolve(this.orders[order](extra)).catch(error => console.error(error));
   }

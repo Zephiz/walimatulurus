@@ -25,12 +25,12 @@ export const PLAN = [
   { group: 'The laptop is dead', rows: [
     { what: 'First: the second laptop', do: 'Move the screen cable and the sound cable to it. Press the part, then Play.', self: 'It has the same show. It doesn’t know where you were.' },
     { what: 'Then: any computer or TV', do: 'Open the USB stick, folder “Play these in order if the software fails”.', self: 'The files are numbered in the order of the day.' },
-    { what: 'Last: a phone', do: 'Connect it to the speakers and play the background music.', self: 'Keep three hours of music saved on it.' },
+    { what: 'Last: a phone', do: 'Connect it to the speakers and open the show on it. Press “Play on this phone” if it is there, then the part, then Play.', self: 'It plays every part by itself.' },
   ] },
 ];
 
 export const BEFORE = [
-  { group: 'Bring', rows: ['Two laptops, both with the finished show and both checked', 'USB stick with the backup', 'Both chargers and an extension cable', 'Two screen cables (HDMI) and any adapter the laptops need', 'Two sound cables, and an adapter for a phone', 'A phone with the background music saved on it, and a small torch'] },
+  { group: 'Bring', rows: ['Two laptops, both with the finished show and both checked', 'USB stick with the backup', 'Both chargers and an extension cable', 'Two screen cables (HDMI) and any adapter the laptops need', 'Two sound cables, and an adapter for a phone', 'A phone on which “Download all” was pressed, and a small torch'] },
   { group: 'The day before, at the venue', rows: ['Play every part once on the real screen and speakers', 'Set the loudest and the quietest part from the back of the hall', 'Practise three things: the “Back to …” button, Background music, and changing to the second laptop', 'Make sure two people can run the show'] },
   { group: 'One hour before', rows: ['In Windows: Do not disturb on, updates paused, sleep set to Never', 'In Prepare, press “Download all” on both laptops', 'Close every other program, and turn off phone calls on the laptop', 'Open Check. Everything must have a tick', 'Agree on one hand signal with the MC that means “play now”', 'Decide if Autoplay is on or off, and tell the second person'] },
 ];
