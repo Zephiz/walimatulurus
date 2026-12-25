@@ -78,7 +78,7 @@ body:not([data-view=show]) #main .key{min-height:3.25rem;font-size:1.125rem}
 .solid,.plain{min-height:3rem}
 .drop .solid{min-height:3.5rem;font-size:1.125rem}
 .folder:empty,#news:empty{display:none}
-.folder .solid{width:100%}
+.folder .plain{width:100%}
 .folder p{display:flex;align-items:center;gap:.4375rem;font-size:.875rem;color:var(--soft);padding:0 .25rem}
 .folder p svg.i{width:1rem;height:1rem;color:var(--a)}
 #news{display:grid;gap:.5rem}

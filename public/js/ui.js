@@ -35,6 +35,8 @@ export function ending(part, next) {
   if (repeats(part)) return ['repeat', 'Repeats'];
   return next ? ['next', `Then ${next.name}`] : part.atEnd === 'silence' ? ['stop', 'Then silence'] : ['stop', ''];
 }
+// A small picture that can't be fetched makes way for the sign under it.
+addEventListener('error', e => { if (e.target.matches?.('.tile img,.pic img')) e.target.hidden = true; }, true);
 export const lengthOf = (part, files) => clock(partLength(part, files));
 export { AT_END };
 

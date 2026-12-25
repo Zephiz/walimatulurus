@@ -21,7 +21,7 @@ const lapt = () => !!link.box && link.room.open;
 // A phone that has followed a laptop changes over only when somebody asks for it. So a press that was meant for the guests never plays something here.
 let followed = false, settled = 0; const opened = Date.now();
 function change(to) {
-  link.own = to === 'phone' ? own : null; settled = Date.now() + 700; // a press that was on its way to the other one doesn't count
+  settled = link.status ? Date.now() + 700 : 0; link.own = to === 'phone' ? own : null; // a press that was on its way to the other one doesn't count
   if (link.own) { followed = false; own.start(); } else { followed = true; own.stop(); link.order('hello'); } draw();
 }
 function whoPlays() {

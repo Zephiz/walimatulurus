@@ -48,6 +48,12 @@ test('the phone watches a video that is only online', async () => {
   await shot(phone, 'phone-edit'); await phone.click('[data-close]');
 });
 
+test('without a laptop the phone plays the show itself', async () => {
+  await phone.click('nav [data-go=show]'); await until('it can play', () => phone.locator('#main .big').isEnabled()); assert.equal(await phone.textContent('#cap'), 'On this phone'); assert.match(await phone.textContent('#line'), /The laptop isn’t connected/);
+  await phone.locator('#list .pick', { hasText: 'Our story' }).click(); await until('Our story', async () => /Our story/.test(await phone.textContent('#main .big'))); await phone.click('#main .big');
+  await until('the film is seen on the phone', () => phone.evaluate(() => [...document.querySelectorAll('#own .slot.on video')].some(v => !v.paused && v.currentTime > 0.5))); await phone.click('[data-auto]'); await shot(phone, 'phone-alone');
+});
+
 test('the laptop gets everything by itself and streams it', async () => {
   desk = await laptop.newPage(); await signIn(desk);
   await until('four parts on the laptop', async () => await desk.locator('#pBefore [data-row], #pAfter [data-row]').count() === 4 || (await desk.click('[data-go=prepare]'), false));
@@ -59,7 +65,10 @@ test('the laptop gets everything by itself and streams it', async () => {
 });
 
 test('the phone presses Play and Pause, and the big screen follows', async () => {
-  await phone.click('[data-go=show]'); await until('the phone follows the laptop', async () => !/On this phone/.test(await phone.textContent('#cap'))); await phone.waitForTimeout(800);
+  await phone.click('[data-go=show]'); 
+  // It played by itself until now, so it changes over only when somebody asks for it.
+  await until('it says that the laptop is on', () => phone.locator('#line [data-side=laptop]').count()); assert.equal((await status()).state, 'waiting'); assert.equal((await status()).autoplay, false); await phone.click('#line [data-side=laptop]');
+  await until('the phone follows the laptop', async () => !/On this phone/.test(await phone.textContent('#cap'))); await phone.waitForTimeout(1500); assert.equal(await phone.evaluate(() => [...document.querySelectorAll('#own video')].filter(v => !v.paused).length), 0); assert.equal(await phone.getAttribute('[data-auto]', 'aria-pressed'), 'false');
   await until('Play can be pressed', () => phone.locator('#main .big').isEnabled()); await phone.click('#main .big');
   await until('it plays from the internet', async () => { const s = await status(); return s.state === 'playing' && s.position > 0.7; });
   await until('the phone says Pause', async () => /Pause/.test(await phone.textContent('#main .big')));
@@ -128,4 +137,8 @@ test('a switch or key that is quickly put back on the phone stays put back every
   await phone.click('[data-auto]'); await phone.waitForTimeout(400); await phone.click('[data-auto]'); await phone.waitForTimeout(5000); assert.equal((await saved()).autoplay, false); assert.equal((await status()).autoplay, false); assert.equal(await phone.getAttribute('[data-auto]', 'aria-pressed'), 'false');
   await phone.click('nav [data-go=prepare]'); await phone.click('#pTabs [data-list=music]'); const key = n => phone.locator(`#pLib [data-file="${song.id}"] [data-key="${n}"]`); await key(1).click(); await until('one press is one step', async () => (await saved()).files[song.id].key === 1); await phone.waitForTimeout(1000); assert.equal((await saved()).files[song.id].key, 1);
   await key(-1).click(); await until('back again', async () => !(await saved()).files[song.id].key); await phone.waitForTimeout(3000); assert.equal((await saved()).files[song.id].key, 0); assert.deepEqual(errors, []);
+});
+test('when the laptop goes away, the phone asks before it plays by itself', async () => {
+  await phone.click('nav [data-go=show]'); await desk.close(); await big.close(); await until('nothing to press by mistake', async () => !await phone.locator('#main .key').count() && await phone.locator('#rest [data-side=phone]').count(), 15000); assert.match(await phone.textContent('#line'), /The laptop isn’t connected/); await shot(phone, 'phone-lost');
+  await phone.click('#rest [data-side=phone]'); await until('it plays by itself again', async () => /On this phone/.test(await phone.textContent('#cap')) && await phone.locator('#main .big').isEnabled()); assert.deepEqual(errors, []);
 });
