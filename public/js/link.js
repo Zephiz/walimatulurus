@@ -37,15 +37,21 @@ export class Link extends EventTarget {
   async putBack() {
     const { screens, current } = await this.screens();
     const other = screens.find(s => s !== current && !(s.left === current?.left && s.top === current?.top));
-    const w = this.window && !this.window.closed ? this.window : window.open('', 'wedding-big-screen');
-    if (!w) return;
-    this.window = w;
+    const w = this.find(); if (!w) return false;
     if (other) { w.moveTo(other.availLeft, other.availTop); w.resizeTo(other.availWidth, other.availHeight); await new Promise(ok => setTimeout(ok, 350)); }
-    this.fill();
+    return this.fill();
+  }
+  // After this page was closed and opened again, the browser may no longer let it reach the big screen window.
+  find() {
+    if (this.window && !this.window.closed) return this.window;
+    const w = window.open('', 'wedding-big-screen'); if (!w) return null;
+    try { if (w.location.href === 'about:blank') { w.close(); return null; } } catch { return null; }
+    return this.window = w;
   }
   // Must be called from its own click, after open(). Lets the big screen fill its display without anyone touching it.
   fill() {
-    const w = this.window || window.open('', 'wedding-big-screen');
-    try { w.postMessage('fill-the-screen', { targetOrigin: location.origin, delegate: 'fullscreen' }); } catch { w?.postMessage('fill-the-screen', location.origin); }
+    const w = this.find(); if (!w) return false;
+    try { w.postMessage('fill-the-screen', { targetOrigin: location.origin, delegate: 'fullscreen' }); } catch { w.postMessage('fill-the-screen', location.origin); }
+    return true;
   }
 }

@@ -1,1 +1,69 @@
-<!doctype html><title>x</title><body data-app>stub
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Wedding show</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body data-view="show">
+<header id="top">
+  <strong class="title">Wedding show</strong>
+  <nav class="views" aria-label="Screens"><button data-go="show">Show</button><button data-go="prepare">Prepare</button><button data-go="check">Check</button></nav>
+  <div class="auto" role="group" aria-label="Automatic"><span>Automatic</span><span class="two"><button data-auto="on">On</button><button data-auto="off">Off</button></span><span id="autoSays"></span></div>
+  <span class="fill"></span>
+  <button class="problem" id="problem" hidden></button>
+  <span id="phonesNow" class="ok" hidden></span>
+  <button id="bigNow"></button>
+  <button id="helpKey" data-help aria-expanded="false">Something wrong?</button>
+  <time class="clock" id="clock"></time>
+</header>
+
+<main id="show">
+  <ol class="lines" id="before"></ol>
+  <section id="now" aria-label="The open part">
+    <div class="field">
+      <div class="flood"></div>
+      <div class="in">
+        <span class="bigno" id="nowNo"></span>
+        <p class="meta" id="nowMeta"></p>
+        <h1 id="nowName"></h1>
+        <p id="nowNote"></p>
+        <div class="left"><strong id="nowLeft"></strong><span id="nowThen"></span></div>
+      </div>
+      <div class="extras" id="extras"></div>
+      <div class="keys" id="keys"></div>
+    </div>
+    <div class="pic">
+      <div class="screen"><img id="seen" alt="What guests see now" hidden></div>
+      <p class="cap" id="cap"></p>
+      <div class="under" id="under"></div>
+    </div>
+  </section>
+  <ol class="lines" id="after"></ol>
+  <section id="help" aria-label="If something goes wrong" hidden></section>
+</main>
+
+<div id="still" hidden></div>
+<main id="prepare">
+  <div class="tools">
+    <div class="drop" id="drop"></div>
+    <div class="folder" id="folder"></div>
+  </div>
+  <div id="news"></div>
+  <div class="sheet">
+    <ol class="lines" id="pBefore"></ol>
+    <section class="edit" id="edit" hidden aria-label="The open part"></section>
+    <ol class="lines" id="pAfter"></ol>
+    <div id="always"></div>
+  </div>
+  <input type="file" id="pick" multiple hidden>
+</main>
+
+<main id="check"></main>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

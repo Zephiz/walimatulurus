@@ -1,7 +1,7 @@
 // Passes button presses from phones to the laptop, and the laptop's state back to the phones. Nothing is stored.
 import { DurableObject } from 'cloudflare:workers';
 
-const PHONE_ORDERS = new Set(['pause', 'resume', 'play', 'choose', 'fadeOut', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master']);
+const PHONE_ORDERS = new Set(['pause', 'resume', 'play', 'choose', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master']);
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
 
 export class Room extends DurableObject {

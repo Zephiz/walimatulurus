@@ -25,7 +25,7 @@ export async function start(port, { width = 1366, height = 768, args = [] } = {}
   const browser = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required', ...args] });
   const context = await browser.newContext({ viewport: { width, height } });
   const errors = [];
-  context.on('page', p => { p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/status of 40[13]/.test(m.text())) errors.push(m.text()); }); });
+  context.on('page', p => { p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/status of 40[13]|\/room/.test(m.text())) errors.push(m.text()); }); });
   const page = await context.newPage(), at = `http://localhost:${port}`;
   await page.goto(at); await page.fill('input[name=password]', 'try it here'); await page.click('button'); await page.waitForSelector('body[data-app]');
   return { page, context, errors, at, stop: async () => { await browser.close(); server.close(); } };

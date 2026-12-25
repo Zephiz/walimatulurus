@@ -1,6 +1,7 @@
 // The big screen window. Guests see only pictures here. Everything the team reads goes to the control window.
 import { Player } from './player.js';
 import { BACKUP, partLength, partProblem } from './logic.js';
+import { KEYS } from './keys.js';
 import { Room } from './room.js';
 import { getFile, loadShow, missingFiles } from './store.js';
 
@@ -24,7 +25,7 @@ function tell() {
 // ---- phones ----
 const offlineVersion = location.port === '8722'; // the localhost version has no internet part
 let room = null, phones = 0, phonesAllowed = localStorage.getItem('phones') !== 'off', last = null, sentPhones = 0, sentKey = '';
-const SAID = { pause: 'Paused', resume: 'Continued', play: 'Part started', choose: 'Next part chosen', fadeOut: 'Faded out', goBack: 'Went back', black: 'Black screen changed', quiet: 'Quieter changed', backup: 'Backup music started', keep: 'Keep repeating changed', master: 'Volume changed' };
+const SAID = { pause: 'Paused', resume: 'Continued', play: 'Part started', choose: 'Next part chosen', cancel: 'Choice cancelled', keepPlaying: 'Kept playing', fadeOut: 'Faded out', goBack: 'Went back', black: 'Black screen changed', quiet: 'Quieter changed', backup: 'Backup music started', keep: 'Keep repeating changed', master: 'Volume changed' };
 function tellPhones(force = false) {
   if (!phones || !room?.open) return;
   const s = player.status();
@@ -54,14 +55,17 @@ const orders = {
   reload,
   choose: ({ id }) => player.choose(id),
   play: ({ id, at }) => { player.setBlack(false); return player.play(id, at); },
-  next: () => player.playNext(),
-  toggle: () => player.state === 'playing' ? player.pause() : player.state === 'paused' ? player.resume() : player.playNext(),
+  space: () => player.space(),
+  next: () => player.next(),
+  enter: () => player.enter(),
+  cancel: () => player.unchoose(),
+  keepPlaying: () => player.keepPlaying(),
   pause: () => player.pause(),
   resume: () => player.resume(),
   fadeOut: ({ seconds }) => player.fadeOut(seconds),
   goBack: () => { player.setBlack(false); player.goBack(); },
   black: ({ on }) => player.setBlack(on ?? !player.black),
-  keep: ({ on }) => player.setKeep(on),
+  keep: ({ on }) => player.setKeep(on ?? !player.keep),
   quiet: ({ on }) => player.setQuiet(on ?? !player.quiet),
   backup: () => { player.setBlack(false); return player.play(BACKUP); },
   auto: ({ on }) => player.setAuto(on),
@@ -70,12 +74,13 @@ const orders = {
   moveTo: ({ at }) => player.moveTo(at),
   startOver: () => player.startOver(),
   preview: () => { preview = performance.now(); },
+  testSound: () => { const a = new Audio('/test-sound.mp3'); a.volume = player.master; return a.play(); },
   close: () => window.close(),
 };
 
 async function enter() {
   ready = true; setup.hidden = true; stage.classList.add('hide-pointer');
-  if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+  if (!document.fullscreenElement && screen.isExtended !== false) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   await stayAwake(); player.blocked = false; player.problem = null; tell();
 }
 async function stayAwake() {
@@ -136,11 +141,11 @@ document.addEventListener('fullscreenchange', () => { if (document.fullscreenEle
 // Keys and clickers also work when this window has the focus.
 addEventListener('keydown', e => {
   if (!ready || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-  const order = { ' ': 'toggle', ArrowRight: 'next', PageDown: 'next', PageUp: 'goBack', b: 'black', B: 'black', q: 'quiet', Q: 'quiet', m: 'backup', M: 'backup' }[e.key];
+  const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (order) { e.preventDefault(); Promise.resolve(orders[order]({})).then(tell); }
 });
 // Media keys on the keyboard go through the same controls instead of stopping the music on their own.
-if (navigator.mediaSession) for (const [key, order] of [['play', 'toggle'], ['pause', 'toggle'], ['nexttrack', 'next'], ['stop', 'fadeOut'], ['previoustrack', null], ['seekbackward', null], ['seekforward', null], ['seekto', null]])
+if (navigator.mediaSession) for (const [key, order] of [['play', 'space'], ['pause', 'space'], ['nexttrack', 'next'], ['stop', 'fadeOut'], ['previoustrack', null], ['seekbackward', null], ['seekforward', null], ['seekto', null]])
   try { navigator.mediaSession.setActionHandler(key, () => order && orders[order]({})); } catch { /* not supported */ }
 addEventListener('beforeunload', e => { if (player.state === 'playing') e.preventDefault(); player.remember(); });
 

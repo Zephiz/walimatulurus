@@ -1,0 +1,60 @@
+/* The phone page. Same meaning as on the laptop: pink = guests have it now, white = not yet, yellow = a problem. */
+@font-face{font-family:Archivo;font-weight:100 900;font-stretch:62% 125%;src:url(/fonts/archivo.woff2) format("woff2")}
+:root{--sheet:#102765;--up:#1b3680;--rule:#3f5ba8;--text:#eef2ff;--soft:#b3c2f0;--ink:#0b1a4a;--ink-soft:#33437c;--live:#ff94a9;--live-soft:#ffc9d3;--wait:#f4f7ff;--warn:#ffd84a}
+*{box-sizing:border-box;margin:0}
+body{background:var(--sheet);color:var(--text);font:500 17px/1.3 Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;padding-bottom:calc(24px + env(safe-area-inset-bottom));-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none}
+[hidden]{display:none!important}
+svg.i{width:1.25em;height:1.25em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.27em}
+svg.i .f{fill:currentColor;stroke:none}
+:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+#stick{position:sticky;top:0;z-index:2;background:var(--sheet);padding-top:env(safe-area-inset-top)}
+#line{padding:10px 16px;font-size:15px;font-weight:600;color:var(--soft);min-height:40px}
+#line.bad{background:var(--warn);color:var(--ink);--hole:var(--warn)}
+#line a{color:inherit}
+#now{position:relative;background:var(--live-soft);color:var(--ink);padding:10px 16px 12px;overflow:hidden}
+#now > *{position:relative}
+#now .flood{position:absolute;inset:0 auto 0 0;width:calc(var(--p,0)*100%);background:var(--live)}
+#now.waiting{background:var(--wait)}
+#now.waiting .flood{display:none}
+#now.paused .flood{background:repeating-linear-gradient(135deg,var(--live) 0 12px,#ffb0bf 12px 24px)}
+#state{font-weight:700;font-size:16px}
+#now.paused #state{font-size:22px;font-weight:850;letter-spacing:.04em}
+.who{display:flex;align-items:end;gap:12px;justify-content:space-between}
+#name{font-size:30px;font-weight:750;line-height:1.08;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#left{font-size:58px;line-height:.95;font-weight:850;font-stretch:62%}
+#then{font-weight:600;min-height:22px}
+#main{display:grid;gap:10px;padding:12px 16px;border-bottom:1px solid var(--rule)}
+.key{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 16px;border:2px solid var(--text);font-weight:700;font-size:19px;line-height:1.15;width:100%}
+.key span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.key small{display:block;font-size:15px;font-weight:600;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.key.big{min-height:92px;font-size:30px;background:var(--text);color:var(--ink);justify-content:center}
+.key.big span{flex:0 1 auto;white-space:nowrap}
+.key.big .i{width:40px;height:40px}
+.key.go{background:#fff;color:var(--ink)}
+.key.go small{color:var(--ink-soft)}
+.key:active{background:var(--live);color:var(--ink);border-color:var(--live)}
+.key[aria-pressed=true]{background:var(--text);color:var(--ink)}
+.key.dark{background:#000;border-color:#000}
+.key.dark[aria-pressed=true]{background:#fff;color:#000}
+.key:disabled{color:var(--soft);border-style:dashed;border-color:var(--rule);background:none}
+.two{display:grid;grid-template-columns:1fr auto;gap:10px}
+.two .key:last-child{width:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 16px}
+.grid .key{font-size:17px;padding:8px 12px}
+.vol{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700}
+.vol .key{width:84px;justify-content:center}
+h2{font-size:15px;font-weight:600;color:var(--soft);padding:10px 16px 8px}
+ol{list-style:none;padding:0;border-bottom:1px solid var(--rule)}
+li button{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:2px 10px;align-items:center;width:100%;min-height:60px;padding:8px 16px;border-top:1px solid var(--rule)}
+li b{font-size:19px;font-weight:680;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+li i{font-style:normal;font-weight:700;color:var(--soft)}
+li small{grid-column:2/4;color:var(--soft);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+li time{font-weight:680;font-stretch:84%;font-size:19px}
+li button:active{background:var(--up)}
+li .on{background:var(--live-soft);color:var(--ink)}li .on small,li .on i{color:var(--ink-soft)}
+li .chosen{background:var(--wait);color:var(--ink)}li .chosen small,li .chosen i{color:var(--ink-soft)}
+li button:disabled:not(.on) b,li .done b{color:var(--soft)}
+li .bad{color:var(--warn)}
+.foot{padding:16px;color:var(--soft);font-size:15px}
+@media (orientation:landscape) and (max-height:500px){#stick{position:static}}

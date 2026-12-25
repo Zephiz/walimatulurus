@@ -34,7 +34,7 @@ const withSafe = (response, extra = {}) => {
 };
 
 const page = message => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sign in</title>
-<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#12171d;color:#eef2f5;font:400 17px/1.5 "Segoe UI",system-ui,sans-serif}form{width:min(360px,88vw);display:grid;gap:12px}h1{font-size:28px;line-height:1.2;margin:0 0 8px;font-weight:600}label{font-weight:600}input,button{font:inherit;padding:12px 14px;border-radius:6px;width:100%}input{border:1px solid #7b8894;background:#fff;color:#12171d}button{border:0;background:#eef2f5;color:#12171d;font-weight:600;cursor:pointer}input:focus-visible,button:focus-visible{outline:3px solid #7cc4ff;outline-offset:2px}p{margin:0;color:#ffc2b3}</style></head>
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#102765;color:#eef2ff;font:400 17px/1.5 "Segoe UI",system-ui,sans-serif}form{width:min(360px,88vw);display:grid;gap:12px}h1{font-size:28px;line-height:1.2;margin:0 0 8px;font-weight:600}label{font-weight:600}input,button{font:inherit;padding:12px 14px;width:100%}input{border:0;background:#fff;color:#0b1a4a}button{border:0;background:#eef2ff;color:#0b1a4a;font-weight:600;cursor:pointer}input:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}p{margin:0;color:#ffd84a}</style></head>
 <body><form method="post" action="/login"><h1>Wedding show</h1><label for="p">Team password</label><input id="p" name="password" type="password" autocomplete="current-password" autofocus required>${message ? `<p role="alert">${message}</p>` : ''}<button>Open</button></form></body></html>`;
 const login = (status, message = '') => withSafe(new Response(page(message), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }));
 
@@ -43,7 +43,7 @@ export default {
     const url = new URL(request.url);
     if (!env.PASSWORD || !env.SESSION_KEY) return withSafe(new Response('Not set up yet.', { status: 503 }));
     if (url.pathname === '/login') {
-      if (request.method !== 'POST') return withSafe(Response.redirect(new URL('/', url), 303));
+      if (request.method !== 'POST') return await signedIn(request, env) ? withSafe(new Response(null, { status: 303, headers: { Location: '/' } })) : login(200);
       if (request.headers.get('Origin') !== url.origin) return login(403, 'Open the page again and retry.');
       if (env.LIMIT) { // per address, so one person's mistakes never lock out the others
         const { success } = await env.LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') || 'none' });

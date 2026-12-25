@@ -2,7 +2,7 @@
 param([switch]$NoBrowser)
 $address = 'http://localhost:8722/'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'files'))
-$types = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript'; '.css' = 'text/css'; '.json' = 'application/json'; '.webmanifest' = 'application/manifest+json'; '.svg' = 'image/svg+xml'; '.png' = 'image/png'; '.woff2' = 'font/woff2' }
+$types = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript'; '.css' = 'text/css'; '.json' = 'application/json'; '.webmanifest' = 'application/manifest+json'; '.svg' = 'image/svg+xml'; '.png' = 'image/png'; '.woff2' = 'font/woff2'; '.mp3' = 'audio/mpeg'; '.txt' = 'text/plain; charset=utf-8' }
 
 function Open-Show {
   if ($NoBrowser) { return }

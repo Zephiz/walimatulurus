@@ -1,6 +1,6 @@
 // The show as the control window sees it: loading, changing, saving, files and the shared folder.
 import * as store from './store.js';
-import { newPart, partProblem } from './logic.js';
+import { BACKUP, newPart, partProblem } from './logic.js';
 
 const nice = name => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, 80) || 'New part';
 
@@ -65,6 +65,29 @@ export class State extends EventTarget {
     this.edit(show => show.parts.push(...made));
     return made;
   }
+  // Puts files into one part: the missing ones first, then as extra songs or photos.
+  assign(partId, ids) {
+    const files = this.show.files, extra = [];
+    this.edit(show => {
+      const part = partId === BACKUP ? show.backup : show.parts.find(p => p.id === partId); if (!part) return;
+      const gone = id => !files[id] || this.missing.has(id);
+      const put = (list, id) => { const i = list.findIndex(gone); if (i >= 0) list[i] = id; else if (!list.includes(id)) list.push(id); };
+      for (const id of ids) {
+        const type = files[id]?.type;
+        if (type === 'video' && part.kind === 'video') Object.assign(part, { video: id, start: 0, end: null });
+        else if (type === 'song' && part.kind !== 'video') { if (!part.songs.length) part.end = null; put(part.songs, id); }
+        else if (type === 'photo' && part.kind === 'photos') put(part.photos, id);
+        else if (type === 'photo' && part.kind === 'music' && part !== show.backup) part.picture = id;
+        else extra.push(id);
+      }
+    });
+    if (extra.length) this.makeParts(extra);
+  }
+  move(id, to) { this.edit(show => { const from = show.parts.findIndex(p => p.id === id); if (from < 0) return; const [part] = show.parts.splice(from, 1); show.parts.splice(Math.max(0, Math.min(show.parts.length, to)), 0, part); }); }
+  remove(id) { const at = this.show.parts.findIndex(p => p.id === id); if (at < 0) return; this.removed = { part: this.show.parts[at], at }; this.edit(show => show.parts.splice(at, 1)); }
+  putBack() { const r = this.removed; if (!r) return; this.removed = null; this.edit(show => show.parts.splice(r.at, 0, r.part)); return r.part.id; }
+  async forget(id) { await store.deleteFile(this.show, id); this.missing.delete(id); await this.save(); }
+
   get unused() {
     const used = store.usedFiles(this.show);
     return Object.values(this.show.files).filter(f => !used.has(f.id));
@@ -118,6 +141,17 @@ export class State extends EventTarget {
       await store.sendToFolder(this.show, this.folder, (name, done) => { this.busy = { text: `Sending ${name}`, done }; this.fire(); });
       this.theirs = null; this.busy = null; this.fire(); return true;
     } catch (error) { this.busy = null; this.failures = [{ name: 'The shared folder', why: error.message }]; this.fire(); return false; }
+  }
+
+  // ---- USB stick ----
+  async backup() {
+    const folder = await window.showDirectoryPicker({ id: 'wedding-usb', mode: 'readwrite' });
+    this.failures = []; this.busy = { text: 'Saving the backup', done: 0 }; this.fire();
+    try {
+      const r = await store.saveBackup(this.show, folder, (name, done) => { this.busy = { text: `Saving ${name}`, done }; this.fire(); });
+      localStorage.setItem('usb', JSON.stringify({ when: Date.now(), changed: this.show.changed, ...r }));
+    } catch (error) { this.failures = [{ name: 'The backup', why: error.message }]; }
+    this.busy = null; this.fire();
   }
 
   // ---- "Check before the show" ----

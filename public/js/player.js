@@ -40,7 +40,7 @@ export class Player extends EventTarget {
     this.on = null;         // the slot guests see and hear
     this.leaving = null;    // the slot that is fading away
     this.state = 'waiting'; // waiting, playing, paused
-    this.nextId = null; this.auto = true; this.keep = false; this.black = false; this.master = 1;
+    this.nextId = null; this.auto = true; this.keep = false; this.black = false; this.master = 0.8;
     this.quiet = false; this.duck = 1; // quieter while someone speaks
     this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false;
     this.timer = setInterval(() => this.tick(), 50);
@@ -49,7 +49,9 @@ export class Player extends EventTarget {
   // ---- the show ----
   async setShow(show, missing) {
     this.show = show; this.missing = missing; this.auto = show.auto;
-    if (!show.parts.some(p => p.id === this.nextId)) this.nextId = this.on?.part ? after(show.parts, this.on.part.id)?.id ?? null : show.parts[0]?.id ?? null;
+    const stands = show.parts.find(p => p.id === this.nextId);
+    if (!stands) this.chosen = false;
+    if (!this.chosen && (!stands || partProblem(stands, show.files, missing) || (this.lastId && this.on))) this.nextId = this.lastId && this.part(this.lastId) ? this.following(this.lastId) : this.first();
     if (this.on?.part) { // volume, fades and what happens at the end can change while it plays
       const fresh = this.part(this.on.part.id);
       if (fresh) for (const k of ['name', 'note', 'volume', 'fadeOut', 'atEnd']) this.on.part[k] = fresh[k];
@@ -61,6 +63,9 @@ export class Player extends EventTarget {
     this.rest.style.backgroundImage = this.restUrl ? `url("${this.restUrl}")` : 'none';
     this.prepare(); this.changed();
   }
+  // The next part that can really play. A part with a missing file is passed over, and the control screen says so.
+  following(id) { let p = after(this.show.parts, id); while (p && partProblem(p, this.show.files, this.missing)) p = after(this.show.parts, p.id); return p?.id ?? null; }
+  first() { return this.show?.parts.find(p => !partProblem(p, this.show.files, this.missing))?.id ?? null; }
   part(id) { return id === BACKUP ? this.show?.backup || null : this.show?.parts.find(p => p.id === id) || null; }
   get current() { return this.on?.part || null; }
   get idle() {
@@ -132,14 +137,39 @@ export class Player extends EventTarget {
   }
 
   // ---- what the operator does ----
-  // "Play" and "Next" from the keyboard or a clicker. A nervous double press must not skip a part.
-  playNext() {
-    if (this.leaving?.stopping) { this.leaving.clear(); this.leaving = null; this.changed(); return; } // pressed during a fade out: silent at once
-    if (performance.now() - Math.max(this.on?.startedAt ?? -9999, this.endedAt ?? -9999) < 1500) return; 
+  // A chosen part always waits for Play, whatever the part before it is set to do.
+  choose(id) {
+    if (!this.part(id)) return;
+    this.nextId = id; this.chosen = this.state !== 'waiting'; this.chosenAt = performance.now();
+    this.prepare(); this.changed();
+  }
+  unchoose() {
+    if (this.leaving?.stopping) return this.keepPlaying();
+    if (!this.chosen) return;
+    this.chosen = false; this.nextId = this.lastId && this.part(this.lastId) ? this.following(this.lastId) : this.first();
+    this.prepare(); this.changed();
+  }
+  // Space. While something is on, it only pauses or continues that part.
+  space() {
+    if (this.leaving?.stopping) { this.leaving.clear(); this.leaving = null; this.prepare(); this.changed(); return; } // during a fade out: silent at once
+    if (this.state === 'playing') return this.pause();
+    if (this.state === 'paused') return this.resume();
+    return this.startReady();
+  }
+  // Right arrow, a clicker, and the Next button. While something is on, the first press chooses and the second starts.
+  next() {
+    if (this.leaving?.stopping) return;
+    if (this.state === 'waiting') return this.startReady();
+    if (!this.nextId || performance.now() - this.on.startedAt < 1000) return;
+    if (!this.chosen) return this.choose(this.nextId);
+    if (performance.now() - this.chosenAt < 600) return; // one nervous double press is one press
     this.setBlack(false); return this.play(this.nextId);
   }
-  // A part chosen by hand always waits for Play, whatever the part before it is set to do.
-  choose(id) { if (this.part(id)) { this.nextId = id; this.chosen = id !== after(this.show.parts, this.current?.id)?.id; this.prepare(); this.changed(); } }
+  startReady() {
+    if (!this.nextId || performance.now() - (this.endedAt ?? -9999) < 1000) return; // a late press, meant for the part that just ended
+    this.setBlack(false); return this.play(this.nextId);
+  }
+  enter() { if (this.state === 'waiting') return this.startReady(); if (this.chosen && performance.now() - this.chosenAt >= 300) { this.setBlack(false); return this.play(this.nextId); } }
 
   async play(id = this.nextId, at = 0) {
     const part = this.part(id);
@@ -175,7 +205,7 @@ export class Player extends EventTarget {
     slot.level = part.fadeIn ? 0 : 1; this.fade(slot, 1, part.fadeIn);
     slot.box.style.transitionDuration = `${Math.max(0.4, Math.min(part.fadeIn, 2))}s`;
     slot.box.classList.add('on');
-    if (id !== BACKUP) { this.nextId = after(this.show.parts, id)?.id ?? null; this.chosen = false; } // backup music leaves the plan as it was
+    if (id !== BACKUP) { this.lastId = id; this.nextId = this.following(id); this.chosen = false; } // backup music leaves the plan as it was
     this.quiet = false; this.stuckSince = 0;
     this.prepare(); this.changed();
   }
@@ -201,6 +231,12 @@ export class Player extends EventTarget {
     const silent = this.state === 'paused';
     this.finish(silent ? 0.5 : Math.max(1, seconds)); this.undo = back;
     if (this.leaving) this.leaving.stopping = !silent;
+    this.changed();
+  }
+  keepPlaying() {
+    const slot = this.leaving; if (!slot?.stopping || this.on) return;
+    slot.stopping = false; this.leaving = null; this.on = slot; this.state = 'playing'; this.undo = null; slot.ending = false;
+    slot.box.style.transitionDuration = '0.4s'; slot.box.classList.add('on'); this.fade(slot, 1, 0.4); this.doneIds = this.doneIds.filter(id => id !== slot.part.id);
     this.changed();
   }
   finish(seconds) {
@@ -317,26 +353,27 @@ export class Player extends EventTarget {
   // ---- telling the control window, and remembering the place ----
   remember() {
     const p = this.on && { id: this.on.part.id, at: Math.max(0, this.position() - 1), name: this.on.part.name };
-    try { localStorage.setItem(REMEMBER, JSON.stringify({ on: p, nextId: this.nextId, doneIds: this.doneIds, auto: this.auto, master: this.master, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
+    try { localStorage.setItem(REMEMBER, JSON.stringify({ on: p, nextId: this.nextId, lastId: this.lastId, doneIds: this.doneIds, auto: this.auto, master: this.master, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
   }
   recall() {
     try {
       const w = JSON.parse(localStorage.getItem(REMEMBER));
       if (!w || w.show !== this.show?.id || Date.now() - w.when > 12 * 3600e3) return;
-      this.doneIds = (w.doneIds || []).filter(id => this.part(id)); this.auto = w.auto !== false; this.master = Number.isFinite(w.master) ? w.master : 1;
+      this.doneIds = (w.doneIds || []).filter(id => this.part(id)); this.auto = w.auto !== false; this.master = Number.isFinite(w.master) ? w.master : 0.8;
       if (this.part(w.nextId)) this.nextId = w.nextId;
+      this.lastId = w.lastId ?? null;
       if (w.on && this.part(w.on.id)) this.undo = w.on;
       this.prepare(); this.changed();
     } catch { /* nothing to recall */ }
   }
-  startOver() { this.doneIds = []; this.undo = null; this.problem = null; this.nextId = this.show?.parts[0]?.id ?? null; this.prepare(); this.changed(); }
+  startOver() { this.doneIds = []; this.undo = null; this.problem = null; this.lastId = null; this.chosen = false; this.nextId = this.first(); this.prepare(); this.changed(); }
 
   status() {
     const slot = this.on;
     return {
       state: this.state, currentId: slot?.part.id ?? null, position: this.position(), length: this.length(), track: slot ? slot.track : 0, tracks: slot ? slot.tracks.length : 0,
       photo: slot?.photo ?? -1, nextId: this.nextId, auto: this.auto, keep: this.keep, black: this.black, quiet: this.quiet, master: this.master, level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
-      problem: this.problem, undo: this.undo, doneIds: this.doneIds, blocked: this.blocked, missing: [...this.missing], fading: this.leaving?.stopping && this.leaving.ramp ? { name: this.leaving.part.name, left: Math.max(0, this.leaving.ramp.ms * (1 - (performance.now() - this.leaving.ramp.start) / this.leaving.ramp.ms)) / 1000 } : null, chosen: !!this.chosen, changedShow: this.show?.changed ?? null,
+      problem: this.problem, undo: this.undo, doneIds: this.doneIds, blocked: this.blocked, missing: [...this.missing], fading: this.leaving?.stopping && this.leaving.ramp ? { id: this.leaving.part.id, name: this.leaving.part.name, position: this.position(this.leaving), left: Math.max(0, this.leaving.ramp.ms * (1 - (performance.now() - this.leaving.ramp.start) / this.leaving.ramp.ms)) / 1000 } : null, chosen: !!this.chosen, justEnded: this.state === 'waiting' && performance.now() - (this.endedAt ?? -9999) < 1000, changedShow: this.show?.changed ?? null,
     };
   }
   changed() { this.told = performance.now(); this.dispatchEvent(new CustomEvent('status', { detail: this.status() })); }
