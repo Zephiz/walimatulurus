@@ -122,8 +122,18 @@ kbd{font:inherit;font-size:.75rem;font-weight:600;line-height:1;padding:.25rem .
 #gear svg.i{width:1.25rem;height:1.25rem}
 #gear[aria-expanded=true]{border-color:var(--a);color:var(--a)}
 #settings .inside{display:grid;grid-template-columns:minmax(0,1fr);gap:.875rem;padding:0 .875rem .875rem}
-#settings .step{display:grid;grid-template-columns:3.5rem minmax(0,1fr) 3.5rem;min-height:3rem}
-#settings .step button{width:auto}
+#settings .lab{display:flex;justify-content:space-between;gap:.75rem;margin:0}
+#settings .lab output{color:var(--light);font-weight:600}
+#settings input{display:block;width:100%}
+#settings .default{border-top:1px solid var(--thin);padding-top:.875rem;display:grid;gap:.625rem}
+#settings .default small{margin:0}
+#settings h3{font-size:1rem}
+#settings ul{display:grid;gap:.375rem;margin:0;padding:0;list-style:none;font-size:.875rem;overflow-wrap:anywhere}
+#settings li.warns{display:flex;gap:.5rem;color:var(--warn)}
+#settings li svg.i{flex:none;width:1.125rem;height:1.125rem;margin-top:.0625rem}
+#settings .note{font-size:.875rem;color:var(--warn)}
+#settings .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+#settings .pair button{white-space:normal;text-align:center;justify-content:center;padding-inline:.5rem;min-height:2.75rem}
 #settings small{display:block;margin-top:.3125rem;font-size:.8125rem;color:var(--soft)}
 .lab{display:block;font-size:.8125rem;color:var(--soft);margin-bottom:.3125rem}
 .text{width:100%;min-height:2.5rem;border:1px solid var(--edge);border-radius:var(--r2);padding:0 .75rem;background:var(--field)}

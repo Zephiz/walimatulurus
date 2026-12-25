@@ -9,7 +9,7 @@ import { RemoteLink, RemoteState } from './remote.js';
 import { startSettings } from './settings.js';
 import { $, ending, esc, guestsHave, icon, put, tile, what, words } from './ui.js';
 
-const link = new RemoteLink(), state = new RemoteState(link), own = new Own($('#own'), state), prepare = startPrepare(state, link); startSettings(state);
+const link = new RemoteLink(), state = new RemoteState(link), own = new Own($('#own'), state), prepare = startPrepare(state, link); startSettings(state, link);
 const view = () => document.body.dataset.view;
 let wake = null; // the phone stays on while someone is using it
 async function keepOn() { if (wake || document.visibilityState !== 'visible') return; try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch { /* it may go dark */ } }

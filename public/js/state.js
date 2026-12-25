@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { removeOnline } from './cloud.js';
 import { analyse } from './loop-player.js';
 import { Net } from './net.js';
-import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, songsOf, swapFile, toLoop } from './logic.js';
+import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, needs, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, songsOf, snapshot, swapFile, toDefault, toLoop } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -26,13 +26,18 @@ export class State extends EventTarget {
     this.fire();
   }
   // away: not on this laptop. missing: not online either, so it can't play.
-  async look() { this.away = await store.missingFiles(this.show); this.missing = store.lacking(this.show, this.away); this.begun = await store.begun(this.toDownload); }
+  async look() { this.away = await store.missingFiles(this.show); this.missing = store.lacking(this.show, this.away); this.begun = await store.begun(this.toDownload); this.sweep(); }
+  // Somebody reset the show, here or on another device: the files that were deleted leave this device too.
+  async sweep() {
+    const at = this.show.reset; if (!at || this.busy || this.sweeping || localStorage.getItem('reset') === at) return; this.sweeping = true;
+    try { if (await store.sweep(this.show, this.using) && this.show.reset === at) localStorage.setItem('reset', at); } catch (error) { console.warn(error); } this.sweeping = false;
+  }
   get toDownload() { return this.show ? Object.values(this.show.files).filter(f => this.away.has(f.id) && f.online) : []; }
   // Where a file can be watched or heard from: this laptop first, then the internet.
   async source(id) { const f = this.show.files[id]; return f ? store.addressOf(f, this.net.weak) : null; }
   problem(part) { return partProblem(part, this.show.files, this.missing) || cantPlay(part, this.cant); }
   // Files that must stay on this laptop, whatever happens to the list: the ones in the show, and the ones guests see or hear now.
-  get using() { return [...Object.keys(this.show.files), ...(this.link.on && this.link.status.using || [])]; }
+  get using() { return [...Object.keys(this.show.files), ...Object.keys(this.show.def?.files || {}), ...(this.link.on && this.link.status.using || [])]; }
   inUse(id) { return !!(this.link.on && this.link.status.using?.includes(id)); }
   // A film that was added on a phone may be one that this laptop can't play. Each file is opened once, while nothing plays.
   async testFiles() {
@@ -144,9 +149,18 @@ export class State extends EventTarget {
     (this.leftover ||= []).push(f); await this.save(); this.tidy();
   }
   tidy() {
-    for (const f of this.leftover || []) if (!this.show.files[f.id] && !this.inUse(f.id)) { removeOnline(f); store.dropFile(f).catch(() => {}); f.done = true; }
-    this.leftover = this.leftover?.filter(f => !f.done && !this.show.files[f.id]);
+    for (const f of this.leftover || []) if (!needs(this.show, f.id) && !this.inUse(f.id)) { removeOnline(f); store.dropFile(f).catch(() => {}); f.done = true; }
+    this.leftover = this.leftover?.filter(f => !f.done && !needs(this.show, f.id));
   }
+  // Back to the default. The files that came later are deleted, online and on every device.
+  async reset() {
+    const { files, def } = this.show; if (!def) return; (this.leftover ||= []).push(...Object.values(files).filter(f => !def.files[f.id]));
+    this.removed = this.added = this.filled = null; this.failures = []; this.edit(show => toDefault(show)); await this.save(); await this.look(); this.tidy(); this.fire();
+  }
+  async keepDefault() {
+    const old = Object.values(this.show.def?.files || {}); this.edit(show => { show.def = snapshot(show); }); (this.leftover ||= []).push(...old); await this.save(); this.tidy();
+  }
+  get notOnline() { return store.onlinePart && this.show ? Object.values(this.show.files).filter(f => !f.online).length : 0; }
 
   get unused() {
     const used = store.usedFiles(this.show);

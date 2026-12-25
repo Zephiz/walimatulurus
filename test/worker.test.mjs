@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import worker from '../worker/worker.js';
 import { doorHere } from '../scripts/serve.mjs';
 
-const env = { PASSWORD: 'four quiet words here', SESSION_KEY: 'k', DOOR: doorHere(), ASSETS: { fetch: async () => new Response('the app') } };
+const env = { PASSWORD: 'four quiet words here', SESSION_KEY: 'k', DOOR: doorHere(), ROOM: { idFromName: n => n, get: () => ({ keeps: async id => id === 'dddddddddddddddd' }) }, ASSETS: { fetch: async () => new Response('the app') } };
 const at = 'https://show.test';
 const get = (path, cookie, more = {}) => worker.fetch(new Request(at + path, { headers: { ...(cookie && { Cookie: cookie }), ...more } }), { ...env, ...more.env });
 const enter = (password, extra = {}, e = env) => worker.fetch(new Request(`${at}/login`, { method: 'POST', headers: { Origin: at, 'Content-Type': 'application/x-www-form-urlencoded', ...extra }, body: new URLSearchParams({ password }) }), e);

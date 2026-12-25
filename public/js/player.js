@@ -5,7 +5,7 @@ import { every } from './beat.js';
 import { Bed } from './bed.js';
 import { Tuner, isLed } from './key.js';
 import { Net, ahead } from './net.js';
-import { BACKUP, LONG_SONG, after, endAction, endless, fileOf, follower, isPick, ownFade, partOf, photoAt, titleOf, tracksToPlay, partLength, partProblem, waits } from './logic.js';
+import { BACKUP, LONG_SONG, after, endAction, endless, fileOf, fadesOf, follower, isPick, ownFade, partOf, photoAt, titleOf, tracksToPlay, partLength, partProblem, waits } from './logic.js';
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 
@@ -318,7 +318,7 @@ export class Player extends EventTarget {
     if (uncover) this.setBlack(false);
     this.state = 'playing'; this.endedItself = false; this.keep = false; slot.ending = false; slot.startedAt = performance.now();
     slot.box.style.zIndex = 2; if (old) old.box.style.zIndex = 1;
-    slot.level = part.fadeIn ? 0 : 1; this.fade(slot, 1, part.fadeIn);
+    slot.level = part.fadeIn ? 0 : 1; this.fade(slot, 1, fadesOf(part, slot.files)[0]);
     slot.box.style.transitionDuration = `${Math.max(0.4, Math.min(part.fadeIn, 2))}s`;
     slot.box.classList.add('on');
     if (slot.box.classList.contains('has-picture')) this.dropStill(Math.max(0.4, Math.min(part.fadeIn, 2)));
@@ -366,7 +366,7 @@ export class Player extends EventTarget {
     const slot = this.on;
     if (slot.changing) { this.state = 'playing'; this.fade(slot, 1, 0.35); return this.changed(); } // it starts when it is loaded
     this.state = 'playing'; this.problem = null; this.stuckSince = 0; slot.box.classList.add('on');
-    if (slot.ending) { slot.ending = false; slot.ramp = null; slot.level = Math.min(1, Math.max(0, this.length(slot) - this.position(slot)) / slot.part.fadeOut); } else this.fade(slot, 1, 0.35); this.changed();
+    if (slot.ending) { slot.ending = false; slot.ramp = null; slot.level = Math.min(1, Math.max(0, this.length(slot) - this.position(slot)) / fadesOf(slot.part, slot.files)[1]); } else this.fade(slot, 1, 0.35); this.changed();
     try { if (slot.tracks.length && !slot.media.ended) await slot.media.play(); } // one that is at its end would begin again. With slow internet this can take a while, and the smaller copy may be on by then
     catch (error) { if (error?.name !== 'NotAllowedError') return this.failed(slot, error); if (this.on !== slot || this.state !== 'playing') return; this.state = 'paused'; slot.ramp = null; slot.level = 0; this.problem = { part: slot.part.id, text: this.allow }; this.changed(); }
   }
@@ -458,7 +458,7 @@ export class Player extends EventTarget {
       const over = slot.loop?.endless ? false : track ? media.ended || media.currentTime >= track.to - 0.06 : left <= 0;
       const more = over && !lastTrack ? this.goodTrack(slot, slot.track + 1) : -1;
       if (over) { if (slot.changing) { /* it is on its way */ } else if (more >= 0) this.goTrack(slot, more); else this.ended(slot, action); }
-      else if (action !== 'repeat' && lastTrack && part.fadeOut && left <= part.fadeOut && !slot.ending) { slot.ending = true; this.fade(slot, 0, Math.max(0.05, left)); }
+      else if (action !== 'repeat' && lastTrack && part.fadeOut && left <= part.fadeOut && left <= fadesOf(part, slot.files)[1] && !slot.ending) { slot.ending = true; this.fade(slot, 0, Math.max(0.05, left)); }
       else if (action === 'repeat' && slot.ending) { slot.ending = false; this.fade(slot, 1, 0.5); } // Keep repeating was pressed during the last fade
     }
     if (now - (this.told || 0) > 200) this.changed();

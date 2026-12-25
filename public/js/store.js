@@ -1,5 +1,5 @@
 // Keeps the show and its files on this laptop, in the browser's own storage, so the show runs without internet.
-import { applyDiff, cleanShow, copyName, diffShow, emptyShow, folderName, tracksOf } from './logic.js';
+import { applyDiff, cleanShow, copyName, diffShow, emptyShow, folderName, needs, tracksOf } from './logic.js';
 
 const FOLDER = 'wedding-show';
 const MAX_PHOTO = 2560;
@@ -112,8 +112,10 @@ export const dropFile = async f => { const dir = await mediaDir(); for (const na
 // Removes files that the show doesn't know any more. Never one that is needed or on now. True when there was one.
 async function clean(using, known) {
   const show = known || await loadShow(), dir = await mediaDir(); let any = false; if (!show.parts.length) return any;
-  for (const name of await Array.fromAsync(dir.keys())) { const id = name.split('.')[0]; if (!show.files[id] && !busyIds.has(id) && !using.includes(id)) await dir.removeEntry(name).then(() => { any = true; }, () => {}); } return any;
+  for (const name of await Array.fromAsync(dir.keys())) { const id = name.split('.')[0]; if (!needs(show, id) && !busyIds.has(id) && !using.includes(id)) await dir.removeEntry(name).then(() => { any = true; }, () => {}); } return any;
 }
+// After a reset. False while a file that was deleted is still on for the guests: then it goes later.
+export async function sweep(show, using) { await clean(using, show); const dir = await mediaDir(); for (const name of await Array.fromAsync(dir.keys())) if (!needs(show, name.split('.')[0])) return false; return true; }
 const noRoom = () => Object.assign(new Error(`There isn’t enough free space on this ${HERE} for this file.`), { full: true }), isFull = e => e.full || e.name === 'QuotaExceededError';
 // Chrome doesn't tell how much room there really is. So when a write fails because the device is full, old files go and it is tried once more.
 async function withRoom(work, using, known = null) {

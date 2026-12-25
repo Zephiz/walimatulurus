@@ -73,7 +73,7 @@ export class RemoteState extends State {
   notHere() { return new Set(Object.keys(this.show.files).filter(id => !this.here.has(id))); }
   async look() {
     if (!this.show) return; const ids = Object.keys(this.show.files), away = await store.missingFiles(this.show).catch(() => new Set(ids));
-    this.here = new Set(ids.filter(id => !away.has(id))); this.away = this.notHere(); this.begun = await store.begun(this.toDownload);
+    this.here = new Set(ids.filter(id => !away.has(id))); this.away = this.notHere(); this.begun = await store.begun(this.toDownload); this.sweep();
   }
   arrived(id) { this.here.add(id); super.arrived(id); }
   setKey(id, value) { if (this.link.own) this.link.own.forget(id); super.setKey(id, value); this.link.own?.forget(id); }

@@ -61,7 +61,7 @@ async function media(request, env, url) {
     return new Response(o.body, { status: 206, headers: { ...headers, 'Content-Range': `bytes ${from}-${from + size - 1}/${o.size}`, 'Content-Length': String(size) } });
   }
   if (request.headers.get('Origin') !== url.origin) return say('', 403); // another website can't use a team member's sign-in
-  if (request.method === 'DELETE') { await env.MEDIA.delete(kind === 'media' ? [key, `small/${id}.mp4`, `thumbs/${id}.jpg`] : key); return new Response(null, { status: 204 }); }
+  if (request.method === 'DELETE') { if (await env.ROOM.get(env.ROOM.idFromName('the-wedding')).keeps(id)) return new Response(null, { status: 204 }); await env.MEDIA.delete(kind === 'media' ? [key, `small/${id}.mp4`, `thumbs/${id}.jpg`] : key); return new Response(null, { status: 204 }); }
   if (kind === 'thumb') { if (request.method !== 'PUT' || !(length > 0 && length < 300000)) return say('', 413); await env.MEDIA.put(key, request.body); return new Response(null, { status: 204 }); }
   if (request.method === 'POST' && q.has('start')) return Response.json({ upload: (await env.MEDIA.createMultipartUpload(key, { httpMetadata: { contentType: type } })).uploadId });
   const part = Number(q.get('part'));

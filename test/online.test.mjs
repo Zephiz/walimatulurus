@@ -45,7 +45,7 @@ test('the phone watches a video that is only online', async () => {
   await phone.locator('[data-row] [data-open]', { hasText: 'Our story' }).click(); await phone.waitForTimeout(600);
   const video = phone.locator('#edit video'); await video.evaluate(v => { v.muted = true; return v.play(); });
   await until('it plays', () => video.evaluate(v => v.currentTime > 0.5 && v.videoWidth === 1280));
-  await shot(phone, 'phone-edit'); await phone.click('[data-close]');
+  await shot(phone, 'phone-edit'); await phone.click('#edit [data-close]');
 });
 
 test('without a laptop the phone plays the show itself', async () => {
@@ -139,8 +139,8 @@ test('Autoplay and Background music can be switched on the phone, and the laptop
 });
 test('Settings on the phone are heard on the laptop, and both show the same', async () => {
   await until('all is still', async () => (await status()).state === 'waiting' && !(await status()).fading); await phone.click('#tabs [data-list=day]'); await phone.locator('#list .row:not(.live) .pick', { hasText: 'Song 1' }).first().click(); await phone.click('#main .big'); await until('it plays', async () => (await status()).state === 'playing'); await phone.waitForTimeout(2200); const loud = (await status()).sound;
-  await phone.click('[data-order=quiet]'); await until('quieter', async () => Math.abs((await status()).sound - loud * 0.2) < 0.03); await phone.click('#gear'); for (let i = 0; i < 6; i++) await phone.click('#settings [data-set=quietTo][data-by="1"]'); await until('half as loud', async () => Math.abs((await status()).sound - loud * 0.5) < 0.03); assert.equal((await saved()).quietTo, 0.5);
-  await desk.click('#gear'); assert.match(await desk.textContent('#settings'), /Music at 50%/); await desk.click('#settings [data-set=fade][data-by="1"]'); await until('the phone shows it too', async () => /4 seconds/.test(await phone.textContent('#settings'))); await desk.click('#settings [data-close]'); await phone.click('#settings [data-close]'); await phone.click('[data-order=fadeOut]'); await until('silent', async () => (await status()).state === 'waiting' && !(await status()).fading); assert.deepEqual(errors, []);
+  await phone.click('[data-order=quiet]'); await until('quieter', async () => Math.abs((await status()).sound - loud * 0.2) < 0.03); await phone.click('#gear'); await phone.focus('#set-quietTo'); for (let i = 0; i < 6; i++) await phone.keyboard.press('ArrowRight'); await until('half as loud', async () => Math.abs((await status()).sound - loud * 0.5) < 0.03); assert.equal((await saved()).quietTo, 0.5);
+  await desk.click('#gear'); assert.match(await desk.textContent('#settings'), /Music at 50%/); await desk.focus('#set-fade'); await desk.keyboard.press('ArrowRight'); await until('the phone shows it too', async () => /4 seconds/.test(await phone.textContent('#settings'))); await desk.click('#settings [data-close]'); await phone.click('#settings [data-close]'); await phone.click('[data-order=fadeOut]'); await until('silent', async () => (await status()).state === 'waiting' && !(await status()).fading); assert.deepEqual(errors, []);
 });
 test('a switch or key that is quickly put back on the phone stays put back everywhere', async () => {
   const at = await saved(), song = Object.values(at.files).find(f => f.type === 'song' && !f.key);

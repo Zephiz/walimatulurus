@@ -14,7 +14,7 @@ import { startSettings } from './settings.js';
 if (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600 && location.search !== '?laptop') location.replace('/phone.html');
 
 const link = new Link(), state = new State(link);
-const prepare = startPrepare(state, link); startCheck(state, link); startSettings(state);
+const prepare = startPrepare(state, link); startCheck(state, link); startSettings(state, link);
 const view = () => document.body.dataset.view;
 
 function draw() {
@@ -80,6 +80,7 @@ document.addEventListener('click', e => {
 
 document.addEventListener('keydown', e => {
   if (view() !== 'show' || e.ctrlKey || e.altKey || e.metaKey || !state.show || e.target === field) return;
+  if (e.target.matches?.('#settings input') && /^(Arrow|Home|End)/.test(e.key)) return; // they move the slider
   if (e.key === 'Escape' && !$('#help').hidden) { help(false); return; }
   if (e.key === 'F5' && link.on) return e.preventDefault(); // a clicker's start button. Ctrl+R still opens the page again
   if (finder.back(e)) return;

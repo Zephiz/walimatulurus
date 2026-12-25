@@ -31,7 +31,7 @@ export const keyText = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0';
 export const ownFade = part => part.fadeOut !== (part.kind === 'video' ? 1 : 3);
 
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), files: {}, autoplay: false, background: true, restPicture: null, quietTo: 0.2, fade: 3, changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), files: {}, autoplay: false, background: true, restPicture: null, quietTo: 0.2, fade: 3, def: null, reset: null, changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -92,7 +92,26 @@ export function cleanShow(raw) {
     show.parts.push(base);
   }
   if (has(raw.restPicture, 'photo')) show.restPicture = raw.restPicture;
+  if (Array.isArray(raw.def?.parts)) show.def = snapshot(cleanShow({ ...raw.def, def: null }), typeof raw.def.at === 'string' ? raw.def.at : null);
+  show.reset = typeof raw.reset === 'string' ? raw.reset : null;
   return show;
+}
+
+// ---- the default: how the show was when somebody pressed "Make this the default" ----
+const KEEPS = ['parts', 'backup', 'files', 'autoplay', 'background', 'restPicture', 'quietTo', 'fade'];
+export function snapshot(show, at = new Date().toISOString()) { const s = structuredClone(Object.fromEntries(KEEPS.map(k => [k, show[k]]))); for (const f of Object.values(s.files)) f.thumb = null; return { at, ...s }; }
+// Needed by the show or by its default, so it is never deleted.
+export const needs = (show, id) => !!(show.files[id] || show.def?.files[id]);
+export function toDefault(show, at = new Date().toISOString()) {
+  if (!show.def) return; const { at: _, ...was } = structuredClone(show.def);
+  for (const [id, f] of Object.entries(was.files)) if (show.files[id]) was.files[id] = { ...show.files[id], key: f.key, karaoke: f.karaoke }; // what was found out about a file since then stays
+  Object.assign(show, was, { reset: at });
+}
+// What a reset would do. Null when nothing is different.
+export function resetNews(show) {
+  if (!show.def) return null; const after = structuredClone(show); toDefault(after, show.reset); const d = diffShow(show, after); if (noChange(d)) return null;
+  const was = new Set(show.parts.map(p => p.id)), names = ids => ids.map(id => (show.parts.find(p => p.id === id) || after.parts.find(p => p.id === id)).name), both = Object.keys(d.parts), back = both.filter(id => !was.has(id));
+  return { files: d.noFiles.map(id => show.files[id]), again: Object.keys(d.files).filter(id => !show.files[id]).length, removed: names(d.gone), back: names(back), changed: names(both.filter(id => was.has(id))), order: !!d.order && !d.gone.length && !back.length, settings: !!(Object.keys(d.top).length || Object.keys(d.marks).length) };
 }
 
 export const tracksOf = part => part.kind === 'video' ? (part.video ? [part.video] : []) : part.songs;
@@ -242,6 +261,13 @@ export function folderName(file, n = 1) {
   const cut = file.name.lastIndexOf('.'), name = cut > 0 ? file.name.slice(0, cut) : file.name, end = file.resized || cut <= 0 ? file.ext : file.name.slice(cut + 1);
   return `${safe(name).slice(0, 120)}${n > 1 ? ` (${n})` : ''}.${safe(end)}`;
 }
+// The seconds of the fade in and the fade out as they are heard. In a short piece both get shorter, so the sound still reaches its volume.
+export function fadesOf(part, files) {
+  const list = tracksToPlay(part, files), long = list.map(t => t.to - t.from), { fadeIn, fadeOut } = part; if (!list.length) return [fadeIn, fadeOut];
+  if (list.length > 1) return [Math.min(fadeIn, long[0]), Math.min(fadeOut, long.at(-1))];
+  const both = fadeIn + fadeOut; return both > long[0] && long[0] > 0 ? [long[0] * fadeIn / both, long[0] * fadeOut / both] : [fadeIn, fadeOut];
+}
+
 // A name any other player can show in the right order, such as "03 Our story.mp4".
 export function copyName(position, part, file, index, count) {
   return `${String(position).padStart(2, '0')} ${safe(part.name).slice(0, 60)}${count > 1 ? ` ${String(index + 1).padStart(2, '0')}` : ''}.${file.ext}`;
@@ -249,7 +275,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'restPicture', 'backup', 'quietTo', 'fade'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'restPicture', 'backup', 'quietTo', 'fade', 'def', 'reset'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};
