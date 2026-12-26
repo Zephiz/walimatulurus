@@ -441,7 +441,7 @@ export class Player extends EventTarget {
     slot.away = away; slot.box.style.transitionDuration = away ? '1.2s' : '0.4s'; slot.box.classList.toggle('on', !away); this.changed();
   }
   async resume() {
-    if (this.state !== 'paused' || this.twice()) return;
+    if (this.state !== 'paused' || this.twice()) return; if (this.black) this.setBlack(false); // Play means that guests see it
     const slot = this.on; this.bedAt = 0; if (slot.tracks.length || !slot.bedWas) this.bed.stop(1); this.state = 'playing'; this.cover();
     if (slot.changing) { this.fade(slot, 1, 0.35); return this.changed(); } // it starts when it is loaded
     this.problem = null; this.stuckSince = 0; wakeSound(); slot.box.classList.add('on');
@@ -461,7 +461,7 @@ export class Player extends EventTarget {
     this.changed();
   }
   keepPlaying() {
-    const slot = this.leaving; if (!slot?.stopping || this.on) return;
+    const slot = this.leaving; if (!slot?.stopping || this.on) return; if (this.black) this.setBlack(false);
     this.callOff(); slot.stopping = false; this.leaving = null; this.on = slot; this.state = 'playing'; this.bedAt = 0; if (slot.bed) this.bed.start(0.6); else this.bed.stop(0.6); this.undo = null; this.quiet = slot.calm; slot.ending = false;
     slot.box.style.transitionDuration = '0.4s'; slot.box.classList.add('on'); this.fade(slot, 1, 0.4); this.doneIds = this.doneIds.filter(id => id !== slot.part.id); if (slot.changing) this.goTrack(slot, slot.track, slot.spot);
     this.changed();

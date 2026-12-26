@@ -37,6 +37,10 @@ test('a press on Display puts it over a video and the sound goes on. Pressed aga
   await play('Our story'); await eventually('the video', async () => await guests() !== 'green'); assert.equal(await page.textContent('#black'), 'Display'); await page.click('#black'); await until(s => s.black, 'pressed'); await eventually('the Display over the video', async () => await guests() === 'green'); await eventually('small on the laptop', async () => await small() === 'green');
   const a = await status(); await wait(600); const b = await status(); assert.ok(b.position > a.position + 0.3 && b.sound > 0.2, 'the sound goes on'); assert.equal(await page.getAttribute('#black', 'aria-pressed'), 'true'); await shot('over-video'); await page.click('#black'); await eventually('the video again', async () => await guests() !== 'green');
 });
+test('Play takes the Display away, also after Pause', async () => {
+  await play('Our story'); await wait(600); await page.click('#play'); await until(s => s.state === 'paused', 'paused'); await page.click('#black'); await until(s => s.black, 'the Display'); await eventually('guests see it', async () => await guests() === 'green'); await wait(300);
+  await page.click('#play'); await until(s => s.state === 'playing' && !s.black, 'it plays, without the Display'); await eventually('the video', async () => await guests() !== 'green'); assert.equal(await page.getAttribute('#black', 'aria-pressed'), 'false');
+});
 test('after an item, with the background on and off, it is the Display and never black', async () => {
   await say('fadeOut', { seconds: 0.5 }); await until(s => s.state === 'waiting', 'stopped'); await eventually('the Display', async () => await guests() === 'green'); await say('background', { on: false }); await wait(1500); assert.equal(await guests(), 'green'); await say('background', { on: true });
   await play('Our story'); await say('play', { id: ids.Cake }); await until(s => s.currentId === ids.Cake && s.state === 'playing', 'a song after a video'); await eventually('the Display with the song', async () => await guests() === 'green');
