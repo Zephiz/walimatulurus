@@ -254,7 +254,7 @@ input[type=time]::-webkit-calendar-picker-indicator{filter:invert(.75);cursor:po
 details{border-top:1px solid var(--thin)}summary{display:flex;align-items:center;justify-content:space-between;gap:.75rem;cursor:pointer;padding:.75rem .25rem .75rem 0;font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}summary::after{content:'';flex:none;width:.5rem;height:.5rem;border:solid var(--soft);border-width:0 .125rem .125rem 0;transform:rotate(45deg) translate(-.125rem,-.125rem)}details[open]>summary::after{transform:rotate(225deg) translate(-.125rem,-.125rem)}details p{padding:0 0 .875rem;color:var(--soft)}details p b{color:var(--light)}
 .files{display:grid;gap:0}.files li{display:flex;align-items:center;gap:.75rem;padding:.5rem 0;border-top:1px solid var(--thin);min-width:0}.files .words{flex:1}
 dialog.ask{position:fixed;inset:0;margin:auto;width:min(26rem,calc(100% - 2rem));height:fit-content;max-height:calc(100% - 2rem);overflow:auto;border:1px solid var(--edge);border-radius:var(--r);background:var(--surface);color:var(--light);padding:1.25rem}
-dialog.ask::backdrop{background:#0009}
+dialog.ask::backdrop{background:#0009}dialog.ask.gone,dialog.ask.gone::backdrop{opacity:0}
 dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:.875rem;display:grid;gap:.4375rem}dialog.ask li{color:var(--soft);overflow-wrap:anywhere}dialog.ask .look{display:block;width:100%;max-height:12rem;object-fit:contain;background:var(--black);border-radius:var(--r2)}dialog.ask li.warns{display:flex;gap:.5rem;color:var(--warn);--hole:var(--surface)}
 .answers{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1.25rem}.answers .key{flex:1 1 auto}
 

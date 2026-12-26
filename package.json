@@ -7,6 +7,6 @@
     "start": "node scripts/files.mjs && node scripts/serve.mjs",
     "test": "node --test test/logic.test.mjs test/worker.test.mjs",
     "test:browser": "node scripts/files.mjs && node --test test/player.test.mjs test/loop.test.mjs test/prepare.test.mjs test/lists.test.mjs test/files.test.mjs test/trouble.test.mjs test/mistakes.test.mjs test/touch.test.mjs test/settings.test.mjs",
-    "test:online": "node scripts/files.mjs && node --test test/online.test.mjs test/default.test.mjs test/review.test.mjs test/erase.test.mjs"
+    "test:online": "node scripts/files.mjs && node --test test/online.test.mjs test/default.test.mjs test/review.test.mjs test/erase.test.mjs test/erased.test.mjs"
   }
 }

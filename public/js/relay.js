@@ -62,7 +62,7 @@ class Relay {
   async merge(m) {
     if (this.over) return;
     if (m) this.known = true;
-    let base = await store.loadOnline(), here = await store.loadShow();
+    let base = await store.loadOnline(), here = await store.loadShow(); this.files = here.files;
     if (m?.show) {
       const theirs = cleanShow(m.show), same = !base && here.id === theirs.id && theirs.parts.length; // what this laptop had seen before was lost. Its order comes from there, so the newest one online counts
       const mine = same ? diffShow(here, here) : diffShow(this.sent.on(base || emptyShow()), here); this.sent.back(m.n); const now = applyDiff(this.sent.on(theirs), mine);
@@ -81,11 +81,11 @@ class Relay {
   // Files added on this laptop go online by themselves, but never while guests are watching something.
   async saveFiles() {
     if (this.saving || !this.room.open || !this.known || this.over || this.status?.state === 'playing' && Date.now() - this.heard < 3000) return;
-    const show = await store.loadShow(), list = Object.values(show.files).filter(f => !f.online && (this.gaveUp.get(f.id) || 0) < Date.now());
+    const show = await store.loadShow(); this.files = show.files; const list = Object.values(show.files).filter(f => !f.online && (this.gaveUp.get(f.id) || 0) < Date.now());
     if (!list.length) return this.smaller(show); if (this.saving || this.making) return; const f = list[0], blob = await store.getFile(f); if (!blob) { this.gaveUp.set(f.id, Date.now() + 60000); return; }
     this.saving = { name: f.name, done: 0, left: list.length }; this.tell();
     try {
-      await upload(f, blob, done => { if (this.saving) this.saving.done = done; }, () => this.over || this.status?.state === 'playing' && Date.now() - this.heard < 3000 && 'wait');
+      await upload(f, blob, done => { if (this.saving) this.saving.done = done; }, () => this.over || !this.files[f.id] || this.status?.state === 'playing' && Date.now() - this.heard < 3000 && 'wait'); // one that was deleted makes room for the next
       const now = await store.saveFile(f.id, { online: true }); if (!now) removeOnline({ ...f, online: true }); else { this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); this.sync(); }
     } catch (error) { this.signedOut = /Sign in/.test(error.message); this.gaveUp.set(f.id, Date.now() + (error.message === 'stopped' ? 2000 : 30000)); }
     this.saving = null; this.tell();
@@ -93,10 +93,10 @@ class Relay {
   // Smaller copies of the videos, for streaming on slow internet. It stops at once when a part starts.
   async smaller(show) {
     if (this.making || this.saving) return; const f = Object.values(show.files).find(x => x.online && !x.small && worthIt(x) && (this.gaveUp.get(`${x.id}s`) || 0) < Date.now()); if (!f) return;
-    this.making = { name: f.name, done: 0 }; const stop = () => this.over || this.status?.state === 'playing' && Date.now() - this.heard < 3000; let again = 24 * 3600e3;
+    this.making = { name: f.name, done: 0 }; const stop = () => this.over || !this.files[f.id] || this.status?.state === 'playing' && Date.now() - this.heard < 3000; let again = 24 * 3600e3;
     try {
       const blob = await store.getFile(f), copy = blob && await makeSmall(blob, done => { this.making.done = done * 0.7; }, stop);
-      if (copy) { await uploadSmall(f, copy, done => { this.making.done = 0.7 + done * 0.3; }, stop); await store.saveFile(f.id, { small: copy.size }); this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); this.sync(); }
+      if (copy) { await uploadSmall(f, copy, done => { this.making.done = 0.7 + done * 0.3; }, stop); if (!await store.saveFile(f.id, { small: copy.size })) removeOnline(f); this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); this.sync(); }
       if (!blob) again = 60000;
     } catch (error) { again = error.message === 'stopped' ? 20000 : 600000; if (error.message !== 'stopped') console.warn(error); }
     this.gaveUp.set(`${f.id}s`, Date.now() + again); this.making = null; this.tell();

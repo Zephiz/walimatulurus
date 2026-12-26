@@ -62,8 +62,8 @@ export class RemoteState extends State {
   // The newest online copy. Changes made here that it doesn't have yet stay on top of it.
   arrive(theirs, n) {
     const first = !this.show; theirs = theirs ? cleanShow(theirs) : first ? emptyShow() : this.base;
-    const mine = this.base && this.show ? diffShow(this.sent.on(this.base), this.show) : null; this.sent.back(n);
-    this.base = structuredClone(theirs); theirs = this.sent.on(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.away = this.notHere(); this.fire(); this.look().then(() => this.fire());
+    const mine = this.base && this.show ? diffShow(this.sent.on(this.base), this.show) : null, old = this.show; this.sent.back(n);
+    this.base = structuredClone(theirs); theirs = this.sent.on(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.letGo(old); this.away = this.notHere(); this.fire(); this.look().then(() => this.fire());
     clearTimeout(this.copying); this.copying = setTimeout(() => store.saveCopy(this.base).catch(() => {}), 1500);
     if (mine && !this.timer && !noChange(diffShow(this.sent.on(this.base), this.show))) this.timer = setTimeout(() => this.save(), 300);
   }

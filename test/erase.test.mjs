@@ -45,7 +45,7 @@ test('a file that nothing uses: Cancel keeps it, Delete takes it away on both de
   await bin(desk, 'music', 'Wrong song'); await answer(desk, 'Delete'); await until('it is away', async () => !await has(desk, 'music', 'Wrong song')); await until('also on the phone', async () => !await has(phone, 'music', 'Wrong song'), 15000); await until('and from the disk', async () => !await onDisk(id)); assert.equal((await saved(desk)).parts.length, 7); await done(desk);
 });
 test('a file that an item uses: it says where, the item stays and says what it misses', async () => {
-  await phone.click('[data-edit=arrange]'); const says = await bin(phone, 'music', 'Song 3'); assert.match(says, /Still used in “Cake”/); await shot(phone, 'used'); await answer(phone, 'Delete'); await done(phone); for (const p of [phone, desk]) await until('the item says it', async () => /No song added/.test(await row(p, 'Cake').innerText()), 15000); await shot(phone, 'after');
+  await phone.click('[data-edit=arrange]'); const says = await bin(phone, 'music', 'Song 3'); assert.match(says, /Still used in “Cake”/); await shot(phone, 'used'); await answer(phone, 'Delete'); await done(phone); for (const p of [phone, desk]) await until('the item says it', async () => /No file added/.test(await row(p, 'Cake').innerText()), 15000); await shot(phone, 'after');
   await say('play', { id: ids['Our story'] }); await until('it plays', async () => (await status()).currentId === ids['Our story']); await until('Next passes the empty item over', async () => (await status()).nextId === ids['Photo slideshow']);
 });
 test('one photo of a slideshow, and a song with a picture', async () => {
@@ -58,7 +58,7 @@ test('the file that plays: it says so, the guests hear it to the end, and only t
 });
 test('a video of the library that plays, deleted on the phone, and the video of an item', async () => {
   await say('fadeOut', { seconds: 0.1 }); await until('it is silent', async () => { const s = await status(); return s.state === 'waiting' && !s.fading; }); await tab(desk, 'videos'); await card(desk, 'Our story').locator('.press').click(); await until('it plays', async () => { const s = await status(); return s.state === 'playing' && s.currentId.startsWith('file:'); }); await phone.click('[data-edit=arrange]'); const says = await bin(phone, 'videos', 'Our story'); assert.match(says, /It is on now/); await answer(phone, 'Delete'); await done(phone); await wait(1500);
-  const s = await status(); assert.equal(s.state, 'playing'); await shot(desk, 'pick-gone'); await shot(phone, 'pick-gone-phone'); await say('fadeOut', { seconds: 0.1 }); await until('the item says it', async () => /No (song|video) added/.test(await row(desk, 'Our story').innerText()), 15000); assert.equal((await saved(desk)).parts.length, 7);
+  const s = await status(); assert.equal(s.state, 'playing'); await shot(desk, 'pick-gone'); await shot(phone, 'pick-gone-phone'); await say('fadeOut', { seconds: 0.1 }); await until('the item says it', async () => /No file added/.test(await row(desk, 'Our story').innerText()), 15000); assert.equal((await saved(desk)).parts.length, 7);
 });
 test('the only song of the background music', async () => {
   await desk.click('[data-edit=arrange]'); assert.match(await bin(desk, 'music', 'Song 1'), /Still used in “Guests arrive”, “Background music”/); await answer(desk, 'Delete'); await until('it is out of both', async () => { const s = await saved(desk); return !s.backup.songs.length && !s.parts[0].songs.length; }); await done(desk); await wait(1000); await shot(desk, 'end');

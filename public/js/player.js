@@ -5,7 +5,7 @@ import { every } from './beat.js';
 import { Bed } from './bed.js';
 import { Tuner, isLed } from './key.js';
 import { Net, ahead } from './net.js';
-import { BACKUP, LONG_SONG, after, endAction, endless, fileOf, fadesOf, follower, isPick, ownFade, partOf, repeats, speechOf, SPEECH_MOST, photoAt, titleOf, tracksToPlay, partLength, partProblem, waits } from './logic.js';
+import { BACKUP, LONG_SONG, after, endAction, endless, fileOf, fadesOf, follower, heir, isPick, ownFade, partOf, repeats, speechOf, SPEECH_MOST, photoAt, titleOf, tracksToPlay, partLength, partProblem, waits } from './logic.js';
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 
@@ -22,7 +22,7 @@ class Slot {
   }
   get media() { return this.loop || (this.part?.kind === 'video' ? this.video : this.audio); }
   clear() {
-    this.token++; this.turn++; this.loop?.close(); this.loop = null; this.played = 0;
+    this.token++; this.turn++; this.loop?.close(); this.loop = null; this.played = 0; this.heir = null;
     for (const el of [this.video, this.audio]) { el.pause(); el.muted = false; if (el.getAttribute('src')) { el.removeAttribute('src'); el.load(); } }
     // One that was played in another key goes through the sound card's own path for good. The next part gets a new one.
     if (isLed(this.audio)) this.audio = this.watch(new Audio());
@@ -70,10 +70,13 @@ export class Player extends EventTarget {
   async setShow(show, missing, away = new Set()) {
     for (const [k, h] of this.held || []) if (performance.now() - h.at > 3000) this.held.delete(k); else if (k === 'bedVolume') show.backup.volume = h.value; else if (['autoplay', 'background', 'quietTo'].includes(k)) show[k] = h.value; else if (show.files[k]) show.files[k].key = h.value;
     const ids = this.show?.parts.map(p => p.id) || [], at = ids.indexOf(this.lastId); if (at >= 0) this.ahead = ids.slice(at + 1);
+    for (const s of this.slots) for (const id of Object.keys(s.files)) if (!show.files[id] && this.show?.files[id]) s.files[id].key = this.show.files[id].key; // a file that was deleted plays on in its key
+    const pick = isPick(this.on?.part.id) && this.on; if (pick) pick.heir = show.files[fileOf(pick.part.id)] ? null : heir(this.show, show, pick.heir || pick.part.id);
     this.show = show; this.missing = missing; this.away = away; this.auto = show.autoplay; if (show.background !== this.background) this.setBackground(show.background); this.bed.set(show.backup, show.files, missing);
     const stands = this.part(this.nextId);
-    if (!stands) this.chosen = false;
+    if (!stands || partProblem(stands, show.files, missing)) this.chosen = false; // its only file may have been deleted
     if (!this.chosen && (!stands || partProblem(stands, show.files, missing) || (this.lastId && this.on))) this.nextId = this.planned();
+    this.prune(this.on);
     if (this.on?.part) { // volume, fades and what happens at the end can change while it plays
       const fresh = this.part(this.on.part.id);
       if (fresh) for (const k of ['name', 'note', 'volume', 'fadeOut', 'atEnd']) this.on.part[k] = fresh[k];
@@ -84,6 +87,12 @@ export class Player extends EventTarget {
     this.rest.style.backgroundImage = this.restUrl ? `url("${this.restUrl}")` : 'none';
     this.prepare(); this.changed();
   }
+  // Files that were deleted and are still to come in the item that is on: they don't come any more. The song that is on plays to its end.
+  prune(slot) {
+    if (!slot?.part || slot.changing || slot.loop) return; const { part } = slot, { files } = this.show, id = slot.tracks[slot.track]?.id, songs = part.songs.filter(x => files[x] || x === id), photos = part.photos.filter(x => files[x]);
+    if (songs.length < part.songs.length) { part.songs = songs; slot.tracks = tracksToPlay(part, slot.files); slot.track = Math.max(0, slot.tracks.findIndex(t => t.id === id)); slot.bad.clear(); }
+    if (photos.length && photos.length < part.photos.length) { part.photos = photos; slot.photo = -1; }
+  }
   // The next part that can really play. A part with a missing file is passed over, and the control screen says so.
   // When the part itself was removed, it is the first one that came after it.
   following(id) { let p = this.show.parts.some(x => x.id === id) ? after(this.show.parts, id) : this.show.parts.find(x => this.ahead?.includes(x.id)); while (p && partProblem(p, this.show.files, this.missing)) p = after(this.show.parts, p.id); return p?.id ?? null; }
@@ -93,7 +102,7 @@ export class Player extends EventTarget {
   planned() { const p = this.part(this.plan); return p && !partProblem(p, this.show.files, this.missing) ? p.id : this.expected(); }
   part(id) { return partOf(this.show, id); }
   // What Autoplay starts after this one. Nothing, when somebody chose another part or when it always waits.
-  comes(id) { if (!this.auto || this.chosen) return null; const p = isPick(id) || this.part(id) ? follower(this.show, id) : this.part(this.following(id)); return p && !waits(this.show, p) ? p : null; } // it may have been removed while it played
+  comes(id) { if (!this.auto || this.chosen) return null; const p = isPick(id) ? this.on?.heir ? this.part(this.on.heir) : follower(this.show, id) : this.part(id) ? follower(this.show, id) : this.part(this.following(id)); return p && !waits(this.show, p) ? p : null; } // it may have been removed while it played
   get current() { return this.on?.part || null; }
   get idle() {
     const free = this.slots.filter(s => s !== this.on && s !== this.leaving);
@@ -158,7 +167,7 @@ export class Player extends EventTarget {
     const turn = ++slot.turn; slot.changing = true;
     try { await this.loadTrack(slot, index, offset); if (this.state === 'playing' && slot === this.on) await slot.media.play(); }
     catch (error) { if (turn !== slot.turn) return; slot.changing = false; this.failed(slot, error); }
-    if (turn === slot.turn) { slot.changing = false; this.stuckSince = 0; this.changed(); }
+    if (turn === slot.turn) { slot.changing = false; this.stuckSince = 0; if (slot === this.on) this.prune(slot); this.changed(); }
   }
   // The next song that can play. One that failed is passed over for a minute.
   goodTrack(slot, from, around = false) {
@@ -210,7 +219,7 @@ export class Player extends EventTarget {
     } catch (error) { console.warn(error); } finally { if (this.shifting === mine) { this.shifting = null; if (this.on !== next) next.clear(); this.prepare(); this.changed(); } }
   }
   takeOver(slot, next) {
-    for (const k of ['level', 'ramp', 'duck', 'played', 'silentTime', 'place', 'spot', 'under', 'startedAt', 'ending', 'bed']) next[k] = slot[k];
+    for (const k of ['level', 'ramp', 'duck', 'played', 'silentTime', 'place', 'spot', 'under', 'startedAt', 'ending', 'bed', 'heir']) next[k] = slot[k];
     if (next.under) next.box.classList.remove('has-picture');
     next.box.style.transitionDuration = '0s'; next.box.style.zIndex = 2; slot.box.style.zIndex = 1; next.box.classList.toggle('on', slot.box.classList.contains('on')); this.on = next;
     next.media.volume = this.volumeOf(next); next.media.muted = slot.media.muted; if (this.state !== 'playing') next.media.pause(); this.stuckSince = 0; if (this.problem?.stuck) this.problem = null;
@@ -409,6 +418,7 @@ export class Player extends EventTarget {
     this.changed();
   }
   done(id) { if (!this.doneIds.includes(id)) this.doneIds.push(id); }
+  get back() { const u = this.undo, p = u && this.part(u.id); return p && !partProblem(p, this.show.files, this.missing) ? u : null; }
   // A nervous double press is one press. The second would bring back the wrong part again.
   async goBack() { const u = this.undo; if (!u || performance.now() - (this.backAt ?? -9999) < 1000) return; this.undo = null; await this.play(u.id, u.at); this.backAt = performance.now(); }
   setBlack(on) { this.black = !!on; this.curtain.classList.toggle('on', this.black); this.changed(); }
@@ -571,7 +581,7 @@ export class Player extends EventTarget {
       shows: slot && { kind: slot.part.kind, picture: slot.part.picture, video: slot.part.video, songs: slot.part.songs, photos: slot.part.photos }, // what was loaded: the list may say something newer by now
       overId: this.overId ?? null, photo: slot?.photo ?? -1, trackId: slot?.tracks[slot.track]?.id ?? null, key: slot ? this.keyOf(slot) : 0, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, goes: this.goes, keep: this.keep === true, black: this.black, quiet: this.quiet, master: this.master, level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
       autoplay: this.auto, auto: this.auto, background: this.background, bedVolume: this.bed.volume, speech: this.hushed ?? Math.min(speechOf(this.show), slot?.tracks.length ? slot.part.volume : this.bed.volume), bed: this.bed.on ? { id: this.bed.id, name: this.bed.name && titleOf({ name: this.bed.name }), sound: this.bed.audio.volume } : null, still: this.still && { id: this.still.id, name: this.still.name }, then: slot && !this.goes ? this.comes(slot.part.id)?.id ?? null : null,
-      problem: this.problem || (this.bed.problem ? { part: BACKUP, text: this.bed.problem } : null), note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, weak: this.net.weak && !!this.away?.size, low: !!slot?.low, undo: this.undo, doneIds: this.doneIds, starting: this.starting?.id ?? null, using: [...new Set([...(this.bed.id ? [this.bed.id] : []), ...(this.still ? [fileOf(this.still.id)] : []), ...this.slots.filter(s => s.part && (s === this.on || s === this.leaving || s.used)).flatMap(s => Object.keys(s.files))])],
+      problem: this.problem || (this.bed.problem ? { part: BACKUP, text: this.bed.problem } : null), note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, weak: this.net.weak && !!this.away?.size, low: !!slot?.low, undo: this.back, doneIds: this.doneIds, starting: this.starting?.id ?? null, using: [...new Set([...(this.bed.id ? [this.bed.id] : []), ...(this.still ? [fileOf(this.still.id)] : []), ...this.slots.filter(s => s.part && (s === this.on || s === this.leaving || s.used)).flatMap(s => Object.keys(s.files))])],
       gone: [slot, this.leaving].map(s => s?.part).find(p => p && !this.part(p.id)) ?? null, // it is on now, but not in the order any more
       blocked: this.blocked, missing: [...this.missing], fading: this.leaving?.stopping && this.leaving.ramp ? { id: this.leaving.part.id, name: this.leaving.part.name, position: this.position(this.leaving), left: Math.max(0, this.leaving.ramp.ms * (1 - (performance.now() - this.leaving.ramp.start) / this.leaving.ramp.ms)) / 1000 } : null, chosen: !!this.chosen, justEnded: this.state === 'waiting' && performance.now() - (this.endedAt ?? -9999) < 1000, changedShow: this.show?.changed ?? null,
     };

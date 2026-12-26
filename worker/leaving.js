@@ -13,8 +13,8 @@ export async function clear(storage, media, now = Date.now()) {
   const show = cleanShow(JSON.parse(kept)); let later = 0;
   for (const [id, { ext, at }] of Object.entries(list)) {
     if (at > now - HOUR / 2) { later = Math.max(later, at + HOUR); continue; } // taken out only just now
-    const name = `files/${id}.${ext}`, there = needs(show, id) ? null : await media.head(name);
-    if (there && there.uploaded.getTime() < at) await media.delete([name, `small/${id}.mp4`, `thumbs/${id}.jpg`]); // one that was added again after that stays
+    const name = `files/${id}.${ext}`, kept = needs(show, id), there = kept ? null : await media.head(name);
+    if (!kept && !(there?.uploaded.getTime() >= at)) await media.delete([name, `small/${id}.mp4`, `thumbs/${id}.jpg`]); // one that was added again after that stays
     delete list[id];
   }
   await storage.put('leaving', list); if (later) await storage.setAlarm(later);

@@ -199,16 +199,18 @@ export function startEditor(ctx, redraw) {
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   // Where they will be gone. A file of the default comes back with a reset.
   const warns = text => `<li class="warns">${icon('warn')}<span>${esc(text)}</span></li>`;
-  const where = list => { const kept = list.filter(f => state.show.def?.files[f.id]).length; return [...(kept < list.length ? [warns(onlinePart ? 'Here, online and on every device' : `From this ${HERE}`)] : []), ...(kept ? [warns(`A reset to the default brings ${kept < list.length ? `${kept} of them` : list.length > 1 ? 'them' : 'it'} back`)] : [])]; };
+  const where = list => { const kept = list.filter(f => state.show.def?.files[f.id]).length; return [...(onlinePart && list.some(f => f.path) ? [warns(`“Get new files” brings ${list.length > 1 ? 'them' : 'it'} back while ${list.length > 1 ? 'they are' : 'it is'} still in the shared folder`)] : []), ...(kept < list.length ? [warns(onlinePart ? 'Here, online and on every device' : `From this ${HERE}`)] : []), ...(kept ? [warns(`A reset to the default brings ${kept < list.length ? `${kept} of them` : list.length > 1 ? 'them' : 'it'} back`)] : [])]; };
   async function erase(id) {
-    const f = file(id), { s } = ctx; if (!f || state.locked) return; const used = usedIn(state.show, id), on = s && (s.state !== 'waiting' && s.trackId === id || s.still?.id === pickId(id));
-    if (await ask(`Delete “${f.name}”?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...(on ? [warns('It is on now')] : []), ...(used.length ? [warns(`Still used in ${used.slice(0, 6).map(n => `“${n}”`).join(', ')}${used.length > 6 ? ` and ${used.length - 6} more` : ''}`)] : []), ...where([f])]) === 'yes') await state.erase(id);
+    const f = file(id), { s } = ctx; if (!f || state.locked) return; const used = usedIn(state.show, id), on = s && (s.state !== 'waiting' && s.trackId === id || s.still?.id === pickId(id) || s.bed?.id === id), n = binAt(id);
+    if (await ask(`Delete “${f.name}”?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...(on ? [warns('It is on now')] : []), ...(used.length ? [warns(`Still used in ${used.slice(0, 6).map(n => `“${n}”`).join(', ')}${used.length > 6 ? ` and ${used.length - 6} more` : ''}`)] : []), ...where([f])]) === 'yes') { await state.erase(id); refocus(n); }
   }
+  // The button that was pressed has gone. The one that took its place has the focus then, so a second Enter never goes to the show.
+  const binAt = id => $$('[data-erase]').findIndex(b => b.dataset.erase === id), refocus = n => setTimeout(() => { if (document.activeElement === document.body) { const all = $$('[data-erase]'); (all[n] || all.at(-1) || $('#addFiles'))?.focus({ preventScroll: true }); } }, 500);
   const jobs = {
     stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
     undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const id = state.putBack(); if (id) show(id); }, forgetRemoved: () => { state.removed = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.added = null; },
     unAdd: () => { const on = ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null, out = new Set(state.added); state.added = null; state.edit(show => { show.parts = show.parts.filter(p => !out.has(p.id) || p.id === on); }); },
-    deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...where(list), ...(n > 1 ? list.slice(0, 12).map(f => `<li>${esc(f.name)}</li>`) : []), ...(n > 12 ? [`<li>and ${n - 12} more</li>`] : [])]) === 'yes') for (const f of list) await state.forget(f.id); },
+    deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...where(list), ...(n > 1 ? list.slice(0, 12).map(f => `<li>${esc(f.name)}</li>`) : []), ...(n > 12 ? [`<li>and ${n - 12} more</li>`] : [])]) === 'yes') { for (const f of list) await state.forget(f.id); refocus(0); } },
   };
 
   // ---- the small menu of a song ----

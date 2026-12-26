@@ -165,7 +165,7 @@ export function partProblem(part, files, missing = new Set()) {
     if (!part.video) return 'No video added';
     if (gone(part.video)) return 'The video file is missing';
   } else {
-    if (part.kind === 'music' && !part.songs.length) return 'No song added';
+    if (part.kind === 'music' && !part.songs.length) return part.picture ? 'No song added' : 'No file added';
     if (part.kind === 'photos' && !part.photos.length) return 'No photos added';
     const lost = part.songs.filter(gone).length;
     if (lost) return lost === 1 ? 'A song file is missing' : `${lost} song files are missing`;
@@ -247,6 +247,9 @@ export function follower(show, id) {
   const list = lists(show)[which], next = list[list.indexOf(f) + 1]; return next ? pickPart(show, next.id) : null;
 }
 
+// The one that Autoplay plays after a library file that was deleted while it is on.
+export function heir(was, now, id) { while (id && !now.files[fileOf(id)]) id = follower(was, id)?.id; return id || null; }
+
 export function clock(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = String(s % 60).padStart(2, '0');
@@ -305,14 +308,14 @@ function changedIn(was, p) {
 }
 // What changed between two versions of the show, part by part, so a phone and the laptop never overwrite each other's work.
 export function diffShow(before, now) {
-  const was = new Map(before.parts.map(p => [p.id, p])), is = new Map(now.parts.map(p => [p.id, p])), d = { top: {}, parts: {}, gone: [], files: {}, noFiles: [], marks: {} };
+  const noFiles = Object.keys(before.files).filter(id => !now.files[id]); if (noFiles.length) { before = structuredClone(before); for (const id of noFiles) takeOut(before, id); } // the other side takes a deleted file out itself, of the items as they are there
+  const was = new Map(before.parts.map(p => [p.id, p])), is = new Map(now.parts.map(p => [p.id, p])), d = { top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} };
   for (const k of TOP) if (text(before[k]) !== text(now[k])) d.top[k] = now[k];
   for (const [id, p] of is) { const c = changedIn(was.get(id), p); if (c) d.parts[id] = c; }
   for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
   if (text([...was.keys()]) !== text([...is.keys()])) d.order = [...is.keys()];
   for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.shape && !before.files[id].shape) d.files[id] = f;
   for (const [id, f] of Object.entries(now.files)) for (const k of MARKS) if ((before.files[id]?.[k] || 0) !== (f[k] || 0)) (d.marks[id] ||= {})[k] = f[k] || 0;
-  for (const id of Object.keys(before.files)) if (!now.files[id]) d.noFiles.push(id);
   return d;
 }
 export const noChange = d => !Object.keys(d.top).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !Object.keys(d.files).length && !d.noFiles.length && !Object.keys(d.marks || {}).length;
@@ -339,7 +342,7 @@ export function applyDiff(show, d) {
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
   for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, shape: f?.shape || out.files[id]?.shape || null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke } : {}) };
   for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : m[k]; // the key of a song and the karaoke mark travel on their own, so a file that was saved somewhere else never brings an old key back
-  for (const id of d?.noFiles || []) delete out.files[id];
+  for (const id of d?.noFiles || []) { takeOut(out, id); delete out.files[id]; }
   const parts = new Map(out.parts.map(p => [p.id, p])), gone = new Set(d?.gone || []), fresh = [];
   for (const p of Object.values(d?.parts || {})) { const now = p && blend(parts.get(p.id), p, out.files); if (!now) continue; if (!parts.has(p.id)) fresh.push(p); parts.set(p.id, now); }
   let ids = d?.order ? [...d.order.filter(id => parts.has(id)), ...out.parts.map(p => p.id).filter(id => !d.order.includes(id))] : [...out.parts.map(p => p.id), ...fresh.map(p => p.id)];
@@ -378,10 +381,10 @@ export const BETWEEN = 'Between items';
 const uses = (p, id) => [p.video, p.picture, ...p.songs, ...p.photos].includes(id);
 export const usedIn = (show, id) => [...[...show.parts, show.backup].filter(p => uses(p, id)).map(p => p.name), ...(show.restPicture === id ? [BETWEEN] : [])];
 export function takeOut(show, id) {
-  for (const p of [...show.parts, show.backup]) if (uses(p, id)) {
+  for (const p of [...show.parts, ...(show.backup ? [show.backup] : [])]) if (uses(p, id)) {
     if (p.video === id) Object.assign(p, { kind: 'music', video: null, start: 0, end: null, fadeIn: 1, fadeOut: 3 });
     songsOf(p, list => list.splice(0, list.length, ...list.filter(x => x !== id)));
-    if (p.kind === 'photos' || p.picture) picturesOf(p, (p.kind === 'photos' ? p.photos : [p.picture]).filter(x => x !== id));
+    if (p.kind === 'photos') picturesOf(p, p.photos.filter(x => x !== id)); else if (p.picture === id) p.picture = null; // a picture that has lost its song stays, and says so
   }
   if (show.restPicture === id) show.restPicture = null;
 }

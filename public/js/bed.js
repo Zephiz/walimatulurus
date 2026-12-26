@@ -7,7 +7,7 @@ export class Bed {
     this.audio.addEventListener('ended', () => this.on && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && this.failed());
   }
   // The songs can change while one plays. That one is played to its end.
-  set({ songs, volume }, files, missing) { this.songs = songs.filter(id => files[id] && !missing.has(id)); this.files = files; this.volume = volume; if (this.id && !songs.includes(this.id) && !this.on) this.empty(); }
+  set({ songs, volume }, files, missing) { this.songs = songs.filter(id => files[id] && !missing.has(id)); this.files = files; this.volume = volume; if (!this.songs.length) this.problem = null; if (this.id && !songs.includes(this.id) && !this.on) this.empty(); }
   get name() { return this.on && this.id && this.files[this.id]?.name || null; }
   empty() { this.turn++; this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); } if (this.url) URL.revokeObjectURL(this.url); this.url = null; this.id = null; }
   fade(to, seconds, done) { if (this.fixed) this.audio.muted = !to; this.ramp = { from: this.level, to, start: performance.now(), ms: Math.max(1, seconds * 1000), done }; }
@@ -24,7 +24,7 @@ export class Bed {
   // The song after this one that can play. One that failed is passed over for a minute.
   pick(after) { const n = this.songs.length, at = this.songs.indexOf(after); for (let i = 1; i <= n; i++) { const id = this.songs[(at + i + n) % n]; if (!(performance.now() - this.bad.get(id) < 60000)) return id; } return null; }
   async load(id, turn) {
-    if (!id) { this.on = false; this.empty(); this.problem = 'The background music can’t play'; this.say(); return false; }
+    if (!id) { this.on = false; this.empty(); this.problem = this.songs.length ? 'The background music can’t play' : null; this.say(); return false; }
     const url = await this.source(this.files[id]).catch(() => null); if (turn !== this.turn) { if (url) URL.revokeObjectURL(url); return false; }
     if (this.url) URL.revokeObjectURL(this.url); this.url = url; this.id = id;
     if (!url) { this.failed(); return false; }

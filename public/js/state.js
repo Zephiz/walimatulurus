@@ -69,8 +69,8 @@ export class State extends EventTarget {
   }
   // Someone changed the show from a phone or another window. Changes made here and not saved yet are kept.
   async sync() {
-    const saved = await store.loadShow(), mine = diffShow(this.base, this.show);
-    this.show = noChange(mine) ? saved : applyDiff(saved, mine); this.base = structuredClone(saved);
+    const saved = await store.loadShow(), mine = diffShow(this.base, this.show), old = this.show;
+    this.show = noChange(mine) ? saved : applyDiff(saved, mine); this.base = structuredClone(saved); this.letGo(old);
     await this.look(); this.fire();
   }
   part(id) { return this.show.parts.find(p => p.id === id); }
@@ -164,12 +164,16 @@ export class State extends EventTarget {
   // Takes a file out of the show. The file itself goes when the big screen has no more use for it.
   async forget(id) {
     if (this.locked) return;
-    const f = this.show.files[id]; if (!f) return; delete this.show.files[id]; this.missing.delete(id); this.bin = this.bin?.filter(({ part: r }) => ![r.video, r.picture, ...r.songs, ...r.photos].includes(id));
+    const f = this.show.files[id]; if (!f) return; delete this.show.files[id]; this.missing.delete(id);
+    const has = r => r.video || r.picture || r.songs.length || r.photos.length, bin = this.bin?.filter(({ part }) => has(part)); if (bin) { takeOut({ parts: bin.map(r => r.part) }, id); this.bin = this.bin.filter(({ part }) => has(part) || !bin.some(r => r.part === part)); } // an item that was removed can still be put back, as long as something is left in it
     (this.leftover ||= []).push(f); await this.save(); this.tidy();
   }
   // Delete was pressed for one file. Items that used it stay, and say what they miss.
   async erase(id) { if (this.locked || !this.show.files[id]) return; this.edit(show => takeOut(show, id)); await this.forget(id); }
+  // Deleted on another device: the copy on this one goes too.
+  letGo(old) { if (old?.id === this.show.id) (this.leftover ||= []).push(...Object.values(old.files).filter(f => !needs(this.show, f.id)).map(f => ({ ...f, online: false }))); }
   tidy() {
+    if (this.busy) return; // a file that was deleted may just be coming in again
     for (const f of this.leftover || []) if (!needs(this.show, f.id) && !this.inUse(f.id)) { removeOnline(f); store.dropFile(f).catch(() => {}); f.done = true; }
     this.leftover = this.leftover?.filter(f => !f.done && !needs(this.show, f.id));
   }
