@@ -85,7 +85,7 @@ output{font-size:.875rem;color:var(--soft);min-width:2.375rem;text-align:right}
 #tiny{position:absolute;right:.75rem;top:.75rem;z-index:3;width:7rem;margin:0;border:1px solid var(--edge);border-radius:.4375rem;background:var(--black);overflow:hidden;font-size:.6875rem;color:var(--soft);text-align:center}
 #tiny div{position:relative;aspect-ratio:16/9}#tiny img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#tiny figcaption{background:var(--surface);padding:.125rem}
 #nextKey{min-width:6.625rem}
-#card:has(~ #tiny:not([hidden])) .head{padding-right:7.5rem}
+#card:has(~ #tiny:not([hidden])) .head{padding-right:7.5rem;min-height:4.75rem}
 #under{position:absolute;inset:auto .625rem .625rem;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;pointer-events:none}#under > *{pointer-events:auto}
 .chip{display:inline-flex;align-items:center;gap:.5rem;min-height:2.625rem;max-width:100%;padding:0 .875rem;border-radius:1.375rem;border:1px solid var(--edge);background:#0b1920f2;font-weight:600;font-size:.9375rem;white-space:nowrap}
 .chip span{overflow:hidden;text-overflow:ellipsis}.chip.go{border-color:var(--a);color:var(--a)}
@@ -259,6 +259,11 @@ dialog.ask h2{font-size:1.25rem}dialog.ask ul{margin-top:.875rem;display:grid;ga
 }
 
 /* ---- a phone, or a narrow window: everything in one column ---- */
+/* a low player: the title, the waves and the note still fit */
+@media (min-width:64rem){#player .stage{container:stage/size}}
+@container stage (max-height:16.5rem){#card{padding:.75rem 1.25rem 3.25rem;gap:.5rem}#card .cap{font-size:1.375rem}#card .words small{font-size:.875rem}.wave{height:2.5rem}#card:has(~ #tiny:not([hidden])) .head{min-height:4.875rem}}
+@container stage (max-height:11.5rem){.wave{display:none}#card{padding-bottom:2.75rem}}
+
 @media (max-width:63.99rem){
   #page{padding:.875rem .75rem 1.5rem;gap:.625rem}
   #deck{grid-template-columns:minmax(0,1fr);gap:.625rem}
@@ -274,7 +279,7 @@ dialog.ask h2{font-size:1.25rem}dialog.ask ul{margin-top:.875rem;display:grid;ga
   #next{order:1}#run{order:2}#library{order:3}
   #next{min-height:2.75rem;padding:.125rem .25rem;gap:.625rem}#next .tile{display:none}
   .libbar{flex-wrap:wrap;gap:.625rem}.libbar h2{margin:0}
-  .libbar .tabs{order:3;flex:1 0 100%;justify-content:space-between}.libbar .find{order:4;flex:1 0 100%}
+  .libbar .tabs{order:3;flex:1 0 100%}.libbar .find{order:4;flex:1 0 100%}
   #addFiles{margin-left:auto}
   .tabs{overflow-x:auto;scrollbar-width:none}
   .tab{padding:0 .5rem;font-size:.875rem;gap:.375rem;min-height:2.5rem}.tab svg.i{width:1.0625rem;height:1.0625rem}
@@ -302,14 +307,19 @@ dialog.ask h2{font-size:1.25rem}dialog.ask ul{margin-top:.875rem;display:grid;ga
   .across.wrap{flex-wrap:wrap}
   .drawer{border-left:0}.drawer .tab{flex:1;justify-content:center}.drawer .tab svg.i{display:none}
   .film video{max-height:40vh}
-  #nextKey{min-width:0}#tiny{display:none}#card .head{padding-right:0!important}
+  #nextKey{min-width:0}#tiny{display:none}#card .head{padding-right:0!important;min-height:0!important}
+  .libbar .tabs{justify-content:space-between}
 }
+@media (min-width:48rem) and (max-width:63.99rem){#top{gap:.875rem}#top .line,.eyebrow .far{display:none}#top h1{font-size:1.4375rem}#clock{font-size:1.25rem}}
+@media (max-width:54rem){#top h1{font-size:1.25rem}#top #offlineKey span{font-size:0}#top #offlineKey{gap:0;padding:0 .5rem}}
 @media (min-width:48rem){.phoneOnly{display:none!important}}
 @media (max-width:47.99rem){.wideOnly{display:none!important}}
 @media (min-width:64rem) and (max-width:100rem){.keys{gap:.4375rem}.keys .key{padding:0 .625rem;font-size:.875rem;gap:.375rem}.keys .line{display:none}.bed{padding-left:.375rem}.bed .sw{font-size:.875rem}}
 @media (min-width:64rem) and (max-width:90rem){.keys{gap:.375rem}.keys .key{padding:0 .5rem}.bed{padding-left:.125rem}#nextKey{min-width:6.125rem}}
 @media (min-width:64rem) and (max-width:80rem){.vol{flex-basis:9rem}#top{gap:.875rem}#top .line{display:none}}
-@media (max-width:22.5rem){.tab{padding:0 .375rem;font-size:.8125rem;gap:.25rem}.keys > .key{font-size:.75rem}#top h1{font-size:1.125rem}#clock{font-size:1rem}}
+@media (min-width:64rem) and (max-width:82rem){.keys{flex-wrap:wrap}.keys .key{flex:1}.bed{flex:1 0 100%;padding:0}}
+@media (max-width:24rem){#where #offlineKey{gap:0;padding:0 .5rem}#where #offlineKey span{font-size:0}#run .count{display:none}}
+@media (max-width:22.5rem){#fTime{padding:0 .125rem 0 .5rem;letter-spacing:-.02em}.tab{padding:0 .375rem;font-size:.8125rem;gap:.25rem}.keys > .key{font-size:.75rem}#top h1{font-size:1.125rem}#clock{font-size:1rem}}
 
 /* ---- only on the phone page ---- */
 #where{position:relative;display:flex;align-items:center;gap:.75rem;border-top:1px solid var(--border);padding:.25rem .25rem 0;min-height:2.875rem;min-width:0}

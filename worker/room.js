@@ -1,6 +1,6 @@
 // Keeps the running order online and passes presses between the phones and the laptop.
 import { DurableObject } from 'cloudflare:workers';
-import { applyDiff, cleanShow, diffShow, emptyShow, noChange, underLock } from '../public/js/logic.js';
+import { applyDiff, cleanShow, diffShow, emptyShow, needs, noChange, underLock } from '../public/js/logic.js';
 import { clear, leave } from './leaving.js';
 
 const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'pick', 'choose', 'moveTo', 'speech', 'bedVolume', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'key', 'photoAway', 'testSound', 'startOver', 'job']);
@@ -38,8 +38,8 @@ export class Room extends DurableObject {
     for (const as of ['laptop', 'phone']) this.send(as, { type: 'show', show, n });
     if (was) await leave(this.ctx.storage, was, show);
   }
-  // A file of the default stays online, also when the show doesn't use it now.
-  async keeps(id) { return !!parse(await this.ctx.storage.get('show') || 'null')?.def?.files?.[id]; }
+  // A file that the show or its default uses stays online, whatever a device asks. When it is taken out a moment later, clear() removes it.
+  async keeps(id) { const show = parse(await this.ctx.storage.get('show') || 'null'); return !!show && needs(cleanShow(show), id); }
   async alarm() { await clear(this.ctx.storage, this.env.MEDIA); }
   async webSocketMessage(ws, data) {
     const me = ws.deserializeAttachment() || {}, laptop = me.as === 'laptop';

@@ -14,9 +14,9 @@ const lock = lever('lock', `${icon('unlock')}<span class="wideOnly">Lock for the
 export function build(phone) {
   const page = $('#page');
   page.innerHTML = `<header id="top"><div class="name"><p class="eyebrow">Show control<span class="far"><i>/</i>1 January 2027</span></p><h1>Wedding reception</h1></div>
-    ${phone ? '' : `${lock}<span class="line"></span><button class="link" id="offlineKey" aria-expanded="false">${icon('download')}Offline files</button><button class="link" id="projector"></button><span class="line"></span>`}
+    ${phone ? '' : `${lock}<span class="line"></span><button class="link" id="offlineKey" aria-expanded="false">${icon('download')}<span>Offline files</span></button><button class="link" id="projector"></button><span class="line"></span>`}
     <span id="clock"></span><button class="square" id="gear" aria-label="Checks, help and settings" aria-expanded="false">${icon('gear')}</button></header>
-  ${phone ? `<div id="where"><button class="link a" id="who" aria-haspopup="menu" aria-expanded="false"></button><span class="link" id="projector"></span><button class="link" id="offlineKey" aria-expanded="false" hidden>${icon('download')}Offline files</button><span class="gap"></span>${lock}</div>` : ''}
+  ${phone ? `<div id="where"><button class="link a" id="who" aria-haspopup="menu" aria-expanded="false"></button><span class="link" id="projector"></span><button class="link" id="offlineKey" aria-expanded="false" hidden>${icon('download')}<span>Offline files</span></button><span class="gap"></span>${lock}</div>` : ''}
   <div id="warn"></div>
   <main id="deck">
     <section class="panel" id="player" aria-label="Player">

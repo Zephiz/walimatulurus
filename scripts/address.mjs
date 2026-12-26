@@ -1,7 +1,8 @@
 // Publishes the address (pages/_worker.js). Needed once, and again only if that file changes. The app itself is published with "wrangler deploy".
+// Usage: node scripts/address.mjs [name of the worker]. The address gets the same name.
 // Pages gets no files of its own, so nothing can be read there without the password.
 import { readFileSync } from 'node:fs';
-const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env, name = 'wedding-show';
+const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env, name = process.argv[2] || 'wedding-show';
 const ask = async (path, options = {}) => { const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects${path}`, { ...options, headers: { Authorization: `Bearer ${token}`, ...options.headers } }), a = await r.json(); if (!a.success && r.status !== 404) throw new Error(JSON.stringify(a.errors)); return a.result; };
 const setup = { compatibility_date: '2026-12-01', services: { SHOW: { service: name } } };
 if (!await ask(`/${name}`)) await ask('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, production_branch: 'main', deployment_configs: { production: setup, preview: setup } }) });
