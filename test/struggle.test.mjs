@@ -6,7 +6,7 @@ import { go, net } from './slow.mjs';
 const id = c => c.repeat(16), play = c => say('play', { id: `file:${id(c)}` }); let app, page, big, say, status, wait, until, run;
 before(async () => { ({ app, page, big, say, status, wait, until, run } = await go(8770, true)); });
 after(() => app?.stop());
-beforeEach(async () => { net.rate = 330000; net.hang = null; net.down = false; await page.evaluate(() => { st = null; }); await big.reload(); await big.click('#setup'); await until(s => s.ready && !s.weak, 'the big screen is ready'); });
+beforeEach(async () => { net.rate = 330000; net.hang = null; net.down = false; await page.evaluate(() => { st = null; }); await big.reload(); await big.click('#setup'); await until(s => s.ready && !s.weak, 'the projector is ready'); });
 const runs = async c => { await play(c); await until(s => s.state === 'playing' && s.currentId === `file:${id(c)}` && s.position > 1.5, 'it plays', 9000); assert.equal((await status()).low, false); };
 
 test('internet with little more than the smaller copy needs: it comes within seconds', async () => {

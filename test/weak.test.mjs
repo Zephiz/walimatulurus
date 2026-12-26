@@ -1,6 +1,8 @@
 // Weak internet: a video starts in full quality, goes to the smaller copy by itself, and back again. Downloads go on from where they stopped.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { shots } from './help.mjs';
 import { film as id, go, net, other } from './slow.mjs';
 
 let app, page, big, say, status, wait, until, run;
@@ -49,8 +51,8 @@ test('the film that was downloaded plays in full from the laptop, also on weak i
   await say('reload'); await wait(700); net.rate = 5000; await say('play', { id: `file:${id}` }); const s = await until(s => s.state === 'playing' && s.position > 0.5, 'it plays', 4000); assert.equal(s.low, false); assert.ok(await big.evaluate(() => [...document.querySelectorAll('.slot.on video')].some(v => v.src.startsWith('blob:') && v.videoWidth === 1280)));
   net.rate = Infinity;
 });
-test('Download on a single file, in Prepare', async () => {
-  await page.reload(); await page.waitForSelector('body[data-app]'); await page.click('[data-go=prepare]'); await page.click('#pTabs [data-list=music]'); assert.equal(await page.locator('#pLib [data-get]').count(), 1); assert.match(await page.textContent('#pLib [data-get]'), /Download/);
-  await page.click('#pLib [data-get]'); await page.waitForFunction(() => !document.querySelector('#pLib [data-get]')); await page.waitForTimeout(400); assert.equal(await page.locator('#quality, [data-quality]').count(), 0);
+test('Download on a single file, in Offline files', async () => {
+  await page.reload(); await page.waitForSelector('body[data-app]'); await page.click('#offlineKey'); const song = page.locator('.drawer .files li', { has: page.locator('use[href="#i-music"]') }).locator('[data-get]'); await song.first().waitFor(); assert.equal(await song.count(), 1); assert.match(await song.getAttribute('aria-label'), /^Download Song 4$/); await page.screenshot({ path: join(shots, 'weak-offline.png') });
+  await song.click(); await page.waitForFunction(() => ![...document.querySelectorAll('.drawer [data-get]')].some(b => /Song 4/.test(b.ariaLabel))); await page.waitForTimeout(400); assert.equal(await song.count(), 0); assert.equal(await page.locator('.drawer .files li:has-text("Song 4") use[href="#i-tick"]').count(), 1); assert.equal(await page.locator('#quality, [data-quality]').count(), 0);
   assert.deepEqual(app.errors.filter(e => !/ERR_|status of (404|416)/.test(e)), []);
 });

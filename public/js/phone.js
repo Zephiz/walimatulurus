@@ -79,7 +79,7 @@ function drawDock(v) {
   const s = link.status, show = !!v && !!v.part && !!s?.ready && (past || document.body.dataset.mode === 'edit' && v.live); dock.hidden = !show; document.body.classList.toggle('docked', show); if (!show) return;
   const { part, live, fading, mode, files } = v, dis = ctx.can ? '' : ' disabled', [order, sign, extra] = { playing: ['pause', 'pause'], paused: ['resume', 'play'], fading: ['keepPlaying', 'play'] }[mode] || ['play', part.list === 'photos' ? 'photos' : 'play', { id: part.id }];
   put(dock, `${tile(part, files)}<span class="words"><b>${esc(part.name)}</b><small>${live && !(part.list === 'photos') ? `${clock(s.endless ? s.played : link.position)} / ${s.endless ? icon('endless') : clock(s.length)}` : fading ? 'Fading out' : live ? 'On now' : 'Ready'}</small></span>
-    <button class="square bare${s.quiet ? ' lit' : ''}" ${act('quiet')} aria-label="Speech" aria-pressed="${!!s.quiet}"${ctx.can && (live || s.bed) ? '' : ' disabled'}>${icon('mic')}</button><button class="play" ${act(order, extra)} aria-label="${{ pause: 'Pause', play: 'Play', photos: 'Show' }[sign]}"${dis}${mode === 'waiting' && s.justEnded ? ' disabled' : ''}>${icon(sign)}</button>`);
+    ${ctx.own?.fixed ? '' : `<button class="square bare${s.quiet ? ' lit' : ''}" ${act('quiet')} aria-label="Speech" aria-pressed="${!!s.quiet}"${ctx.can && (live || s.bed) ? '' : ' disabled'}>${icon('mic')}</button>`}<button class="play" ${act(order, extra)} aria-label="${{ pause: 'Pause', play: 'Play', photos: 'Show' }[sign]}"${dis}${mode === 'waiting' && s.justEnded ? ' disabled' : ''}>${icon(sign)}</button>`);
 }
 dock.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled || ctx.wait()) return; keepOn(); link.say(b.dataset.say, b.dataset.extra ? JSON.parse(b.dataset.extra) : {}); });
 
@@ -93,5 +93,5 @@ new IntersectionObserver(([e]) => { past = !e.isIntersecting && e.boundingClient
 page.draw(); document.body.dataset.app = 'phone';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data !== 'new-version') return; const go = () => state.busy || state.making || state.timer || own.on && own.busy || page.editor.changed || document.activeElement?.matches('input') ? setTimeout(go, 2000) : location.reload(); go(); });
+  navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data !== 'new-version') return; const go = () => state.busy || state.making || state.timer || own.on && own.busy || page.editor.mode || page.drawers.on || document.activeElement?.matches('input') ? setTimeout(go, 2000) : location.reload(); go(); });
 }

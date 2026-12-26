@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeOdd, media, start } from './help.mjs';
+import { done, makeOdd, media, saved, start } from './help.mjs';
 
 let app, page; const odd = makeOdd();
 before(async () => {
@@ -28,7 +28,7 @@ test('a film that was cut short, or that this laptop can’t show, is refused wi
   const [cut, phone, song] = await page.evaluate(() => Promise.all([...real.files].map(f => why(S.addFile(f)))));
   assert.match(cut, /cut short/); assert.match(song, /cut short/); assert.match(phone, /can’t play here.*H\.264/);
 });
-test('a film that a phone put online is tried once on the laptop, and the part says it can’t play', async () => {
+test('a film that a phone put online is tried once on the laptop, and the item says it can’t play', async () => {
   await give([join(odd, 'From a phone.mp4'), 'Videos/Thank you.mp4']);
   const r = await page.evaluate(async () => {
     const show = await fresh(), files = []; for (const f of real.files) { const id = await S.idOf(f); const dir = await (await root.getDirectoryHandle('wedding-show', { create: true })).getDirectoryHandle('files', { create: true }); await put(dir, `${id}.mp4`, f); files.push({ id, type: 'video', ext: 'mp4', name: f.name, size: f.size, duration: 4 }); }
@@ -82,14 +82,13 @@ test('a file that can’t be downloaded leaves nothing half', async () => {
   assert.equal(r.said, 'It can’t be downloaded.'); assert.equal(r.here, null); assert.deepEqual(r.missing, ['abcdef123456']);
 });
 test('a file dropped on a placeholder’s row goes there, and the times of the placeholder go away', async () => {
-  await page.reload(); await page.waitForSelector('body[data-app]'); await page.click('[data-go=prepare]');
-  const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click('#drop [data-add]')]); await pick.setFiles([['Placeholder Walk in.mp3', 'Song 4'], ['Song 1.mp3', 'Song 1']].map(([name, from]) => ({ name, mimeType: 'audio/mpeg', buffer: readFileSync(join(media, `Music/${from}.mp3`)) })));
-  await page.waitForFunction(() => document.querySelectorAll('#pBefore .row').length === 2); await page.waitForTimeout(900);
-  await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(); show.parts[0].start = 3; show.parts[0].end = 9; await S.saveShow(show); }); await page.reload(); await page.waitForSelector('#pBefore .row');
-  const drop = async (file, row) => { const buffer = readFileSync(join(media, file)).toString('base64'); await page.evaluate(([b, name, row]) => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], name, { type: 'audio/mpeg' })); const el = document.querySelectorAll('#pBefore .row')[row], how = { bubbles: true, cancelable: true, dataTransfer: d }; el.dispatchEvent(new DragEvent('dragover', how)); window.lit = el.classList.contains('over'); el.dispatchEvent(new DragEvent('drop', how)); }, [buffer, file.split('/').pop(), row]); return page.evaluate(() => window.lit); };
-  const show = () => page.evaluate(async () => (await import('/js/store.js')).loadShow());
-  assert.equal(await drop('Music/Song 2.mp3', 0), true); await page.waitForFunction(() => !document.querySelector('#pBefore .tag')); await page.waitForTimeout(600);
-  let s = await show(); assert.equal(s.parts.length, 2); assert.equal(s.files[s.parts[0].songs[0]].name, 'Song 2.mp3'); assert.equal(s.parts[0].start, 0); assert.equal(s.parts[0].end, null); assert.equal(Object.keys(s.files).length, 2);
-  assert.equal(await drop('Music/Song 3.mp3', 1), false); await page.waitForFunction(() => document.querySelectorAll('#pBefore .row').length === 3); await page.waitForTimeout(400); s = await show(); assert.equal(s.files[s.parts[1].songs[0]].name, 'Song 1.mp3'); // a finished part isn't changed by a drop
+  await page.reload(); await page.waitForSelector('body[data-app]'); const rows = n => page.waitForFunction(n => document.querySelectorAll('#list .row').length === n, n);
+  const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click('#list [data-edit=files]')]); await pick.setFiles([['Placeholder Walk in.mp3', 'Song 4'], ['Song 1.mp3', 'Song 1']].map(([name, from]) => ({ name, mimeType: 'audio/mpeg', buffer: readFileSync(join(media, `Music/${from}.mp3`)) })));
+  await rows(2); await page.waitForTimeout(900);
+  await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(); show.parts[0].start = 3; show.parts[0].end = 9; await S.saveShow(show); }); await page.reload(); await page.waitForSelector('#list .row');
+  const drop = async (file, row) => { const buffer = readFileSync(join(media, file)).toString('base64'); return page.evaluate(([b, name, row]) => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], name, { type: 'audio/mpeg' })); const el = document.querySelectorAll('#list .row')[row], r = el.getBoundingClientRect(), how = { bubbles: true, cancelable: true, dataTransfer: d, clientX: r.x + r.width / 2, clientY: r.y + r.height * 0.6 }; el.dispatchEvent(new DragEvent('dragover', how)); const lit = el.classList.contains('target'); el.dispatchEvent(new DragEvent('drop', how)); return lit; }, [buffer, file.split('/').pop(), row]); };
+  await page.click('[data-edit=arrange]'); await page.waitForSelector('#list .row >> nth=0 >> .tag'); assert.equal(await drop('Music/Song 2.mp3', 0), true); await page.waitForFunction(() => !document.querySelector('#list .tag')); await page.waitForTimeout(600); await done(page);
+  let s = await saved(page); assert.equal(s.parts.length, 2); assert.equal(s.files[s.parts[0].songs[0]].name, 'Song 2.mp3'); assert.equal(s.parts[0].start, 0); assert.equal(s.parts[0].end, null); assert.equal(Object.keys(s.files).length, 2);
+  assert.equal(await drop('Music/Song 3.mp3', 1), false); await rows(3); await page.waitForTimeout(400); s = await saved(page); assert.deepEqual(s.parts.map(p => s.files[p.songs[0]].name), ['Song 2.mp3', 'Song 1.mp3', 'Song 3.mp3']); // a finished item isn't changed by a drop
 });
 test('no errors along the way', () => assert.deepEqual(app.errors.filter(e => !/status of 400/.test(e)), [])); // the stopped download asked for a file that isn't there

@@ -262,14 +262,19 @@ export class Player extends EventTarget {
     return this.startReady();
   }
   // Right arrow, a clicker, and the Next button. While something is on, the first press chooses and the second starts.
-  next() {
+  // From a button it says what was on that button: which item, and whether it was Play now (go) or only Next. So a press that comes late, over the internet, never starts something else.
+  next(id = null, go = null) {
     if (this.leaving?.stopping) return;
+    if (go === false) return this.state === 'waiting' || this.chosen || performance.now() - this.on.startedAt < 1000 ? undefined : (this.choose(id), this.byNext = this.chosenAt);
+    if (go) return id !== this.nextId || this.byNext === this.chosenAt && performance.now() - this.chosenAt < 600 ? undefined : this.state === 'waiting' ? this.startReady(true) : this.play(id); // Next and Play now are the same button, so one nervous double press on it is one press
     if (this.state === 'waiting') return this.startReady(this.confirms(600));
     if (!this.nextId || performance.now() - this.on.startedAt < 1000) return;
     if (!this.chosen) return this.choose(this.nextId);
     if (performance.now() - this.chosenAt < 600) return; // one nervous double press is one press
     return this.play(this.nextId);
   }
+  // Stop now, during a fade out. It never starts anything.
+  hush() { if (this.leaving?.stopping) this.space(); }
   startReady(sure = false) {
     if (!this.nextId || !sure && performance.now() - (this.endedAt ?? -9999) < 1000) return; // a late press, meant for the part that just ended
     return this.play(this.nextId);

@@ -57,10 +57,12 @@ export function wave(shape, { bars = 96, p = -1, from = 0, to = 1 } = {}) {
 }
 
 // One question in the middle of the screen. Answers with the name of the button, or null. A nervous double press never answers it.
-export function ask(title, keys, list = []) {
-  const box = document.createElement('dialog'); box.className = 'ask'; box.innerHTML = `<h2>${esc(title)}</h2>${list.length ? `<ul>${list.join('')}</ul>` : ''}<div class="answers">${keys.map(([id, text, cls = '', off = false]) => `<button class="key ${cls}" value="${id}"${off ? ' disabled' : ''}>${esc(text)}</button>`).join('')}</div>`;
+// stop: says why the first answer can't be given now, also while the question is open.
+export function ask(title, keys, list = [], stop = null) {
+  const box = document.createElement('dialog'); box.className = 'ask'; box.innerHTML = `<h2>${esc(title)}</h2>${list.length || stop ? `<ul>${list.join('')}${stop ? '<li class="warns stop" hidden></li>' : ''}</ul>` : ''}<div class="answers">${keys.map(([id, text, cls = '', off = false]) => `<button class="key ${cls}" value="${id}"${off ? ' disabled' : ''}>${esc(text)}</button>`).join('')}</div>`;
+  const look = () => { const why = stop(), li = box.querySelector('.stop'), b = box.querySelector('.answers button'); li.hidden = !why; if (why) put(li, `${icon('warn')}<span>${why}</span>`); b.disabled = !!why; }, timer = stop && setInterval(look, 250); if (stop) look();
   document.body.append(box); const at = performance.now(); box.showModal();
-  return new Promise(ok => { let said = null; box.addEventListener('close', () => { box.remove(); ok(said); }); box.addEventListener('click', e => { const b = e.target.closest('button'); if (performance.now() - at < 400) return; if (b && !b.disabled) { said = b.value; box.close(); } else if (e.target === box) box.close(); }); });
+  return new Promise(ok => { let said = null; box.addEventListener('close', () => { clearInterval(timer); box.remove(); ok(said); }); box.addEventListener('click', e => { const b = e.target.closest('button'); if (performance.now() - at < 400) return; if (b && !b.disabled) { said = b.value; box.close(); } else if (e.target === box) box.close(); }); });
 }
 
 const sheet = document.createElement('div');

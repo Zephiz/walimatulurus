@@ -22,7 +22,7 @@ const status = () => page.evaluate(() => st), wait = ms => page.waitForTimeout(m
 const until = async (good, what, ms = 5000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(40); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s)}`); };
 const play = async (name, ms) => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && s.position > 0.05, `${name} plays`, ms); };
 const change = async fn => { await page.evaluate(`(async () => { const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow(), part = name => show.parts.find(p => p.name === name); await (${fn})(show, part, L); await S.saveShow(show); line.postMessage({ to: 'guest', order: 'reload' }); line.postMessage({ to: 'control', type: 'changed' }); window.wants = show.changed; })()`); await page.waitForFunction(() => window.st?.changedShow === window.wants); };
-// Every change of the sound in the big screen window, from the press on.
+// Every change of the sound in the projector window, from the press on.
 const listen = () => big.evaluate(() => { window.loud = []; clearInterval(window.ear); window.ear = setInterval(() => loud.push([...document.querySelectorAll('video'), ...(window.songs || [])].filter(m => !m.paused).reduce((a, m) => a + m.volume, 0)), 40); });
 const heard = () => big.evaluate(() => loud);
 
@@ -46,33 +46,33 @@ test('a clicker’s F5 and Esc never touch what guests see', async () => {
   for (const key of ['F5', 'Escape', 'F5', 'Tab', '.']) await big.keyboard.press(key); await wait(700);
   assert.equal(await big.evaluate(() => window.same), true); const s = await status(); assert.equal(s.state, 'playing'); assert.equal(s.currentId, ids['Our story']); await page.bringToFront();
 });
-test('a press meant for “Stop now” never starts the next part', async () => {
+test('a press meant for “Stop now” never starts the next item', async () => {
   await say('fadeOut', { seconds: 1 }); await until(s => s.fading, 'fading'); await until(s => !s.fading, 'gone'); await say('space'); await wait(400); assert.equal((await status()).state, 'waiting');
   await reset(); await play('Our story'); await say('fadeOut', { seconds: 3 }); await wait(400); await say('space'); await wait(120); await say('space'); await wait(500); assert.equal((await status()).state, 'waiting');
 });
-test('the second press counts when the part ends between the two', async () => {
+test('the second press counts when the item ends between the two', async () => {
   await reset(); await play('Cake'); await wait(1100); await say('moveTo', { at: 2.1 }); await say('next'); await until(s => s.state === 'waiting', 'ended'); await say('next'); await until(s => s.currentId === ids['Photo slideshow'], 'it starts', 1500);
 });
-test('Go back pressed twice is one press', async () => {
+test('Back pressed twice is one press', async () => {
   await reset(); await play('Our story'); await wait(300); await play('First dance'); await say('goBack'); await wait(350); await say('goBack'); await wait(900); assert.equal((await status()).currentId, ids['Our story']);
 });
 test('a file that is replaced while it plays is heard to its end', async () => {
   await reset(); await play('First dance'); await wait(1200); await change(`(show, part) => { part('First dance').songs = ['${files['Song 2.mp3']}']; part('Last song').songs = ['${files['Song 2.mp3']}']; delete show.files['${files['Song 4.mp3']}']; }`);
   await wait(500); const s = await status(); assert.equal(s.state, 'playing'); assert.ok(s.sound > 0.7, `sound ${s.sound}`); assert.ok(s.length > 29); assert.ok(s.using.includes(files['Song 4.mp3']));
 });
-test('removing the part that plays keeps the screen right, and the one after it follows', async () => {
-  await reset(); await change(`show => { show.autoplay = true; }`); await page.click('[data-go=show]'); await play('Cake'); await change(`(show, part) => { show.parts = show.parts.filter(p => p.name !== 'Cake'); }`);
-  await page.waitForFunction(() => /Not in the list any more/.test(document.querySelector('#nowMeta').textContent) && document.querySelector('#nowName').textContent === 'Cake'); await say('moveTo', { at: 2.4 }); await until(s => s.currentId === ids['Photo slideshow'], 'the next one');
+test('removing the item that plays keeps the screen right, and the one after it follows', async () => {
+  await reset(); await change(`show => { show.autoplay = true; }`); await play('Cake'); await page.waitForFunction(() => document.querySelector('#pName').textContent === '03 · Cake'); await change(`(show, part) => { show.parts = show.parts.filter(p => p.name !== 'Cake'); }`);
+  await page.waitForFunction(() => document.querySelector('#pName').textContent === 'Cake' && /Playing/.test(document.querySelector('#pState').textContent) && !document.querySelector('#list .row.live') && !/Cake/.test(document.querySelector('#list').textContent)); // no number any more, because it isn't in the list await say('moveTo', { at: 2.4 }); await until(s => s.currentId === ids['Photo slideshow'], 'the next one');
 });
-test('Quieter stays quiet: during a fade out, and when a part follows by itself', async () => {
+test('Speech stays quiet: during a fade out, and when an item follows by itself', async () => {
   await reset(); await play('First dance'); await wait(1100); await say('quiet', { on: true }); await until(s => s.sound < 0.17, 'quiet'); await listen(); await say('fadeOut', { seconds: 1.5 }); await wait(1700); assert.ok(Math.max(...await heard()) < 0.2, `${await heard()}`);
   await reset(); await change(`show => { show.autoplay = true; }`); await play('Cake'); await say('quiet', { on: true }); await until(s => s.sound < 0.17, 'quiet'); await say('moveTo', { at: 2.2 }); const s = await until(s => s.currentId === ids['Photo slideshow'], 'follows'); await wait(300); assert.equal(s.quiet, true); assert.ok((await status()).sound < 0.2);
 });
-test('after Black screen a song never shows the hidden picture again', async () => {
+test('after Black a song never shows the hidden picture again', async () => {
   await reset(); await play('Our story'); await say('black', { on: true }); await wait(500); await say('play', { id: ids['Last song'] }); await until(s => s.currentId === ids['Last song'], 'song'); await wait(60);
   assert.equal(await big.evaluate(() => Math.max(...[...document.querySelectorAll('.slot')].map(s => parseFloat(getComputedStyle(s).opacity)))), 0); assert.equal((await status()).black, false);
 });
-test('Volume of a part is heard at once', async () => {
+test('the volume of an item is heard at once', async () => {
   await reset(); await play('First dance'); await wait(1200); await change(`(show, part) => { part('First dance').volume = 0.3; }`); await until(s => Math.abs(s.sound - 0.24) < 0.02, 'lower', 800);
 });
 // Chrome keeps what it has streamed once, so each of these uses another file.
@@ -80,7 +80,7 @@ test('the internet stops in the middle: the film goes on from the same second wh
   await reset(); await onlyOnline(['Our story.mp4']); net.pace = 60; net.cutAt = net.files[net.film].length * 0.3; await play('Our story'); const s = await until(s => s.problem?.stuck, 'it says so', 15000); assert.match(s.problem.text, /internet/); assert.equal(s.currentId, ids['Our story']); const at = s.position; assert.ok(at > 1, `at ${at}`);
   await wait(1500); net.cutAt = Infinity; net.pace = 0; const b = await until(s => !s.problem && s.position > at + 0.3, 'it goes on', 12000); assert.ok(b.position < at + 4, `${at} to ${b.position}`); assert.equal(b.state, 'playing');
 });
-test('one failed request doesn’t block the next part', async () => {
+test('one failed request doesn’t block the next item', async () => {
   await reset(); await onlyOnline(['Thank you.mp4']); net.down = true; await say('choose', { id: ids['Thank you'] }); await wait(1200); net.down = false; await play('Thank you'); assert.equal((await status()).problem, null);
 });
 test('pressing Play again while it loads doesn’t start the loading over', async () => {

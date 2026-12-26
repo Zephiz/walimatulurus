@@ -1,4 +1,4 @@
-// Shared by the tests with slow internet: one line with a speed that every file shares, three long films with a smaller copy, and the big screen.
+// Shared by the tests with slow internet: one line with a speed that every file shares, three long films with a smaller copy, and the projector.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -33,7 +33,6 @@ export async function go(port, more = false) {
     show.parts = [Object.assign(L.newPart('video', 'Film'), { video: 'cccccccccccccccc', fadeIn: 0 }), Object.assign(L.newPart('music', 'Song'), { songs: ['1111111111111111'] })]; show.background = false; await S.saveShow(show); new BroadcastChannel('wedding-show').postMessage({ to: 'control', type: 'changed' });
     window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; };
   }, Object.fromEntries(Object.entries(net.files).map(([k, v]) => [k, v.length])));
-  await page.click('[data-go=show]');
   const [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
   const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
   const status = () => page.evaluate(() => st), wait = ms => page.waitForTimeout(ms);

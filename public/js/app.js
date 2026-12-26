@@ -36,7 +36,7 @@ const page = start(ctx, { warns, jobs, after: v => v && projector() });
 let wanted = null; const volume = step => { if (!ctx.can) return; wanted = Math.min(1, Math.max(0, Math.round(((wanted ?? link.status.master) * 100 + step) / 5) * 5 / 100)); link.say('master', { value: wanted }); clearTimeout(volume.timer); volume.timer = setTimeout(() => { wanted = null; }, 700); };
 document.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !state.show || page.editor.dragging || $('dialog[open]')) return;
-  if (e.target.matches?.('input:not([type=range])') || page.drawers.on && e.target.closest?.('.drawer')) return;
+  if (e.target.matches?.('input:not([type=range])')) return;
   if (e.target.matches?.('input[type=range],[role=slider]') && /^(Arrow|Home|End|Page)/.test(e.key)) return; // they move the slider
   if (e.key === 'F5' && link.on) return e.preventDefault(); // a clicker's start button. Ctrl+R still opens the page again
   if (e.key === 'Escape' && $('#stage').classList.contains('whole')) return $('#less').click();

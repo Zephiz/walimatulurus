@@ -56,6 +56,7 @@ function drawTop({ show }) { const el = $('#lock'); setLever(el, show.lock); if 
 export function tick() { const now = new Date(), [t, half] = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }).split(' '); put($('#clock'), `${t}<small>${half}</small>`); }
 
 // ---- the player ----
+const tuned = new Set(); // songs whose key was changed: the buttons stay, also when the key is back at 0
 let sliding = null; // the place that a finger is moving to
 export const slideTo = v => { sliding = v; };
 function drawPlayer(ctx, v) {
@@ -78,7 +79,7 @@ function drawPlayer(ctx, v) {
   const left = length - at, comes = live && s.then ? v.get(s.then) : null, act2 = live && part && endAction(part, { goes, next: comes }), last = live && act2 !== 'repeat' && s.state === 'playing' && length > 40 && left <= 30, ends = $('#ends');
   ends.hidden = !last; if (last) words(ends, `Ends in ${clock(left)}, then ${chosen ? 'it waits for you' : comes ? comes.name : soft && part.atEnd !== 'silence' ? 'background music' : 'silence'}`);
 
-  const undo = s && !fading && s.undo && v.get(s.undo.id) ? s.undo : null, song = part && !fading && files[live ? s.trackId : tracksOf(part)[0]], sung = wall && isSung(part, song), k = song?.key || 0, dis = off ? ' disabled' : '';
+  const undo = s && !fading && s.undo && v.get(s.undo.id) ? s.undo : null, song = part && !fading && files[live ? s.trackId : tracksOf(part)[0]], k = song?.key || 0, sung = wall && (k && tuned.add(song.id), isSung(part, song) || tuned.has(song?.id) || song?.type === 'song' && isPick(part.id)), dis = off ? ' disabled' : '';
   put($('#under'), !wall ? '' : [s.problem ? `<p class="chip bad">${icon('warn')}<span>${esc(s.problem.part && s.problem.part !== part?.id && v.get(s.problem.part) ? `${v.get(s.problem.part).name}: ${s.problem.text}` : s.problem.text)}</span></p>` : s.note ? `<p class="chip bad">${icon('warn')}<span>${esc(s.note)}</span></p>` : '',
     fading ? `<button class="chip go" ${act('keepPlaying')}${dis}>${icon('play')}<span>Keep playing</span></button>` : '',
     s.still ? `<button class="chip" ${act('photoAway')}${dis}>${icon('close')}<span>Take the photo away</span></button>` : '',
@@ -92,10 +93,10 @@ function drawPlayer(ctx, v) {
   if (play.kept !== html) swap(play, html);
   const total = live && endless ? icon('endless') : clock(length); put($('#pTime'), part && !photo ? `${clock(live && endless && sliding === null ? s.played : place)} <span>/ ${total}</span>` : '');
   const seek = $('#seek'); seek.disabled = !live || off || photo || !length; setSlide(seek, sliding ?? Math.round(at), Math.max(1, Math.round(length))); seek.setAttribute('aria-valuetext', clock(place));
-  const loud = Math.round((s?.master ?? 0.8) * 100), master = $('#master'); master.disabled = off; setSlide(master, loud); words($('#masterSays'), `${master.value}%`); $('#vol').hidden = $('#loud').hidden = !!ctx.own?.fixed; // only the buttons on the side of an iPhone make it louder
-  put($('#fade'), `${icon('stop')}${fading ? 'Stop now' : 'Fade out'}`); $('#fade').dataset.say = fading ? 'space' : 'fadeOut'; $('#fade').disabled = off || !live && !fading && !s?.bed;
+  const loud = Math.round((s?.master ?? 0.8) * 100), master = $('#master'); master.disabled = off; setSlide(master, loud); words($('#masterSays'), `${master.value}%`); $('#vol').hidden = $('#loud').hidden = $('#speech').hidden = $('#bedVol').parentElement.hidden = !!ctx.own?.fixed; // only the buttons on the side of an iPhone make it louder or quieter
+  put($('#fade'), `${icon('stop')}${fading ? 'Stop now' : 'Fade out'}`); $('#fade').dataset.say = fading ? 'hush' : 'fadeOut'; $('#fade').disabled = off || !live && !fading && !s?.bed;
   const n = $('#nextKey'), goesTo = chosen || v.then; n.classList.toggle('go', !!chosen); n.disabled = off || !goesTo || !!fading; put(n, chosen ? `${icon(chosen.list === 'photos' ? 'photos' : 'play')}${chosen.list === 'photos' ? 'Show now' : 'Play now'}` : `${icon('skip')}Next`);
-  n.dataset.say = live ? 'next' : 'choose'; n.dataset.extra = live || !goesTo ? '{}' : JSON.stringify({ id: goesTo.id });
+  n.dataset.say = live ? 'next' : 'choose'; n.dataset.extra = !goesTo ? '{}' : JSON.stringify({ id: goesTo.id, ...(live ? { go: !!chosen } : {}) });
   const sp = $('#speech'); sp.disabled = off || !live && !s?.bed; sp.setAttribute('aria-pressed', String(!!s?.quiet)); const b = $('#black'); b.disabled = off; b.setAttribute('aria-pressed', String(!!s?.black));
   // The background music. During a speech its slider sets how quiet music is then, and never above 20%.
   const on = !!s?.bed, now = $('#bedNow'); put(now, icon(on ? 'stop' : 'play')); now.classList.toggle('lit', on); now.setAttribute('aria-label', on ? 'Stop the background music' : 'Play the background music now'); now.title = now.getAttribute('aria-label'); now.disabled = off || !on && !ctx.state.soft.length;
@@ -157,7 +158,7 @@ function drawLibrary(ctx, v, editor) {
   put($('#cards'), !files.length ? `<p class="nothing">${query.trim() ? `Nothing found for “${esc(query.trim())}”` : NONE[which]}</p>` : files.map(f => {
     const id = pickId(f.id), on = s?.still?.id === id || live && (s.currentId === id || s.trackId === f.id), up = !on && live && s?.chosen && s.nextId === id, wrong = state.problem(partOf(show, id)), { title, more, length } = fileWords(f), picture = thumbOf(f);
     const small = wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : [isPlaceholder(f) ? '<span class="tag">Placeholder</span>' : '', esc(more), length, f.key ? `Key ${keyText(f.key)}` : ''].filter(Boolean).join(' · ');
-    const press = adds && !f.karaoke ? `<button class="press add" data-put="${f.id}" aria-label="Add ${esc(title)} to the ${editor.mode === 'edit' ? 'item' : 'run of show'}">${icon('plus')}</button>` : on ? `<span class="press">${icon(f.type === 'photo' ? 'tick' : s.state === 'paused' ? 'pause' : 'bars')}</span>` : up ? '<span class="press up">Next</span>' : `<button class="press" ${act('pick', { id })} aria-label="${f.type === 'photo' ? 'Show' : 'Play'} ${esc(title)}"${!ctx.can || wrong ? ' disabled' : ''}>${icon('play')}</button>`;
+    const k = f.key || 0, press = adds && f.karaoke ? `<span class="tune"><button data-key="-1" data-of="${f.id}" aria-label="Lower key of ${esc(title)}"${k <= -KEYS_MOST ? ' disabled' : ''}>${icon('minus')}</button><output>${keyText(k)}</output><button data-key="1" data-of="${f.id}" aria-label="Higher key of ${esc(title)}"${k >= KEYS_MOST ? ' disabled' : ''}>${icon('add')}</button></span>` : adds ? `<button class="press add" data-put="${f.id}" aria-label="Add ${esc(title)} to the ${editor.mode === 'edit' ? 'item' : 'run of show'}">${icon('plus')}</button>` : on ? `<span class="press">${icon(f.type === 'photo' ? 'tick' : s.state === 'paused' ? 'pause' : 'bars')}</span>` : up ? '<span class="press up">Next</span>' : `<button class="press" ${act('pick', { id })} aria-label="${f.type === 'photo' ? 'Show' : 'Play'} ${esc(title)}"${!ctx.can || wrong ? ' disabled' : ''}>${icon('play')}</button>`;
     return `<div class="card${on ? ' live' : up ? ' chosen' : ''}" data-file="${f.id}"${show.lock || f.karaoke ? '' : ' data-lift'}><span class="tile">${icon({ song: 'music', photo: 'photos', video: 'video' }[f.type])}${picture ? `<img src="${esc(picture)}" alt="" loading="lazy" draggable="false">` : ''}</span><span class="words"><b title="${esc(title)}">${esc(title)}</b><small>${small}</small></span>${press}</div>`;
   }).join(''));
 }

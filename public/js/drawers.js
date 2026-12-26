@@ -18,7 +18,7 @@ export function startDrawers(ctx, redraw) {
 
   function open(what, at = null) {
     if (which === what && !at) return close(); which = what; if (at) tab = at; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null;
-    for (const [id, x] of [['#gear', 'gear'], ['#offlineKey', 'offline']]) $(id)?.setAttribute('aria-expanded', String(x === what)); if (what === 'gear') look(); redraw(); $('[data-gear=close]', box).focus({ preventScroll: true });
+    for (const [id, x] of [['#gear', 'gear'], ['#offlineKey', 'offline']]) $(id)?.setAttribute('aria-expanded', String(x === what)); if (what === 'gear') look(); redraw(); if (from && from !== document.body) $('[data-gear=close]', box).focus({ preventScroll: true }); // opened with the keyboard
   }
   function close() { if (!which) return; which = null; box.hidden = true; for (const id of ['#gear', '#offlineKey']) $(id)?.setAttribute('aria-expanded', 'false'); from?.focus?.({ preventScroll: true }); from?.blur?.(); }
   const look = () => { if (onlinePart) askDoor(redraw); if (!phone || hasLaptop() && !state.checked) return state.checks(); };
@@ -55,21 +55,21 @@ export function startDrawers(ctx, redraw) {
   const waits = () => phone && !link.room.open ? 'No connection' : state.busy ? 'Files are still being copied' : '';
   // What a reset deletes and puts back is told first, by name.
   async function reset() {
-    const news = resetNews(state.show); if (!news) return; const { files, removed, back, changed } = news, stop = waits(), lines = [
+    const news = resetNews(state.show); if (!news) return; const { files, removed, back, changed } = news, lines = [
       files.length && warns(`Deletes ${count(files.length, 'file')} (${fileSize(files.reduce((a, f) => a + f.size, 0))}), online and on every device: ${some(files.map(f => f.name))}`),
       removed.length && `<li>Removes ${count(removed.length, 'item')}: ${some(removed)}</li>`, back.length && `<li>Puts back ${count(back.length, 'item')}: ${some(back)}</li>`,
       changed.length && `<li>Undoes the changes in ${count(changed.length, 'item')}: ${some(changed)}</li>`, news.again && `<li>Puts back ${count(news.again, 'file')}</li>`, news.order && '<li>Puts back the order</li>', news.settings && '<li>Puts back the settings</li>',
-      says() && says().state !== 'waiting' && warns(ctx.own ? 'An item is on now' : 'Guests see or hear an item now'), stop && warns(stop)].filter(Boolean);
-    if (await ask('Reset to default?', [['yes', files.length ? 'Delete and reset' : 'Reset', files.length ? 'bad' : 'go', !!stop], ['no', 'Cancel']], lines) === 'yes') await state.reset();
+      says() && says().state !== 'waiting' && warns(ctx.own ? 'An item is on now' : 'Guests see or hear an item now')].filter(Boolean);
+    if (await ask('Reset to default?', [['yes', files.length ? 'Delete and reset' : 'Reset', files.length ? 'bad' : 'go'], ['no', 'Cancel']], lines, waits) === 'yes') await state.reset();
   }
   async function keep() {
-    const { show } = state, held = Object.values(show.files).filter(isPlaceholder).length, late = state.notOnline, stop = waits() || (late ? `${count(late, 'file isn’t', 'files aren’t')} online yet` : '');
-    if (await ask('Make this the default?', [['yes', 'Make this the default', 'go', !!stop], ['no', 'Cancel']], [`<li>A reset then goes back to these ${count(show.parts.length, 'item')} and ${count(Object.keys(show.files).length, 'file')}</li>`, ...(held ? [warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`)] : []), ...(stop ? [warns(stop)] : [])]) === 'yes') await state.keepDefault();
+    const { show } = state, held = Object.values(show.files).filter(isPlaceholder).length, stop = () => waits() || (state.notOnline ? `${count(state.notOnline, 'file isn’t', 'files aren’t')} online yet` : '');
+    if (await ask('Make this the default?', [['yes', 'Make this the default', 'go'], ['no', 'Cancel']], [`<li>A reset then goes back to these ${count(show.parts.length, 'item')} and ${count(Object.keys(show.files).length, 'file')}</li>`, ...(held ? [warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`)] : [])], stop) === 'yes') await state.keepDefault();
   }
 
   // ---- Offline files ----
   function offline() {
-    const { show } = state, all = Object.values(show.files), far = state.toDownload, size = fileSize(far.reduce((a, f) => a + f.size, 0)), late = all.filter(f => !f.online && state.away.has(f.id)).length, f = state.folder, r = link.relay, busy = state.busy, net = phone ? link.room.open : r?.online, unsaved = phone ? 0 : state.notOnline, inFolder = state.notInFolder?.length || 0;
+    const { show } = state, all = Object.values(show.files), far = state.toDownload, size = fileSize(far.reduce((a, f) => a + f.size - (state.begun.get(f.id) || 0), 0)), late = all.filter(f => !f.online && state.away.has(f.id)).length, f = state.folder, r = link.relay, busy = state.busy, net = navigator.onLine, unsaved = phone ? 0 : state.notOnline, inFolder = state.notInFolder?.length || 0;
     const going = busy && `<div class="says"><p>${esc(busy.text)}</p><span class="load"><i style="width:${Math.round(busy.done * 100)}%"></i></span>${busy.canStop ? '<button class="little" data-gear="stop">Stop</button>' : ''}</div>`, failed = state.failures.length ? `<div class="says bad">${icon('warn')}<p>${state.failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}</p><button class="little" data-gear="seen">OK</button></div>` : '';
     if (!onlinePart) return `<section><h3>${f ? esc(f.name) : 'Folder or USB stick'}</h3>${going || ''}${failed}<div class="pair">${f ? key('get', 'Get new files', { sign: 'download', cls: 'go', off: busy || show.lock }) + key('send', 'Send the order', { sign: 'up', off: busy }) + key('connect', 'Change') : key('connect', 'Connect it', { sign: 'folder', cls: 'go' })}</div></section>`;
     const row = x => { const w = fileWords(x), g = state.getting, now = g?.now === x.id, waiting = g && !now && g.list.includes(x.id) && !g.over.has(x.id), part = state.begun.get(x.id), is = !state.away.has(x.id);
