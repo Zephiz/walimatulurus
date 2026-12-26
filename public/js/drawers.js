@@ -14,7 +14,7 @@ const TABS = [['checks', 'Checks', 'check'], ['help', 'Something wrong?', 'help'
 
 export function startDrawers(ctx, redraw) {
   const { state, link, phone } = ctx, box = document.createElement('aside'); box.className = 'drawer'; box.hidden = true; $('#page').append(box); let which = null, tab = 'checks', version = '', note = '', updating = false, cleared = false, from = null;
-  box.innerHTML = `<div class="bar"><h2></h2><span class="gap"></span><button class="square bare" data-gear="close" aria-label="Close">${icon('close')}</button></div><div class="tabs" role="tablist">${TABS.map(([id, name, sign]) => `<button class="tab" role="tab" data-part="${id}">${icon(sign)}${name}</button>`).join('')}</div><div class="in"></div>`;
+  box.innerHTML = `<div class="bar"><h2></h2><span class="gap"></span><button class="square" data-gear="close" aria-label="Close">${icon('close')}</button></div><div class="tabs" role="tablist">${TABS.map(([id, name, sign]) => `<button class="tab" role="tab" data-part="${id}">${icon(sign)}${name}</button>`).join('')}</div><div class="in"></div>`;
   const inside = $('.in', box), here = phone ? 'this phone' : 'this laptop', says = () => ctx.s, hasLaptop = () => !!link.box && link.room?.open;
   caches?.open('wedding-show-version').then(c => c.match('/__now')).then(r => r?.text()).then(t => { version = t || ''; redraw(); }).catch(() => {});
 
