@@ -14,7 +14,7 @@ export const PLAN = [
   { group: 'Faults and mistakes', rows: [
     { what: 'The wrong item was pressed', do: 'Press “Back to …”, on the picture.', self: 'The item before carries on from the same second.' },
     { what: 'Guests shouldn’t see the picture', do: 'Press Black (B).', self: 'The music keeps playing.' },
-    { what: 'A video or song doesn’t start', do: 'Press ▶ beside Background music (M), then play that file from the USB stick.', self: 'Guests keep what they had before. No error is shown to them.' },
+    { what: 'A video or song doesn’t start', do: 'Let what plays go on. If it is silent, press ▶ beside Background music (M). Then play that file from the USB stick.', self: 'Guests keep what they had before. No error is shown to them.' },
     { what: 'The projector goes off, or its cable comes out', do: 'Check the cable and the projector. Then press “Put the projector back”.', self: 'The music keeps playing, and the controls stay free.' },
     { what: 'There is no sound', do: 'Check the speaker cable, then the mixer, then the sound output in Windows. Connecting a screen often changes that output.', self: 'The picture carries on.' },
     { what: 'The window closes, or the laptop restarts', do: 'Open the software and the projector again. Then press “Back to …”.', self: 'It remembers the item and the second for 12 hours.' },
