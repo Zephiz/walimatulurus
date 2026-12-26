@@ -422,6 +422,11 @@ export function diffShow(before, now) {
   return d;
 }
 export const noChange = d => !d.run && !d.orders && !d.beds && !Object.keys(d.top).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !Object.keys(d.files).length && !d.noFiles.length && !Object.keys(d.marks || {}).length;
+// What the x in the list takes back: the items, their order, the backgrounds and the categories. Files, volumes and settings stay.
+export function listOnly(d) {
+  const set = Object.fromEntries(Object.entries(d.beds?.set || {}).map(([id, { volume, ...b }]) => [id, 'name' in b && 'songs' in b ? { ...b, volume } : b])), marks = Object.fromEntries(Object.entries(d.marks).filter(([, m]) => 'category' in m).map(([id, m]) => [id, { category: m.category }])), { run: _, ...rest } = d;
+  return { ...rest, top: 'noCats' in d.top ? { noCats: d.top.noCats } : {}, ...(d.beds ? { beds: { ...d.beds, set } } : {}), files: {}, noFiles: [], marks };
+}
 // One changed part on top of the same part here.
 function blend(old, { of, day, ...p }, files) {
   if (!old) return p.kind ? p : null; // it was removed here, and the other side only changed something in it

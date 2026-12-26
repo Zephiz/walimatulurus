@@ -9,8 +9,8 @@ export const act = (order, extra) => `data-say="${order}"${extra ? ` data-extra=
 const TABS = [['music', 'Music', 'music'], ['videos', 'Videos', 'video'], ['photos', 'Photos', 'photos']];
 const NONE = { music: 'No songs yet', videos: 'No videos yet', photos: 'No photos yet' };
 const slide = (id, name, more = '') => `<input type="range" id="${id}" min="0" max="100" step="1" value="0" aria-label="${name}" ${more}>`;
-const lock = lever('lock', `${icon('unlock')}<span class="wideOnly">Lock for the event</span>`, false, 'aria-label="Lock for the event"');
-const phones = lever('phones', `${icon('phone')}<span class="wideOnly">Phone control</span>`, true, 'aria-label="Phone control" title="Phone control"');
+const lock = lever('lock', `${icon('unlock')}<span class="wideOnly">Lock for <span>event</span></span>`, false, 'aria-label="Lock for the event"');
+const phones = lever('phones', `${icon('phone')}<span class="wideOnly">Phone <span>control</span></span>`, true, 'aria-label="Phone control" title="Phone control"');
 
 // The page itself. It is made once, and after that only what changed is written.
 export function build(phone) {
@@ -22,8 +22,8 @@ export function build(phone) {
   // What is on, the time that is left, and the buttons that matter most. On a phone it stands at the bottom of the screen, whatever is open above it.
   const dock = `<section id="dock" aria-label="Play and Next" hidden>${phone ? strip : ''}${bedBar}${phone ? '<div id="mainSheet" hidden></div>' : ''}<div class="now"><span class="this"><button id="dName" ${phone ? 'aria-haspopup="dialog" aria-expanded="false"' : 'data-look=""'}></button><span class="from" id="dFrom"></span></span><span class="then"><button class="little" id="dCancel" ${act('cancel')} hidden>${icon('close')}Cancel</button><strong id="dLeft"></strong></span></div><div class="presses"><button class="play" id="play"></button>${phone ? talk : ''}<button class="key" id="nextKey"></button></div></section>`;
   page.innerHTML = `<header id="top"><div class="name"><p class="eyebrow">Show control<span class="far"><i>/</i>1 January 2027</span></p><h1><button id="event" disabled aria-haspopup="menu" aria-expanded="false" title="Change the event"><span></span>${icon('down')}</button></h1></div>
-    ${phone ? '' : `${lock}${location.port === '8722' ? '' : phones}<span class="line"></span><button class="link" id="offlineKey" aria-expanded="false">${icon('download')}<span>Offline files</span></button><button class="link" id="projector"></button><span class="line"></span>`}
-    <span id="clock"></span><button class="square" id="gear" aria-label="Checks, help and settings" aria-expanded="false">${icon('gear')}</button></header>
+    ${phone ? '' : `<div class="tops">${lock}${location.port === '8722' ? '' : phones}<span class="line"></span><button class="link" id="offlineKey" aria-expanded="false">${icon('download')}<span class="t">Offline <span>files</span></span></button><button class="link" id="projector"></button><span class="line"></span>`}
+    <span id="clock"></span><button class="square" id="gear" aria-label="Checks, help and settings" aria-expanded="false">${icon('gear')}</button>${phone ? '' : '</div>'}</header>
   ${phone ? `<div id="where"><button class="link a" id="who" aria-haspopup="menu" aria-expanded="false"></button><span class="link" id="projector"></span><button class="link" id="offlineKey" aria-expanded="false" hidden>${icon('download')}<span>Offline files</span></button><span class="gap"></span><span class="link" id="lock" hidden>${icon('lock')}Locked</span></div>` : ''}
   <div id="warn"></div>
   <main id="deck">
@@ -66,8 +66,8 @@ export function draw(ctx, editor) {
 
 // Phone control is kept on this laptop, not in the show.
 export const phonesOn = ctx => ctx.link.relay?.allowed ?? localStorage.getItem('phones') !== 'off';
-function drawTop(ctx) { const out = !!ctx.link.barred, show = out ? ctx.state.show : ctx.show, el = $('#lock'), event = $('#event'), shut = out || show.lock; words(event.firstElementChild, runOf(show).name); event.disabled = shut; if (ctx.phone) return void (el.hidden = !show.lock); if ($('#phones')) setLever($('#phones'), phonesOn(ctx)); setLever(el, show.lock); if (el.is !== show.lock) { el.is = show.lock; el.firstElementChild.outerHTML = icon(show.lock ? 'lock' : 'unlock'); const t = $('.wideOnly', el); if (t) words(t, show.lock ? 'Locked for the event' : 'Lock for the event'); } }
-export function tick() { const now = new Date(), [t, half] = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }).split(' '); put($('#clock'), `${t}<small>${half}</small>`); }
+function drawTop(ctx) { const out = !!ctx.link.barred, show = out ? ctx.state.show : ctx.show, el = $('#lock'), event = $('#event'), shut = out || show.lock; words(event.firstElementChild, runOf(show).name); event.disabled = shut; if (ctx.phone) return void (el.hidden = !show.lock); if ($('#phones')) setLever($('#phones'), phonesOn(ctx)); setLever(el, show.lock); if (el.is !== show.lock) { el.is = show.lock; el.firstElementChild.outerHTML = icon(show.lock ? 'lock' : 'unlock'); const t = $('.wideOnly', el); if (t) t.innerHTML = `${show.lock ? 'Locked' : 'Lock'} for <span>event</span>`; } }
+export function tick() { const now = new Date(), [t, half] = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }).split(' '); const [h, m, s] = t.split(':'); put($('#clock'), `${h}:${m}<i>:${s}</i><small>${half}</small>`); }
 
 // ---- the player ----
 const tuned = new Set(); // songs whose key was changed: the buttons stay, also when the key is back at 0
@@ -183,7 +183,7 @@ function drawRun(ctx, v, editor) {
   const hits = library.day ? dayHits(show) : null, none = hits && !hits.size; if (searched && !hits) shown = ''; searched = !!hits; // after a search the list goes back to what matters now
   $('#form').hidden = edits !== 'edit'; $('#list').hidden = edits === 'edit'; $('#beds').hidden = edits === 'edit' || !!hits || edits !== 'arrange' && !show.backgrounds.length; $('#beds').classList.toggle('arrange', edits === 'arrange');
   // The pencil stands at the end of the search, and Done in the same place. The bar above the tabs is only there for something that is open.
-  put($('#tools'), edits === 'arrange' ? `<span class="adds"><button class="key" data-edit="add">${icon('plus')}To tentative</button><button class="key" id="addFiles">${icon('plus')}Files</button></span><button class="key go" data-edit="done">Done</button>` : edits || show.lock ? '' : `<button class="square" data-edit="arrange" aria-label="Edit the tentative">${icon('pencil')}</button>`);
+  put($('#tools'), edits === 'arrange' ? `<span class="adds"><button class="key" data-edit="add">${icon('plus')}To tentative</button><button class="key" id="addFiles">${icon('plus')}Files</button><button class="square" data-edit="undo" aria-label="Cancel the changes" title="Cancel the changes">${icon('close')}</button></span><button class="key go" data-edit="done">Done</button>` : edits || show.lock ? '' : `<button class="square" data-edit="arrange" aria-label="Edit the tentative">${icon('pencil')}</button>`);
   if (edits === 'edit') return; put($('#runBar'), '');
   if (editor.lifting) return; const list = $('#list'), order = edits === 'arrange'; list.classList.toggle('arrange', order); list.classList.toggle('untimed', !order && !parts.some(p => p.time));
   if (none) { const q = library.query.trim(), n = q ? search(show, Object.values(show.files).filter(f => !library.cat || inCategory(fileCategories(show, f), library.cat)), q).length : 0; return put(list, `<li class="empty"><b>${nothing(q)}</b>${n ? `<button class="key" data-do="inFiles">Show ${n} ${n === 1 ? 'file' : 'files'}</button>` : ''}</li>`); }

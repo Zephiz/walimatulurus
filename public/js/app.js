@@ -30,9 +30,9 @@ function warns() {
   return list;
 }
 function projector() {
-  const s = ctx.s, b = $('#projector'), good = s?.ready && (s.fullscreen || !s.twoScreens), text = !s ? 'Projector off' : s.ready && !good ? 'Put the projector back' : 'Projector'; if (s?.ready) told = '';
-  const left = state.toDownload.length, k = $('#offlineKey'); put(k, `${icon('download')}<span>Offline files</span>${left ? `<small class="tag">${left} left</small>` : ''}`); k.title = left ? `${left} ${left === 1 ? 'file isn’t' : 'files aren’t'} on this laptop yet` : '';
-  b.className = `link${good ? '' : ' bad'}`; b.disabled = !!good; b.dataset.do = !s ? 'open' : s.ready ? 'putBack' : 'fill'; b.title = !s ? 'Open the projector' : s.ready ? '' : screen.isExtended ? 'Fill the projector' : 'Show the small window'; put(b, `${icon('laptop')}${text}<i class="dot"></i>`);
+  const s = ctx.s, b = $('#projector'), good = s?.ready && (s.fullscreen || !s.twoScreens), text = !s ? 'Projector <span>off</span>' : s.ready && !good ? 'Put projector <span>back</span>' : 'Projector'; if (s?.ready) told = '';
+  const left = state.toDownload.length, k = $('#offlineKey'); put(k, `${icon('download')}<span class="t">Offline <span>files</span></span>${left ? `<small class="tag">${left} left</small>` : ''}`); k.title = left ? `${left} ${left === 1 ? 'file isn’t' : 'files aren’t'} on this laptop yet` : '';
+  b.className = `link${good ? '' : ' bad'}`; b.disabled = !!good; b.dataset.do = !s ? 'open' : s.ready ? 'putBack' : 'fill'; b.title = !s ? 'Open the projector' : s.ready ? '' : screen.isExtended ? 'Fill the projector' : 'Show the small window'; put(b, `${icon('laptop')}<span class="t">${text}</span><i class="dot"></i>`);
 }
 const jobs = {
   open: async () => { const how = await link.open(); told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; drag = how === 'same'; page.draw(); },

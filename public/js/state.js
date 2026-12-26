@@ -4,7 +4,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putIn, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
+import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putIn, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -68,9 +68,22 @@ export class State extends EventTarget {
   get locked() { return !!this.show?.lock; }
   edit(change, locked = false) {
     if (this.locked && !locked) return;
-    const was = RUNS.map(r => partsOf(this.show, r.id).map(p => ({ id: p.id }))); change(this.show); keepStarts(this.show, ...was); this.show.unsent = true; this.fire();
+    const was = RUNS.map(r => partsOf(this.show, r.id).map(p => ({ id: p.id }))), before = this.trail && !locked ? structuredClone(this.show) : null; change(this.show); keepStarts(this.show, ...was); if (before) this.noteBack(before); this.show.unsent = true; this.fire();
     clearTimeout(this.timer); this.timer = setTimeout(() => this.save(), 250);
   }
+  // ---- the x beside Done ----
+  // While the list is being changed, each change made here is noted the other way round. So the x takes back only these, and nothing that another device did meanwhile.
+  begin() { if (!this.trail) { this.trail = []; this.binWas = [...this.bin || []]; } }
+  end() { this.trail = this.binWas = null; }
+  noteBack(before) { const d = listOnly(diffShow(this.show, before)); if (!noChange(d)) this.trail.push(d); }
+  // What was saved in an open item stays.
+  quietly(work) { const { trail } = this; this.trail = null; try { return work(); } finally { this.trail = trail; } }
+  goBack() {
+    const { trail, binWas } = this, before = structuredClone(this.show), bin = this.bin; this.end(); if (!trail?.length || this.locked) return;
+    this.edit(show => { let now = show; for (const d of trail.reverse()) now = applyDiff(now, d); Object.assign(show, now); });
+    this.adds = []; this.bin = binWas; const again = listOnly(diffShow(this.show, before)); this.undone = noChange(again) ? null : { again, bin };
+  }
+  goForth() { const { undone } = this; if (!undone || this.locked) return; this.undone = null; this.edit(show => Object.assign(show, applyDiff(show, undone.again))); this.bin = undone.bin; }
   async save() {
     clearTimeout(this.timer); this.timer = null;
     const mine = structuredClone(this.show);
