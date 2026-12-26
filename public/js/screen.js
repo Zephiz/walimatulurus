@@ -97,9 +97,9 @@ function drawPlayer(ctx, v) {
   const loud = Math.round((s?.master ?? 0.8) * 100), master = $('#master'); master.disabled = off; setSlide(master, loud); words($('#masterSays'), `${master.value}%`); $('#vol').hidden = $('#loud').hidden = $('#speech').hidden = $('#bedVol').parentElement.hidden = !!ctx.own?.fixed; // only the buttons on the side of an iPhone make it louder or quieter
 
   // ---- the background ----
-  // During a speech its slider sets how quiet music is then, and never above 20%. Its play sign is only there when nothing is on and it isn't heard yet, such as before the first item.
+  // During a speech its slider sets how quiet music is then, and never above 20%. Its play sign is only there while nothing is heard: before the first item, or with photos that have no song.
   const chip = $('#bgNow'); chip.hidden = !show.backgrounds.length && show.lock; put(chip, bg ? `${bedTile(bg, files)}<span>${esc(bg.name)}</span>${icon('down')}` : `<span>None yet</span>${icon('down')}`); chip.setAttribute('aria-label', `Background: ${bg?.name || 'none yet'}`);
-  $('#bedNow').hidden = !s?.ready || live || !!fading || !!s.bed || !s.background || !heard; $('#bedNow').disabled = off;
+  $('#bedNow').hidden = !s?.ready || live && (s.tracks > 0 || s.state === 'paused') || !!fading || !!s.bed || !s.background || !heard; $('#bedNow').disabled = off;
   setLever($('#bed'), s ? s.background : show.background); const bed = $('#bedVol'), speech = !!s?.quiet, value = Math.round((speech ? s.speech : s?.bedVolume ?? bg?.volume ?? 0.6) * 100); bed.disabled = !bg && !speech;
   bed.style.setProperty('--most', speech ? '20%' : '100%'); $('#bedMic').hidden = !speech; bed.setAttribute('aria-label', speech ? 'How loud music is under the speech' : 'How loud the background is'); setSlide(bed, value); words($('#bedSays'), `${bed.value}%`);
 }
@@ -109,7 +109,7 @@ function drawDock(ctx, v) {
   const { s, can } = ctx, { live, fading, mode, part, chosen, then, files } = v, off = !can, photo = part?.list === 'photos', phone = !!ctx.phone; $('#dock').hidden = !v.parts.length && !live;
   const last = ctx.link.relay?.last, from = last && Date.now() - last.at < 20000 && last.at > (ctx.saidAt || 0); put($('#dFrom'), from ? `${icon('phone')}<span>${esc(last.text)}</span>` : ''); $('#dFrom').hidden = !from;
   words($('#dName'), part?.name || (mode === 'finished' ? 'Finished' : 'Nothing on')); $('#dCancel').hidden = !chosen; $('#dCancel').disabled = off;
-  put($('#dLeft'), !part || photo || fading ? '' : live && s.endless ? icon('endless') : clock(live ? Math.max(0, s.length - ctx.position()) : Math.max(0, partLength(part, files) - v.at)));
+  put($('#dLeft'), !part || photo || fading ? '' : live && (s.endless || s.goes && signOf(part) === 'endless') ? icon('endless') : clock(live ? Math.max(0, s.length - ctx.position()) : Math.max(0, partLength(part, files) - v.at)));
   const play = $('#play'), [text, sign, job] = { playing: ['Pause', 'pause', act('pause')], paused: ['Play', 'play', act('resume')], fading: ['Keep playing', 'play', act('keepPlaying')], waiting: [photo ? 'Show' : 'Play', photo ? 'photos' : 'play', part ? act('play', { id: part.id }) : ''],
     off: phone ? ['Play', 'play', ''] : ['Open the projector', 'laptop', 'data-do="open"'], setup: phone ? ['Play', 'play', ''] : ['Fill the projector', 'full', 'data-do="fill"'] }[mode] || ['Play', 'play', ''];
   const html = `<button class="play${chosen ? ' rest' : ''}" id="play" ${job}${!job || job.startsWith('data-say') && (off || mode === 'waiting' && s.justEnded) || mode === 'setup' && !screen.isExtended && !phone ? ' disabled' : ''}>${icon(sign)}<span>${text}</span></button>`;
@@ -117,7 +117,7 @@ function drawDock(ctx, v) {
   const n = $('#nextKey'), goesTo = chosen || then, show = chosen?.list === 'photos'; n.classList.toggle('go', !!chosen);
   // Two people press Next one after the other. For the second one it has just become Play now, so that press doesn't count.
   if (choice !== (chosen?.id || null)) { choice = chosen?.id || null; theirs = chosen && Date.now() - (ctx.choseAt || 0) > 3000 ? Date.now() : 0; } v.fresh = Date.now() - theirs < 2000; n.disabled = off || !goesTo || !!fading || v.fresh;
-  put(n, `${icon(!chosen ? 'skip' : show ? 'photos' : 'play')}<span>${!chosen ? 'Next' : show ? 'Show now' : 'Play now'}</span><small>${esc(goesTo?.name || 'Nothing after this')}</small>`);
+  put(n, `${icon(!chosen ? 'skip' : show ? 'photos' : 'play')}<span>${!chosen ? 'Next' : show ? 'Show now' : 'Play now'}</span><small>${esc(goesTo?.name || 'Last item')}</small>`);
   n.dataset.say = live ? 'next' : 'choose'; n.dataset.extra = !goesTo ? '{}' : JSON.stringify({ id: goesTo.id, ...(live ? { go: !!chosen } : {}) });
   const sp = $('#speech'); sp.disabled = off || !live && !s?.bed; sp.setAttribute('aria-pressed', String(!!s?.quiet)); const b = $('#black'); b.disabled = off; b.setAttribute('aria-pressed', String(!!s?.black)); b.dataset.extra = JSON.stringify({ on: !s?.black });
 }
