@@ -54,7 +54,7 @@ function later({ show }, id, bad) { let p = follower(show, id); for (let n = 0; 
 const numberOf = (v, part) => { const i = v.parts.findIndex(p => p.id === part?.id); return i < 0 ? '' : two(i + 1); };
 
 export function draw(ctx, editor) {
-  drawFilter(ctx); const v = look(ctx); drawTop(ctx); drawPlayer(ctx, v); drawDock(ctx, v); drawRun(ctx, v, editor); drawLibrary(ctx, v, editor); return v;
+  drawFilter(ctx, editor); const v = look(ctx); drawTop(ctx); drawPlayer(ctx, v); drawDock(ctx, v); drawRun(ctx, v, editor); drawLibrary(ctx, v, editor); return v;
 }
 
 function drawTop({ show }) { const el = $('#lock'); setLever(el, show.lock); if (el.is !== show.lock) { el.is = show.lock; el.firstElementChild.outerHTML = icon(show.lock ? 'lock' : 'unlock'); const t = $('.wideOnly', el); if (t) words(t, show.lock ? 'Locked for the event' : 'Lock for the event'); } }
@@ -192,9 +192,10 @@ export const found = show => { const { which, query, cat } = library, all = Obje
 export const dayHits = show => { const { query, cat } = library, hits = searchDay(show, query); return !cat ? hits : new Set(show.parts.filter(p => inCategory(p.category, cat) && (!hits || hits.has(p.id))).map(p => p.id)); };
 export const catTag = c => `<span class="cat${c ? '' : ' none'}" title="${esc(c)}">${esc(c)}</span>`;
 export const choices = (all, first, now = null) => `<option value="">${first}</option>${all.map(c => `<option${c === now ? ' selected' : ''}>${esc(c)}</option>`).join('')}`;
-function drawFilter(ctx) {
+export const DROP = '<option value="-">Delete a category…</option>';
+function drawFilter(ctx, editor) {
   const el = $('#cat'), all = categoriesOf(ctx.show); if (library.cat) library.cat = all.find(c => inCategory(c, library.cat)) || ''; ctx.state.only = library.cat;
-  put(el, choices(all, ctx.phone && !library.cat ? 'Category' : 'All categories')); if (el.value !== library.cat) el.value = library.cat; el.classList.toggle('on', !!library.cat);
+  put(el, choices(all, ctx.phone && !library.cat ? 'Category' : 'All categories') + (editor.mode === 'arrange' && !ctx.show.lock && all.length ? DROP : '')); if (el.value !== library.cat) el.value = library.cat; el.classList.toggle('on', !!library.cat);
 }
 function drawLibrary(ctx, v, editor) {
   const { s, show, state } = ctx, { which, query } = library, files = found(show), adds = !show.lock && editor.mode, live = v.live, all = categoriesOf(show);

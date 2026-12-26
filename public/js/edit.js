@@ -1,12 +1,12 @@
 // Changing the show: the order of the run of show, one open item or background with its Save button, and files that come in.
 import { LoopMedia, decodeSong, sound } from './loop-player.js';
 import { smooth } from './loop.js';
-import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, categoriesOf, categoryNamed, clock, dayTime, endless, fileCategories, fileSize, filesOfBed, inCategory, isPlaceholder, isSung, keyText, lists as listsOf, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, shapeList, songsOf, startOf, tracksOf, usedIn } from './logic.js';
+import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, categoriesOf, categoryNamed, clock, dayTime, dropCategory, endless, fileCategories, fileSize, filesOfBed, inCategory, isPlaceholder, isSung, keyText, lists as listsOf, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, shapeList, songsOf, startOf, tracksOf, usedIn } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
 import { ready, through } from './out.js';
-import { catTag, choices, library } from './screen.js';
+import { DROP, catTag, choices, library } from './screen.js';
 import { HERE, onlinePart, thumbOf, usedFiles } from './store.js';
 import { $, $$, ask, bedLine, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, tile, timeOf, two, under, wave, words } from './ui.js';
 
@@ -130,7 +130,7 @@ export function startEditor(ctx, redraw) {
   // The category, and a field for the name of a new one.
   function sorts(p) {
     const box = $('#fCatBox'); if (naming !== null) { if (!$('#fNew')) { box.kept = null; box.innerHTML = '<span class="lab">Category</span><input class="text" id="fNew" maxlength="40" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="New category">'; $('#fNew').focus(); } return; }
-    if ($('#fCat') === document.activeElement) return; const all = categoriesOf(state.show); if (p.category && !all.includes(p.category)) all.push(p.category); put(box, `<span class="lab">Category</span><select class="text" id="fCat">${choices(all, 'None')}<option value="+">New category…</option></select>`); $('#fCat').value = p.category;
+    if ($('#fCat') === document.activeElement) return; const all = categoriesOf(state.show); if (p.category && !all.includes(p.category)) all.push(p.category); put(box, `<span class="lab">Category</span><select class="text" id="fCat">${choices(all, 'None')}<option value="+">New category…</option>${all.length ? DROP : ''}</select>`); $('#fCat').value = p.category;
   }
   // Start, End and the fades. A field that somebody is typing in stays as it is.
   function cut(p, tracks, ready) {
@@ -263,6 +263,13 @@ export function startEditor(ctx, redraw) {
   // Where they will be gone. A file of the default comes back with a reset.
   const warns = text => `<li class="warns">${icon('warn')}<span>${esc(text)}</span></li>`;
   const where = list => { const kept = list.filter(f => state.show.def?.files[f.id]).length; return [...(onlinePart && list.some(f => f.path) ? [warns(`“Get new files” brings ${list.length > 1 ? 'them' : 'it'} back while ${list.length > 1 ? 'they are' : 'it is'} still in the shared folder`)] : []), ...(kept < list.length ? [warns(onlinePart ? 'Here, online and on every device' : `From this ${HERE}`)] : []), ...(kept ? [warns(`A reset to the default brings ${kept < list.length ? `${kept} of them` : list.length > 1 ? 'them' : 'it'} back`)] : [])]; };
+  // The items and files stay. The same name can be typed again later.
+  async function dropped() {
+    if (state.locked) return; const { show } = state, all = categoriesOf(show), many = c => { const i = show.parts.filter(p => inCategory(p.category, c)).length, f = Object.values(show.files).filter(f => inCategory(fileCategories(show, f), c)).length; return [i && `${i} item${i === 1 ? '' : 's'}`, f && `${f} file${f === 1 ? '' : 's'}`].filter(Boolean).join(', '); };
+    const said = await ask('Delete which category?', [...all.map((c, i) => [`c${i}`, `${c}${many(c) ? ` (${many(c)})` : ''}`, 'wide']), ['no', 'Cancel', 'wide']]), c = /^c\d+$/.test(said || '') && all[said.slice(1)]; if (!c) return;
+    if (many(c) && await ask(`Delete “${c}”?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [`<li>Takes it off ${many(c)}. Nothing else is deleted</li>`]) !== 'yes') return;
+    if (state.locked) return; state.edit(s => dropCategory(s, c)); if (mode === 'edit' && draft && inCategory(draft.category || null, c)) change(p => { p.category = ''; }); redraw();
+  }
   async function erase(id) {
     const f = file(id), { s } = ctx, b = bedOf(state.show, s?.bg?.id); if (!f || state.locked) return; const used = usedIn(state.show, id), on = s && (s.state !== 'waiting' && s.trackId === id || s.still?.id === pickId(id) || s.bed?.id === id || s.bg?.seen && [b?.video, ...b?.photos || []].includes(id)), n = binAt(id);
     if (await ask(`Delete “${f.name}”?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...(on ? [warns('It is on now')] : []), ...(used.length ? [warns(`Still used in ${used.slice(0, 6).map(n => `“${n}”`).join(', ')}${used.length > 6 ? ` and ${used.length - 6} more` : ''}`)] : []), ...where([f])]) === 'yes') { await state.erase(id); refocus(n); }
@@ -314,7 +321,7 @@ export function startEditor(ctx, redraw) {
   async function hearAt(e) { if (slid) return; const r = $('#fWave').getBoundingClientRect(), { spans, total } = lineOf(draft), at = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total, t = e.target.closest('.handle') ? Math.max(draft.start, at) : at, nth = Math.max(0, spans.findLastIndex(s => s.at <= t)); if (await allowed()) listen(t - spans[nth].at, nth); }
   form.addEventListener('input', e => { const { id, value } = e.target; if (id === 'fName') draft.name = value; if (id === 'fNote') draft.note = value; if (id === 'fTime') draft.time = value || null; if (id === 'fNew') draft.category = categoryNamed(state.show, value) || naming; if (id === 'eVol') { draft.volume = value / 100; words($('#fLoud'), `${value}%`); } bar(); });
   form.addEventListener('focusout', e => { if (e.target.id === 'fNew' && naming !== null) { naming = null; if (draft) fill(); } });
-  form.addEventListener('change', e => { if (e.target.id === 'fNew') return; if (e.target.id === 'fCat') { const v = e.target.value; e.target.blur(); if (v === '+') { naming = draft.category; return fill(); } return change(p => { p.category = v; }); }
+  form.addEventListener('change', e => { if (e.target.id === 'fNew') return; if (e.target.id === 'fCat') { const v = e.target.value; e.target.blur(); if (v === '-') { e.target.value = draft.category; return void dropped(); } if (v === '+') { naming = draft.category; return fill(); } return change(p => { p.category = v; }); }
     if (e.target.id === 'fFrom') { const v = e.target.value || null; e.target.blur(); return change(p => { p.from = v; }); } // typed times: 75, 1:15, 1:02:03 or 1.5 s
     const k = e.target.dataset.cut; if (!k) return; const v = readClock(e.target.value.replace(',', '.').replace(/\s*(s|sec|seconds?)\s*$/i, '')); e.target.value = ''; hint = null; if (v !== null) { const one = tracksOf(draft).length === 1, last = file(tracksOf(draft).at(-1))?.duration || 0; let says = null;
     // Start and End are typed one after the other. When the new one is on the wrong side of the other, that one makes way, and it says so.
@@ -382,6 +389,7 @@ export function startEditor(ctx, redraw) {
 
   let heard = null; // what guests hear, or what this phone plays by itself
   return {
+    dropCategory: dropped,
     get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, has: id => mode === 'edit' && !!draft && used(draft).includes(id), rows, open, arrange, leave, escape, take, stopListening,
     draw() {
       const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard && !ears.alone) stopListening(); heard = now; // the show starts, so listening here stops: both come out of the same speakers. In headphones it goes on

@@ -107,7 +107,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
 
   // ---- the search. The keys of the show belong to the show, so on a laptop the search lets go of them by itself ----
   // Only one category in the day and in the lists. Nothing else changes by it.
-  $('#cat').addEventListener('change', e => { library.cat = e.target.value; e.target.blur(); if (!ctx.phone) $('#runBox').scrollTop = $('#lib').scrollTop = 0; draw(); });
+  $('#cat').addEventListener('change', e => { if (e.target.value === '-') { e.target.value = library.cat; e.target.blur(); return void editor.dropCategory(); } library.cat = e.target.value; e.target.blur(); if (!ctx.phone) $('#runBox').scrollTop = $('#lib').scrollTop = 0; draw(); });
   let choosing = 0; $('#cat').addEventListener('focus', e => { clearTimeout(choosing); if (!ctx.phone) choosing = setTimeout(() => e.target.blur(), 15000); });
   $('#cards').addEventListener('change', e => { const id = e.target.dataset.sortFile, v = e.target.value; if (!id) return; e.target.blur(); state.edit(show => { if (show.files[id]) show.files[id].category = v; }); });
   jobs.inFiles = () => { const q = library.query; openTab(library.which, q); };

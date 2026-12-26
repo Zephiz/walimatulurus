@@ -245,6 +245,12 @@ test('categories: the seven names, others while they are used, and a file has th
   assert.deepEqual(L.categoriesOf(s), ['Entrance', 'Cake Cutting', 'Renjis Mawar & Nasi Temuan', 'Salam Restu', 'Jamuan', 'Playlist', 'Video', 'Speech']); assert.deepEqual(L.fileCategories(s, s.files.song0001), ['Speech']); assert.equal(L.categoryNamed(s, ' salam  restu '), 'Salam Restu'); assert.equal(L.categoryNamed(s, 'Doa'), 'Doa');
   assert.deepEqual(['01 Entrance/x.mp3', 'Songs/Cake Cutting/x.mp3', 'Music/x.mp3', 'x.mp3', null].map(L.folderCategory), ['Entrance', 'Cake Cutting', '', '', '']);
 });
+test('a deleted category is gone on every device, its items and files stay, and it is back when something uses it', () => {
+  const show = L.emptyShow(); show.files = { song0001: { id: 'song0001', type: 'song', name: 'A.mp3', category: 'Playlist' }, film0001: { id: 'film0001', type: 'video', name: 'B.mp4' } }; show.parts = L.partsFrom(show.files, ['song0001', 'film0001']); show.parts[0].category = 'Speech';
+  const s = L.cleanShow(show), now = structuredClone(s); for (const c of ['playlist', 'Speech', 'Video', 'Jamuan']) L.dropCategory(now, c); const there = L.cleanShow(L.applyDiff(s, L.diffShow(s, now)));
+  assert.deepEqual(L.categoriesOf(there), ['Entrance', 'Cake Cutting', 'Renjis Mawar & Nasi Temuan', 'Salam Restu']); assert.deepEqual([there.parts.length, Object.keys(there.files).length], [2, 2]); assert.deepEqual(Object.values(there.files).flatMap(f => L.fileCategories(there, f)), []);
+  there.parts[0].category = 'Jamuan'; assert.ok(L.categoriesOf(L.cleanShow(there)).includes('Jamuan')); assert.equal(L.categoriesOf(L.applyDiff(L.cleanShow({ ...show, lock: true }), L.underLock({ ...s, lock: true }, L.diffShow(s, now)))).length, 8, 'not while it is locked');
+});
 test('a category and the Display travel on their own between two devices, and go with a deleted file', () => {
   const show = L.emptyShow(); show.files = { song0001: { id: 'song0001', type: 'song', name: 'A.mp3' }, pict0001: { id: 'pict0001', type: 'photo', name: 'P.jpg' }, pict0002: { id: 'pict0002', type: 'photo', name: 'Q.jpg' } }; show.parts = [{ ...newPart('music', 'One'), songs: ['song0001'] }]; const base = L.cleanShow(show), a = structuredClone(base), b = structuredClone(base);
   a.parts[0].category = 'Entrance'; a.files.song0001.category = 'Playlist'; a.display = 'pict0001'; b.parts[0].note = 'Wait'; b.files.song0001.key = 2; const now = L.applyDiff(L.applyDiff(base, L.diffShow(base, a)), L.diffShow(base, b));
