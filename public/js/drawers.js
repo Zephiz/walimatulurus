@@ -73,17 +73,17 @@ export function startDrawers(ctx, redraw) {
     const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show);
     return `${mine()}<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out at Pause and when you play another item"${show.lock ? ' disabled' : ''}><output></output></div></section>
     ${pictures(show)}
-    <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>
+    <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>${onlinePart ? `<section><div class="r"><h3>Auto sync</h3><span class="gap"></span>${lever('autoSync', '', state.autoSync, 'aria-label="Auto sync"')}</div></section>` : ''}
     ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy && !state.busy.quiet || !('showDirectoryPicker' in window) })}</div></section>`}
     ${ctx.ears.settings()}<section><h3>Default</h3>${show.def ? `<p>${news ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>
-    ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then unzip this and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}
+    ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then right click this zip, choose Extract All and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}
     <section><h3>Version ${esc(version)}</h3><p>Don’t update on the wedding day</p>${note ? `<p><b>${esc(note)}</b></p>` : ''}<div class="pair">${key('update', 'Get the newest version', { off: updating })}</div></section>`}`;
   }
   const waits = () => phone && !link.room.open ? 'No connection' : state.busy && !state.busy.quiet ? 'Files are still being copied' : '';
   // What a reset deletes and puts back is told first, by name.
   async function reset() {
     const news = resetNews(state.show); if (!news) return; const { files, removed, back, changed } = news, lines = [
-      files.length && warns(`Deletes ${count(files.length, 'file')} (${fileSize(files.reduce((a, f) => a + f.size, 0))}), online and on every device: ${some(files.map(f => f.name))}`),
+      files.length && warns(`Deletes ${count(files.length, 'file')} (${fileSize(files.reduce((a, f) => a + f.size, 0))}), here and online: ${some(files.map(f => f.name))}`),
       removed.length && `<li>Removes ${count(removed.length, 'item')}: ${some(removed)}</li>`, back.length && `<li>Puts back ${count(back.length, 'item')}: ${some(back)}</li>`,
       changed.length && `<li>Undoes the changes in ${count(changed.length, 'item')}: ${some(changed)}</li>`, news.again && `<li>Puts back ${count(news.again, 'file')}</li>`, news.order && '<li>Puts back the order</li>', news.beds && '<li>Puts back the backgrounds</li>', news.settings && '<li>Puts back the settings</li>',
       says() && says().state !== 'waiting' && warns(ctx.own ? 'An item is on now' : 'Guests see or hear an item now')].filter(Boolean);
@@ -139,6 +139,7 @@ export function startDrawers(ctx, redraw) {
     if (d.called) { const x = link.relay?.list?.find(x => x.id === d.called), to = x && await askText('Name of this phone', x.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (typeof to === 'string') { ctx.say('phones', { id: d.called, name: clean(to) }); const now = link.relay?.list?.find(x => x.id === d.called); if (now) now.name = clean(to); } return redraw(); }
     if (d.forget) { ctx.say('phones', { id: d.forget, forget: true }); if (link.relay) link.relay.list = link.relay.list.filter(x => x.id !== d.forget); return redraw(); }
     if (b.id === 'phonesNew') { const fresh = b.getAttribute('aria-checked') !== 'true'; ctx.say('phones', { fresh }); if (link.relay) link.relay.fresh = fresh; return redraw(); }
+    if (b.id === 'autoSync') { state.autoSync = !state.autoSync; return redraw(); }
     if (b.id === 'keyOn') { state.edit(show => { show.showKey = !show.showKey; }, true); return redraw(); } if (d.gear) { await jobs[d.gear](); redraw(); }
   });
   box.addEventListener('input', e => { if (e.target.id === 'fadeFor') { const v = Number(e.target.value); state.edit(show => { show.fade = v; }); } });

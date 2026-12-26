@@ -85,7 +85,7 @@ export class RemoteState extends State {
   notHere() { return new Set(Object.keys(this.show.files).filter(id => !this.here.has(id))); }
   async look() {
     if (!this.show) return; const ids = Object.keys(this.show.files), away = await store.missingFiles(this.show).catch(() => new Set(ids));
-    this.here = new Set(ids.filter(id => !away.has(id))); this.away = this.notHere(); this.begun = await store.begun(this.toDownload); this.sweep();
+    this.here = new Set(ids.filter(id => !away.has(id))); this.away = this.notHere(); this.begun = await store.begun(this.toDownload); await this.lookTaken(); this.sweep();
   }
   arrived(id) { this.here.add(id); super.arrived(id); }
   setKey(id, value) { if (this.link.own) this.link.own.forget(id); super.setKey(id, value); this.link.own?.forget(id); }
@@ -100,6 +100,11 @@ export class RemoteState extends State {
     for (const f of Object.values(diff.files)) diff.files[f.id] = { ...f, thumb: null };
     this.saveError = this.link.room.open && this.link.room.send({ order: 'edit', id: this.show.id, diff, n: this.sent.add(diff) }) || onlyFound(diff, this.base) ? null : 'No connection. The last change isn’t saved yet. Keep this page open.';
     this.fire();
+  }
+  // A phone saves the file online itself.
+  async again(f, file) {
+    const out = await super.again(f, file); if (out.online) return out; let wake = null; this.stopped = false; try { wake = await navigator.wakeLock.request('screen'); } catch { /* the phone may go dark, and then the sending waits */ }
+    try { await upload(out, file, done => { this.busy = { text: `Uploading ${f.name}`, done, canStop: true }; this.fire(); }, () => this.stopped); return { ...out, online: true }; } finally { this.busy = null; wake?.release().catch(() => {}); this.fire(); }
   }
   async testFiles() {}
   // These run on the laptop, because the shared folder is there.

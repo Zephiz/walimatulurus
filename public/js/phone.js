@@ -1,4 +1,5 @@
 // The phone page. It is the same screen as on the laptop. With a laptop on, that one plays for the guests. Without one, the phone plays by itself.
+import { KeepUp } from './keep-up.js';
 import { isPick, partOf } from './logic.js';
 import { line, start } from './main.js';
 import { Own } from './own.js';
@@ -82,7 +83,7 @@ for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => 
 link.addEventListener('status', () => { whoPlays(); page.draw(); }); own.addEventListener('status', page.draw); state.addEventListener('change', () => { own.update(); page.draw(); }); state.addEventListener('change', () => { state.findLoops(); state.findShapes(); state.findLoud(); });
 const watch = () => { if (!link.own && document.visibilityState === 'visible' && link.status?.ready) link.order('watch'); }; setInterval(watch, 3000); setInterval(() => { if (state.show) { state.tidy(); state.findShapes(); state.findLoud(); } }, 20000);
 addEventListener('beforeunload', e => { if (state.busy || state.timer || page.editor.changed || link.own && link.status?.state === 'playing') e.preventDefault(); }); // the sound of a phone that plays by itself would stop
-page.draw(); document.body.dataset.app = 'phone';
+new KeepUp(state); page.draw(); document.body.dataset.app = 'phone';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
   navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data !== 'new-version') return; const go = () => state.busy || state.making || state.timer || own.on && own.busy || page.editor.mode || page.drawers.on || document.activeElement?.matches('input,textarea') ? setTimeout(go, 2000) : location.reload(); go(); });

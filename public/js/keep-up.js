@@ -1,4 +1,4 @@
-// What the laptop does by itself. Files that came online on another device are copied onto it, once somebody has pressed "Download all" there. And new files in the Google Drive folder come into the lists.
+// What a device does by itself. With Auto sync on, files that came online on another device are copied onto it. And on a laptop new files in the Google Drive folder come into the lists.
 // Nobody is asked anything, and it stands still while a video plays that isn't on this laptop yet.
 import * as store from './store.js';
 
@@ -22,7 +22,7 @@ export class KeepUp {
 
   // ---- files that are online ----
   async copies() {
-    const { state, rest } = this, now = Date.now(), bg = state.link.on && state.link.status.bg; if (bg?.stands) this.wait = Math.max(this.wait, now + MINUTE / 2); if (!state.keepsCopies || !state.calm || now < this.wait) return; // the video of the background needs the internet more than this does
+    const { state, rest } = this, now = Date.now(), bg = state.link.on && state.link.status.bg; if (bg?.stands) this.wait = Math.max(this.wait, now + MINUTE / 2); if (!state.autoSync || !state.calm || now < this.wait) return; // the video of the background needs the internet more than this does
     const film = bg && state.show.backgrounds.find(b => b.id === bg.id)?.video, ids = state.toDownload.map(f => f.id).filter(id => !(rest.get(id) > now)).sort((a, b) => (b === film) - (a === film)), out = ids.length && await state.download(ids, { quiet: true }); if (!out) return;
     if (out.net) this.wait = Date.now() + MINUTE; if (out.signIn) this.wait = Date.now() + 10 * MINUTE;
     for (const x of out.failed) { if (x.full) this.wait = Date.now() + 30 * MINUTE; else rest.set(x.id, Date.now() + (x.twice ? 1 : 30) * MINUTE); if (!x.twice) this.tell(x.full ? 'full' : x.id, x); }
@@ -31,7 +31,7 @@ export class KeepUp {
   // ---- the Google Drive folder ----
   // A file that came in online is saved there too. Two laptops can have the same folder, so each waits a different while, and looks again if the other one was first.
   async place() {
-    const { state, due } = this; if (!state.keepsCopies || !state.folder || !state.folderReady || state.busy || state.timer || !state.calm) return;
+    const { state, due } = this; if (!state.autoSync || !state.folder || !state.folderReady || state.busy || state.timer || !state.calm) return;
     const now = Date.now(), ids = state.notInFolder.map(f => f.id); for (const id of ids) if (!due.has(id)) due.set(id, now + 5000 + Math.random() * MINUTE / 2);
     const some = ids.filter(id => due.get(id) <= now); if (!some.length) return; for (const id of some) due.set(id, now + MINUTE); for (const x of await state.toFolder(true, new Set(some)) || []) { due.set(x.id, Date.now() + 30 * MINUTE); this.tell('put' + x.id, x); }
   }

@@ -93,6 +93,10 @@ export async function contentOf(f) { const blob = await getFile(f); if (blob) re
 export const loadCopy = async () => { const raw = await readJson(await root(), 'phone-show.json'); const show = raw?.parts ? cleanShow(raw) : null; return show && allParts(show).length ? show : null; };
 export const saveCopy = async show => writeTo(await root(), 'phone-show.json', JSON.stringify(show));
 
+// Files that were deleted on another device while this one has them. They stay here until somebody says what to do with them.
+export const loadTaken = async () => { const list = await readJson(await root(), 'taken.json'); return Array.isArray(list) ? list.filter(x => x?.f?.id && x.uses) : []; };
+export const saveTaken = change => navigator.locks.request('wedding-taken', async () => { const list = change(await loadTaken()); await writeTo(await root(), 'taken.json', JSON.stringify(list)); return list; });
+
 // Files the show needs that aren't on this device, or are cut short.
 export async function missingFiles(show) {
   const missing = new Set();
@@ -115,7 +119,8 @@ async function clean(using, known) {
   for (const name of await Array.fromAsync(dir.keys())) { const id = name.split('.')[0]; if (!needs(show, id) && !busyIds.has(id) && !using.includes(id)) await dir.removeEntry(name).then(() => { any = true; }, () => {}); } return any;
 }
 // After a reset. False while a file that was deleted is still on for the guests: then it goes later.
-export async function sweep(show, using) { await clean(using, show); const dir = await mediaDir(); for (const name of await Array.fromAsync(dir.keys())) if (!needs(show, name.split('.')[0])) return false; return true; }
+// asked: files that wait for an answer.
+export async function sweep(show, using, asked = []) { await clean(using, show); const dir = await mediaDir(); for (const name of await Array.fromAsync(dir.keys())) { const id = name.split('.')[0]; if (!needs(show, id) && !asked.includes(id)) return false; } return true; }
 const noRoom = () => Object.assign(new Error(`There isn’t enough free space on this ${HERE} for this file.`), { full: true }), isFull = e => e.full || e.name === 'QuotaExceededError';
 // Chrome doesn't tell how much room there really is. So when a write fails because the device is full, old files go and it is tried once more.
 async function withRoom(work, using, known = null) {

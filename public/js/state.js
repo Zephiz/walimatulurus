@@ -4,7 +4,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putIn, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
+import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, putIn, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -17,6 +17,7 @@ export class State extends EventTarget {
     this.folder = null; this.folderReady = false; this.theirs = null; this.saveError = null;
     this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); this.net = new Net(); // files this laptop can't play, found by opening each one once
     this.getting = null; this.begun = new Map(); // downloads: the ones that were asked for, and how much is here of the ones that aren't finished
+    this.taken = []; this.takenHere = new Map(); // files that this device has and another one deleted: { f, uses }. And the ones that were deleted here, with the time
     this.only = ''; // the category that the lists show now. What is added then belongs to it
     this.looping = null; this.deaf = new Set(); // endless music: the song that is being looked at, and the ones that can't be read
   }
@@ -29,16 +30,16 @@ export class State extends EventTarget {
     this.fire();
   }
   // away: not on this laptop. missing: not online either, so it can't play.
-  async look() { this.away = await store.missingFiles(this.show); this.missing = store.lacking(this.show, this.away); this.begun = await store.begun(this.toDownload); if (store.onlinePart && !this.away.size && Object.keys(this.show.files).length) this.keepsCopies = true; this.sweep(); }
+  async look() { this.away = await store.missingFiles(this.show); this.missing = store.lacking(this.show, this.away); this.begun = await store.begun(this.toDownload); await this.lookTaken(); this.sweep(); }
   // Somebody reset the show, here or on another device: the files that were deleted leave this device too.
   async sweep() {
     const at = this.show.reset; if (!at || this.busy || this.sweeping || localStorage.getItem('reset') === at) return; this.sweeping = true;
-    try { if (await store.sweep(this.show, this.using) && this.show.reset === at) localStorage.setItem('reset', at); } catch (error) { console.warn(error); } this.sweeping = false;
+    try { if (await store.sweep(this.show, this.using, this.taken.map(x => x.f.id)) && this.show.reset === at) localStorage.setItem('reset', at); } catch (error) { console.warn(error); } this.sweeping = false;
   }
   get toDownload() { return this.show ? Object.values(this.show.files).filter(f => this.away.has(f.id) && f.online) : []; }
-  // This laptop has every file, or somebody asked for that. From then on new ones are copied onto it by themselves.
-  get keepsCopies() { return localStorage.getItem('keepCopies') === 'yes'; }
-  set keepsCopies(on) { if (on) localStorage.setItem('keepCopies', 'yes'); else localStorage.removeItem('keepCopies'); }
+  // Auto sync in Settings, for this device only: new files are copied onto it by themselves.
+  get autoSync() { return localStorage.getItem('autoSync') === 'on'; }
+  set autoSync(on) { if (on) localStorage.setItem('autoSync', 'on'); else localStorage.removeItem('autoSync'); }
   // Is there room for a download that nobody asked for? Not while guests see a video that comes from the internet.
   get calm() { const s = this.link.on ? this.link.status : null; return navigator.onLine && !this.net.weak && !(s && (s.weak || s.bg?.stands || s.state === 'playing' && this.away.has(s.trackId) && this.show.files[s.trackId]?.type === 'video')); }
   // Somebody pressed a button that needs the files: what goes on by itself makes way, and goes on later.
@@ -47,7 +48,7 @@ export class State extends EventTarget {
   async source(id) { const f = this.show.files[id]; return f ? store.addressOf(f, this.net.weak) : null; }
   problem(part) { return partProblem(part, this.show.files, this.missing) || cantPlay(part, this.cant); }
   // Files that must stay on this laptop, whatever happens to the list: the ones in the show, and the ones guests see or hear now.
-  get using() { return [...Object.keys(this.show.files), ...Object.keys(this.show.def?.files || {}), ...(this.link.on && this.link.status.using || [])]; }
+  get using() { return [...Object.keys(this.show.files), ...Object.keys(this.show.def?.files || {}), ...this.taken.map(x => x.f.id), ...(this.link.on && this.link.status.using || [])]; }
   inUse(id) { return !!(this.link.on && this.link.status.using?.includes(id)); }
   // A film that was added on a phone may be one that this laptop can't play. Each file is opened once, while nothing plays.
   async testFiles() {
@@ -75,7 +76,7 @@ export class State extends EventTarget {
   // While the list is being changed, each change made here is noted the other way round. So the x takes back only these, and nothing that another device did meanwhile.
   begin() { if (!this.trail) { this.trail = []; this.binWas = [...this.bin || []]; } }
   end() { this.trail = this.binWas = null; }
-  noteBack(before) { const d = listOnly(diffShow(this.show, before)); if (!noChange(d)) this.trail.push(d); }
+  noteBack(before) { const d = listOnly(diffShow(this.show, before)); if (noChange(d)) return; this.trail.push(d); this.undone = null; }
   // What was saved in an open item stays.
   quietly(work) { const { trail } = this; this.trail = null; try { return work(); } finally { this.trail = trail; } }
   goBack() {
@@ -200,22 +201,48 @@ export class State extends EventTarget {
   // Takes a file out of the show. The file itself goes when the big screen has no more use for it.
   async forget(id) {
     if (this.locked) return;
-    const f = this.show.files[id]; if (!f) return; markDeleted(this.show, f); delete this.show.files[id]; this.missing.delete(id);
+    const f = this.show.files[id]; if (!f) return; this.goesHere([id]); markDeleted(this.show, f); delete this.show.files[id]; this.missing.delete(id);
     const has = ({ part, bed }) => bed ? filesOfBed(bed).length : part.video || part.picture || part.songs.length || part.photos.length, bin = this.bin?.filter(has); if (bin) { takeOut({ parts: bin.flatMap(r => r.part || []), backgrounds: bin.flatMap(r => r.bed || []) }, id); this.bin = this.bin.filter(r => has(r) || !bin.includes(r)); } // an item that was removed can still be put back, as long as something is left in it
     (this.leftover ||= []).push(f); await this.save(); this.tidy();
   }
   // Delete was pressed for one file. Items that used it stay, and say what they miss.
   async erase(id) { if (this.locked || !this.show.files[id]) return; this.edit(show => takeOut(show, id)); await this.forget(id); }
-  // Deleted on another device: the copy on this one goes too.
-  letGo(old) { if (old?.id === this.show.id) (this.leftover ||= []).push(...Object.values(old.files).filter(f => !needs(this.show, f.id)).map(f => ({ ...f, online: false }))); }
+  // Other windows of this device hear that it was deleted here, so none of them asks.
+  goesHere(ids) { const was = JSON.parse(localStorage.getItem('deletedHere') || '{}'), now = Date.now(); localStorage.setItem('deletedHere', JSON.stringify({ ...Object.fromEntries(Object.entries(was).filter(([, at]) => now - at < 300000)), ...Object.fromEntries(ids.map(id => [id, now])) })); }
+  // Deleted on another device. A copy on this one stays until somebody answers, whatever else is cleaned up meanwhile. A part of a download goes.
+  letGo(old) {
+    if (old?.id !== this.show.id) return; const gone = Object.values(old.files).filter(f => !this.show.files[f.id]); if (!gone.length) return; const here = JSON.parse(localStorage.getItem('deletedHere') || '{}'), mine = f => Date.now() - here[f.id] < 300000 || isPlaceholder(f);
+    (this.leftover ||= []).push(...gone.filter(mine).map(f => ({ ...f, online: false }))); const list = gone.filter(f => !mine(f)).map(f => ({ f: { ...f, online: false }, uses: usesOf(old, f.id), unsure: true })); this.taken.push(...list.filter(x => !this.taken.some(y => y.f.id === x.f.id)));
+    if (list.length) this.sure(list).catch(error => console.warn(error));
+  }
+  async sure(list) {
+    const real = []; for (const x of list) if (await store.getFile(x.f)) real.push({ f: x.f, uses: x.uses }); else (this.leftover ||= []).push(x.f);
+    if (real.length) await store.saveTaken(was => [...was.filter(x => !real.some(y => y.f.id === x.f.id)), ...real]); this.taken = this.taken.filter(x => !list.includes(x)); await this.lookTaken(); this.fire();
+  }
+  // What waits for an answer. A file that is back in the show, because another device put it back, isn't asked about any more.
+  async lookTaken() {
+    const saved = await store.loadTaken().catch(() => []), now = saved.filter(x => !this.show.files[x.f.id]); if (now.length < saved.length) store.saveTaken(l => l.filter(x => !this.show.files[x.f.id])).catch(() => {});
+    this.taken = [...now, ...this.taken.filter(x => x.unsure && !now.some(y => y.f.id === x.f.id))];
+  }
+  get asks() { return this.locked ? [] : this.taken.filter(x => !x.unsure && !this.show.files[x.f.id]); }
+  async answered(list) { const ids = list.map(x => x.f.id); this.taken = this.taken.filter(x => !ids.includes(x.f.id)); await store.saveTaken(was => was.filter(x => !ids.includes(x.f.id))); this.link.tell?.({ to: 'control', type: 'changed' }); this.fire(); }
+  // Back for everybody, also in the items that it was in.
+  async keepTaken(list = this.asks) {
+    if (this.locked || !list.length) return; const back = []; this.failures = [];
+    for (const x of list) try { const file = await store.getFile(x.f); if (!file) { await this.answered([x]); continue; } back.push({ ...x, f: await this.again(x.f, file) }); } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: x.f.name, why: error.message }); }
+    this.edit(show => { for (const { f } of back) show.files[f.id] ||= f; for (const { f, uses } of back) putAgain(show, f.id, uses); }); for (const { f } of back) { this.away.delete(f.id); this.missing.delete(f.id); } await this.save(); await this.answered(back);
+  }
+  // The copy online may be gone, so it is saved there again.
+  async again(f, file) { const kept = this.show.def?.files[f.id]; return { ...f, online: !!kept?.online, small: kept?.online ? f.small || 0 : 0, thumb: f.thumb || (f.type === 'song' ? null : await store.inspect(new File([file], f.name, { type: f.mime }), { strict: false }).then(x => x.record.thumb, () => null)) }; }
+  async dropTaken(list = this.asks) { await this.answered(list); (this.leftover ||= []).push(...list.map(x => x.f)); this.tidy(); }
   tidy() {
     if (this.busy) return; // a file that was deleted may just be coming in again
     for (const f of this.leftover || []) if (!needs(this.show, f.id) && !this.inUse(f.id)) { removeOnline(f); store.dropFile(f).catch(() => {}); f.done = true; }
     this.leftover = this.leftover?.filter(f => !f.done && !needs(this.show, f.id));
   }
-  // Back to the default. The files that came later are deleted, online and on every device.
+  // Back to the default. The files that came later are deleted, online and here. Another device asks first.
   async reset() {
-    const { files, def } = this.show; if (!def || this.locked) return; await this.makeWay(); (this.leftover ||= []).push(...Object.values(files).filter(f => !def.files[f.id]));
+    const { files, def } = this.show; if (!def || this.locked) return; await this.makeWay(); const out = Object.values(files).filter(f => !def.files[f.id]); this.goesHere(out.map(f => f.id)); (this.leftover ||= []).push(...out);
     this.removed = this.filled = null; this.adds = []; this.failures = []; this.edit(show => toDefault(show)); await this.save(); await this.look(); this.tidy(); this.fire();
   }
   async keepDefault() {
@@ -294,7 +321,7 @@ export class State extends EventTarget {
   get continues() { return this.begun.size > 0 || localStorage.getItem('downloading') === 'yes'; }
   // quiet: nobody asked for it. Then nothing is asked or told, and it stops at once when there is something better to do. Returns what went wrong.
   async download(ids = null, { quiet = false } = {}) {
-    const list = (ids || this.toDownload.map(f => f.id)).filter(id => this.away.has(id) && this.show.files[id]?.online), all = !ids; if (all && !this.remote) this.keepsCopies = true;
+    const list = (ids || this.toDownload.map(f => f.id)).filter(id => this.away.has(id) && this.show.files[id]?.online), all = !ids;
     if (this.getting) { if (quiet) return null; if (this.getting.quiet) { this.getting.quiet = false; this.failures = []; if (all) localStorage.setItem('downloading', 'yes'); } for (const id of list) { this.getting.over.delete(id); if (!this.getting.list.includes(id)) this.getting.list.push(id); } return this.progress(); }
     if (!quiet) await this.makeWay(); if (this.busy || !list.length) return null;
     const g = this.getting = { list, over: new Set(), going: new Map(), waits: false, quiet }, out = { came: 0, net: false, signIn: false, failed: [] }, { signal } = this.soft = new AbortController(), halt = () => this.stopped || g.quiet && (signal.aborted || !this.calm); let later = [], since = Date.now(), wake = null, end = false; if (!quiet) this.failures = []; this.stopped = false; this.progress();
@@ -347,7 +374,7 @@ export class State extends EventTarget {
   folderSays({ failed, newer }) {
     this.failures.push(...failed, ...newer.map(name => ({ name, why: 'The one in the Google Drive folder is different from the one in the show. Nothing was changed. To use that one, open its item, press Replace and choose it.' })));
   }
-  stop() { if (this.getting && !this.remote) this.keepsCopies = false; this.stopped = true; }
+  stop() { if (this.getting) this.autoSync = false; this.stopped = true; }
 
   // ---- endless music ----
   bytes(id) { return store.contentOf(this.show.files[id]); }

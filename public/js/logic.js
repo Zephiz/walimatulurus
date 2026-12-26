@@ -530,6 +530,23 @@ export function takeOut(show, id) {
     if (p.kind === 'photos') picturesOf(p, p.photos.filter(x => x !== id)); else if (p.picture === id) p.picture = null; // a picture that has lost its song stays, and says so
   }
 }
+// Where a file is used, so that it can go back there after somebody deleted it.
+export function usesOf(show, id) {
+  const at = l => l.indexOf(id), parts = allParts(show).filter(p => uses(p, id)).map(p => ({ id: p.id, video: p.video === id, song: at(p.songs), photo: p.picture === id ? 0 : at(p.photos), start: p.start, end: p.end, fadeIn: p.fadeIn, fadeOut: p.fadeOut, photoSeconds: p.photoSeconds }));
+  return { parts, beds: show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(b => ({ id: b.id, video: b.video === id, song: at(b.songs), photo: at(b.photos) })), display: show.display === id };
+}
+// An item that got something else meanwhile keeps that.
+export function putAgain(show, id, { parts, beds, display }) {
+  const into = (list, i) => { if (i >= 0 && !list.includes(id)) list.splice(Math.min(i, list.length), 0, id); };
+  for (const u of parts) {
+    const p = allParts(show).find(p => p.id === u.id); if (!p || p.video) continue; const empty = !p.songs.length, still = p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : [];
+    if (u.video) { if (empty && !still.length) Object.assign(p, { kind: 'video', video: id, start: u.start, end: u.end, fadeIn: u.fadeIn, fadeOut: u.fadeOut }); continue; }
+    if (u.song >= 0) { songsOf(p, l => into(l, u.song)); if (empty) Object.assign(p, { start: u.start, end: u.end }); }
+    if (u.photo >= 0) { const all = [...still], secs = p.photoSeconds; into(all, u.photo); picturesOf(p, all); if (p.kind === 'photos') p.photoSeconds = secs ?? u.photoSeconds; }
+  }
+  for (const u of beds) { const b = show.backgrounds.find(b => b.id === u.id); if (!b) continue; if (u.video) { if (!b.video && !b.photos.length) b.video = id; } else { into(b.songs, u.song); if (!b.video) into(b.photos, u.photo); } }
+  if (display && !show.display) show.display = id;
+}
 // Puts other files in a part. The part keeps its name, note and place, and becomes a video, a song or a slideshow, as the files need.
 // Returns the files that didn't fit in it.
 export function replaceIn(part, files, ids) {

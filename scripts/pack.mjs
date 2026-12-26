@@ -11,7 +11,7 @@ if (!fresh) {
   execFileSync('mkdir', ['-p', join(box, 'app')]);
   execFileSync('mv', [join(box, 'server.ps1'), join(box, 'app/server.ps1')]);
   cpSync(join(here, 'public'), join(box, 'app/files'), { recursive: true, filter: f => !f.endsWith('offline.zip') });
-  const script = join(box, 'app/server.ps1'); writeFileSync(script, readFileSync(script, 'utf8').replace(/\r?\n/g, '\r\n')); // Windows line ends
+  for (const f of ['app/server.ps1', 'Start wedding show.cmd']) writeFileSync(join(box, f), readFileSync(join(box, f), 'utf8').replace(/\r?\n/g, '\r\n')); // Windows line ends
   rmSync(join(here, 'public/offline.zip'), { force: true });
   execFileSync('zip', ['-q', '-r', '-X', join(here, 'public/offline.zip'), name], { cwd: work });
 }
