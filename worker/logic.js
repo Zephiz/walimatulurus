@@ -11,7 +11,7 @@ export function newId() {
 
 export function newPart(kind, name) {
   return {
-    id: newId(), kind, name, note: '',
+    id: newId(), kind, name, note: '', category: '',
     video: null, songs: [], photos: [], picture: null,
     start: 0, end: null, volume: 1,
     fadeIn: kind === 'music' ? 1 : 0, fadeOut: kind === 'video' ? 1 : 3,
@@ -45,8 +45,28 @@ export const keyText = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0';
 export const SPEECH_MOST = 0.2;
 export const speechOf = show => Math.min(SPEECH_MOST, show?.quietTo ?? SPEECH_MOST);
 
+// ---- categories: an item or a file can belong to one ----
+// The names to begin with are the folders of the team, and one for the videos. Any other name that is used in the show is one too, and it goes when nothing uses it any more.
+const CATEGORIES = ['Entrance', 'Cake Cutting', 'Renjis Mawar & Nasi Temuan', 'Salam Restu', 'Jamuan', 'Playlist', 'Video'], FILMS = 'Video';
+const cleanCategory = v => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+export function categoriesOf(show) {
+  const all = new Map(CATEGORIES.map(c => [c.toLowerCase(), c])); for (const x of [...show.parts, ...Object.values(show.files)]) if (x.category && !all.has(x.category.toLowerCase())) all.set(x.category.toLowerCase(), x.category);
+  return [...all.values()];
+}
+// A name that was typed, or read from a folder, as it is written already: "jamuan" is "Jamuan".
+export function categoryNamed(show, text) { const c = cleanCategory(text); return categoriesOf(show).find(x => x.toLowerCase() === c.toLowerCase()) || c; }
+export const inCategory = (names, c) => !c || [names].flat().some(x => x?.toLowerCase() === c.toLowerCase());
+// A file without a category of its own has the one of the items that use it.
+export function fileCategories(show, f) { if (f.category) return [f.category]; const of = [...new Set(partsWith(show, f.id).map(p => p.category).filter(Boolean))]; return of.length ? of : f.type === 'video' && !f.karaoke ? [FILMS] : []; }
+// A new item has the category of its first file, and a video has its own one.
+export const categoryFor = f => f?.category || (f?.type === 'video' ? FILMS : '');
+// The folders that this software makes itself say nothing about a file.
+const OWN_FOLDERS = ['videos', 'songs', 'photos', 'karaoke', 'music'];
+export function folderCategory(path) { const at = path?.split('/').slice(0, -1).at(-1) || ''; return OWN_FOLDERS.includes(at.toLowerCase()) ? '' : cleanCategory(at.replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '')); }
+
+// display: the picture that guests see whenever there is nothing else to see.
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, showKey: false, lock: false, def: null, reset: null, deleted: [], changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, display: null, quietTo: SPEECH_MOST, fade: 3, showKey: false, lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -81,7 +101,7 @@ export function cleanShow(raw) {
       mime: /^(video|audio|image)\/[\w.+-]+$/.test(f.mime) ? f.mime : '',
       path: typeof f.path === 'string' ? f.path.slice(0, 500) : null, resized: f.resized === true, online: f.online === true, small: num(f.small, 0, 1e12, 0),
       size: num(f.size, 0, 1e13, 0), duration: num(f.duration, 0, 1e6, 0),
-      key: Math.round(num(f.key, -KEYS_MOST, KEYS_MOST, 0)), karaoke: f.karaoke === true && f.type === 'video',
+      key: Math.round(num(f.key, -KEYS_MOST, KEYS_MOST, 0)), karaoke: f.karaoke === true && f.type === 'video', category: cleanCategory(f.category),
       loop: cleanLoop(f.loop), shape: SHAPE.test(f.shape) ? f.shape : null, width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
       thumb: typeof f.thumb === 'string' && f.thumb.startsWith('data:image/jpeg;base64,') ? f.thumb : null,
     };
@@ -110,10 +130,10 @@ export function cleanShow(raw) {
     base.atEnd = AT_END[p.atEnd] ? p.atEnd : 'stop';
     base.photoSeconds = num(p.photoSeconds, 2, 120, null);
     base.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : null;
-    base.wait = p.wait === true;
+    base.wait = p.wait === true; base.category = cleanCategory(p.category);
     show.parts.push(base);
   }
-  if (has(raw.restPicture, 'photo')) show.restPicture = raw.restPicture;
+  if (has(raw.restPicture, 'photo')) show.restPicture = raw.restPicture; if (has(raw.display, 'photo')) show.display = raw.display;
   // An older version knows one background only: its music, and one picture. That is the first one here.
   if (!Array.isArray(raw.backgrounds)) Object.assign(show.backgrounds[0], { songs: show.backup.songs, volume: show.backup.volume, photos: show.restPicture ? [show.restPicture] : [] });
   else {
@@ -138,13 +158,13 @@ function mirror(show) { const [first] = show.backgrounds; show.backup.songs = [.
 export function markDeleted(show, f) { if (f) show.deleted = [...(show.deleted || []).filter(x => x.id !== f.id), { id: f.id, name: f.path?.split('/').pop() || f.name, first: f.name, size: f.size }]; }
 
 // ---- the default: how the show was when somebody pressed "Make this the default" ----
-const KEEPS = ['parts', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'quietTo', 'fade'];
+const KEEPS = ['parts', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'display', 'quietTo', 'fade'];
 export function snapshot(show, at = new Date().toISOString()) { const s = structuredClone(Object.fromEntries(KEEPS.map(k => [k, show[k]]))); for (const f of Object.values(s.files)) f.thumb = null; mirror(s); return { at, ...s }; }
 // Needed by the show or by its default, so it is never deleted.
 export const needs = (show, id) => !!(show.files[id] || show.def?.files[id]);
 export function toDefault(show, at = new Date().toISOString()) {
   if (!show.def) return; const { at: _, ...was } = structuredClone(show.def);
-  for (const [id, f] of Object.entries(was.files)) if (show.files[id]) was.files[id] = { ...show.files[id], key: f.key, karaoke: f.karaoke }; // what was found out about a file since then stays
+  for (const [id, f] of Object.entries(was.files)) if (show.files[id]) was.files[id] = { ...show.files[id], key: f.key, karaoke: f.karaoke, category: f.category }; // what was found out about a file since then stays
   for (const [id, f] of Object.entries(show.files)) if (!was.files[id]) markDeleted(show, f);
   Object.assign(show, was, { reset: at });
 }
@@ -258,12 +278,12 @@ export function lists(show) {
 const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), typedWords = query => plain(query).split(/\s+/).filter(Boolean);
 export function search(show, list, query) {
   const need = typedWords(query); if (!need.length) return list;
-  return list.filter(f => { const all = plain([niceName(f.name), ...partsWith(show, f.id).map(p => `${p.name} ${p.note}`)].join(' ')); return need.every(w => all.includes(w)); });
+  return list.filter(f => { const all = plain([niceName(f.name), f.category, ...partsWith(show, f.id).map(p => `${p.name} ${p.note} ${p.category}`)].join(' ')); return need.every(w => all.includes(w)); });
 }
 // The same for the day: the number, the name, the note, the video and the songs of an item. Null when nothing is typed.
 export function searchDay(show, query) {
   const need = typedWords(query); if (!need.length) return null;
-  return new Set(show.parts.filter((p, i) => { const all = plain([p.name, p.note, ...[p.video, ...p.songs].map(id => show.files[id]).filter(Boolean).map(f => niceName(f.name))].join(' ')); return need.length === 1 && Number(need[0]) === i + 1 || need.every(w => all.includes(w)); }).map(p => p.id));
+  return new Set(show.parts.filter((p, i) => { const all = plain([p.name, p.note, p.category, ...[p.video, ...p.songs].map(id => show.files[id]).filter(Boolean).map(f => niceName(f.name))].join(' ')); return need.length === 1 && Number(need[0]) === i + 1 || need.every(w => all.includes(w)); }).map(p => p.id));
 }
 // One file from a list, as something to play. It gets the volume and the cut of the part that uses it.
 function pickPart(show, fileId) {
@@ -333,7 +353,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'fade', 'showKey', 'lock', 'def', 'reset'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'fade', 'showKey', 'lock', 'def', 'reset', 'display'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};
@@ -403,8 +423,8 @@ export function applyDiff(show, d) {
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
   if (d?.beds) applyBeds(out, d.beds); else if (d?.top && (d.top.backup || 'restPicture' in d.top)) olderBed(out, d.top);
   if (older && d?.top?.reset && Array.isArray(out.def?.backgrounds)) out.backgrounds = structuredClone(out.def.backgrounds);
-  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, shape: f?.shape || out.files[id]?.shape || null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke } : {}) };
-  for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : m[k]; // the key of a song and the karaoke mark travel on their own, so a file that was saved somewhere else never brings an old key back
+  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, shape: f?.shape || out.files[id]?.shape || null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke, category: out.files[id].category } : {}) };
+  for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : k === 'category' ? m[k] || '' : m[k]; // the key of a song, the karaoke mark and the category travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) {
     if (older && out.backgrounds.some(b => filesOfBed(b).includes(id))) { const f = out.files[id], real = isPlaceholder(f) && Object.values(out.files).find(x => x.type === f.type && !isPlaceholder(x) && placeholderFor(x, { [id]: f })); if (!real) continue; swapFile({ parts: [], backgrounds: out.backgrounds }, id, real.id); }
     markDeleted(out, out.files[id]); takeOut(out, id); delete out.files[id];
@@ -437,7 +457,7 @@ export function placeholderFor(file, files) {
 export const sameName = (a, b) => { const bare = f => wordsOf(titleOf(f).replace(/\(.*?\)/g, ' ')).filter(w => !COMMON.has(w)).join(' '); return !!bare(a) && bare(a) === bare(b); };
 // Puts one file everywhere another one was used.
 export function swapFile(show, from, to) {
-  const names = [], sw = id => id === from ? to : id;
+  const names = [], sw = id => id === from ? to : id; if (show.display === from) { show.display = to; names.push('Display'); }
   for (const b of show.backgrounds || []) if (filesOfBed(b).includes(from)) { names.push(bedName(b)); b.video = sw(b.video); b.songs = [...new Set(b.songs.map(sw))]; b.photos = [...new Set(b.photos.map(sw))]; }
   for (const p of show.parts) {
     if (!uses(p, from)) continue; names.push(p.name);
@@ -449,11 +469,11 @@ export function swapFile(show, from, to) {
 // Where a file is used, by name. And taking it out everywhere: the items stay, and those that have nothing else say what they miss.
 export const bedName = bed => /^background/i.test(bed.name) ? bed.name : `Background ${bed.name}`;
 const uses = (p, id) => [p.video, p.picture, ...p.songs, ...p.photos].includes(id);
-export const usedIn = (show, id) => [...show.parts.filter(p => uses(p, id)).map(p => p.name), ...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName)];
+export const usedIn = (show, id) => [...show.parts.filter(p => uses(p, id)).map(p => p.name), ...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), ...(show.display === id ? ['Display'] : [])];
 // The same for a list of files, in a few words: "05 Dulang masuk" for one place, and "01, 05" for more.
 const numbered = i => String(i + 1).padStart(2, '0');
 export function placesOf(show, id) {
-  const at = show.parts.flatMap((p, i) => uses(p, id) ? [i] : []), beds = show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), all = [...at.map(i => `${numbered(i)} ${show.parts[i].name}`), ...beds];
+  const at = show.parts.flatMap((p, i) => uses(p, id) ? [i] : []), beds = [...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), ...(show.display === id ? ['Display'] : [])], all = [...at.map(i => `${numbered(i)} ${show.parts[i].name}`), ...beds];
   return { short: all.length === 1 ? all[0] : [at.map(numbered).join(', '), beds.join(', ')].filter(Boolean).join(' · '), all };
 }
 // Where a new item with a planned time belongs: the place with the fewest items on the wrong side of it, and there right before the next later one.
@@ -464,6 +484,7 @@ export function placeByTime(parts, time) {
   parts.forEach((p, i) => { if (p.time) wrong += late(p.time) <= t ? -1 : 1; if (wrong <= least) { least = wrong; place = i + 1; } }); return place;
 }
 export function takeOut(show, id) {
+  if (show.display === id) show.display = null;
   for (const b of show.backgrounds || []) { if (b.video === id) b.video = null; for (const k of ['songs', 'photos']) if (b[k].includes(id)) b[k] = b[k].filter(x => x !== id); }
   for (const p of show.parts) if (uses(p, id)) {
     if (p.video === id) Object.assign(p, { kind: 'music', video: null, start: 0, end: null, fadeIn: 1, fadeOut: 3 });
@@ -475,7 +496,7 @@ export function takeOut(show, id) {
 // Returns the files that didn't fit in it.
 export function replaceIn(part, files, ids) {
   const of = type => ids.filter(id => files[id]?.type === type), [video, ...videos] = of('video'), songs = of('song'), photos = of('photo');
-  if (video) { Object.assign(part, { kind: 'video', video, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 }); return [...videos, ...songs, ...photos]; }
+  if (video) { Object.assign(part, { category: part.category || categoryFor(files[video]), kind: 'video', video, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 }); return [...videos, ...songs, ...photos]; }
   if (songs.length) Object.assign(part, { songs, start: 0, end: null }, part.kind === 'video' ? { kind: 'music', video: null, fadeIn: 1, fadeOut: 3 } : {});
   if (photos.length) { if (songs.length || part.kind === 'photos' || part.kind === 'video') Object.assign(part, { kind: 'photos', photos, picture: null, photoSeconds: null }, part.kind === 'video' ? { video: null, start: 0, end: null } : {}); else picturesOf(part, photos); }
   return [];
@@ -486,7 +507,7 @@ export function putIn(part, files, ids, missing = new Set()) {
   const extra = [], gone = id => !files[id] || missing.has(id) || isPlaceholder(files[id]), put = (list, id) => { const i = list.findIndex(gone); if (i >= 0) list[i] = id; else if (!list.includes(id)) list.push(id); };
   for (const id of ids) {
     const type = files[id]?.type;
-    if (type === 'video' && (part.kind === 'video' || !part.songs.length && !part.photos.length)) Object.assign(part, { kind: 'video', video: id, start: 0, end: null }, part.kind === 'video' ? {} : { fadeIn: 0, fadeOut: 1, picture: null });
+    if (type === 'video' && (part.kind === 'video' || !part.songs.length && !part.photos.length)) Object.assign(part, { category: part.category || categoryFor(files[id]), kind: 'video', video: id, start: 0, end: null }, part.kind === 'video' ? {} : { fadeIn: 0, fadeOut: 1, picture: null });
     else if (type === 'song' && part.kind !== 'video') { if (!part.songs.length || part.songs.some(x => isPlaceholder(files[x]))) { part.start = 0; part.end = null; } songsOf(part, list => put(list, id)); }
     else if (type === 'photo' && part.kind !== 'video') { const all = part.kind === 'photos' ? part.photos : part.picture ? [part.picture] : []; put(all, id); picturesOf(part, all); }
     else extra.push(id);
@@ -513,10 +534,10 @@ export function partsFrom(files, ids, sung = false) {
   const made = [];
   for (const id of ids) {
     if (files[id]?.karaoke && !sung) continue; // it has its own list
-    if (files[id]?.type === 'video') made.push(Object.assign(newPart('video', niceName(files[id].name)), { video: id }));
-    if (files[id]?.type === 'song') made.push(Object.assign(newPart('music', niceName(files[id].name)), { songs: [id] }));
+    if (files[id]?.type === 'video') made.push(Object.assign(newPart('video', niceName(files[id].name)), { video: id, category: categoryFor(files[id]) }));
+    if (files[id]?.type === 'song') made.push(Object.assign(newPart('music', niceName(files[id].name)), { songs: [id], category: categoryFor(files[id]) }));
   }
   const photos = ids.filter(id => files[id]?.type === 'photo');
-  if (photos.length) made.push(Object.assign(newPart('photos', 'Photo slideshow'), { photos }));
+  if (photos.length) made.push(Object.assign(newPart('photos', 'Photo slideshow'), { photos, category: categoryFor(files[photos[0]]) }));
   return made;
 }
