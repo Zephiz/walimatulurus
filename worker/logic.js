@@ -102,7 +102,7 @@ export function cleanShow(raw) {
       path: typeof f.path === 'string' ? f.path.slice(0, 500) : null, resized: f.resized === true, online: f.online === true, small: num(f.small, 0, 1e12, 0),
       size: num(f.size, 0, 1e13, 0), duration: num(f.duration, 0, 1e6, 0),
       key: Math.round(num(f.key, -KEYS_MOST, KEYS_MOST, 0)), karaoke: f.karaoke === true && f.type === 'video', category: cleanCategory(f.category),
-      loop: cleanLoop(f.loop), shape: SHAPE.test(f.shape) ? f.shape : null, width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
+      loop: cleanLoop(f.loop), shape: SHAPE.test(f.shape) ? f.shape : null, loud: Number.isFinite(f.loud) ? Math.round(num(f.loud, -70, 10, 0) * 10) / 10 : null, width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
       thumb: typeof f.thumb === 'string' && f.thumb.startsWith('data:image/jpeg;base64,') ? f.thumb : null,
     };
   }
@@ -395,7 +395,7 @@ export function diffShow(before, now) {
   for (const [id, p] of is) { const c = changedIn(was.get(id), p); if (c) d.parts[id] = c; }
   for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
   if (text([...was.keys()]) !== text([...is.keys()])) d.order = [...is.keys()];
-  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.shape && !before.files[id].shape) d.files[id] = f;
+  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.shape && !before.files[id].shape || hasLoud(f) && !hasLoud(before.files[id])) d.files[id] = f;
   for (const [id, f] of Object.entries(now.files)) for (const k of MARKS) if ((before.files[id]?.[k] || 0) !== (f[k] || 0)) (d.marks[id] ||= {})[k] = f[k] || 0;
   return d;
 }
@@ -423,7 +423,7 @@ export function applyDiff(show, d) {
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
   if (d?.beds) applyBeds(out, d.beds); else if (d?.top && (d.top.backup || 'restPicture' in d.top)) olderBed(out, d.top);
   if (older && d?.top?.reset && Array.isArray(out.def?.backgrounds)) out.backgrounds = structuredClone(out.def.backgrounds);
-  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, shape: f?.shape || out.files[id]?.shape || null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke, category: out.files[id].category } : {}) };
+  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, shape: f?.shape || out.files[id]?.shape || null, loud: hasLoud(f) ? f.loud : out.files[id]?.loud ?? null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke, category: out.files[id].category } : {}) };
   for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : k === 'category' ? m[k] || '' : m[k]; // the key of a song, the karaoke mark and the category travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) {
     if (older && out.backgrounds.some(b => filesOfBed(b).includes(id))) { const f = out.files[id], real = isPlaceholder(f) && Object.values(out.files).find(x => x.type === f.type && !isPlaceholder(x) && placeholderFor(x, { [id]: f })); if (!real) continue; swapFile({ parts: [], backgrounds: out.backgrounds }, id, real.id); }
@@ -471,6 +471,9 @@ export const bedName = bed => /^background/i.test(bed.name) ? bed.name : `Backgr
 const uses = (p, id) => [p.video, p.picture, ...p.songs, ...p.photos].includes(id);
 export const usedIn = (show, id) => [...show.parts.filter(p => uses(p, id)).map(p => p.name), ...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), ...(show.display === id ? ['Display'] : [])];
 // The same for a list of files, in a few words: "05 Dulang masuk" for one place, and "01, 05" for more.
+// Every song and every video sounds about equally loud: a loud one is played softer, down to EVEN. One that is softer than that stays as it is, because a file can't be played louder than it was made. loud: how loud the whole file is, in LUFS.
+const EVEN = -16, hasLoud = f => Number.isFinite(f?.loud);
+export const evenOf = f => hasLoud(f) ? Math.min(1, 10 ** ((EVEN - f.loud) / 20)) : 1;
 const numbered = i => String(i + 1).padStart(2, '0');
 export function placesOf(show, id) {
   const at = show.parts.flatMap((p, i) => uses(p, id) ? [i] : []), beds = [...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), ...(show.display === id ? ['Display'] : [])], all = [...at.map(i => `${numbered(i)} ${show.parts[i].name}`), ...beds];
