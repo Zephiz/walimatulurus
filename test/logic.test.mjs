@@ -238,3 +238,17 @@ test('Show key is off at first, counts for every device, and can also be switche
   const s = L.cleanShow({ ...L.emptyShow(), lock: true }), on = { ...structuredClone(s), showKey: true }; assert.equal(s.showKey, false); assert.equal(L.applyDiff(s, L.diffShow(s, on)).showKey, true); assert.equal(L.cleanShow(on).showKey, true);
   const older = structuredClone(on); delete older.showKey; const changed = { ...structuredClone(older), quietTo: 0.1 }; const after = L.applyDiff(on, L.diffShow(older, changed)); assert.equal(after.showKey, true, 'a page of the older version leaves it as it is'); assert.equal(after.quietTo, 0.1);
 });
+
+test('categories: the seven names, others while they are used, and a file has the one of its item', () => {
+  const show = L.emptyShow(); show.files = { song0001: { id: 'song0001', type: 'song', name: 'A.mp3' }, film0001: { id: 'film0001', type: 'video', name: 'B.mp4' }, song0002: { id: 'song0002', type: 'song', name: 'C.mp3', category: 'Playlist' } };
+  show.parts = L.partsFrom(show.files, ['song0001', 'film0001', 'song0002']); assert.deepEqual(show.parts.map(p => p.category), ['', 'Video', 'Playlist']); show.parts[0].category = 'Speech'; const s = L.cleanShow(show);
+  assert.deepEqual(L.categoriesOf(s), ['Entrance', 'Cake Cutting', 'Renjis Mawar & Nasi Temuan', 'Salam Restu', 'Jamuan', 'Playlist', 'Video', 'Speech']); assert.deepEqual(L.fileCategories(s, s.files.song0001), ['Speech']); assert.equal(L.categoryNamed(s, ' salam  restu '), 'Salam Restu'); assert.equal(L.categoryNamed(s, 'Doa'), 'Doa');
+  assert.deepEqual(['01 Entrance/x.mp3', 'Songs/Cake Cutting/x.mp3', 'Music/x.mp3', 'x.mp3', null].map(L.folderCategory), ['Entrance', 'Cake Cutting', '', '', '']);
+});
+test('a category and the Display travel on their own between two devices, and go with a deleted file', () => {
+  const show = L.emptyShow(); show.files = { song0001: { id: 'song0001', type: 'song', name: 'A.mp3' }, pict0001: { id: 'pict0001', type: 'photo', name: 'P.jpg' }, pict0002: { id: 'pict0002', type: 'photo', name: 'Q.jpg' } }; show.parts = [{ ...newPart('music', 'One'), songs: ['song0001'] }]; const base = L.cleanShow(show), a = structuredClone(base), b = structuredClone(base);
+  a.parts[0].category = 'Entrance'; a.files.song0001.category = 'Playlist'; a.display = 'pict0001'; b.parts[0].note = 'Wait'; b.files.song0001.key = 2; const now = L.applyDiff(L.applyDiff(base, L.diffShow(base, a)), L.diffShow(base, b));
+  assert.deepEqual([now.parts[0].category, now.parts[0].note, now.files.song0001.category, now.files.song0001.key, now.display], ['Entrance', 'Wait', 'Playlist', 2, 'pict0001']); assert.deepEqual(L.usedIn(now, 'pict0001'), ['Display']);
+  const gone = structuredClone(now); L.takeOut(gone, 'pict0001'); delete gone.files.pict0001; assert.equal(L.applyDiff(now, L.diffShow(now, gone)).display, null); const locked = { ...now, lock: true }, d = L.diffShow(now, { ...now, display: 'pict0002' }); assert.equal(L.applyDiff(locked, L.underLock(locked, d)).display, 'pict0001');
+  now.def = L.snapshot(now); const later = structuredClone(now); later.display = 'pict0002'; later.files.song0001.category = ''; L.toDefault(later); assert.deepEqual([later.display, later.files.song0001.category], ['pict0001', 'Playlist']);
+});

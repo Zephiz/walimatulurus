@@ -2,7 +2,8 @@
 .screen,.screen>*{position:absolute;inset:0}
 .screen{background:#000}
 .rest{background:#000;isolation:isolate}
-.behind{position:absolute;inset:0;opacity:0;transition:opacity 1.2s linear}
+.display{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.display:not([src]){visibility:hidden}
+.behind{position:absolute;inset:0;background:#000;opacity:0;transition:opacity 1.2s linear}
 .behind.on{opacity:1}
 .behind video,.behind img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .behind video:not([src]),.behind img:not([src]){visibility:hidden}

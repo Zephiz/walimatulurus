@@ -17,7 +17,7 @@ export function startDrawers(ctx, redraw) {
   caches?.open('wedding-show-version').then(c => c.match('/__now')).then(r => r?.text()).then(t => { version = t || ''; redraw(); }).catch(() => {});
 
   function open(what, at = null) {
-    if (which === what && !at) return close(); which = what; tab = at || 'checks'; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null;
+    if (which === what && !at) return close(); which = what; tab = at || 'checks'; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null; first = state.show?.display; trouble = '';
     for (const [id, x] of [['#gear', 'gear'], ['#offlineKey', 'offline']]) $(id)?.setAttribute('aria-expanded', String(x === what)); if (what === 'gear') look(); redraw(); if (from && from !== document.body) $('[data-gear=close]', box).focus({ preventScroll: true }); // opened with the keyboard
   }
   function close() { if (!which) return; which = null; box.hidden = true; for (const id of ['#gear', '#offlineKey']) $(id)?.setAttribute('aria-expanded', 'false'); from?.focus?.({ preventScroll: true }); from?.blur?.(); }
@@ -53,9 +53,20 @@ export function startDrawers(ctx, redraw) {
   const help = () => `${phones()}<section>${[PLAN[1], PLAN[0], PLAN[2]].map(g => `<h3>${g.group}</h3><div>${g.rows.map(r => `<details><summary>${r.what}</summary><p><b>${r.do}</b> ${r.self}</p></details>`).join('')}</div>`).join('')}</section>`;
 
   // ---- Settings ----
+  // The picture for Display. The one that was chosen when the drawer opened stands first, so none of them moves when another one is pressed.
+  let first = null, adding = '', trouble = ''; const file = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true }); box.append(file);
+  function pictures({ files, display, lock }) {
+    const all = Object.values(files).filter(f => f.type === 'photo' && (!isPlaceholder(f) || f.id === display)).sort((a, b) => (b.id === first) - (a.id === first) || a.name.localeCompare(b.name, undefined, { numeric: true })), off = lock || adding ? ' disabled' : '';
+    return `<section><h3>Display</h3><div class="shots">${all.map(f => `<button class="shot" aria-pressed="${f.id === display}" data-display="${f.id}" title="${esc(f.name)}" aria-label="${esc(f.name)}"${off}>${icon('photos')}${thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}</button>`).join('')}<button class="shot add" data-gear="picture" aria-label="Add a picture for Display" title="Add a picture"${off}>${icon('plus')}</button></div>${adding ? `<p>${esc(adding)}</p>` : trouble ? `<p class="tag">${icon('warn')} ${esc(trouble)}</p>` : ''}</section>`;
+  }
+  file.addEventListener('change', async () => {
+    const [f] = file.files; file.value = ''; if (!f || state.locked) return; adding = `Adding ${f.name}`; trouble = ''; redraw(); const { only } = state; state.only = ''; const ids = await state.addFiles([f], 'library').catch(() => []); state.only ||= only; adding = '';
+    const id = ids.find(x => state.show.files[x]?.type === 'photo'); if (id) state.edit(show => { show.display = id; }); else trouble = state.failures.at(-1)?.why || 'That isn’t a picture'; redraw();
+  });
   function settings() {
     const { show } = state, s = says(), playing = s && s.state !== 'waiting', usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show);
     return `<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out at Pause and when you play another item"${show.lock ? ' disabled' : ''}><output></output></div></section>
+    ${pictures(show)}
     <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>
     ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy && !state.busy.quiet || !('showDirectoryPicker' in window) })}</div></section>`}
     ${ctx.ears.settings()}<section><h3>Default</h3>${show.def ? `<p>${news ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>
@@ -95,7 +106,7 @@ export function startDrawers(ctx, redraw) {
   // ---- presses ----
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   const jobs = {
-    close, again: look, sound: () => ctx.say('testSound'), clear: async () => {
+    close, picture: () => file.click(), again: look, sound: () => ctx.say('testSound'), clear: async () => {
       const n = ctx.s?.doneIds?.length || 0; if (n && await ask('Start from the top?', [['yes', 'Start from the top', 'go'], ['no', 'Cancel']], [`<li>Takes away ${count(n, 'tick')} and goes back to item 01</li>`]) !== 'yes') return;
       ctx.say('startOver'); cleared = true; setTimeout(() => { cleared = false; redraw(); }, 3000); }, door: () => letThemIn(redraw), reset, default: keep, update, ears: () => ctx.ears.choose(), noEars: () => ctx.ears.forget(),
     usb: () => state.backup().catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The backup', why: error.message }]; } }), stop: () => state.stop(), seen: () => { state.failures = []; }, download: () => tried(state.download()), desk: () => state.job('download'),
@@ -109,6 +120,7 @@ export function startDrawers(ctx, redraw) {
   }
   box.addEventListener('click', async e => {
     e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.part) { tab = d.part; inside.scrollTop = 0; return redraw(); }
+    if (d.display) { state.edit(show => { if (show.files[d.display]) show.display = d.display; }); return redraw(); }
     if (d.get) { tried(state.download([d.get])); return redraw(); } if (b.id === 'phonesOn') { const on = b.getAttribute('aria-checked') !== 'true'; ctx.say('phones', { on }); if (link.relay) link.relay.allowed = on; return redraw(); } if (b.id === 'keyOn') { state.edit(show => { show.showKey = !show.showKey; }, true); return redraw(); } if (d.gear) { await jobs[d.gear](); redraw(); }
   });
   box.addEventListener('input', e => { if (e.target.id === 'fadeFor') { const v = Number(e.target.value); state.edit(show => { show.fade = v; }); } });

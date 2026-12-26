@@ -1,5 +1,5 @@
 // Keeps the show and its files on this laptop, in the browser's own storage, so the show runs without internet.
-import { applyDiff, bedName, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderName, needs, soundsOf, tracksOf } from './logic.js';
+import { applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, needs, soundsOf, tracksOf } from './logic.js';
 
 const FOLDER = 'wedding-show';
 const MAX_PHOTO = 2560;
@@ -106,7 +106,7 @@ export async function missingFiles(show) {
   return missing;
 }
 
-export const usedFiles = show => new Set([...show.backgrounds.flatMap(filesOfBed), ...show.parts.flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
+export const usedFiles = show => new Set([show.display, ...show.backgrounds.flatMap(filesOfBed), ...show.parts.flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
 
 export const dropFile = async f => { const dir = await mediaDir(); for (const name of [diskName(f), partName(f)]) await dir.removeEntry(name).catch(() => {}); };
 // Removes files that the show doesn't know any more. Never one that is needed or on now. True when there was one.
@@ -246,7 +246,7 @@ export async function inspect(file, { path = null, strict = true, as = null, id 
   return { data, record: { id, type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, loop: null, ...info } };
 }
 // What this device knew about a file stays: that it is online, its smaller copy, its loops. A photo made smaller by another device keeps the size of the online copy.
-export const joined = (record, was) => was ? { ...record, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, key: was.key || 0, karaoke: !!was.karaoke, size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
+export const joined = (record, was) => was ? { ...record, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, key: was.key || 0, karaoke: !!was.karaoke, category: was.category || record.category || '', size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
 // Checks one file, then copies it into the app. Returns its record for show.files.
 export async function addFile(file, { path = null, onProgress = () => {}, signal, as = null, id = null, using = [], was = null } = {}) {
   const { data, record: made } = await inspect(file, { path, as, id }), record = joined(made, was);
@@ -391,6 +391,7 @@ async function wasDeleted(list, file) {
 // only: the paths of a few files. left: those that weren't looked at any more, because it was stopped. keys: those that were looked at.
 export async function getFromFolder(show, dir, { onFile = () => {}, onProgress = () => {}, onRecord = () => {}, using = [], only = null, signal } = {}) {
   const all = await listFolder(dir), list = only ? all.filter(x => only.has(x.path)) : all, paths = new Set(all.map(x => x.path)), missing = await missingFiles(show()), order = await folderOrder(dir).catch(() => null);
+  const moved = (f, path) => { const c = categoryNamed(show(), folderCategory(path)); return c && (!f.category || f.category === categoryNamed(show(), folderCategory(f.path))) ? c : f.category; }; // a file that was moved to another folder goes to that category, but not when somebody chose another one here
   const known = new Map(Object.values(order?.files || {}).filter(f => f.path).map(f => [f.path, f])), result = { added: [], same: 0, failed: [], left: new Set(), keys: [] };
   for (const [i, item] of list.entries()) {
     if (signal?.aborted) { result.left.add(item.path); continue; }
@@ -399,10 +400,10 @@ export async function getFromFolder(show, dir, { onFile = () => {}, onProgress =
       const file = await item.handle.getFile(); key = keyOf(item.path, file); const here = () => Object.values(show().files).filter(f => !missing.has(f.id)), had = here().find(f => f.path === item.path && f.size === file.size), mine = had && await getFile(had);
       if (mine && (had.resized || await alike(mine, file).catch(() => true))) { result.same++; result.keys.push(key); continue; }
       const theirs = known.get(item.path), as = theirs?.size === file.size ? theirs : null, id = as?.id || await idOf(file);
-      const f = missing.has(id) ? null : show().files[id] || await twinOf(here(), file, paths); if (f) { if (!paths.has(f.path)) onRecord({ ...f, path: item.path, karaoke: f.karaoke || f.type === 'video' && /^karaoke\//i.test(item.path) }); result.same++; result.keys.push(key); continue; } // a video that was moved to the folder Karaoke goes to that list
+      const f = missing.has(id) ? null : show().files[id] || await twinOf(here(), file, paths); if (f) { if (!paths.has(f.path)) onRecord({ ...f, path: item.path, karaoke: f.karaoke || f.type === 'video' && /^karaoke\//i.test(item.path), category: moved(f, item.path) }); result.same++; result.keys.push(key); continue; } // a video that was moved to the folder Karaoke goes to that list
       if (only && !show().files[id] && await wasDeleted(show().deleted || [], file)) { result.keys.push(key); continue; }
       const record = await addFile(file, { path: item.path, onProgress, signal, as, id, was: show().files[id], using });
-      if (!show().files[id]) { record.online = false; record.small = 0; record.key = as?.key || 0; record.karaoke = record.type === 'video' && (!!as?.karaoke || /^karaoke\//i.test(item.path)); } // the folder Karaoke has its own list
+      if (!show().files[id]) { record.online = false; record.small = 0; record.key = as?.key || 0; record.karaoke = record.type === 'video' && (!!as?.karaoke || /^karaoke\//i.test(item.path)); record.category = as?.category || categoryNamed(show(), folderCategory(item.path)); } // the folder Karaoke has its own list
       onRecord(record); result.added.push(id); result.keys.push(key);
     } catch (error) {
       if (signal?.aborted) { result.left.add(item.path); continue; } const why = error?.name === 'NotFoundError' || error?.name === 'NotReadableError' ? NOT_READ : error.message;

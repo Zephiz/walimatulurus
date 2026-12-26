@@ -16,7 +16,7 @@ function focused(el) { const b = document.activeElement; if (!b?.matches('button
 // A touch beside an open menu closes it, and doesn't also press the row or the file that lies there.
 export function onlyCloses(e) { if (!e.target.closest('#list,#cards,#beds')) return; const no = c => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', no, { capture: true, once: true }); addEventListener('pointerup', () => setTimeout(() => removeEventListener('click', no, true), 80), { capture: true, once: true }); }
 // A nervous double press is one press. The second one often lands on what has just come to that place: Done instead of the pencil, or the bin of the row above.
-// detail: the second press of a double click or a double tap. A switch, the speaker sign, Speech and Black would go on and off again.
+// detail: the second press of a double click or a double tap. A switch, the speaker sign, Speech and Display would go on and off again.
 let pressed = ''; addEventListener('click', e => {
   const b = e.target.closest?.('button,a,summary'); if (!e.detail || !b) return; const name = nameOf(b);
   if (e.detail > 1 && (name !== pressed || b.matches('#speech,#black,#keep,#mute,[role=switch]'))) { e.preventDefault(); return e.stopImmediatePropagation(); } pressed = name;
@@ -113,7 +113,7 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.500"/><path d="M12 6.500V12l3.500 2"/></symbol>
-  <symbol id="i-black" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2" fill="currentColor"/><path d="M8 22h8"/></symbol>
+  <symbol id="i-display" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="15" rx="2"/><path d="M8 22h8M5.500 14.500l3.700-4.500 3.300 3.800 2-2.100 4 3.800"/></symbol>
   <symbol id="i-bars" viewBox="0 0 24 24"><path stroke-width="2.200" d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></symbol>
   <symbol id="i-tick" viewBox="0 0 24 24"><path d="M4 13l5 5L20 6.500"/></symbol>
   <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>

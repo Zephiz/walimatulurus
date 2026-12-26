@@ -1,16 +1,16 @@
 // What the laptop page and the phone page share: they draw the same screen, and the same presses do the same things.
-import { KEYS_MOST, SPEECH_MOST, bedAt, bedOf, bedsInOrder, partOf, pickId, searchDay } from './logic.js';
+import { KEYS_MOST, SPEECH_MOST, bedAt, bedOf, bedsInOrder, partOf, pickId } from './logic.js';
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
-import { build, draw as paint, found, library, slideTo, tick } from './screen.js';
+import { build, dayHits, draw as paint, found, library, slideTo, tick } from './screen.js';
 import { $, $$, ask, bedLine, bedTile, esc, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), say() }. warns: lines above the player. after: what else a page draws.
 export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   build(ctx.phone); const { state, link } = ctx, say = ctx.say; let editor = null, drawers = null, v = null;
   ctx.say = (order, extra) => {
-    const theirs = turned[order]; if (theirs && Date.now() - theirs.at < 1200 && theirs.by) return; // two people press Speech or Black at the same moment: both want it, so the second press doesn't take it back
+    const theirs = turned[order]; if (theirs && Date.now() - theirs.at < 1200 && theirs.by) return; // two people press Speech or Display at the same moment: both want it, so the second press doesn't take it back
     if (theirs) theirs.mine = Date.now(); if (['next', 'enter', 'choose', 'pick', 'play'].includes(order)) ctx.choseAt = Date.now(); if (['next', 'enter', 'pick', 'play', 'space', 'resume', 'goBack'].includes(order)) ctx.startedAt = Date.now(); if (order !== 'phones') ctx.saidAt = Date.now(); return say(order, extra); // so that this device knows its own presses from those of others
   };
   const turned = { quiet: { at: 0 }, black: { at: 0 } }, notice = s => { for (const [k, x] of Object.entries(turned)) { const on = s ? !!s[k] : undefined; if (x.on !== undefined && on !== undefined && on !== x.on) { x.at = Date.now(); x.by = Date.now() - Math.max(x.mine || 0, ctx.startedAt || 0) > 1500; } x.on = on; } };
@@ -66,7 +66,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     const y = ctx.phone ? scrollY : 0, top = ctx.phone ? run.getBoundingClientRect().top + y : 0; left[placeOf()] = y > top ? y : 0; library.day = which === 'day'; if (!library.day) library.which = which; library.query = field.value = keep; $('#noSearch').hidden = !keep;
     draw(); if (ctx.phone) { if (y > top) scrollTo(0, Math.max(top, left[placeOf()] || 0)); } else if (!library.day) $('#lib').scrollTop = 0;
   }
-  ctx.openTab = openTab; ctx.noSearch = () => { if (library.query) { library.query = field.value = ''; $('#noSearch').hidden = true; draw(); } };
+  ctx.openTab = openTab; ctx.noSearch = () => { if (library.query || library.cat) { library.query = field.value = library.cat = ''; $('#noSearch').hidden = true; draw(); } };
 
   // ---- another background, by hand ----
   let menu = null; const closeMenu = back => { menu?.remove(); menu = null; $('#bgNow').setAttribute('aria-expanded', 'false'); if (back === true) $('#bgNow').focus({ preventScroll: true }); };
@@ -99,14 +99,18 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   });
 
   // ---- the search. The keys of the show belong to the show, so on a laptop the search lets go of them by itself ----
+  // Only one category in the day and in the lists. Nothing else changes by it.
+  $('#cat').addEventListener('change', e => { library.cat = e.target.value; e.target.blur(); if (!ctx.phone) $('#runBox').scrollTop = $('#lib').scrollTop = 0; draw(); });
+  let choosing = 0; $('#cat').addEventListener('focus', e => { clearTimeout(choosing); if (!ctx.phone) choosing = setTimeout(() => e.target.blur(), 15000); });
+  $('#cards').addEventListener('change', e => { const id = e.target.dataset.sortFile, v = e.target.value; if (!id) return; e.target.blur(); state.edit(show => { if (show.files[id]) show.files[id].category = v; }); });
   jobs.inFiles = () => { const q = library.query; openTab(library.which, q); };
   let away = false, timer = 0; const letGo = () => { clearTimeout(timer); if (!ctx.phone) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; timer = setTimeout(() => { away = false; }, 5000); } }, 6000); };
   field.addEventListener('input', () => { library.query = field.value; $('#noSearch').hidden = !field.value; letGo(); draw(); }); field.addEventListener('focus', () => { away = false; letGo(); if (ctx.phone) requestAnimationFrame(() => { const top = run.getBoundingClientRect().top; if (top > 0) scrollTo(0, scrollY + top); }); }); // on a phone the keyboard takes the lower half, so what is found goes above it
   document.addEventListener('pointerdown', () => { away = false; }, true);
     // Enter takes the first one that was found: it comes next, and never starts by itself.
-  const enter = () => { if (!library.query.trim() || editor.mode || !ctx.can) return; if (library.day) { const hits = searchDay(ctx.show, library.query), p = ctx.show.parts.find(p => hits.has(p.id) && !state.problem(p)); if (p) ctx.say('choose', { id: p.id }); return; } const hit = found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
+  const enter = () => { if (!library.query.trim() || editor.mode || !ctx.can) return; if (library.day) { const hits = dayHits(ctx.show), p = ctx.show.parts.find(p => hits.has(p.id) && !state.problem(p)); if (p) ctx.say('choose', { id: p.id }); return; } const hit = found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
   field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); if (!ctx.phone) enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (field.value) presses.noSearch(); else field.blur(); } });
-  // away: it let go in the middle of a word, or a list was only just opened. So the next letter belongs to it, and never makes the screen black.
+  // away: it let go in the middle of a word, or a list was only just opened. So the next letter belongs to it, and never to the show.
   const typed = e => { if (!away) return false; if (e.key === 'Enter' && library.query) { away = false; e.preventDefault(); enter(); return true; } if (e.key.length !== 1 || e.key === ' ') return false; field.focus(); return true; };
   function listOpened() { clearTimeout(timer); if (ctx.phone) return; away = true; timer = setTimeout(() => { away = false; }, 10000); }
 

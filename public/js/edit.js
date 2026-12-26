@@ -1,12 +1,12 @@
 // Changing the show: the order of the run of show, one open item or background with its Save button, and files that come in.
 import { LoopMedia, decodeSong, sound } from './loop-player.js';
 import { smooth } from './loop.js';
-import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, clock, dayTime, endless, fileSize, filesOfBed, isPlaceholder, isSung, keyText, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, shapeList, songsOf, startOf, tracksOf, usedIn } from './logic.js';
+import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, categoriesOf, categoryNamed, clock, dayTime, endless, fileSize, filesOfBed, isPlaceholder, isSung, keyText, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, shapeList, songsOf, startOf, tracksOf, usedIn } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
 import { ready, through } from './out.js';
-import { library } from './screen.js';
+import { catTag, choices, library } from './screen.js';
 import { HERE, onlinePart, thumbOf, usedFiles } from './store.js';
 import { $, $$, ask, bedLine, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, tile, timeOf, two, under, wave, words } from './ui.js';
 
@@ -24,11 +24,12 @@ export function startEditor(ctx, redraw) {
   // A new one begins at the item after the last one that has a background of its own.
   function another() { const { parts, backgrounds } = state.show, b = newBed(''), taken = new Set(backgrounds.map(x => x.name)); let n = backgrounds.length + 1; while (taken.has(`Background ${n}`)) n++; b.name = `Background ${n}`; b.from = backgrounds.length ? parts[(bedsInOrder(state.show).at(-1)?.at ?? -1) + 1]?.id ?? null : null; return b; }
   let putBackAt = 0; // a double press puts back one item, not the one before it too
+  let naming = null; // the category that the open item had, while a new one is typed
   let hint = null; // { at, text }: one line inside the open item, at the place where it belongs
 
   // ---- going in and out ----
   async function open(id) {
-    const stood = mode; if (state.locked || !await leave()) return; const bed = id === 'bed' ? another() : bedOf(state.show, id), part = bed ? asItem(bed) : id ? state.part(id) : newPart('music', ''); if (!part) return;
+    const stood = mode; if (state.locked || !await leave()) return; const bed = id === 'bed' ? another() : bedOf(state.show, id), part = bed ? asItem(bed) : id ? state.part(id) : { ...newPart('music', ''), category: library.cat }; if (!part) return; naming = null;
     if (stood !== 'edit') from = scrollY; library.day = true; was = structuredClone(part); draft = structuredClone(part); keys = {}; cut.last = ''; hint = null; setMode('edit'); build(); redraw(); $('#runBox').scrollTop = 0; if (ctx.phone) scrollTo(0, 0); if (!id) $('#fName').focus();
   }
   // False when somebody wants to stay. Nothing that was typed is ever lost without a question.
@@ -46,7 +47,7 @@ export function startEditor(ctx, redraw) {
     draft.name = draft.name.trim() || autoName(draft); draft.note = draft.note?.trim() ?? draft.note; limit(draft); const theirs = structuredClone(state.part(draft.id)); const old = !!state.part(draft.id); state.savePart(was, draft); if (!old) state.noteAdded([state.part(draft.id)]); state.clash = clash(theirs, state.part(draft.id)); for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
   }
   // What two people changed in the same item. Some things go together, such as a song and its Start and End, so what was lost is what isn't in the item now.
-  const NAMES = { name: 'the name', note: 'the note', time: 'the planned time', songs: 'the songs', video: 'the video', photos: 'the photos', picture: 'the picture', start: 'the start', end: 'the end', volume: 'the volume', fadeIn: 'the fade in', fadeOut: 'the fade out', atEnd: 'the ending', from: 'where it starts' };
+  const NAMES = { name: 'the name', note: 'the note', category: 'the category', time: 'the planned time', songs: 'the songs', video: 'the video', photos: 'the photos', picture: 'the picture', start: 'the start', end: 'the end', volume: 'the volume', fadeIn: 'the fade in', fadeOut: 'the fade out', atEnd: 'the ending', from: 'where it starts' };
   const clash = (theirs, now) => {
     if (!theirs || !now) return null; const s = JSON.stringify, all = Object.keys(NAMES), names = keys => { const l = keys.map(k => NAMES[k]); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]; };
     const changed = all.filter(k => s(theirs[k]) !== s(was[k])); if (!changed.length) return null; const lost = changed.filter(k => s(now[k]) !== s(theirs[k])), mine = all.filter(k => s(draft[k]) !== s(was[k]) && s(now[k]) !== s(draft[k]));
@@ -60,7 +61,7 @@ export function startEditor(ctx, redraw) {
   function rows(v, hits) {
     const { files, parts, bad, live } = v; drawBeds();
     return parts.map((p, i) => { if (hits && !hits.has(p.id)) return ''; const wrong = bad.get(p.id), on = live && ctx.s.currentId === p.id;
-      return `<li class="row${on ? ' live' : ''}" data-row="${p.id}"><span class="grip" title="Drag to move">${icon('grip')}</span><span class="no">${on ? icon('bars') : two(i + 1)}</span>${tile(p, files)}<span class="words"><button class="pick" data-open="${p.id}">${esc(p.name)}</button><small><b class="phoneOnly" style="display:inline">${two(i + 1)} · ${p.time ? `${dayTime(p.time)} · ` : ''}</b>${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : `${[lasts(p, files), placed(p) ? '<span class="tag">Placeholder</span>' : '', esc(under(p, files, false))].filter(Boolean).join(' · ')}`}</small></span><time>${timeOf(p.time)}</time><button class="square bare" data-open="${p.id}" aria-label="Edit ${esc(p.name)}">${icon('pencil')}</button><button class="square bare cut" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">${icon('bin')}</button></li>`; }).join('') || '<li class="empty"><b>No items yet</b></li>';
+      return `<li class="row${on ? ' live' : ''}" data-row="${p.id}"><span class="grip" title="Drag to move">${icon('grip')}</span><span class="no">${on ? icon('bars') : two(i + 1)}</span>${tile(p, files)}<span class="words"><button class="pick" data-open="${p.id}">${esc(p.name)}</button><small><b class="phoneOnly" style="display:inline">${two(i + 1)} · ${p.category ? `<span class="a">${esc(p.category)}</span> · ` : ''}${p.time ? `${dayTime(p.time)} · ` : ''}</b>${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : `${[lasts(p, files), placed(p) ? '<span class="tag">Placeholder</span>' : '', esc(under(p, files, false))].filter(Boolean).join(' · ')}`}</small></span>${catTag(p.category)}<time>${timeOf(p.time)}</time><button class="square bare" data-open="${p.id}" aria-label="Edit ${esc(p.name)}">${icon('pencil')}</button><button class="square bare cut" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">${icon('bin')}</button></li>`; }).join('') || '<li class="empty"><b>No items yet</b></li>';
   }
   const used = p => [p.video, p.picture, ...p.songs, ...p.photos].filter(Boolean), placed = p => used(p).some(id => isPlaceholder(file(id)));
   function drawBeds() {
@@ -71,7 +72,7 @@ export function startEditor(ctx, redraw) {
   // ---- one open item ----
   const field = (id, name, value, more = '') => `<label><span class="lab">${name}</span><input class="text" id="${id}" value="${esc(value)}" autocomplete="off" ${more}></label>`;
   function build() {
-    const b = back(); form.innerHTML = `<div class="two">${field('fName', b ? 'Name' : 'Item name', draft.name, `maxlength="${b ? 40 : 80}" spellcheck="false" enterkeyhint="done"`)}${b ? `<label><span class="lab">Starts at item</span><select class="text" id="fFrom"></select></label>` : field('fTime', 'Planned time', draft.time || '', 'type="time"')}</div><p class="hint" id="fTwice" hidden></p>
+    const b = back(); form.innerHTML = `<div class="${b ? 'two' : 'trio'}">${field('fName', b ? 'Name' : 'Item name', draft.name, `maxlength="${b ? 40 : 80}" spellcheck="false" enterkeyhint="done"`)}${b ? `<label><span class="lab">Starts at item</span><select class="text" id="fFrom"></select></label>` : `<label id="fCatBox"></label>` + field('fTime', 'Planned time', draft.time || '', 'type="time"')}</div><p class="hint" id="fTwice" hidden></p>
       <div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
         <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span><span class="gap"></span>${b ? '' : '<span class="seg" role="radiogroup" aria-label="At its end" id="fEnd"></span>'}</div>${b ? '' : '<div class="across wrap" id="fLoop"></div>'}</div><p class="hint" id="fSwap" hidden></p>
       ${b ? '' : '<div id="fAdd"></div>'}<div class="pics" id="fPics" data-sort="photos"></div>${b ? '<div id="fAdd"></div>' : ''}${b ? '' : '<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p>'}<div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this ${b ? 'background' : 'item'}"><output id="fLoud"></output></div>${b ? '' : `
@@ -88,7 +89,7 @@ export function startEditor(ctx, redraw) {
     if (!b) {
       const ends = [['once', 'Once', 'once'], ['repeat', 'Repeat', 'repeat'], ...(canLoop(p) ? [['endless', 'Endless', 'endless']] : [])], now = endless(p) ? 'endless' : ['repeat', 'endless'].includes(p.atEnd) ? 'repeat' : 'once'; put($('#fEnd'), ends.map(([v, t, s]) => `<button role="radio" data-end="${v}" aria-checked="${v === now}">${icon(s)}${t}</button>`).join(''));
       const loop = ready && endless(p) ? loopLine(p) : ''; put($('#fLoop'), loop); $('#fLoop').hidden = !loop; $('#fQuiet').hidden = now !== 'once'; setLever($('#fQuiet'), p.atEnd === 'silence'); setLever($('#fWait'), p.wait);
-      $('#fCut').hidden = !ready && !p.photos.length; cut(p, tracks, ready); $('#fVol').hidden = !tracks.length;
+      sorts(p); $('#fCut').hidden = !ready && !p.photos.length; cut(p, tracks, ready); $('#fVol').hidden = !tracks.length;
     } else starts(p);
     setSlide($('#eVol'), Math.round(p.volume * 100)); words($('#fLoud'), `${$('#eVol').value}%`);
     const pics = video ? [] : b ? [p.video, ...p.photos].filter(Boolean) : p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : []; $('#fPics').hidden = !pics.length;
@@ -101,6 +102,11 @@ export function startEditor(ctx, redraw) {
   function starts(p) {
     const el = $('#fFrom'), { parts, backgrounds } = state.show, html = parts.map((x, i) => `<option value="${i ? x.id : ''}">${two(i + 1)} · ${esc(x.name)}</option>`).join('') || '<option value="">The beginning</option>'; if (el === document.activeElement) return; put(el, html); const at = b => Math.max(0, startOf(state.show, b)); el.value = at(p) ? p.from : '';
     const same = backgrounds.find(b => b.id !== p.id && at(b) === at(p)), t = $('#fTwice'); if (same && (!hint || hint.at === 'fTwice')) hint = { at: 'fTwice', seen: true, text: `“${same.name}” starts there too. Only one of them comes by itself.` }; else if (!same && hint?.at === 'fTwice') { hint = null; t.hidden = true; }
+  }
+  // The category, and a field for the name of a new one.
+  function sorts(p) {
+    const box = $('#fCatBox'); if (naming !== null) { if (!$('#fNew')) { box.kept = null; box.innerHTML = '<span class="lab">Category</span><input class="text" id="fNew" maxlength="40" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="New category">'; $('#fNew').focus(); } return; }
+    if ($('#fCat') === document.activeElement) return; const all = categoriesOf(state.show); if (p.category && !all.includes(p.category)) all.push(p.category); put(box, `<span class="lab">Category</span><select class="text" id="fCat">${choices(all, 'None')}<option value="+">New category…</option></select>`); $('#fCat').value = p.category;
   }
   // Start, End and the fades. A field that somebody is typing in stays as it is.
   function cut(p, tracks, ready) {
@@ -282,8 +288,10 @@ export function startEditor(ctx, redraw) {
     if (b.id === 'listen') { if (ear || join) { const again = join; stopListening(); if (again) fill(); return; } return await allowed() && listen(); } if (b.id === 'join') { if (join) { stopListening(); return fill(); } return await allowed() && hearLoop(); }
   });
   async function hearAt(e) { if (slid) return; const r = $('#fWave').getBoundingClientRect(), { spans, total } = lineOf(draft), at = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total, t = e.target.closest('.handle') ? Math.max(draft.start, at) : at, nth = Math.max(0, spans.findLastIndex(s => s.at <= t)); if (await allowed()) listen(t - spans[nth].at, nth); }
-  form.addEventListener('input', e => { const { id, value } = e.target; if (id === 'fName') draft.name = value; if (id === 'fNote') draft.note = value; if (id === 'fTime') draft.time = value || null; if (id === 'eVol') { draft.volume = value / 100; words($('#fLoud'), `${value}%`); } bar(); });
-  form.addEventListener('change', e => { if (e.target.id === 'fFrom') { const v = e.target.value || null; e.target.blur(); return change(p => { p.from = v; }); } // typed times: 75, 1:15, 1:02:03 or 1.5 s
+  form.addEventListener('input', e => { const { id, value } = e.target; if (id === 'fName') draft.name = value; if (id === 'fNote') draft.note = value; if (id === 'fTime') draft.time = value || null; if (id === 'fNew') draft.category = categoryNamed(state.show, value) || naming; if (id === 'eVol') { draft.volume = value / 100; words($('#fLoud'), `${value}%`); } bar(); });
+  form.addEventListener('focusout', e => { if (e.target.id === 'fNew' && naming !== null) { naming = null; if (draft) fill(); } });
+  form.addEventListener('change', e => { if (e.target.id === 'fNew') return; if (e.target.id === 'fCat') { const v = e.target.value; e.target.blur(); if (v === '+') { naming = draft.category; return fill(); } return change(p => { p.category = v; }); }
+    if (e.target.id === 'fFrom') { const v = e.target.value || null; e.target.blur(); return change(p => { p.from = v; }); } // typed times: 75, 1:15, 1:02:03 or 1.5 s
     const k = e.target.dataset.cut; if (!k) return; const v = readClock(e.target.value.replace(',', '.').replace(/\s*(s|sec|seconds?)\s*$/i, '')); e.target.value = ''; hint = null; if (v !== null) { const one = tracksOf(draft).length === 1, last = file(tracksOf(draft).at(-1))?.duration || 0; let says = null;
     // Start and End are typed one after the other. When the new one is on the wrong side of the other, that one makes way, and it says so.
     if (one && k === 'start' && last && v > last - 1) says = `It is only ${clock(last)} long`; else { draft[k] = v; if (one && k === 'start' && draft.end !== null && v > draft.end - 1) { draft.end = null; says = 'The end was before it. Now it plays to the end.'; } else if (one && k === 'end' && v < draft.start + 1) { draft.start = 0; says = 'The start was after it. Now it plays from the beginning.'; } limit(draft); }
@@ -329,7 +337,7 @@ export function startEditor(ctx, redraw) {
     return over ? { row: over.dataset.row } : spot !== null ? { at: spot } : null;
   }
   const dragging = drags((el, finger) => {
-    if (state.locked || el.closest('input,textarea,.handle')) return null; const grip = el.closest('.grip'), row = mode === 'arrange' && el.closest('#list .row'), item = mode === 'edit' && el.closest('[data-item]'), card = !finger && el.closest('[data-lift]');
+    if (state.locked || el.closest('input,textarea,select,.handle')) return null; const grip = el.closest('.grip'), row = mode === 'arrange' && el.closest('#list .row'), item = mode === 'edit' && el.closest('[data-item]'), card = !finger && el.closest('[data-lift]');
     if (row && (grip || !finger && !el.closest('.square'))) { const id = row.dataset.row; return { el: row, begin: () => { lifting = true; row.classList.add('lifted'); }, over: (x, y) => aim(x, y, id), drop: () => { if (spot !== null) { const to = spot; clear(); row.classList.remove('lifted'); state.move(id, to); } }, end: () => { row.classList.remove('lifted'); clear(); redraw(); } }; }
     if (item && grip) { const all = item.parentElement, k = Number(item.dataset.item), photos = all.dataset.sort === 'photos', mark = document.createElement('div'); mark.className = photos ? 'photo drop' : 'drop'; let to = null; return { el: item, begin: () => item.classList.add('lifted'), over: (x, y) => { const rest = $$('[data-item]', all).filter(i => i !== item); to = placeIn(rest, x, y, photos); if (rest[to]) rest[to].before(mark); else all.append(mark); }, drop: () => { mark.remove(); if (to === null) return; const move = l => { const [x] = l.splice(k, 1); l.splice(to, 0, x); }; stopListening(); change(p => photos ? move(p.photos) : songsOf(p, move)); }, end: () => { mark.remove(); item.classList.remove('lifted'); all.kept = null; fill(); } }; }
     // A file from a list goes into the day, or into the open item, over the first tab. Let go anywhere else, the list comes back.

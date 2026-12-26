@@ -55,9 +55,9 @@ async function drawPreview() {
   if (drawing || performance.now() - preview > 3000) return; // nobody is looking
   drawing = true;
   try {
-    ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    const [display] = player.displays, shown = () => display.complete && display.naturalWidth && fit(display, display.naturalWidth, display.naturalHeight); ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); shown();
     for (const { box, video, images } of [...player.beds].sort((a, b) => a.box.style.zIndex - b.box.style.zIndex)) {
-      const a = seen(box); if (!a) continue; if (video.readyState >= 2) { ctx.globalAlpha = a; fit(video, video.videoWidth, video.videoHeight); }
+      const a = seen(box); if (!a) continue; ctx.globalAlpha = a; ctx.fillRect(0, 0, W, H); if (video.readyState >= 2) { ctx.globalAlpha = a; fit(video, video.videoWidth, video.videoHeight); }
       for (const img of images) { const b = img.complete && img.naturalWidth ? seen(img) : 0; if (b) { ctx.globalAlpha = a * b; fit(img, img.naturalWidth, img.naturalHeight); } }
     }
     for (const img of [...player.stills].sort((a, b) => a.style.zIndex - b.style.zIndex)) { const a = img.getAttribute('src') ? seen(img) : 0; if (a) { ctx.globalAlpha = a; ctx.fillRect(0, 0, W, H); if (img.complete) fit(img, img.naturalWidth, img.naturalHeight); } }
@@ -67,7 +67,7 @@ async function drawPreview() {
       if (!s.frozen.hidden) fit(s.frozen, s.frozen.width, s.frozen.height); else if (s.video.readyState >= 2) fit(s.video, s.video.videoWidth, s.video.videoHeight);
       for (const img of s.images) { const b = img.complete && img.naturalWidth ? seen(img) : 0; if (b) { ctx.globalAlpha = a * b; fit(img, img.naturalWidth, img.naturalHeight); } }
     }
-    ctx.globalAlpha = seen(player.curtain); if (ctx.globalAlpha) ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = seen(player.curtain); if (ctx.globalAlpha) { ctx.fillRect(0, 0, W, H); shown(); }
     ctx.globalAlpha = 1;
     send({ type: 'picture', picture: await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.6 }) });
   } catch { /* the preview is only a help */ } finally { drawing = false; }

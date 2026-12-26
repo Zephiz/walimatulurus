@@ -16,6 +16,7 @@ export class State extends EventTarget {
     this.folder = null; this.folderReady = false; this.theirs = null; this.saveError = null;
     this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); this.net = new Net(); // files this laptop can't play, found by opening each one once
     this.getting = null; this.begun = new Map(); // downloads: the ones that were asked for, and how much is here of the ones that aren't finished
+    this.only = ''; // the category that the lists show now. What is added then belongs to it
     this.looping = null; this.deaf = new Set(); // endless music: the song that is being looked at, and the ones that can't be read
   }
   fire() { this.dispatchEvent(new Event('change')); }
@@ -97,7 +98,7 @@ export class State extends EventTarget {
         const id = await store.idOf(file);
         if (!this.show.files[id] || this.away.has(id)) {
           const record = await store.addFile(file, { id, was: this.show.files[id], using: this.using, onProgress: done => { this.busy = { text, done }; this.fire(); } });
-          this.show.files[id] = store.joined(record, this.show.files[id]); this.missing.delete(id); this.away.delete(id); // the list may be a newer one by now
+          record.category ||= this.only; this.show.files[id] = store.joined(record, this.show.files[id]); this.missing.delete(id); this.away.delete(id); // the list may be a newer one by now
         }
         if (into && this.show.files[id].type === 'video' && (into === 'karaoke' || sings(file.name))) this.show.files[id].karaoke = true;
         added.push(id);
@@ -118,7 +119,7 @@ export class State extends EventTarget {
   // at: the place in the run of show. Without it they go to the end.
   makeParts(ids, at = this.show.parts.length, sung = false) {
     for (const id of new Set(ids)) if (this.show.files[id]?.karaoke && !sung) this.failures.push({ name: this.show.files[id].name, why: 'It is a karaoke video, so it stays out of the run of show.' });
-    const made = partsFrom(this.show.files, ids, sung); this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
+    const made = partsFrom(this.show.files, ids, sung); for (const p of made) p.category ||= this.only; this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
   // Files that didn't fit in an item stand right after it.
   beside(partId, ids) { const made = this.makeParts(ids, this.show.parts.findIndex(p => p.id === partId) + 1 || undefined); this.noteAdded(made); }
   // together: it belongs to the step before it, because the files were chosen at the same time.
@@ -242,7 +243,7 @@ export class State extends EventTarget {
   }
   fromFolder(only = null, signal = undefined) {
     let text = 'Reading the shared folder'; const { using } = this, say = done => { if (signal?.aborted) return; this.busy = { text, done, quiet: !!only }; this.fire(); }; say(0);
-    return store.getFromFolder(() => this.show, this.folder, { only, signal, onFile: f => { text = `Copying ${f.name}${f.count > 1 ? ` (${f.index} of ${f.count})` : ''}`; say(0); }, onProgress: say, onRecord: r => { using.push(r.id); this.show.files[r.id] = { ...store.joined(r, this.show.files[r.id]), ...(r.karaoke ? { karaoke: true } : {}) }; }, using });
+    return store.getFromFolder(() => this.show, this.folder, { only, signal, onFile: f => { text = `Copying ${f.name}${f.count > 1 ? ` (${f.index} of ${f.count})` : ''}`; say(0); }, onProgress: say, onRecord: r => { using.push(r.id); this.show.files[r.id] = { ...store.joined(r, this.show.files[r.id]), ...(r.karaoke ? { karaoke: true } : {}), ...(r.category ? { category: r.category } : {}) }; }, using });
   }
   // New files that somebody put in the folder come into the lists by themselves. A file that Google Drive is still bringing never holds up what somebody has pressed: then it goes on behind that.
   async takeNew(paths) {
@@ -254,8 +255,9 @@ export class State extends EventTarget {
   async useTheirs() {
     const theirs = this.theirs; if (!theirs || this.locked) return;
     const files = { ...theirs.files };
-    for (const [id, f] of Object.entries(this.show.files)) if (!files[id] || !this.missing.has(id)) files[id] = theirs.files[id] ? { ...f, key: theirs.files[id].key, karaoke: theirs.files[id].karaoke } : f; // the key and the karaoke mark belong to the order
+    for (const [id, f] of Object.entries(this.show.files)) if (!files[id] || !this.missing.has(id)) files[id] = theirs.files[id] ? { ...f, key: theirs.files[id].key, karaoke: theirs.files[id].karaoke, category: theirs.files[id].category || f.category } : f; // the key and the karaoke mark belong to the order
     const { backgrounds } = this.show; for (const b of theirs.bare ? backgrounds : []) for (const id of filesOfBed(b)) if (this.show.files[id]) files[id] = this.show.files[id];
+    if (this.show.display && !theirs.display) { theirs.display = this.show.display; files[theirs.display] ||= this.show.files[theirs.display]; }
     this.show = { ...theirs, files, unsent: false, ...(theirs.bare ? { backgrounds } : {}) }; delete this.show.bare; this.theirs = null; // an order that an older version wrote says nothing about them
     await this.look();
     await store.markShared(theirs.changed); const when = theirs.changed;
@@ -369,6 +371,7 @@ export class State extends EventTarget {
     if (store.onlinePart) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Offline files, press “Download all”`);
     if (store.onlinePart && this.folder && !this.locked) if (this.folderReady && this.folderGone) add(false, '', `The folder “${this.folder.name}” can’t be found. Start Google Drive`); else if (!this.folderReady) add(false, '', `New files in “${this.folder.name}” don’t come in yet. In Offline files, press “Get new files”`);
     const bare = this.show.parts.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => p.name).join(', ')}: the picture is missing. The song plays without it`);
+    if (this.show.display && this.missing.has(this.show.display)) add(false, '', 'The picture for Display is missing. Choose it again in Settings');
     const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. Open the item, then replace it`);
     add(!!s?.ready, 'The projector window is open', 'The projector window isn’t open yet');
     if (s?.ready && !s.master) add(false, '', 'The sound is off. Press the speaker sign beside the volume');
