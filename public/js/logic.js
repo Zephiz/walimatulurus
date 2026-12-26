@@ -45,7 +45,7 @@ export const SPEECH_MOST = 0.2;
 export const speechOf = show => Math.min(SPEECH_MOST, show?.quietTo ?? SPEECH_MOST);
 
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, lock: false, def: null, reset: null, deleted: [], changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, showKey: false, lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -69,6 +69,7 @@ export function cleanShow(raw) {
   if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.autoplay = raw.autoplay === true; show.background = raw.background !== false;
   show.quietTo = num(raw.quietTo, 0, 0.9, 0.2); show.fade = num(raw.fade, 1, 15, 3); // how loud music stays during a speech, and the seconds that sound takes to go away at Pause and when another item starts
+  show.showKey = raw.showKey === true; // the buttons that make a karaoke song higher or lower
   show.lock = raw.lock === true; // locked for the event: files and items stay as they are
   show.unsent = raw.unsent === true;
   show.changed = typeof raw.changed === 'string' ? raw.changed : null;
@@ -324,7 +325,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'fade', 'lock', 'def', 'reset'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'fade', 'showKey', 'lock', 'def', 'reset'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};
@@ -381,7 +382,7 @@ function blend(old, { of, ...p }, files) {
 }
 // While the show is locked for the event only this still counts: the lock itself, the switches, the volumes and the key for a singer. And facts that a device found out about a file that is already here.
 export function underLock(show, d) {
-  if (!show.lock || d?.top?.lock === false) return d; const top = {}, { backup } = d?.top || {}; for (const k of ['lock', 'autoplay', 'background', 'quietTo']) if (d?.top && k in d.top) top[k] = d.top[k];
+  if (!show.lock || d?.top?.lock === false) return d; const top = {}, { backup } = d?.top || {}; for (const k of ['lock', 'autoplay', 'background', 'quietTo', 'showKey']) if (d?.top && k in d.top) top[k] = d.top[k];
   if (backup) top.backup = { ...show.backup, volume: backup.volume }; const set = Object.fromEntries(Object.entries(d?.beds?.set || {}).filter(([id, b]) => bedOf(show, id) && b && 'volume' in b).map(([id, b]) => [id, { id, volume: b.volume }]));
   return { v: d?.v, top, ...(Object.keys(set).length ? { beds: { set, gone: [], order: show.backgrounds.map(b => b.id) } } : {}), parts: {}, gone: [], files: Object.fromEntries(Object.entries(d?.files || {}).filter(([id]) => show.files[id])), noFiles: [], marks: Object.fromEntries(Object.entries(d?.marks || {}).filter(([id, m]) => show.files[id] && m && 'key' in m).map(([id, m]) => [id, { key: m.key }])) };
 }

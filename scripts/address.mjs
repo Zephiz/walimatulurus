@@ -1,10 +1,10 @@
 // Publishes the address (pages/_worker.js). Needed once, and again only if that file changes. The app itself is published with "wrangler deploy".
-// Usage: node scripts/address.mjs [name of the worker]. The address gets the same name.
+// Usage: node scripts/address.mjs [name of the worker] [address]. Without an address it gets the name of the worker. An address that is there already goes over to this worker.
 // Pages gets no files of its own, so nothing can be read there without the password.
 import { readFileSync } from 'node:fs';
-const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env, name = process.argv[2] || 'wedding-show';
+const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env, worker = process.argv[2] || 'wedding-show', name = process.argv[3] || worker;
 const ask = async (path, options = {}) => { const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects${path}`, { ...options, headers: { Authorization: `Bearer ${token}`, ...options.headers } }), a = await r.json(); if (!a.success && r.status !== 404) throw new Error(JSON.stringify(a.errors)); return a.result; };
-const setup = { compatibility_date: '2026-12-01', services: { SHOW: { service: name } } };
-if (!await ask(`/${name}`)) await ask('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, production_branch: 'main', deployment_configs: { production: setup, preview: setup } }) });
+const setup = { compatibility_date: '2026-12-01', services: { SHOW: { service: worker } } }, configs = { deployment_configs: { production: setup, preview: setup } }, send = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+if (await ask(`/${name}`)) await ask(`/${name}`, send('PATCH', configs)); else await ask('', send('POST', { name, production_branch: 'main', ...configs }));
 const form = new FormData(); form.append('manifest', '{}'); form.append('branch', 'main'); form.append('_worker.js', new Blob([readFileSync(new URL('../pages/_worker.js', import.meta.url))], { type: 'application/javascript' }), '_worker.js');
 const made = await ask(`/${name}/deployments`, { method: 'POST', body: form }); console.log('https://' + (await ask(`/${name}`)).subdomain, made.latest_stage?.name, made.latest_stage?.status);

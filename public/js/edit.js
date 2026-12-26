@@ -43,7 +43,7 @@ export function startEditor(ctx, redraw) {
     if (state.locked) return false; if (hint?.at === 'fOops' && !hint.read && Date.now() - hint.made < 800) { hint.read = true; return false; } // this very press changed a time in another way than it was typed: that is read first
     for (const c of coming) if (c.draft === draft) c.saved = draft.id; // a file for it is still coming in, and goes into it then
     if (back()) { draft.name = draft.name.trim() || 'Background'; const { id } = draft, now = () => { const b = bedOf(state.show, id); return b && asItem(b); }, theirs = now(); state.saveBed(asBed(was), asBed(draft)); state.clash = clash(theirs, now()); close(to); show(id); return true; }
-    draft.name = draft.name.trim() || autoName(draft); draft.note = draft.note?.trim() ?? draft.note; limit(draft); const theirs = structuredClone(state.part(draft.id)); state.savePart(was, draft); state.clash = clash(theirs, state.part(draft.id)); for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
+    draft.name = draft.name.trim() || autoName(draft); draft.note = draft.note?.trim() ?? draft.note; limit(draft); const theirs = structuredClone(state.part(draft.id)); const old = !!state.part(draft.id); state.savePart(was, draft); if (!old) state.noteAdded([state.part(draft.id)]); state.clash = clash(theirs, state.part(draft.id)); for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
   }
   // What two people changed in the same item. Some things go together, such as a song and its Start and End, so what was lost is what isn't in the item now.
   const NAMES = { name: 'the name', note: 'the note', time: 'the planned time', songs: 'the songs', video: 'the video', photos: 'the photos', picture: 'the picture', start: 'the start', end: 'the end', volume: 'the volume', fadeIn: 'the fade in', fadeOut: 'the fade out', atEnd: 'the ending', from: 'where it starts' };
@@ -204,11 +204,11 @@ export function startEditor(ctx, redraw) {
     else if (to === 'draft') { stopListening(); let left; const before = tracksOf(draft); change(p => { ({ left } = putThem(p, ids, to)); }); const out = before.find(id => !tracksOf(draft).includes(id) && isPlaceholder(file(id))), came = tracksOf(draft).find(id => ids.includes(id)); if (out && came) { hint = { at: 'fSwap', text: `It takes the place of the placeholder “${fileWords(file(out)).title}”` }; fill(); } if (left.length) tooMany(left, draft); }
     else if (to.replace !== undefined) { stopListening(); change(p => putThem(p, ids, to, back())); }
     else if (bedOf(state.show, to.row)) { const { name, photos, video } = structuredClone(bedOf(state.show, to.row)); let out; state.edit(show => { out = putInBed(bedOf(show, to.row), show.files, ids, state.missing); }); if (out) { state.madeWay = { id: to.row, name, photos, video, text: wayOf(out) }; drawNews(); } }
-    else if (to.row) state[state.part(to.row).photos.length || state.part(to.row).songs.length > 1 ? 'assign' : 'replace'](to.row, ids), asNow();
-    else { const rest = to.found ? ids : state.fill(ids); if (rest.length) { const made = state.makeParts(rest, to.at, to.found && ids.length === 1); state.added = [...(together && state.added || []), ...made.map(p => p.id)]; asNow(); if (made.length) show(made[0].id); } redraw(); }
+    else if (to.row) state[state.part(to.row).photos.length || state.part(to.row).songs.length > 1 ? 'assign' : 'replace'](to.row, ids);
+    else { const rest = to.found ? ids : state.fill(ids); if (rest.length) { const made = state.makeParts(rest, to.at, to.found && ids.length === 1); state.noteAdded(made, together); if (made.length) show(made[0].id); } redraw(); }
   }
 
-  let fresh = new Map(), known = 0; const asNow = () => { fresh = new Map((state.added || []).map(id => [id, JSON.stringify(state.part(id))])); }; // how the items were that were just added. known: so many files that aren't in the day were seen
+  let known = 0; // so many files that aren't in the day were seen
 
   // ---- what is going on, and what needs an answer ----
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -224,7 +224,8 @@ export function startEditor(ctx, redraw) {
     if (state.madeWay) here.push(`<div class="says"><p><b>${esc(state.madeWay.name)}</b>: ${state.madeWay.text}</p><button class="little" data-job="wayBack">Undo</button><button class="little" data-job="forgetWay">OK</button></div>`);
     if (mode === 'edit' && !library.day && hint?.at === 'fSwap') says.push(`<div class="says">${icon('warn')}<p>${esc(hint.text)}</p></div>`);
     if (state.clash) here.push(`<div class="says bad">${icon('warn')}<p>${state.clash}</p><button class="little" data-job="forgetClash">OK</button></div>`);
-    if (state.added?.length) here.push(`<div class="says"><p>${count(state.added.length, 'item')} added</p><button class="little" data-job="unAdd">Undo</button><button class="little" data-job="forgetAdded">OK</button></div>`);
+    const { added } = state, last = added.at(-1); // the message keeps its height, so Undo stays under the finger
+    if (last) here.push(`<div class="says adds"><p><span>${last.length > 1 ? count(last.length, 'item') : `“${esc(state.part(last[0].id).name)}”`} added</span>${added.length > 1 ? `<small>${added.flat().length} in all</small>` : ''}</p><button class="little" data-job="unAdd">Undo</button><button class="little" data-job="forgetAdded">OK</button></div>`);
     if (state.removed) here.push(`<div class="says"><p>Removed “${esc((state.removed.part || state.removed.bed).name)}”${state.bin.length > 1 ? ` and ${state.bin.length - 1} more` : ''}</p><button class="little" data-job="undo">Put it back</button><button class="little" data-job="forgetRemoved">OK</button></div>`);
     put($('#news'), [...(mode === 'edit' || show.lock ? [] : here), ...says].join(''));
   }
@@ -240,18 +241,17 @@ export function startEditor(ctx, redraw) {
   const binAt = id => $$('[data-erase]').findIndex(b => b.dataset.erase === id), refocus = n => setTimeout(() => { if (document.activeElement === document.body) { const all = $$('[data-erase]'); (all[n] || all.at(-1) || $('#addFiles'))?.focus({ preventScroll: true }); } }, 500);
   const jobs = {
     stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
-    undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const on = state.removed?.on, id = state.putBack(); if (id) show(id); if (on && ctx.s && ctx.s.state !== 'playing') { ctx.say('setBed', { id }); ctx.say('backup'); } }, forgetRemoved: () => { state.removed = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.added = null; },
+    undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const on = state.removed?.on, id = state.putBack(); if (id) show(id); if (on && ctx.s && ctx.s.state !== 'playing') { ctx.say('setBed', { id }); ctx.say('backup'); } }, forgetRemoved: () => { state.removed = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.adds = []; },
     known: () => { known = state.unused.length; }, forgetWay: () => { state.madeWay = null; }, wayBack: () => { const { id, photos, video } = state.madeWay; state.madeWay = null; state.edit(show => { const b = bedOf(show, id); if (b) Object.assign(b, { photos, video }); }); },
-    // An item that somebody worked on since then can be put back again.
-    unAdd: () => { const on = ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null, out = new Set(state.added.filter(id => id !== on)), same = p => fresh.get(p.id) === JSON.stringify(p), worked = state.show.parts.filter(p => out.has(p.id) && !same(p)); state.added = null; state.edit(show => { show.parts = show.parts.filter(p => !out.has(p.id) || !same(p)); }); for (const p of worked) state.remove(p.id); },
+    unAdd: () => state.takeBack(ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null),
     deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...where(list), ...(n > 1 ? list.slice(0, 12).map(f => `<li>${esc(f.name)}</li>`) : []), ...(n > 12 ? [`<li>and ${n - 12} more</li>`] : [])]) === 'yes') { for (const f of list) await state.forget(f.id); refocus(0); } },
   };
 
   // ---- the small menu of a song ----
   function closeMenu() { menu?.remove(); menu = null; }
   function openMenu(b, k) {
-    if (menu) return closeMenu(); const list = tracksOf(draft), id = list[k]; menu = document.createElement('div'); menu.className = 'menu'; menu.setAttribute('role', 'menu');
-    const inside = () => { put(menu, `<button data-act="replace">${icon('repeat')}Replace</button>${!back() && !gone(id) && (draft.kind === 'music' || isSung(draft, file(id))) ? `<span class="tune"><span>Key</span><span><button data-act="lower" aria-label="Lower key"${keyFor(id) <= -KEYS_MOST ? ' disabled' : ''}>${icon('minus')}</button><output>${keyText(keyFor(id))}</output><button data-act="higher" aria-label="Higher key"${keyFor(id) >= KEYS_MOST ? ' disabled' : ''}>${icon('add')}</button></span></span>` : ''}${k > 0 ? `<button data-act="up">${icon('up')}Earlier</button>` : ''}${k < list.length - 1 ? `<button data-act="down">${icon('down')}Later</button>` : ''}<button data-act="out">${icon('bin')}Remove</button>`); };
+    if (menu) return closeMenu(); const list = tracksOf(draft), id = list[k]; menu = document.createElement('div'); menu.className = 'menu'; menu.setAttribute('role', 'menu'); const keyed = (state.show.showKey || !!keyFor(id)) && !back() && !gone(id) && (draft.kind === 'music' || isSung(draft, file(id)));
+    const inside = () => { put(menu, `<button data-act="replace">${icon('repeat')}Replace</button>${keyed ? `<span class="tune"><span>Key</span><span><button data-act="lower" aria-label="Lower key"${keyFor(id) <= -KEYS_MOST ? ' disabled' : ''}>${icon('minus')}</button><output>${keyText(keyFor(id))}</output><button data-act="higher" aria-label="Higher key"${keyFor(id) >= KEYS_MOST ? ' disabled' : ''}>${icon('add')}</button></span></span>` : ''}${k > 0 ? `<button data-act="up">${icon('up')}Earlier</button>` : ''}${k < list.length - 1 ? `<button data-act="down">${icon('down')}Later</button>` : ''}<button data-act="out">${icon('bin')}Remove</button>`); };
     inside(); b.parentElement.append(menu); menu.style.cssText = 'right:0;top:100%'; menu.scrollIntoView({ block: 'nearest' }); menu.addEventListener('click', e => {
       const a = e.target.closest('button')?.dataset.act; if (!a) return; if (['lower', 'higher'].includes(a)) { keys[id] = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, keyFor(id) + (a === 'lower' ? -1 : 1))); const on = ear?.el || join?.media; if (on) tune(on, id).then(ok => ok || stopListening()); inside(); fill.late = true; return bar(); } closeMenu();
       if (a === 'replace') return pick(draft.kind === 'video' ? FILES.video : tracksOf(draft).length > 1 || back() ? FILES.songs : `${FILES.songs},${FILES.video}`, { replace: k }); stopListening(); const swap = to => change(p => songsOf(p, l => { [l[k], l[to]] = [l[to], l[k]]; }));
@@ -265,13 +265,17 @@ export function startEditor(ctx, redraw) {
 
   // ---- presses ----
   const edits = {
-    arrange, done: () => { setMode(null); state.added = null; redraw(); }, add: () => open(null), back: () => leave('arrange').then(redraw), save: () => save(), remove: async () => { const { id, name } = draft, bed = back(), on = bed && ctx.s?.bg?.id === id && !!(ctx.s.bed || ctx.s.bg.seen), mine = draft; if (on && await ask(`Remove “${name}”?`, [['yes', 'Remove', 'bad'], ['no', 'Cancel']], [warns('It is on now')]) !== 'yes' || draft !== mine) return; close('arrange'); if (bed) { state.removeBed(id); if (on && state.removed) state.removed.on = true; } else state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
+    arrange, done: () => { setMode(null); state.adds = []; redraw(); }, add: () => open(null), back: () => leave('arrange').then(redraw), save: () => save(), remove: async () => { const { id, name } = draft, bed = back(), on = bed && ctx.s?.bg?.id === id && !!(ctx.s.bed || ctx.s.bg.seen), mine = draft; if (on && await ask(`Remove “${name}”?`, [['yes', 'Remove', 'bad'], ['no', 'Cancel']], [warns('It is on now')]) !== 'yes' || draft !== mine) return; close('arrange'); if (bed) { state.removeBed(id); if (on && state.removed) state.removed.on = true; } else state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
     addBed: () => open('bed'), beds: async () => { library.day = true; if (!await leave('arrange')) return; redraw(); requestAnimationFrame(() => $('#beds').scrollIntoView({ block: ctx.phone ? 'center' : 'nearest' })); }, files: () => pick('', { at: 0 }),
   };
+  // A message that was answered goes, and something else moves into its place. Presses that go on there, such as one Undo too many, were meant for the message.
+  let answered = null; $('#page').addEventListener('click', e => {
+    if (!e.detail || !answered || performance.now() - answered.at > 700 || Math.hypot(e.clientX - answered.x, e.clientY - answered.y) > 40 || e.target.closest('button')?.dataset.job === answered.job) return; answered.at = performance.now(); e.preventDefault(); e.stopPropagation();
+  }, true);
   $('#page').addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
     const d = b.dataset;
-    if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { await jobs[d.job](); return redraw(); }
+    if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { if (e.detail) answered = { x: e.clientX, y: e.clientY, at: performance.now(), job: d.job }; await jobs[d.job](); return redraw(); }
     if (d.erase) return erase(d.erase); if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return pick({ karaoke: FILES.video }[library.which] || '', null);
     if (mode !== 'edit') return; if (d.more) return openMenu(b, Number(d.more)); if (d.add) return pick(FILES[d.add], 'draft'); if (d.drop && back()) return change(p => { if (p.video) p.video = null; else p.photos.splice(Number(d.drop), 1); }); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
     if (d.end) return change(p => { p.atEnd = d.end === 'once' ? 'stop' : d.end; }); if (b.id === 'fWait') return change(p => { p.wait = !p.wait; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; });

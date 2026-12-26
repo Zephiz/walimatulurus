@@ -50,6 +50,8 @@ export const saved = page => page.evaluate(async () => (await import('/js/store.
 export async function openItem(page, name) { if (await page.locator('[data-edit=arrange]').count()) await page.click('[data-edit=arrange]'); if (await page.locator('body[data-list=files]').count()) await page.click('#tabs [data-tab=day]'); await page.locator('#run .row', { hasText: name }).locator('.square[data-open]').first().click(); await page.waitForSelector('body[data-mode=edit]'); }
 export async function saveItem(page) { await page.click('[data-edit=save]'); await page.waitForSelector('body[data-mode=arrange]'); }
 export async function done(page) { await page.click('[data-edit=done]'); await page.waitForSelector('body[data-mode=show]'); }
+// The buttons that change the key of a song are only there after this switch in Settings.
+export async function showKey(page) { await page.click('#gear'); await page.click('.drawer [data-part=settings]'); await page.click('#keyOn'); await page.waitForSelector('#keyOn[aria-checked=true]'); await page.click('.drawer [data-gear=close]'); }
 // Moves a slider of the page the way a hand does.
 export async function slide(page, id, part) { const r = await page.locator(id).boundingBox(); await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await page.mouse.down(); await page.mouse.move(r.x + 9 + (r.width - 18) * part, r.y + r.height / 2, { steps: 6 }); await page.mouse.up(); }
 
@@ -70,7 +72,7 @@ export async function seed(page) {
       part('video', 'Thank you', { video: by['Thank you'] }),
       part('music', 'Last song', { songs: [by['Song 4']] }),
     ];
-    show.backgrounds[0].songs = [by['Song 1']];
+    show.backgrounds[0].songs = [by['Song 1']]; show.showKey = true;
     await S.saveShow(show); document.querySelector('#seed').remove();
     return Object.fromEntries(show.parts.map(p => [p.name, p.id]));
   });

@@ -214,7 +214,7 @@ body[data-list=files] #runBox,body[data-list=day] #lib{display:none}
 .says.bad{background:var(--warn-bg);border-color:var(--warn-edge);--hole:var(--warn-bg)}.says.bad > svg.i{color:var(--warn)}
 .load{flex:1 1 6rem;height:.375rem;border-radius:.1875rem;background:#3b4f58;overflow:hidden}.load i{display:block;height:100%;background:var(--a)}
 #warn,#news{display:grid;gap:.5rem;grid-template-columns:minmax(0,1fr)}#news:empty,#warn:empty{display:none}
-#news .says{background:var(--field)}#news .says.bad{background:var(--warn-bg)}#news .says p{flex-basis:7rem}
+#news .says{background:var(--field)}.says.adds{min-height:3.875rem}.says.adds span,.says.adds small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#news .says.bad{background:var(--warn-bg)}#news .says p{flex-basis:7rem}
 .files > li:first-child{border-top:0!important}
 
 /* ---- an open item ---- */

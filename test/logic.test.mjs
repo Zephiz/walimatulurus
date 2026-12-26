@@ -233,3 +233,7 @@ test('a file says where it is used', () => {
   s.parts[2].songs = ['song0001']; assert.deepEqual(names('song0001'), { short: numbers[2], all: [numbers[2]] }); s.parts[0].songs = ['song0001', 'song0001']; assert.deepEqual(names('song0001'), { short: '01, 03', all: [numbers[0], numbers[2]] }, 'one item counts once');
   s.backgrounds[0].songs = ['song0001']; assert.equal(names('song0001').short, `01, 03 · Background ${s.backgrounds[0].name}`); s.parts[1].picture = 'phot0001'; assert.equal(names('phot0001').short, numbers[1], 'the picture of a song too');
 });
+test('Show key is off at first, counts for every device, and can also be switched while the show is locked', () => {
+  const s = L.cleanShow({ ...L.emptyShow(), lock: true }), on = { ...structuredClone(s), showKey: true }; assert.equal(s.showKey, false); assert.equal(L.applyDiff(s, L.diffShow(s, on)).showKey, true); assert.equal(L.cleanShow(on).showKey, true);
+  const older = structuredClone(on); delete older.showKey; const changed = { ...structuredClone(older), quietTo: 0.1 }; const after = L.applyDiff(on, L.diffShow(older, changed)); assert.equal(after.showKey, true, 'a page of the older version leaves it as it is'); assert.equal(after.quietTo, 0.1);
+});

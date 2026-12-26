@@ -12,6 +12,7 @@ export class State extends EventTarget {
     this.link = link; this.show = null; this.missing = new Set(); this.away = new Set();
     this.busy = null;      // { text, done } while files are being copied
     this.failures = [];    // files that could not be added, with the reason
+    this.adds = [];        // what was added to the day, one step for each time, so that Undo goes back step by step. as: how the item was then
     this.folder = null; this.folderReady = false; this.theirs = null; this.saveError = null;
     this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); this.net = new Net(); // files this laptop can't play, found by opening each one once
     this.getting = null; this.begun = new Map(); // downloads: the ones that were asked for, and how much is here of the ones that aren't finished
@@ -119,7 +120,16 @@ export class State extends EventTarget {
     for (const id of new Set(ids)) if (this.show.files[id]?.karaoke && !sung) this.failures.push({ name: this.show.files[id].name, why: 'It is a karaoke video, so it stays out of the run of show.' });
     const made = partsFrom(this.show.files, ids, sung); this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
   // Files that didn't fit in an item stand right after it.
-  beside(partId, ids) { const made = this.makeParts(ids, this.show.parts.findIndex(p => p.id === partId) + 1 || undefined); this.added = made.map(p => p.id); }
+  beside(partId, ids) { const made = this.makeParts(ids, this.show.parts.findIndex(p => p.id === partId) + 1 || undefined); this.noteAdded(made); }
+  // together: it belongs to the step before it, because the files were chosen at the same time.
+  noteAdded(parts, together = false) { if (!parts.length) return; const step = parts.map(p => ({ id: p.id, as: JSON.stringify(p) })); if (together && this.adds.length) this.adds.at(-1).push(...step); else this.adds.push(step); }
+  // The steps of which something is still in the day.
+  get added() { if (!this.adds.length) return []; const here = new Set(this.show.parts.map(p => p.id)); return this.adds.map(step => step.filter(x => here.has(x.id))).filter(step => step.length); }
+  // Takes out what came last. An item that somebody worked on since then, that is on now or that starts a background can be put back again.
+  takeBack(on) {
+    const i = this.adds.findLastIndex(step => step.some(x => this.part(x.id))); if (i < 0 || this.locked) return; const step = this.adds[i], same = x => x.id !== on && JSON.stringify(this.part(x.id)) === x.as && !this.show.backgrounds.some(b => b.from === x.id), out = new Set(step.filter(same).map(x => x.id)); this.adds.length = i;
+    if (out.size) this.edit(show => { show.parts = show.parts.filter(p => !out.has(p.id)); }); for (const x of step) if (!out.has(x.id)) this.remove(x.id);
+  }
   replace(partId, ids) {
     const files = this.show.files, held = new Set(store.usedFiles(this.show)); let extra = [];
     this.edit(show => { const part = show.parts.find(p => p.id === partId); if (!part) return; const old = part.video || (part.songs.length === 1 ? part.songs[0] : null); extra = replaceIn(part, files, ids);
@@ -191,7 +201,7 @@ export class State extends EventTarget {
   // Back to the default. The files that came later are deleted, online and on every device.
   async reset() {
     const { files, def } = this.show; if (!def || this.locked) return; await this.makeWay(); (this.leftover ||= []).push(...Object.values(files).filter(f => !def.files[f.id]));
-    this.removed = this.added = this.filled = null; this.failures = []; this.edit(show => toDefault(show)); await this.save(); await this.look(); this.tidy(); this.fire();
+    this.removed = this.filled = null; this.adds = []; this.failures = []; this.edit(show => toDefault(show)); await this.save(); await this.look(); this.tidy(); this.fire();
   }
   async keepDefault() {
     if (this.locked) return;

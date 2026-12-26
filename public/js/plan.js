@@ -7,7 +7,7 @@ export const PLAN = [
     { what: 'Someone speaks while music plays', do: 'Press Speech (Q). Press it again after the speech.', self: 'The music goes down to 20% or less. When you press Play, the next item starts at normal volume. With Autoplay it stays quiet until you press Speech again.' },
     { what: 'There is a gap, or someone is late', do: 'Nothing. The background comes in after an item. If it is silent, press ▶ beside Background (M).', self: 'It goes round until you press Play.' },
     { what: 'Someone wants another song, video or photo', do: 'Open Music, Videos, Photos or Karaoke, and press ▶ beside it. If something is playing, press Play now.', self: 'The run of show stays as it was.' },
-    { what: 'A song is too high or too low for the singer', do: 'Press − or + beside Key.', self: 'The speed stays the same. The key is remembered for that song.' },
+    { what: 'A song is too high or too low for the singer', do: 'Switch on “Show key for karaoke” in Settings. Then press − or + beside Key.', self: 'The speed stays the same. The key is remembered for that song.' },
     { what: 'The music must stop now', do: 'Press Pause (Space). If it must stay silent, turn Background off first.', self: 'The sound goes away softly. Play goes on from the same second.' },
     { what: 'A new video or photo arrives today', do: 'Press Add files, on a phone or on the laptop. Turn the lock off first. Then press “Download all” in Offline files on the laptop.', self: 'It checks that the file can play. The show carries on.' },
   ] },
