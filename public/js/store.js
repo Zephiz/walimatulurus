@@ -281,7 +281,7 @@ export async function begun(files) {
 async function openPart(f) {
   const worker = new Worker('/js/disk-worker.js'), ask = (message, move = []) => new Promise((ok, no) => {
     worker.onerror = () => no(new Error('It can’t be saved here.'));
-    worker.onmessage = ({ data }) => data.error ? no(Object.assign(new Error({ QuotaExceededError: `There isn’t enough free space on this ${HERE} for this file.`, NoModificationAllowedError: 'It is being downloaded in another window.' }[data.error] || 'It can’t be saved here.'), { full: data.error !== 'NoModificationAllowedError' })) : ok(data);
+    worker.onmessage = ({ data }) => data.error ? no(Object.assign(new Error({ QuotaExceededError: `There isn’t enough free space on this ${HERE} for this file.`, NoModificationAllowedError: 'It is being downloaded in another window.' }[data.error] || 'It can’t be saved here.'), { full: data.error !== 'NoModificationAllowedError', twice: data.error === 'NoModificationAllowedError' })) : ok(data);
     worker.postMessage(message, move);
   });
   try { const { size } = await ask({ open: partName(f), most: f.size }); return { size, write: (data, at) => ask({ data, at }, [data]), close: () => ask({ close: true }).catch(() => {}).finally(() => worker.terminate()) }; } catch (error) { worker.terminate(); throw error; }
@@ -341,6 +341,9 @@ async function keep(key, value) {
 }
 
 export const savedFolder = () => keep('folder').catch(() => null);
+// What was in the folder already. Null for a folder that nobody looked in yet.
+export async function seenIn(dir) { const was = await keep('seen').catch(() => null); return was && await dir.isSameEntry(was.dir).catch(() => false) ? was.keys : null; }
+export const saveSeen = (dir, keys) => keep('seen', { dir, keys });
 export async function chooseFolder() {
   const picked = await window.showDirectoryPicker({ id: 'wedding-show', mode: 'readwrite' }), dir = await inBackup(picked);
   await keep('folder', dir);
@@ -370,21 +373,24 @@ export async function listFolder(dir, before = '', depth = 0) {
 
 // Copies every new file onto this laptop. One bad file never stops the others.
 // onRecord gets each file's record at once, because the show can change while the copying goes on.
-export async function getFromFolder(show, dir, { onFile = () => {}, onProgress = () => {}, onRecord = () => {}, using = [] } = {}) {
-  const list = await listFolder(dir), missing = await missingFiles(show), order = await folderOrder(dir).catch(() => null);
-  const known = new Map(Object.values(order?.files || {}).filter(f => f.path).map(f => [f.path, f])), result = { added: [], same: 0, failed: [] };
+// only: the paths of a few files. left: those that weren't looked at any more, because it was stopped.
+export async function getFromFolder(show, dir, { onFile = () => {}, onProgress = () => {}, onRecord = () => {}, using = [], only = null, signal } = {}) {
+  const all = await listFolder(dir), list = only ? all.filter(x => only.has(x.path)) : all, missing = await missingFiles(show), order = await folderOrder(dir).catch(() => null);
+  const known = new Map(Object.values(order?.files || {}).filter(f => f.path).map(f => [f.path, f])), result = { added: [], same: 0, failed: [], left: new Set() };
   for (const [i, item] of list.entries()) {
+    if (signal?.aborted) { result.left.add(item.path); continue; }
     onFile({ index: i + 1, count: list.length, name: item.name });
     try {
       const file = await item.handle.getFile(), had = Object.values(show.files).find(f => f.path === item.path && f.size === file.size && !missing.has(f.id)), mine = had && await getFile(had);
       if (mine && (had.resized || await alike(mine, file).catch(() => true))) { result.same++; continue; }
       const theirs = known.get(item.path), as = theirs?.size === file.size ? theirs : null, id = as?.id || await idOf(file);
-      if (show.files[id] && !missing.has(id)) { const f = show.files[id]; onRecord({ ...f, path: item.path, karaoke: f.karaoke || f.type === 'video' && /^karaoke\//i.test(item.path) && !list.some(x => x.path === f.path) }); result.same++; continue; } // a video that was moved to the folder Karaoke goes to that list
-      const record = await addFile(file, { path: item.path, onProgress, as, id, was: show.files[id], using });
+      if (show.files[id] && !missing.has(id)) { const f = show.files[id]; onRecord({ ...f, path: item.path, karaoke: f.karaoke || f.type === 'video' && /^karaoke\//i.test(item.path) && !all.some(x => x.path === f.path) }); result.same++; continue; } // a video that was moved to the folder Karaoke goes to that list
+      const record = await addFile(file, { path: item.path, onProgress, signal, as, id, was: show.files[id], using });
       if (!show.files[id]) { record.key = as?.key || 0; record.karaoke = record.type === 'video' && (!!as?.karaoke || /^karaoke\//i.test(item.path)); } // the folder Karaoke has its own list
       onRecord(record); result.added.push(id);
     } catch (error) {
-      result.failed.push({ name: item.name, why: error?.name === 'NotFoundError' || error?.name === 'NotReadableError' ? NOT_READ : error.message });
+      if (signal?.aborted) { result.left.add(item.path); continue; } const why = error?.name === 'NotFoundError' || error?.name === 'NotReadableError' ? NOT_READ : error.message;
+      result.failed.push({ name: item.name, path: item.path, why, soon: why === NOT_READ });
     }
   }
   return result;

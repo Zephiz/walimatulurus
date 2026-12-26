@@ -4,6 +4,7 @@ import { Player } from './player.js';
 import { KEYS } from './keys.js';
 import { wakeSound } from './loop-player.js';
 import { mediaKeys, ordersOf } from './orders.js';
+import { hallOf, keep, kept, outputs, route, routed, usual } from './out.js';
 import { startRelay } from './relay.js';
 import { addressOf, contentOf, lacking, loadShow, missingFiles } from './store.js';
 
@@ -21,7 +22,7 @@ async function reload() {
 }
 
 function tell() {
-  send({ type: 'status', status: { ...player.status(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, size: [innerWidth, innerHeight] } });
+  send({ type: 'status', status: { ...player.status(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out: routed(), size: [innerWidth, innerHeight] } });
 }
 
 const orders = {
@@ -103,7 +104,13 @@ addEventListener('keydown', e => {
   if (['next', 'enter'].includes(order) && player.chosen && player.chosenAt === theirs && performance.now() - theirs < 2000) return; // somebody else has just pressed Next, so this press was meant for the same thing
   if (order) Promise.resolve(orders[order]({})).then(tell);
 });
-mediaKeys(orders);
+// The guests' sound stays in the guests' speakers, also when headphones are plugged in and Windows changes over to them.
+// With headphones chosen the media keys do nothing here: many headphones press Pause by themselves when they are taken off.
+async function speakers() {
+  const was = kept(), list = was.ears ? await outputs() : [], now = usual(list); mediaKeys(was.ears ? {} : orders);
+  if (now && now.id !== was.ears.id && now.name !== was.ears.name && now.id !== was.last?.id) keep({ ...was, last: { id: now.id, name: now.name } }); await route(hallOf(list, kept())); tell();
+}
+navigator.mediaDevices?.addEventListener('devicechange', speakers); addEventListener('storage', e => e.key?.startsWith('wedding-show-sound') && speakers());
 for (const t of ['online', 'offline']) addEventListener(t, () => reload().then(tell));
 addEventListener('beforeunload', e => { if (player.state === 'playing') e.preventDefault(); player.remember(); });
 
@@ -113,7 +120,7 @@ navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock 
     setup.disabled = true; setup.querySelector('strong').textContent = 'The projector window is already open. Close this one.';
     return;
   }
-  await reload(); player.recall(); startRelay(true); tell();
+  await speakers(); await reload(); player.recall(); startRelay(true); tell();
   every(200, drawPreview);
   await new Promise(() => {}); // keeps the lock while this window is open
 });

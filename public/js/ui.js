@@ -16,10 +16,10 @@ function focused(el) { const b = document.activeElement; if (!b?.matches('button
 // A touch beside an open menu closes it, and doesn't also press the row or the file that lies there.
 export function onlyCloses(e) { if (!e.target.closest('#list,#cards,#beds')) return; const no = c => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', no, { capture: true, once: true }); addEventListener('pointerup', () => setTimeout(() => removeEventListener('click', no, true), 80), { capture: true, once: true }); }
 // A nervous double press is one press. The second one often lands on what has just come to that place: Done instead of the pencil, or the bin of the row above.
-// detail: the second press of a double click or a double tap. A switch, Speech and Black would go on and off again.
+// detail: the second press of a double click or a double tap. A switch, the speaker sign, Speech and Black would go on and off again.
 let pressed = ''; addEventListener('click', e => {
   const b = e.target.closest?.('button,a,summary'); if (!e.detail || !b) return; const name = nameOf(b);
-  if (e.detail > 1 && (name !== pressed || b.matches('#speech,#black,#keep,[role=switch]'))) { e.preventDefault(); return e.stopImmediatePropagation(); } pressed = name;
+  if (e.detail > 1 && (name !== pressed || b.matches('#speech,#black,#keep,#mute,[role=switch]'))) { e.preventDefault(); return e.stopImmediatePropagation(); } pressed = name;
 }, true);
 function release() { clearTimeout(letGo); held = null; if (late.size || waiting.size) setTimeout(() => { if (held) return; for (const [el, html] of [...late]) put(el, html); const all = [...waiting]; waiting.clear(); for (const fn of all) fn(); }); }
 addEventListener('pointerdown', e => { release(); held = e.target; letGo = setTimeout(release, 1500); }, true); // never longer than this, so the page can't stand still
@@ -42,11 +42,13 @@ addEventListener('error', e => { if (e.target.matches?.('.tile img,.thumb img'))
 export function fileWords(f) { const [title, more] = nameParts(titleOf(f)); return { title, more, length: f.type === 'photo' ? '' : clock(f.duration) }; }
 // A note with more lines, where there is room for one line only.
 export const oneLine = text => text.trim().replace(/\s*\n\s*/g, ' · ');
-// The small line under the name of an item: its song, or its note, or how much is in it.
-export function under(part, files) {
+// How long an item lasts: a time, or a sign when it goes on by itself.
+export function lasts(part, files) { const sign = signOf(part), long = partLength(part, files); return sign ? icon(sign) : long > 0 ? clock(long) : ''; }
+// The small line under the name of an item: its song, or its note, or how much is in it. long: also its length, where that doesn't stand elsewhere.
+export function under(part, files, long = true) {
   const note = oneLine(part.note), one = tracksOf(part).length === 1 && files[tracksOf(part)[0]], w = one && fileWords(one), photos = part.kind === 'photos' ? `${part.photos.length} photo${part.photos.length === 1 ? '' : 's'}` : '';
-  if (part.kind === 'video') return note || (w ? `Video · ${clock(partLength(part, files))}` : '');
-  if (w) { const same = w.title.toLowerCase() === part.name.toLowerCase(); return [same ? '' : w.title, w.more, photos, same && !w.more ? note || clock(partLength(part, files)) : ''].filter(Boolean).join(' · '); }
+  if (part.kind === 'video') return note || (w ? long ? `Video · ${clock(partLength(part, files))}` : 'Video' : '');
+  if (w) { const same = w.title.toLowerCase() === part.name.toLowerCase(); return [same ? '' : w.title, w.more, photos, same && !w.more ? note || (long ? clock(partLength(part, files)) : photos ? '' : 'Song') : ''].filter(Boolean).join(' · '); }
   return [part.songs.length ? `${part.songs.length} songs` : '', photos, note].filter(Boolean).join(' · ');
 }
 // "8:15 PM", with the PM small.
@@ -104,6 +106,8 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
   <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.900-1"/></symbol>
   <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 4.700a.7.7 0 0 0-1.200-.5L6.400 7.590A1.400 1.400 0 0 1 5.420 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.420a1.400 1.400 0 0 1 1 .410l3.380 3.390a.7.7 0 0 0 1.200-.5zM16 9a5 5 0 0 1 0 6M19.360 18.360a9 9 0 0 0 0-12.720"/></symbol>
+ <symbol id="i-muted" viewBox="0 0 24 24"><path d="M11 4.700a.7.7 0 0 0-1.200-.5L6.400 7.590A1.400 1.400 0 0 1 5.420 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.420a1.400 1.400 0 0 1 1 .410l3.380 3.390a.7.7 0 0 0 1.200-.5zM22 9l-6 6M16 9l6 6"/></symbol>
+  <symbol id="i-ears" viewBox="0 0 24 24"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></symbol>

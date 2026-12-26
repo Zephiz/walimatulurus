@@ -1,3 +1,4 @@
+import { through } from './out.js';
 // One background: what guests hear and see while no item is on, and after Pause. It goes round until something is played.
 // Its songs have their own sound, so they are never in the way of the items. Its photos change slowly. A video is silent when there are songs, and without songs its own sound is heard.
 const EACH = 8000; // how long one of several photos stays
@@ -6,8 +7,8 @@ const wait = ms => new Promise(ok => setTimeout(ok, ms));
 export class Bed {
   // box: its picture, behind everything else. source: the address of a file. say: something changed. places: where each background was, so it goes on from there.
   constructor({ box, source, say, places = new Map(), allow = 'Click once on the projector window to allow sound', fixed = false }) {
-    this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = new Audio(); this.audio.preload = 'auto';
-    this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.video = box.querySelector('video'); this.images = [...box.querySelectorAll('img')]; this.video.muted = true;
+    this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = through(new Audio()); this.audio.preload = 'auto';
+    this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.video = through(box.querySelector('video')); this.images = [...box.querySelectorAll('img')]; this.video.muted = true;
     this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.still();
     this.audio.addEventListener('ended', () => this.on && !this.own && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && !this.own && this.failed());
     this.video.addEventListener('error', () => { if (!this.video.getAttribute('src')) return; this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); this.video.addEventListener('loadeddata', () => this.say());

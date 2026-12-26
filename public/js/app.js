@@ -1,5 +1,6 @@
 // The laptop page. It shows the whole show and sends orders to the projector window, which plays everything.
 import { KEYS } from './keys.js';
+import { KeepUp } from './keep-up.js';
 import { Link } from './link.js';
 import { NOT_HERE, isPick } from './logic.js';
 import { line, start } from './main.js';
@@ -39,7 +40,7 @@ const jobs = {
 const page = start(ctx, { warns, jobs, after: v => v && projector() });
 
 // ---- the keyboard, and a clicker ----
-let wanted = null; const volume = step => { if (!ctx.can) return; wanted = Math.min(1, Math.max(0, Math.round(((wanted ?? link.status.master) * 100 + step) / 5) * 5 / 100)); link.say('master', { value: wanted }); clearTimeout(volume.timer); volume.timer = setTimeout(() => { wanted = null; }, 700); };
+let wanted = null; const volume = step => { if (!ctx.can) return; if (ctx.s.muted) return step > 0 && page.turnSound(true); wanted = Math.min(1, Math.max(0, Math.round(((wanted ?? link.status.master) * 100 + step) / 5) * 5 / 100)); link.say('master', { value: wanted }); clearTimeout(volume.timer); volume.timer = setTimeout(() => { wanted = null; }, 700); };
 document.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !state.show || page.editor.dragging || $('dialog[open]')) return;
   if (e.target.matches?.('input:not([type=range]),textarea,select')) return;
@@ -65,7 +66,7 @@ document.addEventListener('keyup', e => { if (e.key === ' ' && !e.target.matches
 // ---- phones: what this window can do for them ----
 const desk = () => link.tell({ to: 'relay', type: 'desk', desk: { folder: state.folder?.name ?? null, folderReady: state.folderReady, busy: state.busy, failures: state.failures, theirs: state.theirs && { changed: state.theirs.changed, parts: state.theirs.parts.length }, checked: state.checked || null, checkedAt: state.checkedAt || 0, cant: [...state.cant], away: state.toDownload.length, awaySize: state.toDownload.reduce((a, f) => a + f.size, 0) } });
 let deskTimer = 0; const deskSoon = () => { deskTimer ||= setTimeout(() => { deskTimer = 0; desk(); }, 300); };
-const forPhones = { desk, checks: () => state.checks(), get: () => folderJob(() => state.get()), send: () => folderJob(() => state.send()), theirs: () => state.useTheirs(), download: () => state.busy || state.download(), mine: () => folderJob(() => state.send(true)), seen: () => { state.failures = []; state.fire(); } };
+const forPhones = { desk, checks: () => state.checks(), get: () => folderJob(() => state.get()), send: () => folderJob(() => state.send()), theirs: () => state.useTheirs(), download: () => state.busy && !state.busy.quiet || state.download(), mine: () => folderJob(() => state.send(true)), seen: () => { state.failures = []; state.fire(); } };
 function folderJob(work) { if (state.folderReady) return work(); state.failures = [{ name: 'The shared folder', why: 'Press “Get new files” in Offline files once on the laptop, so the browser there allows it.' }]; state.fire(); }
 link.addEventListener('job', ({ detail }) => forPhones[detail]?.()); link.addEventListener('changed', () => state.show && state.sync());
 for (const t of ['online', 'offline']) addEventListener(t, () => state.show && state.look().then(() => state.fire()));
@@ -73,6 +74,6 @@ state.addEventListener('change', deskSoon); setInterval(desk, 20000);
 
 state.addEventListener('change', () => { state.findLoops(); state.findShapes(); state.testFiles(); }); setInterval(() => { state.testFiles(); state.findShapes(); state.tidy(); }, 20000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-addEventListener('beforeunload', e => { if (state.busy || state.timer || page.editor.changed) { e.preventDefault(); state.save(); } });
+addEventListener('beforeunload', e => { if (state.busy && !state.busy.quiet || state.timer || page.editor.changed) { e.preventDefault(); state.save(); } });
 
-page.draw(); await state.load(); startRelay(); page.draw(); document.body.dataset.app = 'laptop';
+page.draw(); await state.load(); new KeepUp(state); startRelay(); page.draw(); document.body.dataset.app = 'laptop';

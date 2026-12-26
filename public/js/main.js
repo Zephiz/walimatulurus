@@ -2,6 +2,7 @@
 import { KEYS_MOST, SPEECH_MOST, bedAt, bedOf, bedsInOrder, partOf, pickId } from './logic.js';
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
+import { startEars } from './ears.js';
 import { build, draw as paint, found, library, slideTo, tick } from './screen.js';
 import { $, $$, ask, bedLine, bedTile, esc, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
@@ -20,9 +21,9 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   for (const el of [$('#runBox'), $('#cards')]) el.addEventListener('click', e => { if (e.detail && performance.now() - moved < 300) { e.preventDefault(); e.stopPropagation(); } }, true);
   function draw() {
     const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#lock').hidden = $('#gear').hidden = !there; warned(); if (!there) return after(null);
-    notice(ctx.s); v = paint(ctx, editor); editor.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
+    notice(ctx.s); v = paint(ctx, editor); editor.draw(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
   }
-  editor = startEditor(ctx, () => draw()); drawers = startDrawers(ctx, () => draw());
+  const ears = ctx.ears = startEars(ctx, () => draw()); editor = ctx.editor = startEditor(ctx, () => draw()); drawers = startDrawers(ctx, () => draw());
 
   // ---- switches that count for the whole show ----
   async function lock() {
@@ -38,10 +39,13 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   const soon = (order, extra) => { const x = sent.get(order) || { at: 0 }; sent.set(order, x); clearTimeout(x.timer); const go = () => { x.at = performance.now(); ctx.say(order, extra); }; performance.now() - x.at > gap ? go() : x.timer = setTimeout(go, gap); };
   // The background that belongs to this moment: the one the player has, or the one of the item that is ready.
   const bedNow = show => bedOf(show, ctx.s?.bg?.id) || bedAt(show, show.parts.findIndex(p => p.id === v?.part?.id));
+  // The speaker sign: the sound goes off, and comes back as loud as it was.
+  function turnSound(on) { const { s } = ctx; if (!ctx.can || on === !!s.master) return; clearTimeout(sent.get('master')?.timer); const to = on ? { value: s.muted ?? 0.8 } : { value: 0, mute: true }; Object.assign(s, { muted: on ? null : s.master, master: to.value }); ctx.say('master', to); draw(); }
   let seeking = 0; const seekDone = () => { clearInterval(seeking); seeking = 0; slideTo(null); draw(); };
   const slides = {
     seek: { input: v => { clearInterval(seeking); slideTo(v); draw(); }, change: v => { ctx.say('moveTo', { at: v }); const from = Date.now(); clearInterval(seeking); seeking = setInterval(() => { if (Math.abs(ctx.position() - v) < 1.5 || Date.now() - from > 2500) seekDone(); }, 100); } }, // the line stays under the finger until the player is there
-    master: { input: v => { if (ctx.s) ctx.s.master = v / 100; soon('master', { value: v / 100 }); draw(); } },
+    master: { input: v => { if (ctx.s) Object.assign(ctx.s, { master: v / 100, muted: null }); soon('master', { value: v / 100 }); draw(); } },
+    earSeek: { input: v => ears.seek(v), change: v => ears.seek(v, true) },
     bedVol: { input: v => { const s = ctx.s, speech = !!s?.quiet, el = $('#bedVol'); if (speech && v > SPEECH_MOST * 100) { v = el.value = SPEECH_MOST * 100; fill(el); } if (s) { s[speech ? 'speech' : 'bedVolume'] = v / 100; soon(speech ? 'speech' : 'bedVolume', { value: v / 100 }); } draw(); }, change: v => { if (ctx.own) return; const speech = !!ctx.s?.quiet; state.edit(show => { if (speech) show.quietTo = Math.min(SPEECH_MOST, v / 100); else { const b = bedNow(show); if (b) b.volume = v / 100; } }, true); } },
   };
   for (const type of ['input', 'change']) $('#page').addEventListener(type, e => slides[e.target.id]?.[type]?.(Number(e.target.value)));
@@ -78,13 +82,13 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
 
   // ---- presses ----
   const presses = {
-    lock, keep: () => ctx.say('keep', { on: !ctx.s?.goes }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), loud: () => { const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
+    lock, keep: () => ctx.say('keep', { on: !ctx.s?.goes }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
     bgNow: backgrounds, auto: () => flip('auto', 'autoplay'), bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
   };
   $('#page').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; // Space must never press the button that was clicked last
-    if (ctx.wait?.() && (d.say || d.key || b.id in slides)) return;
-    if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
+    if (ctx.wait?.() && (d.say || d.key || ['mute', 'soundOn', 'loud'].includes(b.id))) return;
+    if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.bg) { closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b, e);
   });
@@ -100,7 +104,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   function listOpened() { clearTimeout(timer); if (ctx.phone) return; away = true; timer = setTimeout(() => { away = false; }, 10000); }
 
   // Esc closes or clears what is open. Only when there is nothing of that kind it belongs to the show.
-  function escape() { if (editor.escape()) return true; if (!library.query) return false; presses.noSearch(); field.blur(); away = false; return true; }
+  function escape() { if (ears.on) { ears.stop(); return true; } if (editor.escape()) return true; if (!library.query) return false; presses.noSearch(); field.blur(); away = false; return true; }
 
   // ---- the Back of a phone closes what is open, and only then leaves the page ----
   let spare = false;
@@ -112,7 +116,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   if (ctx.phone) { addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
 
   state.addEventListener('change', draw); link.addEventListener('status', draw); link.addEventListener('picture', draw); addEventListener('again', draw); tick(); setInterval(tick, 1000);
-  return { draw, editor, drawers, typed, escape, key, get v() { return v; } };
+  return { draw, editor, drawers, typed, turnSound, escape, key, get v() { return v; } };
 }
 export const line = (text, { bad = true, more = '', sign = 'warn' } = {}) => `<div class="says${bad ? ' bad' : ''}">${icon(sign)}<p>${text}</p>${more}</div>`;
 export { $, $$, partOf };

@@ -437,6 +437,19 @@ export function swapFile(show, from, to) {
 export const bedName = bed => /^background/i.test(bed.name) ? bed.name : `Background ${bed.name}`;
 const uses = (p, id) => [p.video, p.picture, ...p.songs, ...p.photos].includes(id);
 export const usedIn = (show, id) => [...show.parts.filter(p => uses(p, id)).map(p => p.name), ...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName)];
+// The same for a list of files, in a few words: "05 Dulang masuk" for one place, and "01, 05" for more.
+const numbered = i => String(i + 1).padStart(2, '0');
+export function placesOf(show, id) {
+  const at = show.parts.flatMap((p, i) => uses(p, id) ? [i] : []), beds = show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), all = [...at.map(i => `${numbered(i)} ${show.parts[i].name}`), ...beds];
+  return { short: all.length === 1 ? all[0] : [at.map(numbered).join(', '), beds.join(', ')].filter(Boolean).join(' · '), all };
+}
+// Where a new item with a planned time belongs: the place with the fewest items on the wrong side of it, and there right before the next later one.
+// The hours before 5 in the morning still belong to the evening.
+const late = time => { const [h, m] = time.split(':').map(Number); return (h < 5 ? h + 24 : h) * 60 + m; };
+export function placeByTime(parts, time) {
+  const t = late(time); let wrong = parts.filter(p => p.time && late(p.time) <= t).length, least = wrong, place = 0;
+  parts.forEach((p, i) => { if (p.time) wrong += late(p.time) <= t ? -1 : 1; if (wrong <= least) { least = wrong; place = i + 1; } }); return place;
+}
 export function takeOut(show, id) {
   for (const b of show.backgrounds || []) { if (b.video === id) b.video = null; for (const k of ['songs', 'photos']) if (b[k].includes(id)) b[k] = b[k].filter(x => x !== id); }
   for (const p of show.parts) if (uses(p, id)) {
