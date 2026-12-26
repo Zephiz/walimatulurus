@@ -46,7 +46,7 @@ export const SPEECH_MOST = 0.2;
 export const speechOf = show => Math.min(SPEECH_MOST, show?.quietTo ?? SPEECH_MOST);
 
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, lock: false, def: null, reset: null, changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -126,11 +126,15 @@ export function cleanShow(raw) {
   mirror(show);
   if (Array.isArray(raw.def?.parts)) show.def = snapshot(cleanShow({ ...raw.def, def: null }), typeof raw.def.at === 'string' ? raw.def.at : null);
   show.reset = typeof raw.reset === 'string' ? raw.reset : null;
+  show.deleted = (Array.isArray(raw.deleted) ? raw.deleted : []).filter(x => typeof x?.id === 'string' && /^[a-z0-9]{6,40}$/.test(x.id) && typeof x.name === 'string' && x.size > 0 && !show.files[x.id]).slice(-300).map(({ id, name, size }) => ({ id, name: name.slice(0, 200), size }));
   return show;
 }
 
 // The first background, in the words of the older version.
 function mirror(show) { const [first] = show.backgrounds; show.backup.songs = [...first?.songs || []]; show.backup.volume = first?.volume ?? 0.6; show.restPicture = first?.photos[0] || null; }
+
+// A file that was deleted from the show may still lie in the shared folder. It is remembered here, so that no laptop brings it back by itself. name: how it is called there.
+export function markDeleted(show, f) { if (f) show.deleted = [...(show.deleted || []).filter(x => x.id !== f.id), { id: f.id, name: f.path?.split('/').pop() || f.name, size: f.size }]; }
 
 // ---- the default: how the show was when somebody pressed "Make this the default" ----
 const KEEPS = ['parts', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'quietTo', 'fade'];
@@ -395,7 +399,7 @@ export function applyDiff(show, d) {
   for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : m[k]; // the key of a song and the karaoke mark travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) {
     if (older && out.backgrounds.some(b => filesOfBed(b).includes(id))) { const f = out.files[id], real = isPlaceholder(f) && Object.values(out.files).find(x => x.type === f.type && !isPlaceholder(x) && placeholderFor(x, { [id]: f })); if (!real) continue; swapFile({ parts: [], backgrounds: out.backgrounds }, id, real.id); }
-    takeOut(out, id); delete out.files[id];
+    markDeleted(out, out.files[id]); takeOut(out, id); delete out.files[id];
   }
   const parts = new Map(out.parts.map(p => [p.id, p])), gone = new Set(d?.gone || []), fresh = [];
   for (const p of Object.values(d?.parts || {})) { const now = p && blend(parts.get(p.id), p, out.files); if (!now) continue; if (!parts.has(p.id)) fresh.push(p); parts.set(p.id, now); }
@@ -438,6 +442,19 @@ export function swapFile(show, from, to) {
 export const bedName = bed => /^background/i.test(bed.name) ? bed.name : `Background ${bed.name}`;
 const uses = (p, id) => [p.video, p.picture, ...p.songs, ...p.photos].includes(id);
 export const usedIn = (show, id) => [...show.parts.filter(p => uses(p, id)).map(p => p.name), ...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName)];
+// The same for a list of files, in a few words: "05 Dulang masuk" for one place, and "01, 05" for more.
+const numbered = i => String(i + 1).padStart(2, '0');
+export function placesOf(show, id) {
+  const at = show.parts.flatMap((p, i) => uses(p, id) ? [i] : []), beds = show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), all = [...at.map(i => `${numbered(i)} ${show.parts[i].name}`), ...beds];
+  return { short: all.length === 1 ? all[0] : [at.map(numbered).join(', '), beds.join(', ')].filter(Boolean).join(' · '), all };
+}
+// Where a new item with a planned time belongs: the place with the fewest items on the wrong side of it, and there right before the next later one.
+// The hours before 5 in the morning still belong to the evening.
+const late = time => { const [h, m] = time.split(':').map(Number); return (h < 5 ? h + 24 : h) * 60 + m; };
+export function placeByTime(parts, time) {
+  const t = late(time); let wrong = parts.filter(p => p.time && late(p.time) <= t).length, least = wrong, place = 0;
+  parts.forEach((p, i) => { if (p.time) wrong += late(p.time) <= t ? -1 : 1; if (wrong <= least) { least = wrong; place = i + 1; } }); return place;
+}
 export function takeOut(show, id) {
   for (const b of show.backgrounds || []) { if (b.video === id) b.video = null; for (const k of ['songs', 'photos']) if (b[k].includes(id)) b[k] = b[k].filter(x => x !== id); }
   for (const p of show.parts) if (uses(p, id)) {
