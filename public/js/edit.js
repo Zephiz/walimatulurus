@@ -179,7 +179,7 @@ export function startEditor(ctx, redraw) {
   const coming = new Set(); let going = 0, together = false;
   const tabNow = () => library.day ? 'day' : library.which;
   async function take(files, to) {
-    const which = tabNow(), c = { draft, saved: null }, inside = to === 'draft' || to?.replace !== undefined, after = to?.at === undefined ? null : state.show.parts[to.at]?.id ?? ''; if (inside) coming.add(c); if (going++) together = true;
+    const which = tabNow(), c = { draft, saved: null }, inside = to === 'draft' || to?.replace !== undefined, after = typeof to?.at !== 'number' ? null : state.show.parts[to.at]?.id ?? ''; if (inside) coming.add(c); if (going++) together = true;
     const ids = await state.addFiles(files, to ? null : which === 'karaoke' ? 'karaoke' : 'library'); coming.delete(c); going--; try {
     if (!ids.length) return; if (after !== null) { const i = state.show.parts.findIndex(p => p.id === after); to = { ...to, at: !after ? state.show.parts.length : i < 0 ? Math.min(to.at, state.show.parts.length) : i }; } // the day may have changed meanwhile
     if (inside && draft !== c.draft) { if (!c.saved) to = null; else if (draft?.id !== c.saved) return later(c.saved, ids, to); }

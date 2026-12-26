@@ -16,7 +16,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // While somebody looks for something in the list, it doesn't follow the show.
   for (const [type, more] of [['pointerdown', 0], ['pointermove', 2500], ['wheel', 2500]]) $('#runBox').addEventListener(type, () => { ctx.listAt = Date.now() + more; }, { capture: true, passive: true });
   // A warning that comes in moves the lists down. A press that was already on its way would land on something else.
-  let moved = -9999; const warned = () => { if (fingerOn(document.documentElement)) return whenFree(draw); const el = $('#warn'), old = el.offsetHeight; put(el, warns().join('')); if (el.offsetHeight !== old) moved = performance.now(); };
+  let moved = -9999; const begun = performance.now(), warned = () => { if (fingerOn(document.documentElement)) return whenFree(draw); const el = $('#warn'), old = el.offsetHeight; put(el, warns().join('')); if (el.offsetHeight !== old && performance.now() - begun > 3000) moved = performance.now(); }; // while the page opens nobody presses yet
   for (const el of [$('#runBox'), $('#cards')]) el.addEventListener('click', e => { if (e.detail && performance.now() - moved < 300) { e.preventDefault(); e.stopPropagation(); } }, true);
   function draw() {
     const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#lock').hidden = $('#gear').hidden = !there; warned(); if (!there) return after(null);

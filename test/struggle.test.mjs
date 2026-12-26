@@ -41,5 +41,5 @@ test('a full laptop with an old film that isn’t in the show any more: that one
 });
 test('Stop works at once, also while the internet hangs, and keeps what is here', async () => {
   net.rate = 3e6; const going = run([id('c')], 'halt'); await page.waitForFunction(id => window.halt?.begun?.get(id) > 2e6, id('c')); net.hang = 'media'; await wait(400); const from = Date.now(); await page.evaluate(() => halt.stop()); const r = await going; assert.ok(Date.now() - from < 2500, `after ${Date.now() - from} ms`); assert.ok(r.begun[id('c')] > 1.9e6); assert.deepEqual(r.said, []);
-  assert.deepEqual(app.errors.filter(e => !/ERR_|status of (404|416)/.test(e)), []);
+  assert.deepEqual(app.errors.filter(e => !/ERR_|status of (400|404|416)/.test(e)), []); // 400: the made-up names of the files here have no thumbnails
 });
