@@ -22,7 +22,7 @@ const at = async (where, fx = 0.5, fy = 0.5, how) => { const it = phone.locator(
 const label = s => phone.getAttribute(s, 'aria-label'), plays = async () => await label('#play') === 'Pause', copy = fn => phone.evaluate(`(async () => { const S = await import('/js/store.js'), show = await S.loadCopy(); (${fn})(show, i => String(i).repeat(16)); await S.saveCopy(show); })()`);
 const again = async () => { await phone.reload(); await phone.waitForSelector('#list .row'); };
 // Opens an item the way a finger does: the pencil, and then its row.
-const open = async (n, name) => { if (await phone.locator('[data-edit=arrange]').count()) await at('[data-edit=arrange]'); await phone.waitForSelector('body[data-mode=arrange]'); await at(`#list .row >> nth=${n}`, 0.5); await until(`${name} is open`, async () => await phone.inputValue('#fName') === name); };
+const open = async (n, name) => { await phone.waitForSelector('#list .row'); if (await phone.locator('[data-edit=arrange]').count()) await at('[data-edit=arrange]'); await phone.waitForSelector('body[data-mode=arrange]'); await at(`#list .row >> nth=${n}`, 0.5); await until(`${name} is open`, async () => await phone.inputValue('#fName') === name); };
 const save = async () => { await at('[data-edit=save]'); await phone.waitForSelector('body[data-mode=arrange]'); }, done = async () => { await at('[data-edit=done]'); await phone.waitForSelector('body[data-mode=show]'); };
 const leave = async answer => { await at('[data-edit=back]'); await phone.waitForSelector('dialog.ask'); await wait(450); await at(`dialog.ask button:has-text("${answer}")`); await phone.waitForSelector('body[data-mode=arrange]'); };
 const offline = async () => { await at('#who'); await at('#whoMenu [data-do=files]'); await phone.waitForSelector('.drawer .files'); }, closeDrawer = async () => { await at('.drawer [data-gear=close]'); await until('the drawer is closed', async () => !await phone.isVisible('.drawer')); };
@@ -39,12 +39,12 @@ async function sweep(page, press, inside = 'body') {
     all.forEach((b, i) => { spots.push(b); list.push(i); }); window.placeOf = i => { const b = spots[i]; if (!b.isConnected || b.disabled) return []; b.scrollIntoView({ block: 'center' }); return areas(b).map(([x, y]) => { const under = document.elementFromPoint(x, y)?.closest('button,a,summary'); return under && !under.disabled ? [x, y] : null; }).filter(Boolean); };
     return list;
   }, inside);
-  const lost = [], t0 = Date.now(); let n = 0;
+  const lost = []; let n = 0;
   for (const i of spots) for (const [x, y] of await page.evaluate(i => placeOf(i), i)) {
     const under = await page.evaluate(([x, y]) => { got.length = 0; window.under = document.elementFromPoint(x, y)?.closest('button,a,summary'); return under && (under.getAttribute('title') || under.getAttribute('aria-label') || under.textContent).trim().slice(0, 40); }, [x, y]); if (!under) continue;
     await press(x, y); n++; if (!await page.evaluate(async () => { for (let i = 0; i < 100 && !got.length; i++) await new Promise(r => setTimeout(r, 5)); return got.length > 0; })) lost.push(`${under}: nothing`); else if (!await page.evaluate(() => got[0] === under || got[0]?.outerHTML === under.outerHTML)) lost.push(`${under}: another one`);
   }
-  await page.evaluate(() => removeEventListener('click', catcher, true)); if (process.env.TIMES) console.log('sweep', inside, spots.length, n, Date.now() - t0); return { n, lost };
+  await page.evaluate(() => removeEventListener('click', catcher, true)); return { n, lost };
 }
 
 before(async () => {

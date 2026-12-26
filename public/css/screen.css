@@ -241,7 +241,7 @@ input[type=time]::-webkit-calendar-picker-indicator{filter:invert(.75);cursor:po
 .drawer .pair{display:flex;flex-wrap:wrap;gap:.5rem}.drawer .pair .key{flex:1 1 auto}
 .checks{display:grid;gap:.5rem}.checks li{display:flex;gap:.625rem;align-items:flex-start;line-height:1.35}.checks svg.i{color:var(--a);margin-top:.0625rem}.checks .bad svg.i{color:var(--warn);--hole:var(--surface)}
 .drawer .r{display:flex;align-items:center;gap:.75rem}
-details{border-top:1px solid var(--thin)}summary{cursor:pointer;padding:.75rem 0;font-weight:600;list-style-position:outside}details p{padding:0 0 .875rem;color:var(--soft)}details p b{color:var(--light)}
+details{border-top:1px solid var(--thin)}summary{display:flex;align-items:center;justify-content:space-between;gap:.75rem;cursor:pointer;padding:.75rem .25rem .75rem 0;font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}summary::after{content:'';flex:none;width:.5rem;height:.5rem;border:solid var(--soft);border-width:0 .125rem .125rem 0;transform:rotate(45deg) translate(-.125rem,-.125rem)}details[open]>summary::after{transform:rotate(225deg) translate(-.125rem,-.125rem)}details p{padding:0 0 .875rem;color:var(--soft)}details p b{color:var(--light)}
 .files{display:grid;gap:0}.files li{display:flex;align-items:center;gap:.75rem;padding:.5rem 0;border-top:1px solid var(--thin);min-width:0}.files .words{flex:1}
 dialog.ask{position:fixed;inset:0;margin:auto;width:min(26rem,calc(100% - 2rem));height:fit-content;max-height:calc(100% - 2rem);overflow:auto;border:1px solid var(--edge);border-radius:var(--r);background:var(--surface);color:var(--light);padding:1.25rem}
 dialog.ask::backdrop{background:#0009}
@@ -324,7 +324,7 @@ dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:
 @media (min-width:64rem) and (max-width:80rem){.vol{flex-basis:9rem}#top{gap:.875rem}#top .line{display:none}}
 @media (min-width:64rem) and (max-width:82rem){.keys{flex-wrap:wrap}.keys .key{flex:1}.bed{flex:1 0 100%;padding:0}}
 @media (max-width:24rem){#where #offlineKey{gap:0;padding:0 .5rem}#where #offlineKey span{font-size:0}#run .count{display:none}}
-@media (max-width:22.5rem){#fTime{padding:0 .125rem 0 .5rem;letter-spacing:-.02em}.tab{padding:0 .375rem;font-size:.8125rem;gap:.25rem}#tabs .tab{flex:1;flex-direction:column;justify-content:center;gap:.125rem;min-height:3rem}.keys > .key{font-size:.75rem}#top h1{font-size:1.125rem}#clock{font-size:1rem}}
+@media (max-width:22.5rem){#fTime{padding:0 .125rem 0 .5rem;letter-spacing:-.02em}.tab{padding:0 .375rem;font-size:.8125rem;gap:.25rem}.seg button{gap:.25rem;font-size:.8125rem;padding:0 .125rem}#tabs .tab{flex:1;flex-direction:column;justify-content:center;gap:.125rem;min-height:3rem}.keys > .key{font-size:.75rem}#top h1{font-size:1.125rem}#clock{font-size:1rem}}
 
 /* ---- only on the phone page ---- */
 #where{position:relative;display:flex;align-items:center;gap:.75rem;border-top:1px solid var(--border);padding:.25rem .25rem 0;min-height:2.875rem;min-width:0}
