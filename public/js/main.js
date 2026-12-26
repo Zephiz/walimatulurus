@@ -21,7 +21,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   for (const el of [$('#runBox'), $('#cards')]) el.addEventListener('click', e => { if (e.detail && performance.now() - moved < 300) { e.preventDefault(); e.stopPropagation(); } }, true);
   function draw() {
     const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#lock').hidden = $('#gear').hidden = !there; warned(); if (!there) return after(null);
-    notice(ctx.s); v = paint(ctx, editor); editor.draw(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
+    notice(ctx.s); if (ctx.s) loudest(ctx.s); v = paint(ctx, editor); editor.draw(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
   }
   const ears = ctx.ears = startEars(ctx, () => draw()); editor = ctx.editor = startEditor(ctx, () => draw()); drawers = startDrawers(ctx, () => draw());
 
@@ -40,7 +40,9 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // The background that belongs to this moment: the one the player has, or the one of the item that is ready.
   const bedNow = show => bedOf(show, ctx.s?.bg?.id) || bedAt(show, show.parts.findIndex(p => p.id === v?.part?.id));
   // The speaker sign: the sound goes off, and comes back as loud as it was.
-  function turnSound(on) { const { s } = ctx; if (!ctx.can || on === !!s.master) return; clearTimeout(sent.get('master')?.timer); const to = on ? { value: s.muted ?? 0.8 } : { value: 0, mute: true }; Object.assign(s, { muted: on ? null : s.master, master: to.value }); ctx.say('master', to); draw(); }
+  // When the slider was pulled down to nothing, it is the level that it stood at before that. An older laptop doesn't tell it, so this page remembers it too.
+  let stood = null; const loudest = s => { if (s.master !== stood?.v) stood = { v: s.master, at: Date.now(), was: stood && Date.now() - stood.at > 1000 && stood.v || stood?.was }; };
+  function turnSound(on) { const { s } = ctx; if (!ctx.can || on === !!s.master) return; clearTimeout(sent.get('master')?.timer); const to = on ? { value: s.muted ?? s.loud ?? stood?.was ?? 0.8 } : { value: 0, mute: true }; Object.assign(s, { muted: on ? null : s.master, master: to.value }); ctx.say('master', to); draw(); }
   let seeking = 0; const seekDone = () => { clearInterval(seeking); seeking = 0; slideTo(null); draw(); };
   const slides = {
     seek: { input: v => { clearInterval(seeking); slideTo(v); draw(); }, change: v => { ctx.say('moveTo', { at: v }); const from = Date.now(); clearInterval(seeking); seeking = setInterval(() => { if (Math.abs(ctx.position() - v) < 1.5 || Date.now() - from > 2500) seekDone(); }, 100); } }, // the line stays under the finger until the player is there
@@ -116,7 +118,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   if (ctx.phone) { addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
 
   state.addEventListener('change', draw); link.addEventListener('status', draw); link.addEventListener('picture', draw); addEventListener('again', draw); tick(); setInterval(tick, 1000);
-  return { draw, editor, drawers, typed, turnSound, escape, key, get v() { return v; } };
+  return { draw, editor, drawers, ears, typed, turnSound, escape, key, get v() { return v; } };
 }
 export const line = (text, { bad = true, more = '', sign = 'warn' } = {}) => `<div class="says${bad ? ' bad' : ''}">${icon(sign)}<p>${text}</p>${more}</div>`;
 export { $, $$, partOf };

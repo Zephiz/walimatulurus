@@ -21,6 +21,7 @@ function warns() {
   if (s?.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
   else if (s && !s.ready && (drag || !screen.isExtended)) list.push(line(screen.isExtended ? 'Drag the new window to the projector, then press “Fill the projector”.' : 'No second display found. To try it on this laptop, click the small window.', { bad: false, sign: 'laptop' }));
   else if (told && !s) list.push(line(esc(told), { sign: 'laptop' }));
+  for (const [text, more] of ctx.ears.lines()) list.push(line(text, { more }));
   if (state.saveError) list.push(line(esc(state.saveError), { more: little('job="save"', 'Save again') }));
   if (link.relay?.full && !state.saveError) list.push(line('The laptop is full, so changes from the phones can’t be saved here. Delete files that Windows doesn’t need.'));
   const far = navigator.onLine ? [] : state.toDownload, bad = state.problems.filter(x => !far.length || x.text !== NOT_HERE), cut = state.problems.length - bad.length;
@@ -35,6 +36,7 @@ function projector() {
 }
 const jobs = {
   open: async () => { const how = await link.open(); told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; drag = how === 'same'; page.draw(); },
+  useHall: () => ctx.ears.hall(true), keepHall: () => ctx.ears.hall(false), showOuts: () => ctx.ears.names(), noEars: () => ctx.ears.forget(),
   files: () => page.drawers.open('offline'), fill: () => { if (!screen.isExtended) link.find()?.focus(); link.fill(); }, putBack: async () => { if (await link.putBack() === false) { state.failures = [{ name: 'Projector', why: 'Click the projector window twice to fill the screen.' }]; state.fire(); } },
 };
 const page = start(ctx, { warns, jobs, after: v => v && projector() });

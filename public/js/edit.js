@@ -3,7 +3,7 @@ import { LoopMedia, decodeSong, sound } from './loop-player.js';
 import { smooth } from './loop.js';
 import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, clock, dayTime, endless, fileSize, filesOfBed, isPlaceholder, isSung, keyText, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, shapeList, songsOf, startOf, tracksOf, usedIn } from './logic.js';
 import { drags, placeIn } from './drag.js';
-import { Tuner, isLed } from './key.js';
+import { inKey } from './key.js';
 import { ahead } from './net.js';
 import { ready, through } from './out.js';
 import { library } from './screen.js';
@@ -130,8 +130,8 @@ export function startEditor(ctx, redraw) {
   }
 
   // ---- listening here, before the show ----
-  const song = through(new Audio()), { ears } = ctx, allowed = () => ears.may(); let ear = null, url = null, tuner = null, join = null, joinTurn = 0; // ear: { el, index }
-  async function tune(el, id) { const steps = keyFor(id); if (!steps && !isLed(el)) return; try { tuner ||= new Tuner(); await tuner.ready(); await ready(sound()); tuner.lead(el); tuner.set(steps); } catch (error) { console.warn(error); } }
+  const song = through(new Audio()), { ears } = ctx, allowed = () => ears.may(); let ear = null, url = null, join = null, joinTurn = 0; // ear: { el, index }
+  const tuning = {}, tune = (el, id) => inKey(tuning, el, keyFor(id));
   // On a phone that plays by itself, the two would be heard at once.
   const hush = () => { if (ctx.own && ctx.s) ctx.say('park'); };
   const loud = p => p.volume * ears.loud; // in the guests' speakers as loud as it will be in the show
@@ -141,7 +141,7 @@ export function startEditor(ctx, redraw) {
     const p = draft, id = p.songs[0], mine = {}; stopListening(); ears.stop(); hush(); join = mine; fill();
     try {
       const heard = await decodeSong(await state.bytes(id)); if (join !== mine) return; const media = new LoopMedia(heard, file(id).loop, { from: p.start, to: p.end ?? heard.duration }), all = media.jumps, jump = all[joinTurn++ % all.length]; media.jumps = [jump]; media.volume = loud(p); media.currentTime = Math.max(p.start, jump[0] - 4); Object.assign(mine, { media, from: p.start, to: p.end });
-      await tune(media, id); if (!await ready(sound())) throw new Error('No sound output'); await media.play(); if (join !== mine) return; media.jumps = all; // it starts just before a jump, and then goes on like in the show, until Stop
+      if (!await tune(media, id) || !await ready(sound())) throw new Error('No sound output'); await media.play(); if (join !== mine) return; media.jumps = all; // it starts just before a jump, and then goes on like in the show, until Stop
       mine.timer = setInterval(() => { if (draft !== p || p.songs[0] !== id || !endless(p)) return stopListening(); if (media.volume !== loud(p)) media.volume = loud(p); if (!held && (p.start !== mine.from || p.end !== mine.to)) { const now = media.currentTime; Object.assign(mine, { from: p.start, to: p.end }); media.from = p.start; media.to = p.end ?? heard.duration; media.setJumps(file(id).loop); media.currentTime = now >= media.from && now < media.to - 1 ? now : media.from; } drawWave(); drawListen(); }, 200);
     } catch (error) { console.warn(error); if (join === mine) stopJoin(); } if (mode === 'edit') fill();
   }
@@ -149,7 +149,7 @@ export function startEditor(ctx, redraw) {
     const p = draft; stopListening(); ears.stop(); hush(); const el = p.kind === 'video' ? $('#fFilm video') : song; if (!el) return; const mine = ear = { el, index: nth, list: [...tracksOf(p)], busy: true };
     const start = async (index, sec) => {
       mine.index = index; mine.busy = true; const id = mine.list[index]; if (el === song || !el.src) { if (el.held !== id) { const at = await state.source(id); if (ear !== mine) return; if (!at) return stopListening(); if (el === song) { if (url) URL.revokeObjectURL(url); url = at; } el.src = at; el.held = id; } }
-      el.currentTime = sec; el.volume = loud(p); await tune(el, id); if (!await ready(el)) return ear === mine && stopListening(); if (ear === mine) await el.play().catch(() => ear === mine && stopListening()); mine.busy = false;
+      el.currentTime = sec; el.volume = loud(p); if (!await tune(el, id) || !await ready(el)) return ear === mine && stopListening(); if (ear === mine) await el.play().catch(() => ear === mine && stopListening()); mine.busy = false;
     };
     let begin = p.start; mine.timer = setInterval(() => {
       if (ear !== mine) return; const list = tracksOf(p); if (draft !== p || list[mine.index] !== mine.list[mine.index]) return stopListening(); const lastOne = mine.index === list.length - 1, end = lastOne && p.end ? p.end : Infinity; el.volume = loud(p); if (!mine.index && !held && p.start !== begin) { begin = p.start; if (el.currentTime < begin) el.currentTime = begin; }
@@ -253,7 +253,7 @@ export function startEditor(ctx, redraw) {
     if (menu) return closeMenu(); const list = tracksOf(draft), id = list[k]; menu = document.createElement('div'); menu.className = 'menu'; menu.setAttribute('role', 'menu');
     const inside = () => { put(menu, `<button data-act="replace">${icon('repeat')}Replace</button>${!back() && !gone(id) && (draft.kind === 'music' || isSung(draft, file(id))) ? `<span class="tune"><span>Key</span><span><button data-act="lower" aria-label="Lower key"${keyFor(id) <= -KEYS_MOST ? ' disabled' : ''}>${icon('minus')}</button><output>${keyText(keyFor(id))}</output><button data-act="higher" aria-label="Higher key"${keyFor(id) >= KEYS_MOST ? ' disabled' : ''}>${icon('add')}</button></span></span>` : ''}${k > 0 ? `<button data-act="up">${icon('up')}Earlier</button>` : ''}${k < list.length - 1 ? `<button data-act="down">${icon('down')}Later</button>` : ''}<button data-act="out">${icon('bin')}Remove</button>`); };
     inside(); b.parentElement.append(menu); menu.style.cssText = 'right:0;top:100%'; menu.scrollIntoView({ block: 'nearest' }); menu.addEventListener('click', e => {
-      const a = e.target.closest('button')?.dataset.act; if (!a) return; if (['lower', 'higher'].includes(a)) { keys[id] = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, keyFor(id) + (a === 'lower' ? -1 : 1))); if (ear) tune(ear.el, id); else if (join?.media) tune(join.media, id); inside(); fill.late = true; return bar(); } closeMenu();
+      const a = e.target.closest('button')?.dataset.act; if (!a) return; if (['lower', 'higher'].includes(a)) { keys[id] = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, keyFor(id) + (a === 'lower' ? -1 : 1))); const on = ear?.el || join?.media; if (on) tune(on, id).then(ok => ok || stopListening()); inside(); fill.late = true; return bar(); } closeMenu();
       if (a === 'replace') return pick(draft.kind === 'video' ? FILES.video : tracksOf(draft).length > 1 || back() ? FILES.songs : `${FILES.songs},${FILES.video}`, { replace: k }); stopListening(); const swap = to => change(p => songsOf(p, l => { [l[k], l[to]] = [l[to], l[k]]; }));
       if (a === 'up') swap(k - 1); if (a === 'down') swap(k + 1); if (a === 'out') change(p => { if (p.kind === 'video') Object.assign(p, { kind: 'music', video: null }, back() ? {} : { start: 0, end: null, fadeIn: 1, fadeOut: 3 }); else { songsOf(p, l => l.splice(k, 1)); if (!back() && (p.kind === 'photos' || p.picture)) picturesOf(p, p.kind === 'photos' ? p.photos : [p.picture]); } });
     });

@@ -1,9 +1,8 @@
 // Checking a song or a video while the show goes on: in headphones on the laptop, or on the phone itself. Guests hear nothing of it.
 // It never plays before it is sure where the sound comes out. Without headphones it asks first, because then it comes out of the guests' speakers.
 import { clock, keyText } from './logic.js';
-import { sound } from './loop-player.js';
-import { Tuner, isLed } from './key.js';
-import { canChoose, find, hallOf, isKept, keep, kept, outputs, ready, realOnes, route, through, usual } from './out.js';
+import { inKey } from './key.js';
+import { besides, canChoose, find, hallOf, isKept, keep, kept, outputs, ready, realOnes, route, through, usual } from './out.js';
 import { thumbOf } from './store.js';
 import { $, ask, esc, fileWords, icon, put, setSlide, words } from './ui.js';
 
@@ -12,8 +11,8 @@ export const strip = '<section id="ear" aria-label="Listen before it plays" hidd
 
 export function startEars(ctx, redraw) {
   const { state, phone } = ctx, song = through(new Audio()), film = through(document.createElement('video')); film.playsInline = true; song.preload = film.preload = 'auto';
-  let now = null, alone = false, sure = false, heard = null, tuner = null, url = null, sliding = null, list = []; // now: { id, el }. alone: only the person here hears it. sure: somebody said that guests may hear it. list: the outputs of this laptop
-  const file = id => state.show?.files[id], warns = text => `<li class="warns">${icon('warn')}<span>${esc(text)}</span></li>`;
+  let now = null, alone = false, sure = false, heard = null, url = null, sliding = null, list = []; // now: { id, el }. alone: only the person here hears it. sure: somebody said that guests may hear it. list: the outputs of this laptop
+  const tuning = {}, file = id => state.show?.files[id], warns = text => `<li class="warns">${icon('warn')}<span>${esc(text)}</span></li>`;
   const quiet = () => phone ? !ctx.own : alone;
 
   // ---- where it comes out ----
@@ -29,21 +28,33 @@ export function startEars(ctx, redraw) {
   }
   // The headphones are there, and the guests hear something else. The projector window changes over first, if it has to.
   async function connect() {
-    const was = kept(); if (!was.ears || !canChoose) return alone = false; await look(); if (!named(list) && !await names()) return alone = false; const mine = find(list, was.ears); if (!mine || !hallOf(list, was)) return alone = false;
-    const clash = () => { const { s } = ctx; if (!s) return false; const at = s.out || usual(list)?.name; return !at || at === mine.name; }; // by name, because the browser may call the same output something else in another window
+    const was = kept(); if (!was.ears || !canChoose) return alone = false; await look(); if (!named(list) && !await names()) return alone = false; const mine = find(list, was.ears); if (!mine || !hallOf(list, was).id) return alone = false;
+    const clash = () => { const { s } = ctx; if (!s) return false; const at = s.out || (s.out === null ? null : usual(list)?.name); return !at || at === mine.name; }; // by name, because the browser may call the same output something else in another window
     for (let i = 0; i < 25 && clash(); i++) await wait(100); if (clash()) return alone = false;
-    return alone = await route(mine.id);
+    if (alone = await route(mine.id)) sure = false; return alone;
   }
   async function choose() {
     if (!canChoose) return false; for (;;) {
       if (!await names()) return false; const real = realOnes(list), def = usual(list), title = 'Which ones are your headphones?';
       if (real.length < 2) { if (await ask('No headphones found', [['again', 'Look again', 'go'], ['no', 'Cancel']], ['<li>Guests hear the only sound output of this laptop. Connect headphones with USB or Bluetooth.</li>']) === 'again') continue; return false; }
       const pick = (title, some, more = []) => ask(title, [...some.map(d => [d.id, d.name, 'wide']), ['no', 'Cancel', 'wide']], more).then(id => some.find(d => d.id === id) || null), ears = await pick(title, real, def ? [`<li>Windows uses “${esc(def.name)}” now</li>`] : []); if (!ears) return false;
-      const others = real.filter(d => d !== ears), last = def && def !== ears ? def : others.length === 1 ? others[0] : await pick('Which ones do guests hear?', others); if (!last) return false;
-      keep({ ears: { id: ears.id, name: ears.name }, last: { id: last.id, name: last.name } }); stop(); const ok = await connect(); redraw(); return ok;
+      const others = besides(list, ears), last = others.length === 1 ? others[0] : others.length ? await pick('Which ones do guests hear?', [...others].sort((a, b) => (b === def) - (a === def))) : null; if (!last) { if (others.length) return false; if (await ask('Guests need speakers', [['again', 'Look again', 'go'], ['no', 'Cancel']], [`<li>Only “${esc(ears.name)}” is connected. Connect the speakers too</li>`]) === 'again') continue; return false; }
+      keep({ ears: { id: ears.id, name: ears.name }, last: { id: last.id, name: last.name }, beside: others.filter(d => d !== last).map(d => d.name) }); stop(); const ok = await connect(); redraw(); return ok;
     }
   }
-  function forget() { stop(); ctx.editor?.stopListening(); keep({}); alone = false; route(''); redraw(); }
+  async function forget() {
+    await look(); const { ears } = kept(), mine = find(list, ears); // then guests hear what Windows uses, and that may be these headphones
+    if (ctx.s && mine && usual(list)?.id === mine.id && await ask('Guests will hear nothing', [['yes', 'Don’t use them'], ['no', 'Cancel', 'go']], [`<li>Windows uses “${esc(mine.name)}” now. Choose the speakers in Windows first</li>`]) !== 'yes') return;
+    stop(); ctx.editor?.stopListening(); keep({}); alone = false; route(''); redraw();
+  }
+  // Above the player: the guests' sound doesn't go where somebody wanted it. What the projector window says is what counts.
+  function lines() {
+    const h = ctx.s?.hall; if (!h) return []; const key = (job, text) => phone ? '' : `<button class="little" data-do="${job}">${text}</button>`, q = name => `<b>${esc(name)}</b>`, off = key('noEars', 'Don’t use headphones');
+    return { moved: [[`Guests hear ${q(h.name)}. Windows uses ${q(h.want)} now`, key('useHall', `Use ${esc(h.want)}`) + key('keepHall', `Keep ${esc(h.name)}`)]], gone: [[`${q(h.last)} isn’t connected. Guests hear ${q(h.name)}`, key('useHall', `Keep ${esc(h.name)}`)]],
+      none: [['Guests hear nothing. Connect the speakers', off]], names: [['Guests may hear nothing. The browser doesn’t show the speakers', key('showOuts', 'Allow the microphone') + off]] }[h.why] || [];
+  }
+  // The answer to that. use: guests get the speakers that Windows uses, or the ones they hear now. Otherwise they keep theirs.
+  async function hall(use) { await look(); const h = ctx.s?.hall, was = kept(); if (!h || !was.ears) return; const one = use && realOnes(list).find(d => d.name === h.want); if (use && !one) return; keep({ ears: was.ears, last: one ? { id: one.id, name: one.name } : was.last, beside: besides(list, find(list, was.ears)).map(d => d.name).filter(x => x !== (one || was.last)?.name) }); redraw(); }
   // The question before anything is heard. While the projector is on, the speakers of the laptop are the guests' speakers.
   async function may() {
     if (phone) return true; const { ears } = kept(); if (ears && await connect()) return true; await route(''); if (!ctx.s?.ready || sure) return true;
@@ -57,22 +68,25 @@ export function startEars(ctx, redraw) {
   }
 
   // ---- what is being listened to ----
-  async function tune(el, id) { const steps = file(id)?.key || 0; if (!steps && !isLed(el)) return; try { tuner ||= new Tuner(); await tuner.ready(); await ready(sound()); tuner.lead(el); tuner.set(steps); } catch (error) { console.warn(error); } }
+  const lost = () => { stop(); ask('Nothing can be heard there now', [['no', 'OK', 'go']], [alone ? '<li>Connect the headphones again, then press once more</li>' : '<li>Press once more</li>']); };
   function stop() { if (!now) return; const { el } = now; clearInterval(now.timer); now = null; sliding = null; el.pause(); el.removeAttribute('src'); el.load(); if (url) URL.revokeObjectURL(url); url = null; draw(); }
   async function hear(id) {
     if (now?.id === id) return stop(); const f = file(id); if (!f || !await may()) return; stop(); ctx.editor.stopListening(); const mine = now = { id, el: f.type === 'video' ? film : song, busy: true }, { el } = mine; redraw();
     const at = await state.source(id); if (now !== mine) { if (at?.startsWith('blob:')) URL.revokeObjectURL(at); return; } if (!at) return stop();
-    url = at.startsWith('blob:') ? at : null; el.src = at; el.volume = loud(); await tune(el, id); if (now !== mine) return; await play();
+    url = at.startsWith('blob:') ? at : null; el.src = at; el.volume = loud(); const right = await inKey(tuning, el, f.key || 0); if (now !== mine) return; if (!right) return lost(); await play(); if (now !== mine) return;
     mine.timer = setInterval(() => { el.volume = loud(); draw(); }, 200);
   }
   const loud = () => phone ? 1 : alone ? LOUD : ctx.s?.muted ?? ctx.s?.master ?? LOUD;
-  async function play() { const mine = now; if (!mine) return; if (!await ready(mine.el) || now !== mine) return mine === now ? stop() : undefined; if (mine.el.ended) mine.el.currentTime = 0; await mine.el.play().catch(() => now === mine && stop()); mine.busy = false; draw(); }
-  function press() { if (now) if (now.el.paused) play(); else { now.el.pause(); draw(); } }
+  async function play() { const mine = now; if (!mine) return; if (!await ready(mine.el) || now !== mine) return mine === now ? lost() : undefined; if (mine.el.ended) mine.el.currentTime = 0; await mine.el.play().catch(() => now === mine && stop()); mine.busy = false; draw(); }
+  async function press() {
+    const mine = now; if (!mine) return; if (!mine.el.paused) { mine.el.pause(); return draw(); }
+    if (!quiet()) { if (!await may()) return; if (now !== mine) return now ? undefined : hear(mine.id); } play(); // the headphones may have been chosen just now, or the show has begun meanwhile
+  }
   const seek = (at, done) => { if (!now) return; sliding = done ? null : at; if (done) now.el.currentTime = at; draw(); };
 
   // ---- on the screen ----
   function draw() {
-    const box = $('#ear'), f = now && file(now.id), playing = ctx.s?.state === 'playing' ? ctx.s.currentId : null;
+    const box = $('#ear'), f = now && file(now.id), playing = ctx.s?.state === 'playing' ? ctx.s.currentId : ctx.s?.bed ? 'background' : null;
     if (playing && playing !== heard) { sure = false; if (!quiet()) stop(); } heard = playing; if (!ctx.s?.ready) sure = false; // the show starts, so listening over the guests' speakers stops
     if (now && (!f || phone && ctx.own)) return stop(); if (!box) return; box.hidden = !now; if (!now) { put($('#earPic'), ''); return; }
     const { el } = now, w = fileWords(f), length = f.duration || el.duration || 0, at = sliding ?? Math.min(el.currentTime, length), pic = $('#earPic'); box.classList.toggle('film', el === film);
@@ -82,8 +96,8 @@ export function startEars(ctx, redraw) {
   }
   // In Settings: the headphones, and what guests hear.
   function settings() {
-    if (phone || !canChoose) return ''; const { ears, last } = kept(), known = named(list), there = find(list, ears), hall = ears && known && realOnes(list).find(d => d.id === hallOf(list, { ears, last })), key = (job, text, sign = '') => `<button class="key" data-gear="${job}">${sign ? icon(sign) : ''}<span>${text}</span></button>`;
-    return `<section><h3>Headphones for listening</h3><p>${ears ? esc(ears.name) : 'None chosen'}</p>${ears && known && !there ? `<p class="tag">${icon('warn')} Not connected</p>` : ''}${hall ? `<p>Guests hear “${esc(hall.name)}”</p>` : ears && known && there ? `<p class="tag">${icon('warn')} Guests hear them too. Connect the speakers</p>` : ''}<div class="pair">${key('ears', ears ? 'Change' : 'Choose headphones', 'ears')}${ears ? key('noEars', 'Don’t use them') : ''}</div></section>`;
+    if (phone || !canChoose) return ''; const { ears, last } = kept(), known = named(list), there = find(list, ears), hall = ears && known && hallOf(list, { ears, last }), key = (job, text, sign = '') => `<button class="key" data-gear="${job}">${sign ? icon(sign) : ''}<span>${text}</span></button>`;
+    return `<section><h3>Headphones for listening</h3><p>${ears ? esc(ears.name) : 'None chosen'}</p>${ears && known && !there ? `<p class="tag">${icon('warn')} Not connected</p>` : ''}${hall?.id ? `<p>Guests hear “${esc(ctx.s?.out || hall.name)}”</p>` : ears && known && there ? `<p class="tag">${icon('warn')} Guests hear them too. Connect the speakers</p>` : ''}<div class="pair">${key('ears', ears ? 'Change' : 'Choose headphones', 'ears')}${ears ? key('noEars', 'Don’t use them') : ''}</div></section>`;
   }
-  return { may, hear, stop, press, seek, draw, choose, forget, settings, ready, get on() { return now?.id ?? null; }, get alone() { return quiet(); }, get loud() { return loud(); } };
+  return { may, lines, hall, names, hear, stop, press, seek, draw, choose, forget, settings, ready, get on() { return now?.id ?? null; }, get alone() { return quiet(); }, get loud() { return loud(); } };
 }

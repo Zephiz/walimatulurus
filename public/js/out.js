@@ -1,7 +1,7 @@
 // Where the sound of a window comes out. The projector window plays for the guests. The control window can play a song in the headphones of the person who sits there, at the same time.
 const KEY = 'wedding-show-sound', FAKE = ['default', 'communications']; // Windows' own two entries point at one of the others
 export const canChoose = !!navigator.mediaDevices?.enumerateDevices && 'setSinkId' in HTMLMediaElement.prototype;
-// ears: the headphones that were chosen. last: what the guests heard last, so that it stays there when the headphones are plugged in and Windows changes over to them.
+// ears: the headphones that were chosen. last: the speakers that were chosen for the guests. beside: the others that were there and weren't chosen.
 export const kept = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
 export function keep(what) { if (what.ears) localStorage.setItem(KEY, JSON.stringify(what)); else localStorage.removeItem(KEY); }
 export const isKept = e => e.key === KEY;
@@ -15,10 +15,15 @@ export const realOnes = list => list.filter(d => d.id && d.name && !FAKE.include
 export const find = (list, one) => one && (realOnes(list).find(d => d.id === one.id) || realOnes(list).find(d => d.name === one.name)) || null;
 // The one that Windows uses now.
 export function usual(list) { const def = list.find(d => d.id === 'default'), real = realOnes(list); if (!def) return null; const same = real.filter(d => d.group === def.group); return real.find(d => def.name.endsWith(d.name)) || (same.length === 1 ? same[0] : null); }
-// Where the guests' sound belongs: never the headphones, as long as there is something else. '' leaves it to Windows.
-export function hallOf(list, { ears, last }) {
-  const mine = find(list, ears); if (!ears) return ''; const others = realOnes(list).filter(d => d.id !== mine?.id), now = usual(list); if (now && now.id !== mine?.id && now.name !== ears.name) return now.id;
-  return (find(others, last) || (others.length === 1 || now ? others[0] : null))?.id || '';
+// Bluetooth headphones stand in Windows' list twice, once for music and once for calls ("Hands-Free").
+const model = d => d.name.replace(/^[^(]*\((.*)\)$/, '$1').replace(/ (stereo|hands-free.*)$/i, '');
+export const besides = (list, mine) => realOnes(list).filter(d => !mine || d.id !== mine.id && !(/hands-free/i.test(d.name + mine.name) && model(d) === model(mine)));
+// Where the guests' sound belongs: the speakers that were chosen for them, as long as they are connected, and never the headphones. An id of '' leaves it to Windows.
+// why: something that a person has to know or decide. names: the browser doesn't tell what is connected. none: there are only the headphones. gone: the chosen speakers aren't connected. moved: Windows went over to other speakers that weren't there when they were chosen (beside).
+export function hallOf(list, { ears, last, beside }) {
+  if (!ears) return { id: '', name: '', why: '' }; const all = realOnes(list), mine = find(list, ears), others = besides(list, mine), now = usual(list), its = others.find(d => d.id === now?.id && d.name !== ears.name), chosen = find(others, last), as = (d, why, want = null) => ({ id: d?.id || '', name: d?.name || '', why, want: want?.name || '' });
+  if (!all.length) return as(null, 'names'); if (!others.length) return as(null, 'none');
+  if (chosen) return its && its.id !== chosen.id && !beside?.includes(its.name) ? as(chosen, 'moved', its) : as(chosen, ''); const to = its || others[0]; return as(to, last ? 'gone' : '', to);
 }
 
 // ---- the sound of this window ----
@@ -30,3 +35,5 @@ export async function route(id) { to = id; const live = all.map(r => r.deref()).
 // Before something plays: true when it comes out where it should.
 export const ready = x => lead(x);
 export const routed = () => to;
+// The file is fine, but its sound has nowhere to go: a cable was pulled, or Windows changes over to other speakers. It is only a moment.
+export const isOut = error => /audio.?render/i.test(error?.message || '');

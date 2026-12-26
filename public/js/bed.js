@@ -1,4 +1,4 @@
-import { through } from './out.js';
+import { isOut, through } from './out.js';
 // One background: what guests hear and see while no item is on, and after Pause. It goes round until something is played.
 // Its songs have their own sound, so they are never in the way of the items. Its photos change slowly. A video is silent when there are songs, and without songs its own sound is heard.
 const EACH = 8000; // how long one of several photos stays
@@ -10,8 +10,8 @@ export class Bed {
     this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = through(new Audio()); this.audio.preload = 'auto';
     this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.video = through(box.querySelector('video')); this.images = [...box.querySelectorAll('img')]; this.video.muted = true;
     this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.still();
-    this.audio.addEventListener('ended', () => this.on && !this.own && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && !this.own && this.failed());
-    this.video.addEventListener('error', () => { if (!this.video.getAttribute('src')) return; this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); this.video.addEventListener('loadeddata', () => this.say());
+    this.audio.addEventListener('ended', () => this.on && !this.own && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && !this.own && (isOut(this.audio.error) ? this.again(this.audio) : this.failed()));
+    this.video.addEventListener('error', () => { if (!this.video.getAttribute('src')) return; if (isOut(this.video.error)) return this.again(this.video); this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); this.video.addEventListener('loadeddata', () => this.say());
   }
   still() { this.on = this.wanted = false; this.level = 0; this.ramp = null; this.duck = 1; this.problem = null; }
   get media() { return this.own ? this.video : this.audio; }
@@ -88,9 +88,15 @@ export class Bed {
     try { await media.play(); if (turn !== this.turn) { if (!this.on && !own) media.pause(); return false; } this.say(); return true; } // it was stopped while it began
     catch (error) { if (turn !== this.turn || error?.name === 'AbortError') return false; if (own) media.muted = true; if (error?.name === 'NotAllowedError') { this.on = false; this.problem = this.allow; this.say(); return false; } this.failed(); return false; }
   }
+  // The speakers went away for a moment. The same song or video goes on from the same second.
+  again(media) {
+    const at = media.currentTime, src = media.getAttribute('src'); setTimeout(() => {
+      if (media.getAttribute('src') !== src) return; media.load(); media.currentTime = at; if (media === this.audio && this.on) media.play().catch(error => error?.name === 'AbortError' || isOut(media.error) || this.failed()); if (this.on && media === this.media && this.level < 1 && !this.ramp) this.fade(1, 1);
+    }, 500); // the video is started by tick()
+  }
   next() { const id = this.pick(this.song); if (id === this.song) { this.audio.currentTime = 0; this.play(this.turn); return; } this.load(id, ++this.turn); }
   failed() {
-    if (!this.on || this.failing) return; this.bad.set(this.id, performance.now()); if (this.own) { this.still(); this.problem = 'The background can’t play'; return this.say(); }
+    if (!this.on || this.failing || isOut(this.media.error)) return; this.bad.set(this.id, performance.now()); if (this.own) { this.still(); this.problem = 'The background can’t play'; return this.say(); }
     this.failing = true; setTimeout(() => { this.failing = false; if (this.on) { const turn = ++this.turn; this.load(this.pick(this.song), turn).then(ok => ok && this.level < 1 && this.fade(1, 2)); } }, 500);
   }
   volumes(master = this.master ?? 1) { this.master = master; const { media } = this, v = Math.min(1, Math.max(0, this.volume * master * this.level * this.duck)); if (media.volume !== v) media.volume = v; }

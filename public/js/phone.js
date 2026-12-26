@@ -52,6 +52,7 @@ function warns() {
   else if (!s) list.push(line('On the laptop, press “Open the projector”', { more: here }));
   else if (!s.ready) list.push(line('On the laptop, press “Fill the projector”', { more: here }));
   else if (s.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
+  if (!mine && s?.ready) for (const [text] of page?.ears.lines() || []) list.push(line(text));
   if (state.saveError && link.room.open) list.push(line(esc(state.saveError)));
   const bad = show && !opening() ? state.problems : []; if (bad.length) list.push(line(bad.length === 1 ? `<b>${esc(bad[0].part.name)}</b>: ${esc(bad[0].text)}` : `<b>${bad.length} items can’t play</b>`, { more: show.lock ? '' : `<button class="little" data-open="${bad[0].part.id}">${icon('pencil')}Open${bad.length > 1 ? ' the first' : ''}</button>` }));
   return list;

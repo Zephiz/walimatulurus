@@ -1,5 +1,6 @@
 // Plays a song in a higher or lower key. The speed stays the same. A song in its own key never comes through here.
 import { sound } from './loop-player.js';
+import { ready } from './out.js';
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 let making = null;
@@ -32,3 +33,8 @@ export class Tuner {
 }
 // True when this element already goes through the sound card's own path, so it needs a tuner that is on.
 export const isLed = media => wired.has(media) || !!media.through;
+// Somebody listens to a song by themselves. False when it may not be heard, because it would come out of the guests' speakers. mine: keeps the tuner for the next song.
+export async function inKey(mine, media, steps) {
+  if (!steps && !isLed(media)) return true; if (!await ready(sound())) return false;
+  try { mine.tuner ||= new Tuner(); await mine.tuner.ready(); if (!await ready(sound())) return false; mine.tuner.lead(media); mine.tuner.set(steps); return true; } catch (error) { console.warn(error); return !isLed(media); }
+}

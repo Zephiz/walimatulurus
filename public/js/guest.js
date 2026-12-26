@@ -4,7 +4,7 @@ import { Player } from './player.js';
 import { KEYS } from './keys.js';
 import { wakeSound } from './loop-player.js';
 import { mediaKeys, ordersOf } from './orders.js';
-import { hallOf, keep, kept, outputs, route, routed, usual } from './out.js';
+import { hallOf, kept, outputs, route, routed } from './out.js';
 import { startRelay } from './relay.js';
 import { addressOf, contentOf, lacking, loadShow, missingFiles } from './store.js';
 
@@ -22,7 +22,7 @@ async function reload() {
 }
 
 function tell() {
-  send({ type: 'status', status: { ...player.status(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out, size: [innerWidth, innerHeight] } });
+  send({ type: 'status', status: { ...player.status(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out, hall: hall.why ? { why: hall.why, name: hall.name, want: hall.want, last: kept().last?.name || '' } : null, size: [innerWidth, innerHeight] } });
 }
 
 const orders = {
@@ -106,12 +106,15 @@ addEventListener('keydown', e => {
 });
 // The guests' sound stays in the guests' speakers, also when headphones are plugged in and Windows changes over to them.
 // With headphones chosen the media keys do nothing here: many headphones press Pause by themselves when they are taken off.
-let out = ''; // the name of the output that the guests’ sound is led to, or nothing: then it is the one of Windows
-async function speakers() {
-  const was = kept(), list = was.ears ? await outputs() : [], now = usual(list); mediaKeys(was.ears ? {} : orders);
-  if (now && now.id !== was.ears.id && now.name !== was.ears.name && now.id !== was.last?.id) keep({ ...was, last: { id: now.id, name: now.name } }); const to = hallOf(list, kept()); await route(to); out = routed() ? list.find(d => d.id === to)?.name || '' : ''; tell();
+// Speakers that are only gone for a moment are never forgotten: the sound goes back to them by itself. The laptop page asks when Windows wants something else.
+let out = '', hall = {}, asked = 0; // out: the name of the output that the guests’ sound is led to. Nothing: the one of Windows. null: nobody knows
+async function speakers(round = 0) {
+  const mine = ++asked, was = kept(), list = was.ears ? await outputs() : []; if (mine !== asked) return; mediaKeys(was.ears ? {} : orders);
+  let to = hallOf(list, was); if (to.why === 'names' && out && routed() && await new Audio().setSinkId(routed()).then(() => true, () => false)) to = { ...hall, id: routed(), name: out }; // the names went away, but the sound still goes the right way
+  if (mine !== asked) return; const ok = await route(to.id); if (mine !== asked) return; hall = to; out = ok ? to.name : null; tell();
+  if (!ok && round < 8) setTimeout(() => mine === asked && speakers(round + 1), 1000);
 }
-navigator.mediaDevices?.addEventListener('devicechange', speakers); addEventListener('storage', e => e.key?.startsWith('wedding-show-sound') && speakers());
+navigator.mediaDevices?.addEventListener('devicechange', () => speakers()); addEventListener('storage', e => e.key?.startsWith('wedding-show-sound') && speakers());
 for (const t of ['online', 'offline']) addEventListener(t, () => reload().then(tell));
 addEventListener('beforeunload', e => { if (player.state === 'playing') e.preventDefault(); player.remember(); });
 
