@@ -9,7 +9,18 @@ export const icon = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/
 // Writes to the page only when something changed, and waits while a finger is on that piece of the page. A button that is replaced between touching and letting go loses its press.
 let held = null, letGo = 0; const late = new Map(), waiting = new Set();
 export const fingerOn = el => !!held && el.contains(held), whenFree = fn => { waiting.add(fn); };
-export function put(el, html) { if (el.kept === html) { late.delete(el); return; } if (held && el.contains(held)) { late.set(el, html); return; } late.delete(el); el.kept = html; el.innerHTML = html; }
+export function put(el, html) { if (el.kept === html) { late.delete(el); return; } if (held && el.contains(held)) { late.set(el, html); return; } late.delete(el); el.kept = html; const on = focused(el); el.innerHTML = html; on?.(); }
+// With the keyboard: the button that was pressed is written again, or another one takes its place. That one has the focus then, so a second Enter never goes to the show.
+export const nameOf = b => b.id || `${b.className.split(' ')[0]} ${JSON.stringify({ ...b.dataset, extra: undefined })}`;
+function focused(el) { const b = document.activeElement; if (!b?.matches('button,a') || !el.contains(b) || b === el) return null; const all = () => [...el.querySelectorAll('button,a')], n = all().indexOf(b), name = nameOf(b); return () => { const now = all(); (now.find(x => nameOf(x) === name && !x.disabled) || now.slice(0, n + 1).findLast(x => !x.disabled) || now.find(x => !x.disabled))?.focus({ preventScroll: true }); }; }
+// A touch beside an open menu closes it, and doesn't also press the row or the file that lies there.
+export function onlyCloses(e) { if (!e.target.closest('#list,#cards,#beds')) return; const no = c => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', no, { capture: true, once: true }); addEventListener('pointerup', () => setTimeout(() => removeEventListener('click', no, true), 80), { capture: true, once: true }); }
+// A nervous double press is one press. The second one often lands on what has just come to that place: Done instead of the pencil, or the bin of the row above.
+// detail: the second press of a double click or a double tap. A switch, Speech and Black would go on and off again.
+let pressed = ''; addEventListener('click', e => {
+  const b = e.target.closest?.('button,a,summary'); if (!e.detail || !b) return; const name = nameOf(b);
+  if (e.detail > 1 && (name !== pressed || b.matches('#speech,#black,#keep,[role=switch]'))) { e.preventDefault(); return e.stopImmediatePropagation(); } pressed = name;
+}, true);
 function release() { clearTimeout(letGo); held = null; if (late.size || waiting.size) setTimeout(() => { if (held) return; for (const [el, html] of [...late]) put(el, html); const all = [...waiting]; waiting.clear(); for (const fn of all) fn(); }); }
 addEventListener('pointerdown', e => { release(); held = e.target; letGo = setTimeout(release, 1500); }, true); // never longer than this, so the page can't stand still
 addEventListener('pointerup', () => { clearTimeout(letGo); letGo = setTimeout(release, 120); }, true); // the click comes just after it
@@ -49,6 +60,14 @@ export function setLever(el, on) { const v = String(!!on); if (el.getAttribute('
 // A slider says how far it is with a line that is filled up to its handle. While a finger is on it, and just after, nothing else moves it.
 export function setSlide(el, value, max = null) { if (el.busy > performance.now()) return fill(el); if (max !== null && el.max !== String(max)) el.max = max; if (Number(el.value) !== value) el.value = value; fill(el); }
 let sliding = null; const range = e => e.target.matches?.('input[type=range]') ? e.target : null;
+// A finger that comes down on a slider may only want to scroll the page. The browser moves the slider at once, so that is held back until the finger goes sideways, or is lifted. Once the page scrolls, it never happened.
+let thumb = null; const settle = el => { thumb.go = true; if (thumb.now === null) return; el.value = thumb.now; el.dispatchEvent(new Event('input', { bubbles: true })); };
+addEventListener('pointerdown', e => { const el = range(e); thumb = el && !el.disabled && e.pointerType === 'touch' ? { el, x: e.clientX, was: el.value, now: null, go: false } : null; }, true);
+addEventListener('pointermove', e => { if (thumb && !thumb.go && !thumb.off && Math.abs(e.clientX - thumb.x) > 6) settle(thumb.el); }, true);
+addEventListener('input', e => { if (!thumb || thumb.go || e.target !== thumb.el) return; e.stopImmediatePropagation(); if (!thumb.off) thumb.now = thumb.el.value; thumb.el.value = thumb.was; }, true);
+addEventListener('pointerup', () => { if (thumb && !thumb.go && !thumb.off) settle(thumb.el); }, true);
+addEventListener('pointercancel', () => { if (thumb && !thumb.go) { thumb.off = true; thumb.el.value = thumb.was; fill(thumb.el); } }, true);
+addEventListener('change', e => { if (thumb?.off && e.target === thumb.el) { e.stopImmediatePropagation(); thumb.el.value = thumb.was; } }, true);
 addEventListener('pointerdown', e => { const el = range(e); if (el && !el.disabled) { sliding = el; el.busy = Infinity; } }, true);
 addEventListener('input', e => { const el = range(e); if (el) { if (el !== sliding) el.busy = performance.now() + 700; fill(el); } }, true);
 for (const t of ['pointerup', 'pointercancel', 'blur']) addEventListener(t, () => { const el = sliding; if (!el) return; sliding = null; el.busy = performance.now() + 700; el.blur(); }, true); // the arrow keys belong to the show again

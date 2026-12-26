@@ -81,7 +81,7 @@ export class State extends EventTarget {
   setKey(id, value) { this.link.say('key', { id, value }); this.edit(show => { if (show.files[id]) show.files[id].key = value; }, true); }
 
   async addFiles(files, into) {
-    if (this.locked) return []; const list = [...files], added = []; this.failures = [];
+    if (this.locked) return []; const list = [...files], added = []; if (!this.busy) this.failures = []; // what went wrong with files that came in at the same time stays
     for (const [i, file] of list.entries()) {
       const text = `Copying ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`;
       this.busy = { text, done: 0 }; this.fire();
@@ -102,7 +102,7 @@ export class State extends EventTarget {
   // Files added in one of the lists stay out of the day. A placeholder with the same name makes way for the real file.
   intoList(ids, which) {
     const rest = which === 'karaoke' ? ids : this.fill(ids, true);
-    this.edit(show => { for (const id of rest) if (show.files[id]?.type === 'video') show.files[id].karaoke = which === 'karaoke' || sings(show.files[id].name); });
+    this.edit(show => { for (const id of rest) if (show.files[id]?.type === 'video' && (which === 'karaoke' || sings(show.files[id].name))) show.files[id].karaoke = true; }); // one that is in that list already stays there
     // A placeholder that is only in a list has done its work too.
     const files = this.show.files, used = store.usedFiles(this.show), bin = this.bin?.flatMap(r => r.part || []) || [];
     for (const id of ids) for (const old of Object.values(files).filter(f => files[id] && f.id !== id && isPlaceholder(f) && f.type === files[id].type && !used.has(f.id) && sameName(f, files[id]))) { swapFile({ parts: bin }, old.id, id); this.forget(old.id); }
@@ -111,11 +111,13 @@ export class State extends EventTarget {
   makeParts(ids, at = this.show.parts.length, sung = false) {
     for (const id of new Set(ids)) if (this.show.files[id]?.karaoke && !sung) this.failures.push({ name: this.show.files[id].name, why: 'It is a karaoke video, so it stays out of the run of show.' });
     const made = partsFrom(this.show.files, ids, sung); this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
+  // Files that didn't fit in an item stand right after it.
+  beside(partId, ids) { const made = this.makeParts(ids, this.show.parts.findIndex(p => p.id === partId) + 1 || undefined); this.added = made.map(p => p.id); }
   replace(partId, ids) {
     const files = this.show.files, held = new Set(store.usedFiles(this.show)); let extra = [];
     this.edit(show => { const part = show.parts.find(p => p.id === partId); if (!part) return; const old = part.video || (part.songs.length === 1 ? part.songs[0] : null); extra = replaceIn(part, files, ids);
       const now = part.video || (part.songs.length === 1 ? part.songs[0] : null); if (old && now && old !== now && isPlaceholder(files[old]) && files[old].type === files[now].type) swapFile(show, old, now); }); // the same song can be used twice in the day
-    if (extra.length) this.makeParts(extra);
+    if (extra.length) this.beside(partId, extra);
     this.clearPlaceholders(held);
   }
   // Files added all at once go to the placeholders with the same name. The others are returned.
@@ -151,7 +153,7 @@ export class State extends EventTarget {
       const part = show.parts.find(p => p.id === partId); if (!part) return; extra.push(...putIn(part, files, ids, this.missing));
       const photos = part.photos.filter(id => !isPlaceholder(files[id])); if (photos.length) part.photos = photos;
     });
-    if (extra.length) this.makeParts(extra);
+    if (extra.length) this.beside(partId, extra);
     this.clearPlaceholders(held);
   }
   move(id, to) { this.edit(show => { const from = show.parts.findIndex(p => p.id === id); if (from < 0) return; const [part] = show.parts.splice(from, 1); show.parts.splice(Math.max(0, Math.min(show.parts.length, to)), 0, part); }); }
@@ -229,7 +231,8 @@ export class State extends EventTarget {
     const theirs = this.theirs; if (!theirs || this.locked) return;
     const files = { ...theirs.files };
     for (const [id, f] of Object.entries(this.show.files)) if (!files[id] || !this.missing.has(id)) files[id] = theirs.files[id] ? { ...f, key: theirs.files[id].key, karaoke: theirs.files[id].karaoke } : f; // the key and the karaoke mark belong to the order
-    this.show = { ...theirs, files, unsent: false }; this.theirs = null;
+    const { backgrounds } = this.show; for (const b of theirs.bare ? backgrounds : []) for (const id of filesOfBed(b)) if (this.show.files[id]) files[id] = this.show.files[id];
+    this.show = { ...theirs, files, unsent: false, ...(theirs.bare ? { backgrounds } : {}) }; delete this.show.bare; this.theirs = null; // an order that an older version wrote says nothing about them
     await this.look();
     await store.markShared(theirs.changed); const when = theirs.changed;
     this.base = await store.loadShow(); await this.save(); await store.markShared(when);

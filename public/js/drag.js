@@ -7,8 +7,8 @@ export function drags(find) {
   const stop = () => { if (on) { got.end?.(); ghost.remove(); document.body.classList.remove('dragging'); clearInterval(timer); } got = ghost = last = null; on = false; removeEventListener('pointermove', move, true); };
   // At the edge of the list, or of the page, it scrolls by itself.
   function roll() {
-    const { x, y } = last, box = $('#runBox'), r = box.getBoundingClientRect(), inside = box.scrollHeight > box.clientHeight + 2 && x > r.left && x < r.right && y > r.top - 20 && y < r.bottom + 20, near = 56, fixed = document.body.classList.contains('phone'), top = fixed ? Math.max(0, $('#head').getBoundingClientRect().bottom) : 0, low = fixed ? $('#dock').getBoundingClientRect().top : innerHeight; // on the phone the tabs and the bar with Play lie over the list
-    if (inside && y < r.top + near) box.scrollTop -= 14; else if (inside && y > r.bottom - near) box.scrollTop += 14; else if (y < top + near / (fixed ? 2 : 1)) scrollBy(0, -16); else if (y > low - near) scrollBy(0, 16); else return; got.over(x, y);
+    const { x, y } = last, box = $('#runBox'), r = box.getBoundingClientRect(), inside = box.scrollHeight > box.clientHeight + 2 && x > r.left && x < r.right && y > r.top - 20 && y < r.bottom + 20, fixed = document.body.classList.contains('phone'), head = $('#head').getBoundingClientRect(), sticks = getComputedStyle($('#head')).position === 'sticky', top = fixed ? Math.max(0, head.bottom) : 0, low = fixed ? $('#dock').getBoundingClientRect().top : innerHeight, near = fixed ? Math.min(56, (low - top) / 4) : 56, more = !fixed || (sticks ? head.top < 1 : head.bottom < 0); // on the phone the tabs and the bar with Play lie over the list. more: there is something of the list above
+    if (inside && y < r.top + near) box.scrollTop -= 14; else if (inside && y > r.bottom - near) box.scrollTop += 14; else if (y < top + near / (fixed ? 2 : 1)) { if (!more) return; scrollBy(0, -16); } else if (y > low - near) scrollBy(0, 16); else return; got.over(x, y);
   }
   function move(e) {
     if (e.pointerId !== from.id) return; const x = e.clientX, y = e.clientY;

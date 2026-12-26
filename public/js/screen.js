@@ -45,7 +45,7 @@ export function look(ctx) {
   const was = s ? null : ctx.place?.() || null, held = get(was?.on?.id); // the projector can't be heard: this is where the show was then
   const part = live ? get(s.currentId) : fading ? get(fading.id) : ['finished', 'none', 'empty'].includes(mode) ? null : held || get((s || was)?.nextId) || good || null, real = live && part && s.shows ? { ...part, ...s.shows } : part; // what was loaded. The list may say something newer by now
   const chosen = live && s.chosen ? get(s.nextId) : null, then = live ? get(s.nextId) : fading ? get(s.nextId) : held ? get(was.nextId) : part ? later(ctx, part.id, bad) : null;
-  return { get, live, fading, bad, auto, mode, part, real, chosen, then, parts, held, at: held ? was.on.at : 0, done: (s || was)?.doneIds || [], files: show.files };
+  return { get, live, fading, bad, auto, mode, part, real, chosen, then, parts, held, at: held ? was.on.at : mode === 'waiting' && s.from ? s.from.at : 0, done: (s || was)?.doneIds || [], files: show.files };
 }
 // The item after this one that can play.
 function later({ show }, id, bad) { let p = follower(show, id); for (let n = 0; p && bad.has(p.id) && n < 500; n++) p = follower(show, p.id); return p; }
@@ -67,7 +67,7 @@ function drawPlayer(ctx, v) {
   const { s, show, can } = ctx, { live, fading, mode, part, real, chosen, held, files } = v, photo = part?.list === 'photos', wall = !!s?.ready, off = !can;
   const at = live ? ctx.position() : fading ? fading.position : v.at, length = live ? s.length : part ? partLength(part, files) : 0, place = sliding ?? at, no = numberOf(v, part), bg = bedOf(show, s?.bg?.id) || (s && 'bg' in s ? null : bedAt(show, v.parts.findIndex(p => p.id === part?.id))), heard = ctx.state.heard(bg).length > 0, soft = (s ? s.background : show.background) && (heard || ctx.state.seen(bg));
   words($('#pName'), part ? `${no ? `${no} · ` : ''}${part.name}` : 'Nothing on'); $('#pName').title = part?.name || '';
-  const [cls, sign, says] = { playing: ['', '', 'Playing'], paused: ['white', 'pause', 'Paused'], fading: ['', '', 'Fading out'], waiting: part?.wait ? ['soft', 'hand', 'Manual'] : ['', '', 'Ready'], off: held && !ctx.phone ? ['bad', 'warn', `Stopped at ${clock(v.at)}`] : ['soft', '', ''], setup: ['soft', '', ''], finished: ['soft', 'tick', 'Finished'], none: ['soft', '', ''], empty: ['soft', '', ''] }[mode];
+  const [cls, sign, says] = { playing: ['', '', 'Playing'], paused: ['white', 'pause', 'Paused'], fading: ['', '', 'Fading out'], waiting: v.at ? ['soft', '', `Stopped at ${clock(v.at)}`] : part?.wait ? ['soft', 'hand', 'Manual'] : ['', '', 'Ready'], off: held && !ctx.phone ? ['bad', 'warn', `Stopped at ${clock(v.at)}`] : ['soft', '', ''], setup: ['soft', '', ''], finished: ['soft', 'tick', 'Finished'], none: ['soft', '', ''], empty: ['soft', '', ''] }[mode];
   $('#pState').className = `state ${cls}`; put($('#pState'), says ? `${sign ? icon(sign) : '<i class="dot"></i>'}${says}` : '');
   // Repeat now, or not this time.
   const goes = live && s.goes, kind = part && signOf(part), keep = $('#keep'), endless = live ? s.endless || kind === 'endless' && goes : kind === 'endless';
@@ -88,7 +88,7 @@ function drawPlayer(ctx, v) {
     s.bed || s.state === 'paused' && s.bg?.seen ? `<span class="chip sounds">${icon(s.bed ? 'bars' : 'photos')}<span>${esc(bg && !/^background/i.test(bg.name) ? `Background: ${bg.name}` : bg ? bg.name : 'Background')}</span></span>` : '',
     fading ? `<button class="chip go" ${act('keepPlaying')}${dis}>${icon('play')}<span>Keep playing</span></button>` : '',
     sung ? `<span class="chip tune"><span>Key</span><button data-key="-1" data-of="${song.id}" aria-label="Lower key"${off || k <= -KEYS_MOST ? ' disabled' : ''}>${icon('minus')}</button><output>${keyText(k)}</output><button data-key="1" data-of="${song.id}" aria-label="Higher key"${off || k >= KEYS_MOST ? ' disabled' : ''}>${icon('add')}</button></span>` : '',
-    s.still ? `<button class="chip" ${act('photoAway')}${dis}>${icon('close')}<span>Take the photo away</span></button>` : '',
+    s.still ? `<button class="chip away" ${act('photoAway')}${dis}>${icon('close')}<span>Take the photo away</span></button>` : '',
     undo && !(ctx.phone && last) ? `<button class="chip back" ${act('goBack')}${dis}>${icon('back')}<span>Back to ${esc(undo.name)}</span><span class="at">, ${clock(undo.at)}</span></button>` : ''].join('');
   put($('#under'), over + (chips && `<div class="chips">${chips}</div>`));
 
@@ -111,14 +111,15 @@ function drawDock(ctx, v) {
   words($('#dName'), part?.name || (mode === 'finished' ? 'Finished' : 'Nothing on')); $('#dCancel').hidden = !chosen; $('#dCancel').disabled = off;
   put($('#dLeft'), !part || photo || fading ? '' : live && (s.endless || s.goes && signOf(part) === 'endless') ? icon('endless') : clock(live ? Math.max(0, s.length - ctx.position()) : Math.max(0, partLength(part, files) - v.at)));
   const play = $('#play'), [text, sign, job] = { playing: ['Pause', 'pause', act('pause')], paused: ['Play', 'play', act('resume')], fading: ['Keep playing', 'play', act('keepPlaying')], waiting: [photo ? 'Show' : 'Play', photo ? 'photos' : 'play', part ? act('play', { id: part.id }) : ''],
-    off: phone ? ['Play', 'play', ''] : ['Open the projector', 'laptop', 'data-do="open"'], setup: phone ? ['Play', 'play', ''] : ['Fill the projector', 'full', 'data-do="fill"'] }[mode] || ['Play', 'play', ''];
-  const html = `<button class="play${chosen ? ' rest' : ''}" id="play" ${job}${!job || job.startsWith('data-say') && (off || mode === 'waiting' && s.justEnded) || mode === 'setup' && !screen.isExtended && !phone ? ' disabled' : ''}>${icon(sign)}<span>${text}</span></button>`;
+    off: phone ? ['Play', 'play', ''] : ['Open the projector', 'laptop', 'data-do="open"'], setup: phone ? ['Play', 'play', ''] : [screen.isExtended ? 'Fill the projector' : 'Show the small window', 'full', 'data-do="fill"'] }[mode] || ['Play', 'play', ''];
+  const html = `<button class="play${chosen ? ' rest' : ''}" id="play" ${job}${!job || job.startsWith('data-say') && (off || mode === 'waiting' && s.justEnded) ? ' disabled' : ''}>${icon(sign)}<span>${text}</span></button>`;
   if (play.kept !== html) swap(play, html);
-  const n = $('#nextKey'), goesTo = chosen || then, show = chosen?.list === 'photos'; n.classList.toggle('go', !!chosen);
+  // The item before it ended by itself just now: Play now stays Play now for a second, so a press meant for it never goes to the item after.
+  const n = $('#nextKey'), just = mode === 'waiting' && s.justEnded, up = chosen || (just && s.chosen && part?.id === s.nextId ? part : null), goesTo = up || then, show = up?.list === 'photos'; n.classList.toggle('go', !!up);
   // Two people press Next one after the other. For the second one it has just become Play now, so that press doesn't count.
-  if (choice !== (chosen?.id || null)) { choice = chosen?.id || null; theirs = chosen && Date.now() - (ctx.choseAt || 0) > 3000 ? Date.now() : 0; } v.fresh = Date.now() - theirs < 2000; n.disabled = off || !goesTo || !!fading || v.fresh;
-  put(n, `${icon(!chosen ? 'skip' : show ? 'photos' : 'play')}<span>${!chosen ? 'Next' : show ? 'Show now' : 'Play now'}</span><small>${esc(goesTo?.name || 'Last item')}</small>`);
-  n.dataset.say = live ? 'next' : 'choose'; n.dataset.extra = !goesTo ? '{}' : JSON.stringify({ id: goesTo.id, ...(live ? { go: !!chosen } : {}) });
+  if (choice !== (up?.id || null)) { choice = up?.id || null; theirs = up && Date.now() - (ctx.choseAt || 0) > 3000 ? Date.now() : 0; } v.fresh = Date.now() - theirs < 2000; n.disabled = off || !goesTo || !!fading || v.fresh || just && !up;
+  put(n, `${icon(!up ? 'skip' : show ? 'photos' : 'play')}<span>${!up ? 'Next' : show ? 'Show now' : 'Play now'}</span><small>${esc(goesTo?.name || 'Last item')}</small>`);
+  n.dataset.say = live || up ? 'next' : 'choose'; n.dataset.extra = !goesTo ? '{}' : JSON.stringify({ id: goesTo.id, ...(live || up ? { go: !!up } : {}) });
   const sp = $('#speech'); sp.disabled = off || !live && !s?.bed; sp.setAttribute('aria-pressed', String(!!s?.quiet)); const b = $('#black'); b.disabled = off; b.setAttribute('aria-pressed', String(!!s?.black)); b.dataset.extra = JSON.stringify({ on: !s?.black });
 }
 // The play button keeps its place in the page, so a finger that is on it is never lost.

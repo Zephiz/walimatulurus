@@ -40,11 +40,12 @@ export function startEditor(ctx, redraw) {
   function close(to) { stopListening(); closeMenu(); const id = draft?.id; draft = was = null; form.innerHTML = ''; setMode(to); redraw(); if (ctx.phone && to) scrollTo(0, from); if (to && id) show(id); }
   function save(to = 'arrange') {
     if (state.locked) return false; if (hint?.at === 'fOops' && !hint.read && Date.now() - hint.made < 800) { hint.read = true; return false; } // this very press changed a time in another way than it was typed: that is read first
-    if (back()) { draft.name = draft.name.trim() || 'Background'; const { id } = draft; state.saveBed(asBed(was), asBed(draft)); close(to); show(id); return true; }
+    for (const c of coming) if (c.draft === draft) c.saved = draft.id; // a file for it is still coming in, and goes into it then
+    if (back()) { draft.name = draft.name.trim() || 'Background'; const { id } = draft, now = () => { const b = bedOf(state.show, id); return b && asItem(b); }, theirs = now(); state.saveBed(asBed(was), asBed(draft)); state.clash = clash(theirs, now()); close(to); show(id); return true; }
     draft.name = draft.name.trim() || autoName(draft); draft.note = draft.note?.trim() ?? draft.note; limit(draft); const theirs = structuredClone(state.part(draft.id)); state.savePart(was, draft); state.clash = clash(theirs, state.part(draft.id)); for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
   }
   // What two people changed in the same item. Some things go together, such as a song and its Start and End, so what was lost is what isn't in the item now.
-  const NAMES = { name: 'the name', note: 'the note', time: 'the planned time', songs: 'the songs', video: 'the video', photos: 'the photos', picture: 'the picture', start: 'the start', end: 'the end', volume: 'the volume', fadeIn: 'the fade in', fadeOut: 'the fade out', atEnd: 'the ending' };
+  const NAMES = { name: 'the name', note: 'the note', time: 'the planned time', songs: 'the songs', video: 'the video', photos: 'the photos', picture: 'the picture', start: 'the start', end: 'the end', volume: 'the volume', fadeIn: 'the fade in', fadeOut: 'the fade out', atEnd: 'the ending', from: 'where it starts' };
   const clash = (theirs, now) => {
     if (!theirs || !now) return null; const s = JSON.stringify, all = Object.keys(NAMES), names = keys => { const l = keys.map(k => NAMES[k]); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]; };
     const changed = all.filter(k => s(theirs[k]) !== s(was[k])); if (!changed.length) return null; const lost = changed.filter(k => s(now[k]) !== s(theirs[k])), mine = all.filter(k => s(draft[k]) !== s(was[k]) && s(now[k]) !== s(draft[k]));
@@ -62,16 +63,16 @@ export function startEditor(ctx, redraw) {
   }
   const used = p => [p.video, p.picture, ...p.songs, ...p.photos].filter(Boolean), placed = p => used(p).some(id => isPlaceholder(file(id)));
   function drawBeds() {
-    const { show } = state; put($('#beds'), `<div class="title"><h3>Backgrounds</h3><button class="little" data-edit="addBed">${icon('plus')}Background</button></div><div class="rows">${bedsInOrder(show).map(({ bed: b, at }) => { const lost = filesOfBed(b).some(gone);
-      return `<div class="row fixed" data-row="${b.id}">${bedTile(b, show.files)}<span class="words"><button class="pick" data-open="${b.id}">${esc(b.name)}</button><small>From ${two(at + 1)} · ${lost ? `<span class="bad">${icon('warn')} A file is missing</span>` : bedLine(b) || `<span class="bad">${icon('warn')} Empty</span>`}</small></span><span></span><button class="square bare" data-open="${b.id}" aria-label="Edit ${esc(b.name)}">${icon('pencil')}</button></div>`; }).join('')}</div>`);
+    const { show } = state, all = bedsInOrder(show); put($('#beds'), `<div class="title"><h3>Backgrounds</h3><button class="little" data-edit="addBed">${icon('plus')}Background</button></div><div class="rows">${all.map(({ bed: b, at }) => { const lost = filesOfBed(b).some(gone), same = all.find(x => x.at === at && x.bed !== b)?.bed;
+      return `<div class="row fixed" data-row="${b.id}">${bedTile(b, show.files)}<span class="words"><button class="pick" data-open="${b.id}">${esc(b.name)}</button><small>From ${two(at + 1)} · ${lost ? `<span class="bad">${icon('warn')} A file is missing</span>` : same ? `<span class="bad">${icon('warn')} “${esc(same.name)}” starts there too</span>` : bedLine(b) || `<span class="bad">${icon('warn')} Empty</span>`}</small></span><span></span><button class="square bare" data-open="${b.id}" aria-label="Edit ${esc(b.name)}">${icon('pencil')}</button></div>`; }).join('')}</div>`);
   }
 
   // ---- one open item ----
   const field = (id, name, value, more = '') => `<label><span class="lab">${name}</span><input class="text" id="${id}" value="${esc(value)}" autocomplete="off" ${more}></label>`;
   function build() {
     const b = back(); form.innerHTML = `<div class="two">${field('fName', b ? 'Name' : 'Item name', draft.name, `maxlength="${b ? 40 : 80}" spellcheck="false" enterkeyhint="done"`)}${b ? `<label><span class="lab">Starts at item</span><select class="text" id="fFrom"></select></label>` : field('fTime', 'Planned time', draft.time || '', 'type="time"')}</div><p class="hint" id="fTwice" hidden></p>
-      <div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><p class="hint" id="fSwap" hidden></p><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
-        <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span><span class="gap"></span>${b ? '' : '<span class="seg" role="radiogroup" aria-label="At its end" id="fEnd"></span>'}</div>${b ? '' : '<div class="across wrap" id="fLoop"></div>'}</div>
+      <div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
+        <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span><span class="gap"></span>${b ? '' : '<span class="seg" role="radiogroup" aria-label="At its end" id="fEnd"></span>'}</div>${b ? '' : '<div class="across wrap" id="fLoop"></div>'}</div><p class="hint" id="fSwap" hidden></p>
       ${b ? '' : '<div id="fAdd"></div>'}<div class="pics" id="fPics" data-sort="photos"></div>${b ? '<div id="fAdd"></div>' : ''}${b ? '' : '<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p>'}<div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this ${b ? 'background' : 'item'}"><output id="fLoud"></output></div>${b ? '' : `
       ${lever('fWait', `${icon('hand')}<span>Always wait for me</span>`, draft.wait)}${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
     fill();
@@ -90,7 +91,7 @@ export function startEditor(ctx, redraw) {
     } else starts(p);
     setSlide($('#eVol'), Math.round(p.volume * 100)); words($('#fLoud'), `${$('#eVol').value}%`);
     const pics = video ? [] : b ? [p.video, ...p.photos].filter(Boolean) : p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : []; $('#fPics').hidden = !pics.length;
-    put($('#fPics'), pics.map((id, k) => `<div class="photo" data-item="${k}">${gone(id) ? 'Missing' : `<img src="${esc(thumbOf(file(id)))}" alt="" draggable="false">`}${id === p.video ? icon('video') : ''}${pics.length > 1 ? '<span class="grip" title="Drag to move"></span>' : ''}<button data-drop="${k}" aria-label="Remove this ${id === p.video ? 'video' : 'picture'}">${icon('close')}</button></div>`).join(''));
+    put($('#fPics'), pics.map((id, k) => `<div class="photo" data-item="${k}">${gone(id) ? 'Missing' : `<img src="${esc(thumbOf(file(id)))}" alt="" draggable="false">`}${id === p.video ? icon('video') : ''}${pics.length > 1 ? `<span class="grip" title="Drag to move">${icon('grip')}</span>` : ''}<button data-drop="${k}" aria-label="Remove this ${id === p.video ? 'video' : 'picture'}">${icon('close')}</button></div>`).join(''));
     for (const el of $$('.hint', form)) { el.hidden = hint?.at !== el.id; if (el.hidden) continue; put(el, `${icon('warn')}<span>${esc(hint.text)}</span>`); if (!hint.seen) { hint.seen = true; requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); } }
     const none = !tracks.length && !pics.length, key = (kind, sign, name) => `<button class="key" data-add="${kind}">${icon(sign)}${name}</button>`; $('#fAdd').hidden = video && !b;
     put($('#fAdd'), b ? key('songs', 'plus', 'Song') + key('photos', 'photos', 'Photo') + key('video', 'video', 'Video') : video ? '' : `${key('songs', 'plus', 'Song')}${none ? key('video', 'plus', 'Video') : ''}${key('photos', 'photos', 'Picture')}`); $('#fAdd').className = none || b ? 'three' : 'two'; drawNews();
@@ -131,7 +132,7 @@ export function startEditor(ctx, redraw) {
   const song = new Audio(); let ear = null, url = null, tuner = null, join = null, joinTurn = 0, sure = false; // ear: { el, index }. sure: somebody said that guests may hear it
   async function tune(el, id) { const steps = keyFor(id); if (!steps && !isLed(el)) return; try { tuner ||= new Tuner(); await tuner.ready(); tuner.lead(el); tuner.set(steps); } catch (error) { console.warn(error); } }
   // On a phone that plays by itself, the two would be heard at once.
-  const hush = () => { const s = ctx.own && ctx.s; if (s?.state === 'playing') ctx.say('pause'); else if (s?.bed) ctx.say('fadeOut', { seconds: 1 }); };
+  const hush = () => { if (ctx.own && ctx.s) ctx.say('park'); };
   // While the projector is on, the speakers are the guests' speakers. Ask once.
   // It asks again when something has played for the guests since then.
   async function allowed() { if (ctx.phone || !ctx.s?.ready || sure) return true; sure = await ask('Guests will hear this too', [['yes', 'Play it', 'go'], ['no', 'Cancel']]) === 'yes'; return sure; }
@@ -174,20 +175,42 @@ export function startEditor(ctx, redraw) {
   // ---- files ----
   const pick = (accept, to) => { choose = to; picker.accept = accept; picker.click(); }; picker.addEventListener('change', () => { const files = [...picker.files]; picker.value = ''; if (files.length) take(files, choose); });
   // to: 'draft', { replace: a song or video in the open item }, { row }, { at: a place in the run of show }, or nothing for the lists.
+  // coming: files for an open item that aren't here yet. When it was saved meanwhile they go into the saved item, and when it wasn't they are only in the lists.
+  const coming = new Set(); let going = 0, together = false;
+  const tabNow = () => library.day ? 'day' : library.which;
   async function take(files, to) {
-    const mine = draft, which = library.day ? 'day' : library.which, ids = await state.addFiles(files, to ? null : which === 'karaoke' ? 'karaoke' : 'library'); if (!ids.length) return; if ((to === 'draft' || to?.replace !== undefined) && draft !== mine) to = null;
-    if (!to) { state.intoList(ids, which === 'karaoke' ? 'karaoke' : 'library'); const f = ids.map(file).find(Boolean); if (f && !(which === 'karaoke' && f.karaoke) && !(mode === 'edit' && library.day)) { const list = { song: 'music', photo: 'photos', video: f.karaoke ? 'karaoke' : 'videos' }[f.type]; if (list !== which || library.query || library.day) ctx.openTab(list); } return redraw(); }
-    use(ids, to);
+    const which = tabNow(), c = { draft, saved: null }, inside = to === 'draft' || to?.replace !== undefined, after = to?.at === undefined ? null : state.show.parts[to.at]?.id ?? ''; if (inside) coming.add(c); if (going++) together = true;
+    const ids = await state.addFiles(files, to ? null : which === 'karaoke' ? 'karaoke' : 'library'); coming.delete(c); going--; try {
+    if (!ids.length) return; if (after !== null) { const i = state.show.parts.findIndex(p => p.id === after); to = { ...to, at: !after ? state.show.parts.length : i < 0 ? Math.min(to.at, state.show.parts.length) : i }; } // the day may have changed meanwhile
+    if (inside && draft !== c.draft) { if (!c.saved) to = null; else if (draft?.id !== c.saved) return later(c.saved, ids, to); }
+    if (!to) { state.intoList(ids, which === 'karaoke' ? 'karaoke' : 'library'); const f = ids.map(file).find(Boolean); if (f && !(which === 'karaoke' && f.karaoke) && !(mode === 'edit' && library.day)) { const list = { song: 'music', photo: 'photos', video: f.karaoke ? 'karaoke' : 'videos' }[f.type]; if (which === tabNow() && (list !== which || library.query || library.day)) ctx.openTab(list); } return redraw(); }
+    use(ids, to); } finally { if (!going) together = false; }
   }
+  // Into an item that was saved while its file was still coming in.
+  function later(id, ids, to) {
+    const bed = bedOf(state.show, id), now = bed ? asItem(bed) : state.part(id); if (!now || state.locked) return redraw(); const p = structuredClone(now), { left } = putThem(p, ids, to, !!bed);
+    if (bed) state.saveBed(asBed(now), asBed(p)); else state.savePart(structuredClone(now), p); if (left?.length) tooMany(left, p); redraw();
+  }
+  // Puts files into an item. left: what didn't fit. out: what had to make way in a background.
+  function putThem(p, ids, to, bed) {
+    const files = state.show.files, type = p.kind === 'video' ? 'video' : 'song'; if (to === 'draft') return bed ? { out: putInBed(p, files, ids, state.missing) } : { left: putIn(p, files, ids, state.missing) };
+    const id = ids.find(x => files[x]?.type === type), other = !bed && ids.find(x => ['video', 'song'].includes(files[x]?.type));
+    if (id && p.kind === 'video') Object.assign(p, { video: id, start: 0, end: null }); else if (id) { songsOf(p, list => { list[to.replace] = id; }); p.songs = [...new Set(p.songs)]; }
+    else if (other && tracksOf(p).length === 1) Object.assign(p, files[other].type === 'video' ? { kind: 'video', video: other, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 } : { kind: 'music', video: null, songs: [other], start: 0, end: null }); return {};
+  }
+  function tooMany(left, p) { state.failures.push(...left.map(id => ({ name: file(id).name, why: p.kind === 'video' ? 'An item with a video has room for nothing else. It is in the lists.' : 'It doesn’t fit in this item. It is in the lists.' }))); state.fire(); }
+  const wayOf = out => out === 'video' ? 'The photos take the place of the video' : 'The video takes the place of the photos';
   // Files that are in the library already, or have just come in, go where they were put.
   async function use(ids, to) {
-    if (state.locked) return; if (to === 'draft' && back()) { stopListening(); let out; change(p => { out = putInBed(p, state.show.files, ids, state.missing); }); if (out) { hint = { at: 'fSwap', text: out === 'video' ? 'The photos take the place of the video' : 'The video takes the place of the photos' }; fill(); } }
-    else if (to === 'draft') { stopListening(); let left; const before = tracksOf(draft); change(p => { left = putIn(p, state.show.files, ids, state.missing); }); const out = before.find(id => !tracksOf(draft).includes(id) && isPlaceholder(file(id))), came = tracksOf(draft).find(id => ids.includes(id)); if (out && came) { hint = { at: 'fSwap', text: `It takes the place of the placeholder “${fileWords(file(out)).title}”` }; fill(); } if (left.length) { state.failures = left.map(id => ({ name: file(id).name, why: draft.kind === 'video' ? 'An item with a video has room for nothing else. It is in the lists.' : 'It doesn’t fit in this item. It is in the lists.' })); state.fire(); } }
-    else if (to.replace !== undefined) { const id = ids.find(x => file(x)?.type === (draft.kind === 'video' ? 'video' : 'song')), other = !back() && ids.find(x => ['video', 'song'].includes(file(x)?.type)); stopListening(); change(p => { if (id && p.kind === 'video') Object.assign(p, { video: id, start: 0, end: null }); else if (id) { songsOf(p, list => { list[to.replace] = id; }); p.songs = [...new Set(p.songs)]; } else if (other && tracksOf(p).length === 1) Object.assign(p, file(other).type === 'video' ? { kind: 'video', video: other, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 } : { kind: 'music', video: null, songs: [other], start: 0, end: null }); }); }
-    else if (bedOf(state.show, to.row)) state.edit(show => putInBed(bedOf(show, to.row), show.files, ids, state.missing));
-    else if (to.row) state[state.part(to.row).photos.length || state.part(to.row).songs.length > 1 ? 'assign' : 'replace'](to.row, ids);
-    else { const rest = to.found ? ids : state.fill(ids); if (rest.length) { const made = state.makeParts(rest, to.at, to.found && ids.length === 1); state.added = made.map(p => p.id); if (made.length) show(made[0].id); } redraw(); }
+    if (state.locked) return; if (to === 'draft' && back()) { stopListening(); const said = library.day || hint?.at !== 'fSwap' ? null : hint; let out; change(p => { ({ out } = putThem(p, ids, to, true)); }); hint = out ? { at: 'fSwap', text: wayOf(out) } : said; if (hint) fill(); }
+    else if (to === 'draft') { stopListening(); let left; const before = tracksOf(draft); change(p => { ({ left } = putThem(p, ids, to)); }); const out = before.find(id => !tracksOf(draft).includes(id) && isPlaceholder(file(id))), came = tracksOf(draft).find(id => ids.includes(id)); if (out && came) { hint = { at: 'fSwap', text: `It takes the place of the placeholder “${fileWords(file(out)).title}”` }; fill(); } if (left.length) tooMany(left, draft); }
+    else if (to.replace !== undefined) { stopListening(); change(p => putThem(p, ids, to, back())); }
+    else if (bedOf(state.show, to.row)) { const { name, photos, video } = structuredClone(bedOf(state.show, to.row)); let out; state.edit(show => { out = putInBed(bedOf(show, to.row), show.files, ids, state.missing); }); if (out) { state.madeWay = { id: to.row, name, photos, video, text: wayOf(out) }; drawNews(); } }
+    else if (to.row) state[state.part(to.row).photos.length || state.part(to.row).songs.length > 1 ? 'assign' : 'replace'](to.row, ids), asNow();
+    else { const rest = to.found ? ids : state.fill(ids); if (rest.length) { const made = state.makeParts(rest, to.at, to.found && ids.length === 1); state.added = [...(together && state.added || []), ...made.map(p => p.id)]; asNow(); if (made.length) show(made[0].id); } redraw(); }
   }
+
+  let fresh = new Map(), known = 0; const asNow = () => { fresh = new Map((state.added || []).map(id => [id, JSON.stringify(state.part(id))])); }; // how the items were that were just added. known: so many files that aren't in the day were seen
 
   // ---- what is going on, and what needs an answer ----
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -199,10 +222,12 @@ export function startEditor(ctx, redraw) {
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${count(theirs.parts.length ?? theirs.parts, 'item')})` : ''}</p><button class="little" data-job="theirs">Use that order</button><button class="little" data-job="mine">Keep mine and send it</button></div>`);
     if (state.filled?.length) says.push(`<div class="says"><p>Placeholders replaced: ${state.filled.map(x => `“${esc(x.name)}” in ${esc(x.names.join(' and '))}`).join(', ')}</p><button class="little" data-job="forgetFilled">OK</button></div>`);
     const free = !show.lock && mode === 'arrange' && !library.day ? state.unused : [];
-    if (free.length && !busy) says.push(`<div class="says"><p>${free.length === 1 ? `“${esc(free[0].name)}” isn’t in the run of show` : `${free.length} files aren’t in the run of show`}, ${fileSize(free.reduce((a, x) => a + x.size, 0))}</p><button class="little" data-job="deleteAll">${icon('bin')}Delete ${free.length === 1 ? 'it' : 'them'}</button></div>`);
+    if (free.length > known && !busy) says.push(`<div class="says"><p>${free.length === 1 ? `“${esc(free[0].name)}” isn’t in the run of show` : `${free.length} files aren’t in the run of show`}, ${fileSize(free.reduce((a, x) => a + x.size, 0))}</p><button class="little" data-job="deleteAll">${icon('bin')}Delete ${free.length === 1 ? 'it' : 'them'}</button><button class="little" data-job="known">OK</button></div>`);
+    if (state.madeWay) here.push(`<div class="says"><p><b>${esc(state.madeWay.name)}</b>: ${state.madeWay.text}</p><button class="little" data-job="wayBack">Undo</button><button class="little" data-job="forgetWay">OK</button></div>`);
+    if (mode === 'edit' && !library.day && hint?.at === 'fSwap') says.push(`<div class="says">${icon('warn')}<p>${esc(hint.text)}</p></div>`);
     if (state.clash) here.push(`<div class="says bad">${icon('warn')}<p>${state.clash}</p><button class="little" data-job="forgetClash">OK</button></div>`);
     if (state.added?.length) here.push(`<div class="says"><p>${count(state.added.length, 'item')} added</p><button class="little" data-job="unAdd">Undo</button><button class="little" data-job="forgetAdded">OK</button></div>`);
-    if (state.removed) here.push(`<div class="says"><p>Removed “${esc((state.removed.part || state.removed.bed).name)}”</p><button class="little" data-job="undo">Put it back</button><button class="little" data-job="forgetRemoved">OK</button></div>`);
+    if (state.removed) here.push(`<div class="says"><p>Removed “${esc((state.removed.part || state.removed.bed).name)}”${state.bin.length > 1 ? ` and ${state.bin.length - 1} more` : ''}</p><button class="little" data-job="undo">Put it back</button><button class="little" data-job="forgetRemoved">OK</button></div>`);
     put($('#news'), [...(mode === 'edit' || show.lock ? [] : here), ...says].join(''));
   }
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
@@ -210,15 +235,17 @@ export function startEditor(ctx, redraw) {
   const warns = text => `<li class="warns">${icon('warn')}<span>${esc(text)}</span></li>`;
   const where = list => { const kept = list.filter(f => state.show.def?.files[f.id]).length; return [...(onlinePart && list.some(f => f.path) ? [warns(`“Get new files” brings ${list.length > 1 ? 'them' : 'it'} back while ${list.length > 1 ? 'they are' : 'it is'} still in the shared folder`)] : []), ...(kept < list.length ? [warns(onlinePart ? 'Here, online and on every device' : `From this ${HERE}`)] : []), ...(kept ? [warns(`A reset to the default brings ${kept < list.length ? `${kept} of them` : list.length > 1 ? 'them' : 'it'} back`)] : [])]; };
   async function erase(id) {
-    const f = file(id), { s } = ctx; if (!f || state.locked) return; const used = usedIn(state.show, id), on = s && (s.state !== 'waiting' && s.trackId === id || s.still?.id === pickId(id) || s.bed?.id === id), n = binAt(id);
+    const f = file(id), { s } = ctx, b = bedOf(state.show, s?.bg?.id); if (!f || state.locked) return; const used = usedIn(state.show, id), on = s && (s.state !== 'waiting' && s.trackId === id || s.still?.id === pickId(id) || s.bed?.id === id || s.bg?.seen && [b?.video, ...b?.photos || []].includes(id)), n = binAt(id);
     if (await ask(`Delete “${f.name}”?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...(on ? [warns('It is on now')] : []), ...(used.length ? [warns(`Still used in ${used.slice(0, 6).map(n => `“${n}”`).join(', ')}${used.length > 6 ? ` and ${used.length - 6} more` : ''}`)] : []), ...where([f])]) === 'yes') { await state.erase(id); refocus(n); }
   }
   // The button that was pressed has gone. The one that took its place has the focus then, so a second Enter never goes to the show.
   const binAt = id => $$('[data-erase]').findIndex(b => b.dataset.erase === id), refocus = n => setTimeout(() => { if (document.activeElement === document.body) { const all = $$('[data-erase]'); (all[n] || all.at(-1) || $('#addFiles'))?.focus({ preventScroll: true }); } }, 500);
   const jobs = {
     stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
-    undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const id = state.putBack(); if (id) show(id); }, forgetRemoved: () => { state.removed = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.added = null; },
-    unAdd: () => { const on = ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null, out = new Set(state.added); state.added = null; state.edit(show => { show.parts = show.parts.filter(p => !out.has(p.id) || p.id === on); }); },
+    undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const on = state.removed?.on, id = state.putBack(); if (id) show(id); if (on && ctx.s && ctx.s.state !== 'playing') { ctx.say('setBed', { id }); ctx.say('backup'); } }, forgetRemoved: () => { state.removed = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.added = null; },
+    known: () => { known = state.unused.length; }, forgetWay: () => { state.madeWay = null; }, wayBack: () => { const { id, photos, video } = state.madeWay; state.madeWay = null; state.edit(show => { const b = bedOf(show, id); if (b) Object.assign(b, { photos, video }); }); },
+    // An item that somebody worked on since then can be put back again.
+    unAdd: () => { const on = ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null, out = new Set(state.added.filter(id => id !== on)), same = p => fresh.get(p.id) === JSON.stringify(p), worked = state.show.parts.filter(p => out.has(p.id) && !same(p)); state.added = null; state.edit(show => { show.parts = show.parts.filter(p => !out.has(p.id) || !same(p)); }); for (const p of worked) state.remove(p.id); },
     deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...where(list), ...(n > 1 ? list.slice(0, 12).map(f => `<li>${esc(f.name)}</li>`) : []), ...(n > 12 ? [`<li>and ${n - 12} more</li>`] : [])]) === 'yes') { for (const f of list) await state.forget(f.id); refocus(0); } },
   };
 
@@ -233,12 +260,14 @@ export function startEditor(ctx, redraw) {
       if (a === 'up') swap(k - 1); if (a === 'down') swap(k + 1); if (a === 'out') change(p => { if (p.kind === 'video') Object.assign(p, { kind: 'music', video: null }, back() ? {} : { start: 0, end: null, fadeIn: 1, fadeOut: 3 }); else { songsOf(p, l => l.splice(k, 1)); if (!back() && (p.kind === 'photos' || p.picture)) picturesOf(p, p.kind === 'photos' ? p.photos : [p.picture]); } });
     });
   }
+  const escape = () => { if (menu) shut(); else if (mode === 'edit') leave('arrange').then(redraw); return !!mode; };
   const bar = () => { const b = $('#runBar [data-edit=save]'); if (b) b.disabled = !changed() && !(back() && !bedOf(state.show, draft.id)) || state.locked; };
-  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('[data-more]')) { closeMenu(); if (fill.late) { fill.late = false; fill(); } } }, true);
+  const shut = () => { closeMenu(); if (fill.late) { fill.late = false; fill(); } };
+  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('[data-more]')) shut(); }, true); addEventListener('closemenus', () => menu && shut());
 
   // ---- presses ----
   const edits = {
-    arrange, done: () => { setMode(null); state.added = null; redraw(); }, add: () => open(null), back: () => leave('arrange').then(redraw), save: () => save(), remove: () => { const { id } = draft, bed = back(); close('arrange'); if (bed) state.removeBed(id); else state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
+    arrange, done: () => { setMode(null); state.added = null; redraw(); }, add: () => open(null), back: () => leave('arrange').then(redraw), save: () => save(), remove: async () => { const { id, name } = draft, bed = back(), on = bed && ctx.s?.bg?.id === id && !!(ctx.s.bed || ctx.s.bg.seen), mine = draft; if (on && await ask(`Remove “${name}”?`, [['yes', 'Remove', 'bad'], ['no', 'Cancel']], [warns('It is on now')]) !== 'yes' || draft !== mine) return; close('arrange'); if (bed) { state.removeBed(id); if (on && state.removed) state.removed.on = true; } else state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
     addBed: () => open('bed'), beds: async () => { library.day = true; if (!await leave('arrange')) return; redraw(); requestAnimationFrame(() => $('#beds').scrollIntoView({ block: ctx.phone ? 'center' : 'nearest' })); }, files: () => pick('', { at: 0 }),
   };
   $('#page').addEventListener('click', async e => {
@@ -275,13 +304,13 @@ export function startEditor(ctx, redraw) {
   const rowsNow = skip => $$('.row[data-row]', list).filter(r => r.dataset.row !== skip); let spot = null, over = null;
   // A row that still waits for its file takes it. A finished item is never changed by a drop. A background always takes it.
   const waits = (x, y) => {
-    const bed = mode === 'arrange' && $$('#beds .row[data-row]').find(el => inside(el, x, y)); if (bed) return bed;
+    if (!inside($('#runBox'), x, y)) return null; const bed = mode === 'arrange' && $$('#beds .row[data-row]').find(el => inside(el, x, y)); if (bed) return bed;
     const r = rowsNow().find(el => inside(el, x, y)); if (!r) return null; const b = r.getBoundingClientRect(), p = state.part(r.dataset.row); return p && y > b.top + b.height * 0.25 && y < b.bottom - b.height * 0.25 && (state.problem(p) || placed(p)) ? r : null;
   };
   const target = r => { if (over === r) return; over?.classList.remove('target'); over = r; over?.classList.add('target'); };
   function aim(x, y, skip, fits = true) {
     target(fits && !skip && waits(x, y) || null); if (over) { spot = null; line.remove(); return; }
-    const b = $('#runBox').getBoundingClientRect(), near = skip ? 160 : 0; if (x < b.left - near / 4 || x > b.right + near / 4 || y < b.top - near || y > b.bottom + near) { spot = null; line.remove(); return; } y = Math.max(b.top + 1, Math.min(b.bottom - 1, y)); const all = rowsNow(skip), i = placeIn(all, x, y); if (spot !== i || !line.isConnected) { spot = i; const next = all[i]; if (next) next.before(line); else list.append(line); }
+    const b = $('#runBox').getBoundingClientRect(), near = skip ? 160 : 0; if (x < b.left - near / 4 || x > b.right + near / 4 || y < b.top - (skip && ctx.phone ? 1e5 : near) || y > b.bottom + near) { spot = null; line.remove(); return; } y = Math.max(b.top + 1, Math.min(b.bottom - 1, y)); const all = rowsNow(skip), i = placeIn(all, x, y); if (spot !== i || !line.isConnected) { spot = i; const next = all[i]; if (next) next.before(line); else list.append(line); }
   }
   // Held over a tab, something that is being dragged opens it after a moment. Let go on the tab "The day" itself, it goes to the end of the day.
   let tab = null, tabTimer = 0; const tabAt = (x, y) => $$('#tabs .tab').find(b => inside(b, x, y)) || null;
@@ -307,17 +336,17 @@ export function startEditor(ctx, redraw) {
     return null;
   });
   // Files from the computer. In the day they land between two items, in a list they only go into the lists.
-  const isFile = e => e.dataTransfer?.types.includes('Files');
+  const isFile = e => e.dataTransfer?.types.includes('Files'), onTop = e => $('dialog[open]') || e.target.closest?.('.drawer');
   addEventListener('dragover', e => {
-    if (!isFile(e)) return; e.preventDefault(); if (state.locked) { e.dataTransfer.dropEffect = 'none'; return; } const { clientX: x, clientY: y } = e, on = inside(box, x, y); lifting = mode !== 'edit';
+    if (!isFile(e)) return; e.preventDefault(); if (state.locked || onTop(e)) { e.dataTransfer.dropEffect = 'none'; if (tab || over || spot !== null) clear(); return; } const { clientX: x, clientY: y } = e, on = inside(box, x, y); lifting = mode !== 'edit';
     if (overTab(x, y, 300)) { target(null); spot = null; line.remove(); } else if (library.day && mode !== 'edit') aim(x, y, null); box.classList.toggle('over', library.day && mode === 'edit' && on && !tab); lists.classList.toggle('over', !library.day && !tab);
   });
   addEventListener('dragleave', e => { if (!e.relatedTarget && isFile(e)) { clear(); redraw(); } });
-  addEventListener('drop', e => { if (!isFile(e)) return; e.preventDefault(); const files = [...e.dataTransfer.files], x = e.clientX, y = e.clientY, on = inside(box, x, y), kind = tab, to = placeNow(x, y); clear(); if (state.locked) return redraw(); if (kind && (library.day ? 'day' : library.which) !== kind) ctx.openTab(kind); take(files, !to && on && library.day && mode !== 'edit' ? { at: state.show.parts.length } : to === 'list' ? null : to); redraw(); });
+  addEventListener('drop', e => { if (!isFile(e)) return; e.preventDefault(); if (onTop(e)) { clear(); return redraw(); } const folders = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(x => x?.isDirectory).map(x => x.name), files = [...e.dataTransfer.files].filter(f => !folders.includes(f.name)), x = e.clientX, y = e.clientY, on = inside(box, x, y), kind = tab, to = placeNow(x, y); clear(); if (state.locked) return redraw(); if (kind && (library.day ? 'day' : library.which) !== kind) ctx.openTab(kind); if (folders.length && !state.busy) state.failures = []; if (files.length) take(files, !to && on && library.day && mode !== 'edit' ? { at: state.show.parts.length } : to === 'list' ? null : to); state.failures.push(...folders.map(name => ({ name, why: 'This is a folder. Open it and drag the files in it.' }))); redraw(); });
 
   let heard = null; // what guests hear, or what this phone plays by itself
   return {
-    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, has: id => mode === 'edit' && !!draft && used(draft).includes(id), rows, open, arrange, leave, take, stopListening,
+    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, has: id => mode === 'edit' && !!draft && used(draft).includes(id), rows, open, arrange, leave, escape, take, stopListening,
     draw() {
       const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard) { stopListening(); sure = false; } heard = now; if (!ctx.s?.ready) sure = false; // the show starts, so listening here stops: both come out of the same speakers
       if (state.locked && mode === 'arrange') { setMode(null); } if (mode === 'edit' && !menu && !held) fill(); else drawNews();

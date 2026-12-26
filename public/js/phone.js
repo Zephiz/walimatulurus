@@ -3,7 +3,7 @@ import { isPick, partOf } from './logic.js';
 import { line, start } from './main.js';
 import { Own } from './own.js';
 import { RemoteLink, RemoteState } from './remote.js';
-import { $, esc, icon, put } from './ui.js';
+import { $, esc, icon, onlyCloses, put } from './ui.js';
 
 const link = new RemoteLink(), state = new RemoteState(link); let own = null, page = null, settled = 0;
 const ctx = {
@@ -64,7 +64,7 @@ function who() {
   menu.innerHTML = `<button role="menuitemradio" aria-checked="${!mine}" data-do="laptop"${!there && mine ? ' disabled' : ''}>${icon('laptop')}<span>Laptop<small>${small}</small></span></button><button role="menuitemradio" aria-checked="${mine}" data-do="phone">${icon('phone')}<span>This phone</span></button>${!mine && link.others.length ? `<hr><button data-do="other">${icon('repeat')}Use the other laptop</button>` : ''}<hr><button data-do="files">${icon('download')}Offline files</button>`;
   $('#where').append(menu); $('#who').setAttribute('aria-expanded', 'true');
 }
-document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('#who')) closeMenu(); }, true);
+document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('#who')) { closeMenu(); onlyCloses(e); } }, true); addEventListener('closemenus', () => menu && closeMenu());
 
 function after() {
   if (page) drawWhere();

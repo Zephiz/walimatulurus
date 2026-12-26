@@ -7,6 +7,7 @@ export const ordersOf = player => ({
   next: ({ id, go }) => player.next(id, go),
   hush: () => player.hush(),
   halt: () => player.pause(),
+  park: () => player.park(),
   enter: () => player.enter(),
   cancel: () => player.unchoose(),
   keepPlaying: () => player.keepPlaying(),

@@ -3,19 +3,23 @@ import { KEYS_MOST, SPEECH_MOST, bedAt, bedOf, bedsInOrder, partOf, pickId } fro
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { build, draw as paint, found, library, slideTo, tick } from './screen.js';
-import { $, $$, ask, bedLine, bedTile, esc, fill, icon, put } from './ui.js';
+import { $, $$, ask, bedLine, bedTile, esc, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), say() }. warns: lines above the player. after: what else a page draws.
 export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   build(ctx.phone); const { state, link } = ctx, say = ctx.say; let editor = null, drawers = null, v = null;
   ctx.say = (order, extra) => {
     const theirs = turned[order]; if (theirs && Date.now() - theirs.at < 1200 && theirs.by) return; // two people press Speech or Black at the same moment: both want it, so the second press doesn't take it back
-    if (theirs) theirs.mine = Date.now(); if (['next', 'enter', 'choose', 'pick', 'play'].includes(order)) ctx.choseAt = Date.now(); if (order !== 'phones') ctx.saidAt = Date.now(); return say(order, extra); // so that this device knows its own presses from those of others
+    if (theirs) theirs.mine = Date.now(); if (['next', 'enter', 'choose', 'pick', 'play'].includes(order)) ctx.choseAt = Date.now(); if (['next', 'enter', 'pick', 'play', 'space', 'resume', 'goBack'].includes(order)) ctx.startedAt = Date.now(); if (order !== 'phones') ctx.saidAt = Date.now(); return say(order, extra); // so that this device knows its own presses from those of others
   };
-  const turned = { quiet: { at: 0 }, black: { at: 0 } }, notice = s => { for (const [k, x] of Object.entries(turned)) { const on = s ? !!s[k] : undefined; if (x.on !== undefined && on !== undefined && on !== x.on) { x.at = Date.now(); x.by = Date.now() - (x.mine || 0) > 1500; } x.on = on; } };
-  $('#runBox').addEventListener('pointerdown', () => { ctx.listAt = Date.now(); }, true);
+  const turned = { quiet: { at: 0 }, black: { at: 0 } }, notice = s => { for (const [k, x] of Object.entries(turned)) { const on = s ? !!s[k] : undefined; if (x.on !== undefined && on !== undefined && on !== x.on) { x.at = Date.now(); x.by = Date.now() - Math.max(x.mine || 0, ctx.startedAt || 0) > 1500; } x.on = on; } };
+  // While somebody looks for something in the list, it doesn't follow the show.
+  for (const [type, more] of [['pointerdown', 0], ['pointermove', 2500], ['wheel', 2500]]) $('#runBox').addEventListener(type, () => { ctx.listAt = Date.now() + more; }, { capture: true, passive: true });
+  // A warning that comes in moves the lists down. A press that was already on its way would land on something else.
+  let moved = -9999; const warned = () => { if (fingerOn(document.documentElement)) return whenFree(draw); const el = $('#warn'), old = el.offsetHeight; put(el, warns().join('')); if (el.offsetHeight !== old) moved = performance.now(); };
+  for (const el of [$('#runBox'), $('#cards')]) el.addEventListener('click', e => { if (e.detail && performance.now() - moved < 300) { e.preventDefault(); e.stopPropagation(); } }, true);
   function draw() {
-    const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#lock').hidden = $('#gear').hidden = !there; put($('#warn'), warns().join('')); if (!there) return after(null);
+    const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#lock').hidden = $('#gear').hidden = !there; warned(); if (!there) return after(null);
     notice(ctx.s); v = paint(ctx, editor); editor.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
   }
   editor = startEditor(ctx, () => draw()); drawers = startDrawers(ctx, () => draw());
@@ -57,14 +61,20 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   ctx.openTab = openTab;
 
   // ---- another background, by hand ----
-  let menu = null; const closeMenu = () => { menu?.remove(); menu = null; $('#bgNow').setAttribute('aria-expanded', 'false'); };
-  function backgrounds() {
+  let menu = null; const closeMenu = back => { menu?.remove(); menu = null; $('#bgNow').setAttribute('aria-expanded', 'false'); if (back === true) $('#bgNow').focus({ preventScroll: true }); };
+  function backgrounds(b, e) {
     if (menu) return closeMenu(); const { show } = ctx, now = bedNow(show); menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'bgMenu'; menu.setAttribute('role', 'menu');
     menu.innerHTML = bedsInOrder(show).map(({ bed: b }) => `<button role="menuitemradio" aria-checked="${b === now}" data-bg="${b.id}"${ctx.can ? '' : ' disabled'}>${bedTile(b, show.files)}<span class="words"><b>${esc(b.name)}</b><small>${bedLine(b) || 'Empty'}</small></span></button>`).join('') + (state.locked ? '' : `<hr><button data-edit="beds">${icon('pencil')}Edit backgrounds</button>`);
-    $('#bgNow').closest('.bed').append(menu); $('#bgNow').setAttribute('aria-expanded', 'true'); if (menu.getBoundingClientRect().top < 0) menu.classList.add('under');
+    // It opens where there is the most room, above or below its button, and is never higher than that room.
+    $('#page').append(menu); $('#bgNow').setAttribute('aria-expanded', 'true'); const r = $('#bgNow').getBoundingClientRect(), dock = $('#dock').getBoundingClientRect(), up = r.top - 14, down = (ctx.phone ? dock.top : innerHeight) - r.bottom - 14, h = menu.offsetHeight, w = menu.offsetWidth, above = up >= h || up >= down, high = Math.min(h, Math.max(96, above ? up : down));
+    menu.style.cssText = `max-height:${high}px;left:${Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + scrollX}px;top:${(above ? r.top - 6 - high : r.bottom + 6) + scrollY}px`; const now2 = menu.querySelector('[aria-checked=true]'); now2?.scrollIntoView({ block: 'nearest' }); if (!e?.detail) (now2 || menu.querySelector('button'))?.focus({ preventScroll: true });
   }
-  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('#bgNow')) closeMenu(); }, true);
-  document.addEventListener('keydown', e => { if (menu && e.key === 'Escape') { e.stopImmediatePropagation(); closeMenu(); $('#bgNow').focus(); } }, true);
+  addEventListener('resize', () => closeMenu());
+  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('#bgNow')) { closeMenu(); onlyCloses(e); } }, true); addEventListener('closemenus', () => menu && closeMenu());
+  document.addEventListener('keydown', e => {
+    if (!menu) return; if (e.key === 'Escape') { e.stopImmediatePropagation(); return closeMenu(true); }
+    const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!by) return; e.preventDefault(); e.stopImmediatePropagation(); const all = $$('button:not(:disabled)', menu), n = all.indexOf(document.activeElement); all[(n < 0 ? by > 0 ? 0 : all.length - 1 : n + by + all.length) % all.length]?.focus();
+  }, true);
 
   // ---- presses ----
   const presses = {
@@ -75,31 +85,34 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; // Space must never press the button that was clicked last
     if (ctx.wait?.() && (d.say || d.key || b.id in slides)) return;
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
-    if (d.bg) { closeMenu(); return ctx.say('setBed', { id: d.bg }); } if (menu && d.edit) closeMenu();
-    if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b);
+    if (d.bg) { closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (menu && d.edit) closeMenu();
+    if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b, e);
   });
 
   // ---- the search. The keys of the show belong to the show, so on a laptop the search lets go of them by itself ----
-  const field = $('#search'); let away = false, timer = 0; const letGo = () => { clearTimeout(timer); if (!ctx.phone) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; } }, 6000); };
+  const field = $('#search'); let away = false, timer = 0; const letGo = () => { clearTimeout(timer); if (!ctx.phone) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; timer = setTimeout(() => { away = false; }, 5000); } }, 6000); };
   field.addEventListener('input', () => { library.query = field.value; $('#noSearch').hidden = !field.value; letGo(); draw(); }); field.addEventListener('focus', () => { away = false; letGo(); }); document.addEventListener('pointerdown', () => { away = false; }, true);
     // Enter takes the first one that was found: it comes next, and never starts by itself.
   const enter = () => { const hit = library.query.trim() && !editor.mode && ctx.can && found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
-  field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (field.value) presses.noSearch(); else field.blur(); } });
+  field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); if (!ctx.phone) enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (field.value) presses.noSearch(); else field.blur(); } });
   // away: it let go in the middle of a word, or a list was only just opened. So the next letter belongs to it, and never makes the screen black.
   const typed = e => { if (!away) return false; if (e.key === 'Enter' && library.query) { away = false; e.preventDefault(); enter(); return true; } if (e.key.length !== 1 || e.key === ' ') return false; field.focus(); return true; };
   function listOpened() { clearTimeout(timer); if (ctx.phone) return; away = true; timer = setTimeout(() => { away = false; }, 10000); }
 
+  // Esc closes or clears what is open. Only when there is nothing of that kind it belongs to the show.
+  function escape() { if (editor.escape()) return true; if (!library.query) return false; presses.noSearch(); field.blur(); away = false; return true; }
+
   // ---- the Back of a phone closes what is open, and only then leaves the page ----
   let spare = false;
-  const layer = () => $('dialog[open]') || stage.classList.contains('whole') || drawers.on || editor.mode;
+  const layer = () => $('dialog[open]') || $('.menu') || stage.classList.contains('whole') || drawers.on || editor.mode;
   function guard() { if (!spare && layer()) { spare = true; history.pushState({ spare: true }, ''); } }
   async function goBack() {
-    spare = false; const box = $('dialog[open]'); if (box) box.close(); else if (stage.classList.contains('whole')) whole(false); else if (drawers.on) drawers.close(); else if (editor.mode === 'edit') await editor.leave('arrange'); else if (editor.mode) await editor.leave(null); draw();
+    spare = false; const box = $('dialog[open]'); if (box) box.close(); else if ($('.menu')) dispatchEvent(new Event('closemenus')); else if (stage.classList.contains('whole')) whole(false); else if (drawers.on) drawers.close(); else if (editor.mode === 'edit') await editor.leave('arrange'); else if (editor.mode) await editor.leave(null); draw();
   }
-  if (ctx.phone) addEventListener('popstate', goBack);
+  if (ctx.phone) { addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
 
   state.addEventListener('change', draw); link.addEventListener('status', draw); link.addEventListener('picture', draw); addEventListener('again', draw); tick(); setInterval(tick, 1000);
-  return { draw, editor, drawers, typed, key, get v() { return v; } };
+  return { draw, editor, drawers, typed, escape, key, get v() { return v; } };
 }
 export const line = (text, { bad = true, more = '', sign = 'warn' } = {}) => `<div class="says${bad ? ' bad' : ''}">${icon(sign)}<p>${text}</p>${more}</div>`;
 export { $, $$, partOf };

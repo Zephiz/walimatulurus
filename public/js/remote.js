@@ -16,7 +16,7 @@ export class RemoteLink extends EventTarget {
       if (new TextDecoder().decode(new Uint8Array(detail, 0, 8)) !== this.mine) return;
       const old = this.picture; this.picture = URL.createObjectURL(new Blob([new Uint8Array(detail, 8)], { type: 'image/jpeg' })); this.fire('status'); if (old) setTimeout(() => URL.revokeObjectURL(old), 1500);
     });
-    let n = 0; setInterval(() => { this.pick(); this.fire('status'); if (!this.room.open && n++ % 8 === 3) this.why(); }, 500);
+    let n = 0; setInterval(() => { this.pick(); this.fire('status'); if (this.room.open && Date.now() - this.room.heard > 6000) this.room.check(); if (!this.room.open && n++ % 8 === 3) this.why(); }, 500);
   }
   fire(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
   get box() { return this.laptops.get(this.mine) || null; }
@@ -62,10 +62,14 @@ export class RemoteState extends State {
   // The newest online copy. Changes made here that it doesn't have yet stay on top of it.
   arrive(theirs, n) {
     const first = !this.show; theirs = theirs ? cleanShow(theirs) : first ? emptyShow() : this.base;
-    const mine = this.base && this.show ? diffShow(this.sent.on(this.base), this.show) : null, old = this.show; this.sent.back(n);
+    const mine = this.base && this.show ? diffShow(this.sent.on(this.base), this.show) : null, old = this.show, back = this.sent.back(n); if (theirs.lock) this.refused(back, theirs);
     this.base = structuredClone(theirs); theirs = this.sent.on(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.letGo(old); this.away = this.notHere(); this.fire(); this.look().then(() => this.fire());
     clearTimeout(this.copying); this.copying = setTimeout(() => store.saveCopy(this.base).catch(() => {}), 1500);
     if (mine && !this.timer && !noChange(diffShow(this.sent.on(this.base), this.show))) this.timer = setTimeout(() => this.save(), 300);
+  }
+  // The show was locked on another device before this change came in, so it didn't count.
+  refused(diffs, theirs) {
+    for (const d of diffs) { if (d.top?.lock !== undefined || noChange(diffShow(theirs, applyDiff(theirs, d)))) continue; const id = Object.keys(d.parts || {})[0], name = this.show?.parts.find(p => p.id === id)?.name || 'The last change'; if (!this.failures.some(f => f.name === name)) this.failures.push({ name, why: 'The show is locked, so this change isn’t saved.' }); }
   }
   // Without internet the phone opens the order as it saw it last.
   async load() { const copy = await store.loadCopy().catch(() => null); if (!copy || this.show) return; this.base = structuredClone(copy); this.show = copy; this.away = this.notHere(); await this.look(); this.fire(); }
@@ -98,7 +102,7 @@ export class RemoteState extends State {
 
   // Checks each file on the phone, then saves it online. The laptop isn't needed.
   async addFiles(files, into) {
-    const list = [...files], ids = [], big = []; this.failures = []; this.stopped = false; let wake = null;
+    const list = [...files], ids = [], big = []; if (!this.busy) this.failures = []; this.stopped = false; let wake = null;
     try { wake = await navigator.wakeLock.request('screen'); } catch { /* the phone may go dark, and then the sending waits */ }
     for (const [i, file] of list.entries()) {
       if (this.stopped) break;
@@ -106,6 +110,7 @@ export class RemoteState extends State {
       try {
         const { data, record } = await store.inspect(file, { strict: false }), was = this.show.files[record.id];
         if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
+        if (this.locked) throw new Error('The show is locked, so it isn’t added.');
         this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true, ...(record.type === 'video' && into && (into === 'karaoke' || sings(file.name)) ? { karaoke: true } : {}) }; this.away = this.notHere(); ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
     }

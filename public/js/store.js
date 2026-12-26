@@ -392,7 +392,7 @@ export async function getFromFolder(show, dir, { onFile = () => {}, onProgress =
 
 export async function folderOrder(dir) {
   const raw = await readJson(dir, ORDER);
-  return raw?.parts ? cleanShow(raw) : null;
+  return raw?.parts ? { ...cleanShow(raw), ...(Array.isArray(raw.backgrounds) ? {} : { bare: true }) } : null;
 }
 
 // Where one file belongs in a folder. A file with that name and another size is somebody else's, or a newer one, and is never written over.

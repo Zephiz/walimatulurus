@@ -12,10 +12,11 @@ export class Bed {
     this.audio.addEventListener('ended', () => this.on && !this.own && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && !this.own && this.failed());
     this.video.addEventListener('error', () => { if (!this.video.getAttribute('src')) return; this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); this.video.addEventListener('loadeddata', () => this.say());
   }
-  still() { this.on = false; this.level = 0; this.ramp = null; this.duck = 1; this.problem = null; }
+  still() { this.on = this.wanted = false; this.level = 0; this.ramp = null; this.duck = 1; this.problem = null; }
   get media() { return this.own ? this.video : this.audio; }
   // Is there something to hear, or to see?
   get sounds() { return this.own ? !!this.film : this.songs.length > 0; }
+  get coming() { return !!this.film || !!this.loading; } // a picture is on its way
   get pictured() { return this.film ? this.video.readyState > 1 : !!this.photo; }
   get id() { return this.own ? this.film : this.song; }
   get name() { return this.on && this.id && this.files[this.id]?.name || null; }
@@ -28,16 +29,16 @@ export class Bed {
   }
   // What is in it can change while it plays. The song that is on is played to its end.
   set(bg, files, missing) {
-    const own = !!bg?.video && !bg.songs.length, again = !!this.bg && own !== this.own && this.on; if (own !== this.own && this.bg) { if (own) this.empty(); this.still(); this.turn++; }
+    const own = !!bg?.video && !bg.songs.length, due = !!this.bg && this.wanted; if (own !== this.own && this.bg) { if (own) this.empty(); this.still(); this.turn++; }
     this.bg = bg; this.own = own; this.files = files; this.gone = id => !files[id] || missing.has(id); this.volume = bg?.volume ?? 0.6; this.songs = (bg?.songs || []).filter(id => !this.gone(id));
-    if (!bg || !this.songs.length && !own) this.problem = null; if (this.song && !bg?.songs.includes(this.song) && !this.on) this.empty();
-    this.picture(); if (again) this.start(1.5);
+    if (!bg || !bg.songs.length && !own) this.problem = null; if (this.song && !bg?.songs.includes(this.song) && !this.on) this.empty();
+    this.picture(); if (due) { this.wanted = true; if (!this.on && this.sounds && this.usable(this.own ? this.film : this.pick(this.song))) this.start(1.5); }
   }
 
   // ---- what guests see ----
   // It is here, but only its own window decides whether it is seen: an item with a picture lies over it.
   show(on) { this.shown = !!on; this.box.classList.toggle('on', this.shown && this.pictured); }
-  clear() { this.look++; this.film = this.photo = null; this.video.pause(); if (this.video.getAttribute('src')) { this.video.removeAttribute('src'); this.video.load(); } for (const img of this.images) { img.removeAttribute('src'); img.classList.remove('on'); } for (const url of this.urls.values()) URL.revokeObjectURL(url); this.urls.clear(); }
+  clear() { this.look++; this.film = this.photo = this.loading = null; this.video.pause(); if (this.video.getAttribute('src')) { this.video.removeAttribute('src'); this.video.load(); } for (const img of this.images) { img.removeAttribute('src'); img.classList.remove('on'); } for (const url of this.urls.values()) URL.revokeObjectURL(url); this.urls.clear(); }
   usable(id) { return !!id && !this.gone(id) && !(performance.now() - this.bad.get(id) < 60000); }
   get photos() { return (this.bg?.photos || []).filter(id => this.usable(id)); }
   async picture() {
@@ -61,15 +62,17 @@ export class Bed {
   fade(to, seconds, done) { if (this.fixed) this.media.muted = !to; this.ramp = { from: this.level, to, start: performance.now(), ms: Math.max(1, seconds * 1000), done }; }
   // It goes on where it was the last time, so guests don't hear the same beginning after each item.
   async start(seconds = 3) {
-    if (this.on || !this.sounds) return; this.on = true; this.problem = null; const turn = ++this.turn; this.say();
+    this.wanted = true; if (this.on) return; if (!this.sounds) { if (this.bg?.songs.length || this.own) { this.problem = 'The background can’t play'; this.say(); } return; } this.on = true; this.problem = null; const turn = ++this.turn; this.say();
     if (this.own) { if (!this.ramp) this.level = 0; this.volumes(); for (let i = 0; i < 100 && turn === this.turn && !this.video.getAttribute('src'); i++) await wait(50); if (turn === this.turn && await this.play(turn)) this.fade(1, seconds); return; }
     if (this.song && this.audio.getAttribute('src') && !this.audio.ended && !this.audio.error) { if (await this.play(turn)) this.fade(1, seconds); return; }
     this.level = 0; const was = this.places.get(this.bg?.id), back = was && this.songs.includes(was.id) && !this.song; if (await this.load(back ? was.id : this.pick(this.song), turn, back ? was.at : 0)) this.fade(1, seconds);
   }
   stop(seconds = 1.5) {
-    if (!this.on) return; this.on = false; const turn = ++this.turn, { own } = this;
+    this.wanted = false; if (!this.on) return; this.on = false; const turn = ++this.turn, { own } = this;
     this.fade(0, seconds, () => { if (turn === this.turn && !own) this.audio.pause(); }); this.say();
   }
+  // It is still going away, and has to be gone soon. Says if somebody has to wait for that.
+  hurry() { const r = this.ramp; if (this.on || !r || this.level < 0.03) return false; if (r.start + r.ms - performance.now() > 300) this.fade(0, 0.3, r.done); return true; }
   // The song after this one that can play. One that failed is passed over for a minute.
   pick(after) { const n = this.songs.length, at = this.songs.indexOf(after); for (let i = 1; i <= n; i++) { const id = this.songs[(at + i + n) % n]; if (this.usable(id)) return id; } return null; }
   async load(id, turn, at = 0) {
