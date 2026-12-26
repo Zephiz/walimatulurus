@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { isCode } from '../public/js/code.js';
 import * as L from '../public/js/logic.js';
 import { clear, leave } from '../worker/leaving.js';
 import { done, makeMedia, media, openItem, saveItem, shots, slide } from './help.mjs';
@@ -32,6 +33,8 @@ const above = async (page, name, other) => { const box = n => page.locator('#lis
 // The question in the middle: what it says, and its answers. A press in its first moments never counts, so wait for that.
 const drawer = page => page.locator('.drawer'), settings = async page => { if (!await drawer(page).isVisible()) await page.click('#gear'); await page.click('[data-part=settings]'); }, key = (page, what) => page.locator(`.drawer [data-gear=${what}]`), box = page => page.locator('dialog.ask'), yes = page => box(page).locator('[value=yes]');
 const press = async (page, what) => { await key(page, what).click(); await box(page).waitFor(); await page.waitForTimeout(450); }, answer = async (page, what) => { await box(page).locator(`[value=${what}]`).click(); await box(page).waitFor({ state: 'detached' }); };
+// The password isn't written here: it is found from its mark.
+let code = ''; for (let n = 0; n < 10000 && !code; n++) if (await isCode(String(n).padStart(4, '0'))) code = String(n).padStart(4, '0');
 // Without what each device finds out by itself.
 const bare = s => ({ parts: s.parts, backgrounds: s.backgrounds, files: Object.values(s.files).map(f => [f.id, f.name, f.key]).sort(), quietTo: s.quietTo, bedQuiet: s.bedQuiet, fade: s.fade, autoplay: s.autoplay });
 
@@ -49,7 +52,9 @@ after(async () => { await browser?.close(); if (server) try { process.kill(-serv
 test('without a default there is nothing to go back to. Making one asks first, and tells what is still a placeholder', async () => {
   await settings(phone); assert.equal(await key(phone, 'reset').isDisabled(), true); await press(phone, 'default'); assert.match(await box(phone).innerText(), /4 items and 4 files/); assert.match(await box(phone).innerText(), /2 placeholders are still in it/); await phone.screenshot({ path: join(shots, 'default-ask.png') });
   await answer(phone, 'no'); await phone.waitForTimeout(500); assert.equal((await onDesk()).def, null, 'Cancel changes nothing');
-  await key(phone, 'default').tap(); await phone.evaluate(() => document.querySelector('dialog.ask [value=yes]').click()); await phone.waitForTimeout(400); assert.match(await box(phone).innerText(), /Make this the default\?/, 'a double press never says yes'); await phone.waitForTimeout(400); await yes(phone).tap();
+  await key(phone, 'default').tap(); await phone.evaluate(() => document.querySelector('dialog.ask [value=yes]').click()); await phone.waitForTimeout(400); assert.match(await box(phone).innerText(), /Make this the default\?/, 'a double press never says yes'); await phone.waitForTimeout(400);
+  await yes(phone).tap(); await until('it asks for the password', () => box(phone).locator('.wrong').isVisible()); await phone.fill('#askCode', '0000'); assert.equal(await box(phone).locator('.wrong').isVisible(), false); await phone.waitForTimeout(100); await yes(phone).tap(); await until('that one is wrong', () => box(phone).locator('.wrong').isVisible()); await phone.screenshot({ path: join(shots, 'default-wrong.png') });
+  await phone.keyboard.press('Enter'); await phone.waitForTimeout(600); assert.equal((await onDesk()).def, null, 'without the password nothing changes'); await phone.fill('#askCode', code); await phone.screenshot({ path: join(shots, 'default-code.png') }); await yes(phone).tap();
   await until('it is on the laptop too', async () => (await onDesk()).def?.parts.length === 4); assert.match(await drawer(phone).innerText(), /This is the default/); for (const k of ['reset', 'default']) assert.equal(await key(phone, k).isDisabled(), true, k); first = await onDesk(); await phone.click('[data-gear=close]');
 });
 test('everything is changed while testing, on both. The files of the default stay online', async () => {
@@ -75,7 +80,7 @@ test('Reset puts back the default on both, and deletes the files online and on t
 });
 test('with the real files made the default, a later reset keeps them, and the old placeholders don’t come back', async () => {
   await replace(phone, 'Walk in', file('Real walk in.mp3', 'Music/Song 4.mp3')); await until('the real file is in', async () => idOf(await onDesk(), 'Real walk in.mp3')); const held = idOf(first, 'Placeholder Walk in.mp3'), real = idOf(await onDesk(), 'Real walk in.mp3');
-  await settings(desk); await until('nothing to wait for', async () => { await press(desk, 'default'); return await yes(desk).isEnabled() || answer(desk, 'no'); }); await answer(desk, 'yes'); await until('the new default is online', async () => (await onPhone()).def.files[real]); assert.equal((await onPhone()).def.files[held], undefined);
+  await settings(desk); await until('nothing to wait for', async () => { await press(desk, 'default'); return await yes(desk).isEnabled() || answer(desk, 'no'); }); await desk.fill('#askCode', ` ${code}`); await desk.screenshot({ path: join(shots, 'default-code-laptop.png') }); await desk.keyboard.press('Enter'); await box(desk).waitFor({ state: 'detached' }); await until('the new default is online', async () => (await onPhone()).def.files[real]); assert.equal((await onPhone()).def.files[held], undefined);
   await add(phone, file('Joke.mp3', 'Music/Song 2.mp3')); await until('five items', async () => (await onDesk()).parts.length === 5); await until('it can reset', () => key(desk, 'reset').isEnabled()); await press(desk, 'reset'); assert.match(await box(desk).innerText(), /Deletes 1 file \(.*\), online and on every device: Joke\.mp3/); await answer(desk, 'yes');
   await until('four items on the phone', async () => (await onPhone()).parts.length === 4); assert.ok(idOf(await onPhone(), 'Real walk in.mp3')); assert.equal(await online(real), true); assert.deepEqual(errors, []);
 });

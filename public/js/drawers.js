@@ -4,7 +4,8 @@ import { allParts, fileSize, isPlaceholder, partOf, resetNews } from './logic.js
 import { NAME_MOST, clean, me } from './me.js';
 import { PLAN } from './plan.js';
 import { onlinePart, thumbOf } from './store.js';
-import { $, $$, ask, askText, esc, fileWords, icon, lever, put, setSlide, words } from './ui.js';
+import { isCode } from './code.js';
+import { $, $$, ask, askCode, askText, esc, fileWords, icon, lever, put, setSlide, words } from './ui.js';
 
 const offlineVersion = location.port === '8722', count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, some = (list, n = 5) => `${list.slice(0, n).map(esc).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`;
 const day = at => `${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`, warns = text => `<li class="warns">${icon('warn')}<span>${text}</span></li>`;
@@ -88,7 +89,7 @@ export function startDrawers(ctx, redraw) {
   }
   async function keep() {
     const { show } = state, held = Object.values(show.files).filter(isPlaceholder).length, stop = () => waits() || (state.notOnline ? `${count(state.notOnline, 'file isn’t', 'files aren’t')} online yet` : '');
-    if (await ask('Make this the default?', [['yes', 'Make this the default', 'go'], ['no', 'Cancel']], [`<li>A reset then goes back to these ${count(allParts(show).length, 'item')} and ${count(Object.keys(show.files).length, 'file')}</li>`, ...(held ? [warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`)] : [])], stop) === 'yes') await state.keepDefault();
+    if (await askCode('Make this the default?', [['yes', 'Make this the default', 'go'], ['no', 'Cancel']], [`<li>A reset then goes back to these ${count(allParts(show).length, 'item')} and ${count(Object.keys(show.files).length, 'file')}</li>`, ...(held ? [warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`)] : [])], stop, isCode) === 'yes') await state.keepDefault();
   }
 
   // ---- Offline files ----

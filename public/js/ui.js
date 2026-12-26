@@ -101,6 +101,19 @@ export async function askText(title, value, { most = 40, more = '' } = {}) {
   return await said === 'yes' ? field.value : null;
 }
 
+// The same question with a password. The first answer counts only with the right one, and until then the question stays open.
+export async function askCode(title, keys, list, stop, right) {
+  const said = ask(title, keys, [...list, `<li class="code"><input class="text" id="askCode" inputmode="numeric" maxlength="20" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Password" placeholder="Password"></li><li class="warns wrong" hidden>${icon('warn')}<span>That password isn’t right</span></li>`], stop);
+  const box = document.querySelector('dialog.ask:last-of-type'), field = box.querySelector('#askCode'), wrong = box.querySelector('.wrong'), first = box.querySelector('.answers button'), at = performance.now(); let ok = false;
+  box.addEventListener('click', async e => { // before the question itself hears it
+    if (ok || !e.target.closest('button') || e.target.closest('button') !== first) return; e.stopImmediatePropagation(); if (first.disabled || performance.now() - at < 400) return;
+    ok = await right(field.value); if (ok) return first.click(); wrong.hidden = false; field.focus(); field.select();
+  }, true);
+  field.addEventListener('input', () => { wrong.hidden = true; }); field.focus();
+  field.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); setTimeout(() => first.click(), Math.max(0, 420 - (performance.now() - at))); });
+  return said;
+}
+
 const sheet = document.createElement('div');
 sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-video" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="1.500"/><path fill="currentColor" stroke="none" d="M10 8.600v6.800l5.600-3.400z"/></symbol>
