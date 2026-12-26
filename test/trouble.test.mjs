@@ -62,7 +62,8 @@ test('a file that is replaced while it plays is heard to its end', async () => {
 });
 test('removing the item that plays keeps the screen right, and the one after it follows', async () => {
   await reset(); await change(`show => { show.autoplay = true; }`); await play('Cake'); await page.waitForFunction(() => document.querySelector('#pName').textContent === '03 · Cake'); await change(`(show, part) => { show.parts = show.parts.filter(p => p.name !== 'Cake'); }`);
-  await page.waitForFunction(() => document.querySelector('#pName').textContent === 'Cake' && /Playing/.test(document.querySelector('#pState').textContent) && !document.querySelector('#list .row.live') && !/Cake/.test(document.querySelector('#list').textContent)); // no number any more, because it isn't in the list await say('moveTo', { at: 2.4 }); await until(s => s.currentId === ids['Photo slideshow'], 'the next one');
+  await page.waitForFunction(() => document.querySelector('#pName').textContent === 'Cake' && /Playing/.test(document.querySelector('#pState').textContent) && !document.querySelector('#list .row.live') && !/Cake/.test(document.querySelector('#list').textContent)); // no number any more, because it isn't in the list
+  await say('moveTo', { at: 2.4 }); await until(s => s.currentId === ids['Photo slideshow'], 'the next one');
 });
 test('Speech stays quiet: during a fade out, and when an item follows by itself', async () => {
   await reset(); await play('First dance'); await wait(1100); await say('quiet', { on: true }); await until(s => s.sound < 0.17, 'quiet'); await listen(); await say('fadeOut', { seconds: 1.5 }); await wait(1700); assert.ok(Math.max(...await heard()) < 0.2, `${await heard()}`);

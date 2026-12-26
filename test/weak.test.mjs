@@ -14,10 +14,10 @@ test('a film that can’t start in full starts in the smaller copy', async () =>
   assert.equal(s.low, true); assert.equal(s.currentId, `file:${other}`); net.rate = Infinity; await say('fadeOut', { seconds: 1 }); await until(s => s.state === 'waiting' && !s.weak, 'strong again', 25000); net.rate = 150000;
 });
 test('it starts in full, changes to the smaller copy by itself when it stops, and says so', async () => {
-  net.rate = 150000; await say('play', { id: `file:${id}` });
+  net.rate = 150000; await big.evaluate(() => { seen.length = 0; }); await say('play', { id: `file:${id}` });
   let s = await until(s => s.weak, 'weak', 15000); const at = s.position; s = await until(s => s.low && s.state === 'playing' && s.position > at + 0.5, 'the smaller copy plays', 15000);
   assert.ok(Math.abs(s.position - at) < 6, `the same place: ${at}, ${s.position}`); assert.equal(await page.isVisible('#weak'), true); assert.equal(s.problem, null);
-  const wide = await big.evaluate(() => seen.map(x => x.wide)); assert.ok(wide.at(-1) === 640, 'the smaller one');
+  await big.waitForFunction(() => seen.at(-1).wide === 640, null, { timeout: 500 }); const all = await big.evaluate(() => seen), i = all.findLastIndex(x => x.wide === 1280), change = all.slice(i, i + 2); assert.ok(i >= 0, 'in full at first'); assert.ok(change[1].wide === 640 && change[1].show === 1 && change[1].t - change[0].t < 250, `the smaller one takes its place at once: ${JSON.stringify(change)}`);
 });
 test('it stays low while the internet is only a little better', async () => {
   net.rate = 330000; await wait(9000); const s = await status(); assert.equal(s.low, true); assert.equal(s.weak, true); assert.equal(s.state, 'playing');
@@ -30,8 +30,8 @@ test('strong for a while: back to full in the middle, without a gap', async () =
   const jump = (all[i + 5].at - all[i - 5].at) - (all[i + 5].t - all[i - 5].t) / 1000; assert.ok(Math.abs(jump) < 0.25, `the same second: ${jump}`); assert.equal(await page.isVisible('#weak'), false);
 });
 test('Pause, moving and Fade out work right after a change', async () => {
-  await say('pause'); await until(s => s.state === 'paused', 'paused'); await wait(500); assert.equal(await big.evaluate(() => [...document.querySelectorAll('video')].filter(v => !v.paused).length), 0); await wait(300);
-  await say('resume'); await until(s => s.state === 'playing', 'on again'); await say('moveTo', { at: 5 }); await until(s => s.position > 5.2 && s.position < 9, 'moved'); await say('fadeOut', { seconds: 1 }); await until(s => s.state === 'waiting' && !s.fading, 'gone');
+  await say('pause'); const { position: at } = await until(s => s.state === 'paused', 'paused'); assert.ok(await big.evaluate(() => [...document.querySelectorAll('.slot.on canvas')].some(c => !c.hidden)), 'the picture stands still at once'); await until(s => s.sound > 0 && s.sound < 0.5, 'softer and softer', 3000);
+  await big.waitForFunction(() => [...document.querySelectorAll('video')].every(v => v.paused), null, { timeout: 4000 }); await wait(300); await say('resume'); const s = await until(s => s.state === 'playing', 'on again'); assert.ok(Math.abs(s.position - at) < 1, `the same second: ${at}, ${s.position}`); await big.waitForFunction(() => [...document.querySelectorAll('.slot canvas')].every(c => c.hidden), null, { timeout: 2000 }); await say('moveTo', { at: 5 }); await until(s => s.position > 5.2 && s.position < 9, 'moved'); await say('fadeOut', { seconds: 1 }); await until(s => s.state === 'waiting' && !s.fading, 'gone');
 });
 // ---- downloads ----
 test('one file that fails doesn’t stop the others, and the next press gets only that one', async () => {

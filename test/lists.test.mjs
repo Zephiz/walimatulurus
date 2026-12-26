@@ -39,7 +39,10 @@ test('an item that says silence, and the switch off, both keep it silent', async
   await say('background', { on: true }); await until(s => s.bed, 'turned on again in the gap'); await say('background', { on: false }); await until(s => !s.bed, 'and off');
 });
 test('the button starts and stops it, and a double press is one press', async () => {
-  await reset(); await say('backup'); await say('backup'); await wait(500); assert.ok((await status()).bed); await wait(900); await say('backup'); await until(s => !s.bed, 'stopped');
+  const twice = async () => { await say('backup'); await wait(120); await say('backup'); await wait(500); const s = await status(); return !!s.bed && s.background; }, stops = async () => { await wait(900); if ((await status()).bed) await say('backup'); await until(s => !s.bed, 'stopped'); await wait(1100); }, plays = {};
+  await say('background', { on: true }); await until(s => s.bed, 'on'); await reset(); plays.on = await twice(); await stops(); assert.equal((await status()).background, true, 'the switch stays on');
+  await say('background', { on: false }); await until(s => !s.background, 'the switch is off'); plays.off = await twice(); await stops();
+  await say('background', { on: true }); await play(ids['Our story']); await wait(700); await say('pause'); await until(s => s.state === 'paused' && !s.bed, 'paused'); await wait(500); plays.paused = await twice(); assert.deepEqual(plays, { on: true, off: true, paused: true });
 });
 test('Autoplay goes from item to item, and stops at one that waits', async () => {
   await reset(); await change(`(show, part) => { part('First dance').wait = true; part('Photo slideshow').songs = []; part('Photo slideshow').photoSeconds = 1; part('Photo slideshow').photos.length = 3; }`); await auto(true);
@@ -81,7 +84,7 @@ test('search on the laptop: type, Enter chooses, and the show’s keys work agai
   const one = () => page.waitForFunction(() => document.querySelectorAll('#cards .card').length === 1);
   await reset(); await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'song 4'); await one(); await page.press('#search', 'Enter'); await until(s => s.nextId === pick('Song 4'), 'chosen'); await wait(300); assert.equal((await status()).state, 'waiting', 'Enter never starts it');
   await page.waitForFunction(() => document.activeElement?.tagName !== 'INPUT'); await page.keyboard.press(' '); await until(s => s.currentId === pick('Song 4') && s.state === 'playing' && s.position > 0.7, 'Space plays it'); await page.fill('#search', 'zzz'); await page.waitForFunction(() => !document.querySelector('#cards .card') && /Nothing found/.test(document.querySelector('#cards').textContent));
-  await page.keyboard.type(' f'); await wait(200); assert.equal((await status()).state, 'playing', 'letters in the search are only letters'); await page.fill('#search', 'song 3'); await one(); await page.press('#search', 'Enter'); const s = await until(s => s.chosen && s.nextId === pick('Song 3'), 'up next'); assert.equal(s.currentId, pick('Song 4'), 'what plays goes on');
+  await page.keyboard.type(' bq'); await wait(200); const t = await status(); assert.deepEqual([t.state, t.black, t.quiet], ['playing', false, false], 'letters in the search are only letters'); await page.fill('#search', 'song 3'); await one(); await page.press('#search', 'Enter'); const s = await until(s => s.chosen && s.nextId === pick('Song 3'), 'up next'); assert.equal(s.currentId, pick('Song 4'), 'what plays goes on');
   await page.click('#noSearch'); await page.waitForFunction(() => document.querySelectorAll('#cards .card').length === 4); await page.locator('#search').blur(); await page.keyboard.press(' '); await until(s => s.state === 'paused', 'Space belongs to the show');
 });
 test('no errors along the way', () => assert.deepEqual(app.errors, []));

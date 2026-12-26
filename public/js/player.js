@@ -390,15 +390,16 @@ export class Player extends EventTarget {
   // The play sign beside Background, and the key M. Pressed again it stops. A nervous double press is one press. It never cuts off an item that plays well: for that there is Pause. Under photos without a song it plays along.
   toBackground() {
     if (this.bed.on) { if (performance.now() - (this.bedPressed ?? -9999) > 1000) { this.bedPressed = performance.now(); this.bed.stop(1.5); this.changed(); } return; }
-    if (this.state === 'paused' && this.background) { this.bedAt = performance.now(); return; } if (!this.background) return this.setBackground(true, true);
-    if (!this.bed.sounds || performance.now() - (this.bedPressed ?? -9999) < 1000 || this.on?.tracks.length && this.problem?.part !== this.on.part.id) return;
+    if (performance.now() - (this.bedPressed ?? -9999) < 1000) return; if (this.state === 'paused' && this.background) { this.bedAt = this.bedPressed = performance.now(); return; } if (!this.background) { this.bedPressed = performance.now(); return this.setBackground(true, true); }
+    if (!this.bed.sounds || this.on?.tracks.length && this.problem?.part !== this.on.part.id) return;
     if (this.on?.tracks.length) this.fadeOut(2); this.bedAt = 0; this.bedPressed = performance.now(); this.bed.start(2);
   }
 
   twice() { const now = performance.now(), again = now - (this.heldAt ?? -9999) < 400; if (!again) this.heldAt = now; return again; }
+  // The sound goes away softly, but never plays on past the end of the item.
   pause() {
     if (this.state !== 'playing' || performance.now() - this.on.startedAt < 500 || this.twice()) return;
-    this.state = 'paused'; const slot = this.on, seconds = this.fixed ? 0.35 : this.fadeTime; this.pausedAt = performance.now(); this.bedAt = this.background ? this.pausedAt + this.gap : 0;
+    this.state = 'paused'; const slot = this.on, track = slot.tracks[slot.track], rest = track && !slot.changing && !slot.loop?.endless ? Math.max(0.1, track.to - slot.media.currentTime) : Infinity, seconds = Math.min(rest, this.fixed ? 0.35 : this.fadeTime); this.pausedAt = performance.now(); this.bedAt = this.background ? this.pausedAt + this.gap : 0;
     slot.bedWas = this.bed.on; slot.stands = slot.tracks.length && !slot.changing ? slot.media.currentTime : null; slot.freeze();
     this.fade(slot, 0, seconds, () => { if (this.state !== 'paused' || this.on !== slot) return; slot.media.pause(); if (slot.stands !== null) slot.media.currentTime = slot.stands; });
     this.changed();

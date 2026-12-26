@@ -98,7 +98,7 @@ function drawPlayer(ctx, v) {
 
   // ---- the background ----
   // During a speech its slider sets how quiet music is then, and never above 20%. Its play sign is only there while nothing is heard: before the first item, or with photos that have no song.
-  const chip = $('#bgNow'); chip.hidden = !show.backgrounds.length && show.lock; put(chip, bg ? `${bedTile(bg, files)}<span>${esc(bg.name)}</span>${icon('down')}` : `<span>None yet</span>${icon('down')}`); chip.setAttribute('aria-label', `Background: ${bg?.name || 'none yet'}`);
+  const chip = $('#bgNow'); chip.hidden = !show.backgrounds.length && show.lock; put(chip, bg ? `${bedTile(bg, files)}<span>${esc(bg.name)}</span>${icon('down')}` : `<span>None yet</span>${icon('down')}`); chip.setAttribute('aria-label', `Background: ${bg?.name || 'none yet'}`); chip.title = bg?.name || '';
   $('#bedNow').hidden = !s?.ready || live && (s.tracks > 0 || s.state === 'paused') || !!fading || !!s.bed || !s.background || !heard; $('#bedNow').disabled = off;
   setLever($('#bed'), s ? s.background : show.background); const bed = $('#bedVol'), speech = !!s?.quiet, value = Math.round((speech ? s.speech : s?.bedVolume ?? bg?.volume ?? 0.6) * 100); bed.disabled = !bg && !speech;
   bed.style.setProperty('--most', speech ? '20%' : '100%'); $('#bedMic').hidden = !speech; bed.setAttribute('aria-label', speech ? 'How loud music is under the speech' : 'How loud the background is'); setSlide(bed, value); words($('#bedSays'), `${bed.value}%`);

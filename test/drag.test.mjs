@@ -35,7 +35,7 @@ test('a file of a list goes into the open item', async () => {
 });
 test('files from Windows between two items stand there, in their order', async () => {
   const before = await names(), files = [file('Music/Song 3.mp3', 'First.mp3'), file('Photos/Photo 2.jpg', 'Second.jpg')], at = await above('Our story'); await bring('dragover', at, files); await until('a line shows the place', () => page.isVisible('#list .drop')); await bring('drop', at, files);
-  await until('both are there', async () => (await names()).slice(1, 3).join() === 'First,Second'); assert.equal((await names()).length, before.length + 2); assert.equal(await page.locator('#list .drop').count(), 0);
+  await until('both are there', async () => { const { parts, files } = await saved(page), of = p => [...p.songs, ...p.photos].map(id => files[id].name).join(); return of(parts[1]) === 'First.mp3' && of(parts[2]) === 'Second.jpg'; }); assert.equal((await names()).length, before.length + 2); assert.equal(await page.locator('#list .drop').count(), 0);
 });
 test('dropped in a list, they only go into the lists', async () => {
   const before = await names(); await tab('photos').click(); await opened('photos'); const files = [file('Photos/Photo 3.jpg', 'Only here.jpg')], at = await middle(page.locator('#lib')); await bring('dragover', at, files); await shot('into-list'); await bring('drop', at, files); await until('in the list', () => card('Only here').isVisible()); await until('saved', () => inShow('Only here.jpg')); assert.deepEqual(await names(), before);

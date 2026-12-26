@@ -23,6 +23,9 @@ const saved = () => savedOn(desk), row = (page, name) => page.locator('#list .ro
 const choose = async (page, button, files) => { const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator(button).click()]); await chooser.setFiles(files); };
 // Chooses an item in the run of show, until the player has it ready.
 const ready = (page, name) => until(`${name} is ready`, async () => { if ((await page.textContent('#pName')).includes(name)) return true; await row(page, name).locator('.pick').click({ timeout: 2000 }); });
+// Opens the day, or one of the lists. Lets what is on play to its end: the line of the time goes to its last second.
+const tab = (page, id) => page.click(`#tabs [data-tab=${id}]`), silent = () => until('silent', async () => { const s = await status(); return s.state === 'waiting' && !s.fading; });
+const toEnd = async page => { if ((await status()).state !== 'waiting') { await page.focus('#seek'); await page.keyboard.press('End'); } await silent(); };
 const type = async (page, id, text) => { await page.fill(id, text); await page.press(id, 'Enter'); };
 // Offline files on the phone. It is in the menu of Laptop and This phone.
 const offline = async () => { await phone.click('#who'); await phone.click('#whoMenu [data-do=files]'); };
@@ -76,11 +79,13 @@ test('the phone presses Play and Pause, and the projector follows', async () => 
   await until('the phone follows the laptop', async () => await phone.textContent('#who') === 'Laptop' && /Projector on/.test(await phone.textContent('#projector'))); await phone.waitForTimeout(1500); assert.equal(await phone.evaluate(() => [...document.querySelectorAll('#own video')].filter(v => !v.paused).length), 0); assert.equal(await phone.getAttribute('#auto', 'aria-checked'), 'false');
   await until('Play can be pressed', () => phone.locator('#play').isEnabled()); await phone.click('#play');
   await until('it plays from the internet', async () => { const s = await status(); return s.state === 'playing' && s.position > 0.7; });
-  await until('the phone says Pause', async () => await phone.getAttribute('#play', 'aria-label') === 'Pause' && /Playing/.test(await phone.textContent('#pState')));
+  await until('the phone says Pause', async () => await phone.textContent('#play') === 'Pause' && /Playing/.test(await phone.textContent('#pState')));
   await until('the phone shows the guests’ picture', () => phone.evaluate(() => { const i = document.querySelector('#seen'); return !i.hidden && i.naturalWidth > 0; })); await shot(phone, 'phone-playing');
   await phone.click('#play'); await until('paused', async () => (await status()).state === 'paused'); await until('the phone says so', async () => /Paused/.test(await phone.textContent('#pState'))); await shot(phone, 'phone-paused'); await new Promise(ok => setTimeout(ok, 700)); // a double press counts as one
   await phone.click('#play'); await until('playing', async () => (await status()).state === 'playing');
-  await phone.click('#fade'); await until('stopped', async () => (await status()).state === 'waiting');
+  const loud = (await status()).sound; await phone.waitForTimeout(500); await phone.click('#play'); await until('paused again', async () => (await status()).state === 'paused'); const at = (await status()).position;
+  await until('it gets quieter, and isn’t cut off', async () => { const { sound } = await status(); return sound > 0 && sound < loud * 0.9; }, 2500); await until('silent after the 3 seconds from Settings', async () => !(await status()).sound, 4000); assert.equal((await status()).position, at, 'the place is kept');
+  await phone.click('#play'); await until('it goes on from the same second', async () => { const s = await status(); return s.state === 'playing' && s.position > at && s.position < at + 3; }); await toEnd(phone);
 });
 
 test('Download all puts every file on the laptop, and it plays without internet', async () => {
@@ -104,15 +109,15 @@ test('changes made on both while the laptop was offline are kept', async () => {
 });
 
 test('a file added on the laptop goes online by itself', async () => {
-  await until('waiting', async () => { if ((await status()).state !== 'waiting') await desk.keyboard.press('f'); return (await status()).state === 'waiting'; });
-  await choose(desk, '#addFiles', [join(media, 'Videos/Thank you.mp4')]); await phone.click('#tabs [data-tab=videos]'); await until('the phone sees it in the library', () => card(phone, 'Thank you').isVisible(), 30000);
+  await toEnd(desk);
+  await tab(desk, 'videos'); await choose(desk, '#addFiles', [join(media, 'Videos/Thank you.mp4')]); await tab(phone, 'videos'); await until('the phone sees it in the library', () => card(phone, 'Thank you').isVisible(), 30000);
   await offline(); const line = phone.locator('.drawer .files li', { hasText: 'Thank you' }); await until('it is saved online', async () => await line.locator('[data-get]').count() === 1 && !/Not online/.test(await line.textContent()), 30000); await phone.click('[data-gear=close]');
   await desk.click('[data-edit=arrange]'); await card(desk, 'Thank you').locator('[data-put]').click(); await done(desk); await until('the phone sees it in the run of show', async () => await row(phone, 'Thank you').count() && !await row(phone, 'Thank you').locator('.bad').count(), 30000);
   assert.deepEqual(errors, []);
 });
 
 test('the phone adds a song to an item that is there already, and the laptop gets it', async () => {
-  await openItem(phone, 'Photo slideshow'); await choose(phone, '[data-add=songs]', [join(media, 'Music/Song 2.mp3')]); await until('the song is in the item', async () => await phone.locator('.track').count() === 1); await saveItem(phone); await done(phone);
+  await tab(phone, 'day'); await openItem(phone, 'Photo slideshow'); await choose(phone, '[data-add=songs]', [join(media, 'Music/Song 2.mp3')]); await until('the song is in the item', async () => await phone.locator('.track').count() === 1); await saveItem(phone); await done(phone);
   await until('the song is in the slideshow on the laptop', async () => { const s = await saved(); return s.parts.some(p => p.kind === 'photos' && p.songs.some(id => s.files[id]?.name === 'Song 2.mp3')); }, 30000);
   assert.deepEqual(errors, []);
 });
@@ -143,14 +148,14 @@ test('the phone shows a photo over the song that plays, and takes it away', asyn
   await phone.click('#nextKey'); await until('guests see the photo and hear the song', async () => { const s = await status(); return s.still && s.currentId === song && s.state === 'playing'; }, 8000);
   await shot(phone, 'phone-photo-over-song'); await phone.click('#under [data-say=photoAway]'); await until('the photo is away', async () => !(await status()).still);
 });
-test('Autoplay and Background music can be switched on the phone, and the laptop keeps it', async () => {
-  await phone.click('#auto'); await until('Autoplay is on', async () => (await status()).autoplay && (await saved()).autoplay); await phone.click('#bed b'); await until('Background music is off', async () => !(await status()).background && !(await saved()).background);
-  await phone.click('#auto'); await phone.click('#bed b'); await until('both as before', async () => { const s = await status(), k = await saved(); return !s.autoplay && s.background && !k.autoplay && k.background; }); await phone.click('#fade'); assert.deepEqual(errors, []);
+test('Autoplay and Background can be switched on the phone, and the laptop keeps it', async () => {
+  await phone.click('#auto'); await until('Autoplay is on', async () => (await status()).autoplay && (await saved()).autoplay); await phone.click('#bed b'); await until('Background is off', async () => !(await status()).background && !(await saved()).background);
+  await phone.click('#auto'); await phone.click('#bed b'); await until('both as before', async () => { const s = await status(), k = await saved(); return !s.autoplay && s.background && !k.autoplay && k.background; }); await toEnd(phone); await tab(phone, 'day'); assert.deepEqual(errors, []);
 });
 test('Speech and the settings on the phone are heard on the laptop, and both show the same', async () => {
   await until('all is still', async () => (await status()).state === 'waiting' && !(await status()).fading); await ready(phone, 'Song 1'); await phone.click('#play'); await until('it plays', async () => (await status()).state === 'playing'); await phone.waitForTimeout(2200); const loud = (await status()).sound;
   await phone.click('#speech'); await until('quieter', async () => Math.abs((await status()).sound - loud * 0.2) < 0.03); await until('its slider sets the speech now', async () => await phone.inputValue('#bedVol') === '20'); await phone.focus('#bedVol'); for (let i = 0; i < 10; i++) await phone.keyboard.press('ArrowLeft'); await until('half of that', async () => Math.abs((await status()).sound - loud * 0.1) < 0.015); await until('remembered', async () => (await saved()).quietTo === 0.1); await until('the laptop shows it too', async () => await desk.textContent('#bedSays') === '10%');
-  await desk.click('#gear'); await desk.click('[data-part=settings]'); await desk.focus('#fadeFor'); await desk.keyboard.press('ArrowRight'); await phone.click('#gear'); await phone.click('[data-part=settings]'); await until('the phone shows it too', async () => await phone.textContent('#fadeFor + output') === '4 s'); await shot(phone, 'phone-settings'); await desk.click('[data-gear=close]'); await phone.click('[data-gear=close]'); await phone.click('#fade'); await until('silent', async () => (await status()).state === 'waiting' && !(await status()).fading); assert.deepEqual(errors, []);
+  await desk.click('#gear'); await desk.click('[data-part=settings]'); await desk.focus('#fadeFor'); await desk.keyboard.press('ArrowRight'); await phone.click('#gear'); await phone.click('[data-part=settings]'); await until('the phone shows it too', async () => await phone.textContent('#fadeFor + output') === '4 s'); await shot(phone, 'phone-settings'); await desk.click('[data-gear=close]'); await phone.click('[data-gear=close]'); await toEnd(phone); assert.deepEqual(errors, []);
 });
 test('a switch or key that is quickly put back on the phone stays put back everywhere', async () => {
   const at = await saved(), item = at.parts.find(p => p.kind === 'music' && p.songs.length && !at.files[p.songs[0]].key), [song] = item.songs;
@@ -161,21 +166,21 @@ test('a switch or key that is quickly put back on the phone stays put back every
 });
 test('the lock for the event, pressed on the phone, holds on every device, and the server refuses one that ignores it', async () => {
   const names = async () => (await saved()).parts.map(p => p.name), before = await names(), gone = (await saved()).parts.at(-1), file = Object.values((await saved()).files).find(f => f.online), change = '[data-edit=arrange],[data-edit=files],#addFiles', shown = p => p.locator(change).evaluateAll(all => all.filter(b => b.checkVisibility()).length);
-  assert.ok(await shown(phone) && await shown(desk)); await phone.click('#lock'); for (const [p, who] of [[phone, 'phone'], [desk, 'laptop']]) await until(`locked on the ${who}`, async () => await p.getAttribute('#lock', 'aria-checked') === 'true' && await shown(p) === 0); await shot(phone, 'phone-locked'); await shot(desk, 'laptop-locked');
+  await tab(phone, 'music'); for (const p of [phone, desk]) assert.equal(await shown(p), 2, 'the pencil and Add files'); await phone.click('#lock'); for (const [p, who] of [[phone, 'phone'], [desk, 'laptop']]) await until(`locked on the ${who}`, async () => await p.getAttribute('#lock', 'aria-checked') === 'true' && await shown(p) === 0); await shot(phone, 'phone-locked'); await shot(desk, 'laptop-locked');
   // An older version doesn't know the lock: it sends its change all the same, and asks to delete a file.
   await phone.evaluate(([id, name]) => new Promise(ok => { const ws = new WebSocket(`ws://${location.host}/room?as=phone`); ws.onopen = () => { ws.send(JSON.stringify({ order: 'edit', n: 'x1', diff: { top: { name: 'Another name' }, parts: {}, gone: [id], files: {}, noFiles: [], marks: {} } })); setTimeout(() => { ws.close(); ok(); }, 1500); }; }), [gone.id]);
   assert.equal(await phone.evaluate(async u => { await fetch(u, { method: 'DELETE' }); return (await fetch(u, { method: 'HEAD', cache: 'no-store' })).status; }, `/media/${file.id}.${file.ext}`), 200, 'the file is still there'); assert.deepEqual(await names(), before);
-  await ready(phone, 'Song 1'); await phone.click('#play'); await until('playing still works', async () => (await status()).state === 'playing'); await phone.focus('#bedVol'); await phone.keyboard.press('ArrowLeft'); await until('and the volume', async () => Math.abs((await saved()).backup.volume - (await phone.inputValue('#bedVol')) / 100) < 0.001); await phone.click('#fade'); await until('silent', async () => (await status()).state === 'waiting' && !(await status()).fading);
+  await tab(phone, 'day'); await ready(phone, 'Song 1'); await phone.click('#play'); await until('playing still works', async () => (await status()).state === 'playing'); await phone.focus('#bedVol'); await phone.keyboard.press('ArrowLeft'); await until('and the volume', async () => Math.abs((await saved()).backgrounds[0].volume - (await phone.inputValue('#bedVol')) / 100) < 0.001); await toEnd(phone);
   const answer = async v => { await phone.waitForTimeout(500); await phone.click(`dialog.ask [value=${v}]`); }; await phone.click('#lock'); await answer('no'); await phone.waitForTimeout(600); assert.equal((await saved()).lock, true); await phone.click('#lock'); await answer('yes'); for (const p of [phone, desk]) await until('open again', async () => await p.getAttribute('#lock', 'aria-checked') === 'false' && await shown(p) > 0); assert.deepEqual(errors, []);
 });
 test('when the laptop goes away, the phone asks before it plays by itself, and knows where the laptop was', async () => {
   await ready(phone, 'Our story'); await phone.click('#play'); await until('it plays on the laptop', async () => { const s = await status(); return s.state === 'playing' && s.position > 3; });
-  await phone.waitForTimeout(1200); await desk.close({ runBeforeUnload: false }); await big.close({ runBeforeUnload: false }); const asks = () => phone.evaluate(() => !!document.querySelector('#warn [data-do=phone]') && document.querySelector('#dock').hidden && ![...document.querySelectorAll('#deck [data-say],#play,#seek,#master,#keep,#speech,#nextKey')].some(b => !b.disabled && b.checkVisibility()));
+  await phone.waitForTimeout(1200); await desk.close({ runBeforeUnload: false }); await big.close({ runBeforeUnload: false }); const asks = () => phone.evaluate(() => !!document.querySelector('#warn [data-do=phone]') && ![...document.querySelectorAll('#deck [data-say],#dock button,#seek,#master,#keep')].some(b => !b.disabled && b.checkVisibility()));
   await until('nothing to press by mistake', asks); assert.match(await phone.textContent('#warn'), /The laptop isn’t connected/); await shot(phone, 'phone-lost'); await phone.reload(); await phone.waitForSelector('body[data-app=phone]'); await until('it still asks after opening the page again', asks); await phone.waitForTimeout(3500); assert.ok(await asks());
-  await phone.click('#warn [data-do=phone]'); await until('it can play', async () => await phone.textContent('#who') === 'This phone' && await phone.locator('#play').isEnabled()); assert.match(await phone.textContent('#under'), /Back to Our story, 0:0[2-9]/); assert.doesNotMatch(await phone.textContent('#pName'), /Our story/); await phone.click('#under [data-say=goBack]'); await until('it goes on', async () => /Our story/.test(await phone.textContent('#pName')) && await phone.getAttribute('#play', 'aria-label') === 'Pause');
+  await phone.click('#warn [data-do=phone]'); await until('it can play', async () => await phone.textContent('#who') === 'This phone' && await phone.locator('#play').isEnabled()); assert.match(await phone.textContent('#under'), /Back to Our story, 0:0[2-9]/); assert.doesNotMatch(await phone.textContent('#pName'), /Our story/); await phone.click('#under [data-say=goBack]'); await until('it goes on', async () => /Our story/.test(await phone.textContent('#pName')) && await phone.textContent('#play') === 'Pause');
 });
 test('a laptop that comes back: the phone is silent as soon as it controls the laptop, also in the middle of a fade', async () => {
   desk = await laptop.newPage(); await desk.goto(at); await desk.waitForSelector('body[data-app]'); await listen(); [big] = await Promise.all([laptop.waitForEvent('page'), desk.click('#play')]); await big.waitForSelector('#setup'); await big.click('#setup'); await until('the projector is ready', async () => (await status()).ready);
-  await until('the way back', () => phone.locator('#warn [data-do=laptop]').count()); await phone.click('#fade'); await phone.waitForTimeout(600); await phone.click('#warn [data-do=laptop]'); await phone.waitForTimeout(1700); const now = () => phone.evaluate(() => [...document.querySelectorAll('#own video')].map(v => v.paused ? 'silent' : v.currentTime)); assert.ok((await now()).every(x => x === 'silent'), String(await now()));
+  await until('the way back', () => phone.locator('#warn [data-do=laptop]').count()); await phone.click('#play'); await until('it is paused', async () => await phone.textContent('#play') === 'Play'); await phone.waitForTimeout(600); await phone.click('#warn [data-do=laptop]'); await phone.waitForTimeout(1700); const now = () => phone.evaluate(() => [...document.querySelectorAll('#own video')].map(v => v.paused ? 'silent' : v.currentTime)); assert.ok((await now()).every(x => x === 'silent'), String(await now()));
   await until('it follows the laptop', async () => await phone.textContent('#who') === 'Laptop'); assert.deepEqual(errors, []);
 });

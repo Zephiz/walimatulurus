@@ -38,20 +38,20 @@ const onDisk = id => desk.evaluate(async id => { const d = await (await (await n
 const silent = async () => { await say('fadeOut', { seconds: 0.1 }); await until('it is silent', async () => { const s = await status(); return s.state === 'waiting' && !s.fading && !s.bed; }); };
 const gone = async (page, list, name) => { if (await page.locator('[data-edit=arrange]').count()) await page.click('[data-edit=arrange]'); const says = await bin(page, list, name); await answer(page, 'Delete'); await until(`${name} is out of the show`, async () => !await idOf(name), 15000); return says; };
 const add = async (list, name, from) => { const to = join(extra, name); writeFileSync(to, Buffer.concat([readFileSync(join(media, from)), Buffer.from(name)])); await tab(desk, list); await files(desk, '#addFiles', to); await until(`${name} is there`, () => idOf(name.replace(/\.\w+$/, '')), 20000); return idOf(name.replace(/\.\w+$/, '')); };
-const part = async name => (await saved(desk)).parts.find(p => p.name === name), back = page => page.click('#runNews [data-job=undo]');
+const part = async name => (await saved(desk)).parts.find(p => p.name === name), back = page => page.click('#news [data-job=undo]');
 
 test('a file that is still being saved online and is deleted makes room for the next one', async () => {
   await until('everything is online', async () => Object.values((await saved(desk)).files).every(f => f.online), 60000); let held = 0; await laptop.route(/\/media\/.*part=/, r => { held++; if (held > 3) r.continue(); }); // the first pieces never arrive
   await add('videos', 'Wrong big.mp4', 'Videos/Our story.mp4'); await until('it is on its way', () => held > 0, 20000); const next = await add('music', 'After it.mp3', 'Music/Song 3.mp3'); held = 9; await gone(desk, 'videos', 'Wrong big'); await done(desk); await until('the next one is online', async () => (await saved(desk)).files[next].online, 15000); await laptop.unroute(/\/media\/.*part=/);
 });
 test('an item that was removed comes back without the one photo that was deleted', async () => {
-  await desk.click('[data-edit=arrange]'); await row(desk, 'Photo slideshow').locator('[data-remove]').click(); await gone(desk, 'photos', 'Photo 3'); await back(desk); await until('it is back', async () => (await part('Photo slideshow'))?.photos.length === 5); assert.equal((await part('Photo slideshow')).songs.length, 1);
-  await row(desk, 'Cake').locator('[data-remove]').click(); await gone(desk, 'music', 'Song 3'); assert.equal(await desk.locator('#runNews [data-job=undo]').count(), 0, 'nothing is left in it'); await done(desk);
+  await tab(desk, 'day'); await desk.click('[data-edit=arrange]'); await row(desk, 'Photo slideshow').locator('[data-remove]').click(); await gone(desk, 'photos', 'Photo 3'); await back(desk); await until('it is back', async () => (await part('Photo slideshow'))?.photos.length === 5); assert.equal((await part('Photo slideshow')).songs.length, 1);
+  await tab(desk, 'day'); await row(desk, 'Cake').locator('[data-remove]').click(); await gone(desk, 'music', 'Song 3'); assert.equal(await desk.locator('#news [data-job=undo]').count(), 0, 'nothing is left in it'); await done(desk);
 });
 test('a file that was deleted on the phone leaves the disk of the laptop', async () => {
   const id = await add('music', 'From here.mp3', 'Music/Song 3.mp3'); assert.equal(await onDisk(id), true); await until('the phone has it', () => has(phone, 'music', 'From here'), 20000); await gone(phone, 'music', 'From here'); await done(phone); await until('it left the disk', async () => !await onDisk(id), 45000);
 });
-test('the question says when guests hear it as background music, and that a shared folder brings it back', async () => {
+test('the question says when guests hear it as background, and that a shared folder brings it back', async () => {
   await say('backup'); await until('it plays', async () => (await status()).bed); const id = await idOf('Song 1'); await desk.evaluate(async id => (await import('/js/store.js')).saveFile(id, { path: 'Music/Song 1.mp3' }), id); await desk.evaluate(() => new BroadcastChannel('wedding-show').postMessage({ to: 'control', type: 'changed' })); await wait(800);
   await desk.click('[data-edit=arrange]'); const says = await bin(desk, 'music', 'Song 1'); assert.match(says, /It is on now/); assert.match(says, /“Get new files” brings it back while it is still in the shared folder/); await answer(desk, 'Cancel'); await done(desk); await silent();
 });
