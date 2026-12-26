@@ -502,7 +502,7 @@ html[data-theme=pearl] body{background:linear-gradient(#231a1400,#231a14 13rem),
 html[data-theme=pearl] .panel{border-color:#c9a35a;box-shadow:0 0 0 3px #231a14,0 0 0 4px #c9a35a99}
 html[data-theme=pearl] :is(.play:not(.rest),.key.go){background:linear-gradient(#e6c57c,#c2933c);border-color:#a5782a;color:#2a1c08}
 html[data-theme=pearl] :is(h1,h2){font-family:Marcellus,"Segoe UI",system-ui,sans-serif;letter-spacing:0;font-weight:500}
-@media (min-width:64rem){html[data-theme=pearl] #top h1{font-size:2rem}}@media (max-width:30rem){html[data-theme=pearl] #top h1{font-size:1.125rem}html[data-theme=pearl] #top h1,html[data-theme=songket] #top h1{font-size:1rem;letter-spacing:-.01em;margin-top:.25rem}}
+@media (min-width:64rem){html[data-theme=pearl] #top h1{font-size:2rem}}@media (max-width:25.5rem){html:is([data-theme=pearl],[data-theme=songket]) body.phone #event{font-size:1.0625rem}}
 html[data-theme=pearl] .bar h2{font-size:1.3125rem}
 html[data-theme=pearl] .panel .sw:not(.on) b::after,html[data-theme=pearl] .drawer .sw:not(.on) b::after{background:#fffaf0}
 /* 2. Songket and keringkam: gold thread on burgundy, bamboo shoots along the edges, small scattered flowers. */
