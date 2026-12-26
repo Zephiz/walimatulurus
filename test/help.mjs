@@ -53,9 +53,9 @@ export async function letGo(page, ...files) { await page.evaluate(files => { con
 // + Files stands behind the pencil. Afterwards the list is as it was.
 export async function pressFiles(page) { const shut = await page.locator('[data-edit=arrange]').count(); if (shut) await page.click('[data-edit=arrange]'); const [c] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.click('#addFiles')]); return { async setFiles(files) { await c.setFiles(files); if (shut) await done(page); } }; }
 // In the library the first press on Play chooses the file, and the second one in the same place plays it.
-export async function playFile(page, name) { const card = page.locator('#cards .card', { hasText: name }), b = card.locator('.press:not(.hear)'); await b.click(); await card.locator('.press.up:not(:disabled)').waitFor(); await page.waitForTimeout(450); await b.click(); }
+export async function playFile(page, name) { const card = page.locator('#cards .card', { hasText: name }), b = card.locator('.press:not(.hear)'); await b.click(); await card.locator('.press.up:not(:disabled):has-text("Next")').waitFor(); await page.waitForTimeout(450); await b.click(); }
 export async function saveItem(page) { await page.click('[data-edit=save]'); await page.waitForSelector('body[data-mode=arrange]'); }
-export async function done(page) { await page.click('[data-edit=done]'); await page.waitForSelector('body[data-mode=show]'); }
+export async function done(page) { await page.waitForTimeout(420); await page.click('[data-edit=done]'); await page.waitForSelector('body[data-mode=show]'); await page.waitForTimeout(420); }
 // The buttons that change the key of a song are only there after this switch in Settings.
 export async function showKey(page) { await page.click('#gear'); await page.click('.drawer [data-part=settings]'); await page.click('#keyOn'); await page.waitForSelector('#keyOn[aria-checked=true]'); await page.click('.drawer [data-gear=close]'); }
 // Moves a slider of the page the way a hand does.

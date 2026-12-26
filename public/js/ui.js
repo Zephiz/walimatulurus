@@ -124,7 +124,6 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4h4v16H6zM14 4h4v16h-4z"/></symbol>
   <symbol id="i-skip" viewBox="0 0 24 24"><path fill="currentColor" d="M5 5l10 7-10 7z"/><path stroke-width="2.500" d="M19 5v14"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
-  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.500V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.800 0-4.500-.860-5.990-2.340l-3.600-3.600a2 2 0 0 1 2.830-2.820L7 15"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.170 6.810a1 1 0 0 0-3.980-3.980L3.840 16.170a2 2 0 0 0-.5.830l-1.320 4.350a.5.5 0 0 0 .620.620l4.350-1.320a2 2 0 0 0 .830-.5zM15 5l4 4"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
   <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.900-1"/></symbol>

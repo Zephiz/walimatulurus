@@ -23,7 +23,6 @@ export const ordersOf = player => ({
   bedSpeech: ({ value }) => player.setSpeech(value, true),
   bedVolume: ({ value, mute }) => mute === undefined ? player.setBedVolume(value) : player.muteBed(mute),
   backup: () => player.toBackground(),
-  auto: ({ on }) => player.setAuto(on),
   background: ({ on }) => player.setBackground(on, true),
   setBed: ({ id, song, next }) => song || next ? player.setBedSong(song) : player.setBed(id),
   bedMoveTo: ({ at, song }) => player.moveBedTo(at, song),

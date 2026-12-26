@@ -3,7 +3,7 @@ import { KEYS_MOST, RUNS, SPEECH_MOST, bedAt, bedOf, bedsInOrder, dayTime, isPic
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
-import { build, dayHits, draw as paint, found, library, bedSlideTo, slideTo, tick } from './screen.js';
+import { build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, slideTo, tick } from './screen.js';
 import { $, $$, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
@@ -22,7 +22,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // The same when a file comes or goes by itself, or the line above them does: only the places where another file stands now, not one that comes at the end. After a press on another tab the person looks again.
   let cards = [], high = 0, opened = ''; const lined = () => { const now = $$('#cards .card').map(x => x.dataset.file), news = $('#news').offsetHeight, list = `${library.day}|${library.which}|${library.query}|${editor.mode}`; if (list !== opened) { moved = -9999; shifted = []; } else now.forEach((id, i) => { if (i < cards.length && cards[i] !== id || news !== high) shifted[i] = performance.now(); }); cards = now; high = news; opened = list; };
   function draw() {
-    const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#gear').hidden = !there; if (!ctx.phone) $('#lock').hidden = !there; warned(); if (!there) return after(null);
+    const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#gear').hidden = !there; for (const x of ctx.phone ? [] : $$('#lock,#phones')) x.hidden = !there; warned(); if (!there) return after(null);
     notice(ctx.s); if (ctx.s) loudest(ctx.s); v = paint(ctx, editor); sameMenu(); editor.draw(); lined(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
   }
   const ears = ctx.ears = startEars(ctx, () => draw()); editor = ctx.editor = startEditor(ctx, () => draw()); drawers = startDrawers(ctx, () => draw());
@@ -32,7 +32,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     const on = !state.show.lock; if (on && !await editor.leave()) return; if (!on && await ask('Unlock the show?', [['yes', 'Unlock', 'go'], ['no', 'Cancel']]) !== 'yes') return;
     state.edit(show => { show.lock = on; }, true);
   }
-  // A phone that plays by itself keeps Autoplay and the background for itself.
+  // A phone that plays by itself keeps the background for itself.
   function flip(order, field) { const s = ctx.s, on = !(s ? s[field] : state.show[field]); ctx.say(order, { on }); if (ctx.own) return draw(); if (s) s[field] = on; state.edit(show => { show[field] = on; }, true); }
   function key(id, by, all) { const value = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, ((all ? state : ctx).show.files[id]?.key || 0) + by)); if (ctx.own && !all) { ctx.say('key', { id, value }); draw(); } else state.setKey(id, value); }
 
@@ -85,9 +85,9 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   }
   // The song that is on can change while the menu is open.
   function sameMenu() { const list = menu?.id === 'bedSheet' ? $('.songs', menu) : menu?.firstChild; if (!['bgMenu', 'bedSheet'].includes(menu?.id)) return; const { show } = ctx, now = bedNow(show), top = list?.scrollTop; inMenu(show, now); const fresh = menu.id === 'bedSheet' ? $('.songs', menu) : menu.firstChild; if (fresh && fresh !== list) fresh.scrollTop = top; }
-  let menu = null; const opener = () => $(menu?.id === 'eventMenu' ? '#event' : '#bgNow'), closeMenu = back => { const b = opener(); if (menu?.id === 'bedSheet') { menu.hidden = true; menu.classList.remove('menu'); } else menu?.remove(); menu = null; b.setAttribute('aria-expanded', 'false'); if (back === true) b.focus({ preventScroll: true }); };
+  let menu = null; const SHEETS = ['bedSheet', 'mainSheet'], opener = () => $({ eventMenu: '#event', mainSheet: '#dName' }[menu?.id] || '#bgNow'), closeMenu = back => { const b = opener(); if (SHEETS.includes(menu?.id)) { menu.hidden = true; menu.classList.remove('menu'); if (menu.id === 'mainSheet') { $('#controls').prepend($('.time')); $('#controls').style.minHeight = ''; } } else menu?.remove(); menu = null; b.setAttribute('aria-expanded', 'false'); if (back === true) b.focus({ preventScroll: true }); };
   function backgrounds(b, e) {
-    if (menu) { const mine = menu.id !== 'eventMenu'; closeMenu(); if (mine) return; } const { show } = ctx, now = bedNow(show);
+    if (menu) { const mine = ['bgMenu', 'bedSheet'].includes(menu.id); closeMenu(); if (mine) return; } const { show } = ctx, now = bedNow(show);
     if (ctx.phone) { menu = $('#bedSheet'); inMenu(show, now); menu.hidden = false; menu.classList.add('menu'); $('#bgNow').setAttribute('aria-expanded', 'true'); $('.msong[aria-checked=true]', menu)?.scrollIntoView({ block: 'center' }); return; }
     menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'bgMenu'; menu.setAttribute('role', 'menu');
     inMenu(show, now);
@@ -95,7 +95,9 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     $('#page').append(menu); $('#bgNow').setAttribute('aria-expanded', 'true'); const r = $('#bgNow').getBoundingClientRect(), dock = $('#dock').getBoundingClientRect(), up = r.top - 14, down = (ctx.phone ? dock.top : innerHeight) - r.bottom - 14, h = menu.offsetHeight, w = menu.offsetWidth, above = up >= h || up >= down, high = Math.min(h, Math.max(96, above ? up : down));
     menu.style.cssText = `max-height:${high}px;left:${Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + scrollX}px;top:${(above ? r.top - 6 - high : r.bottom + 6) + scrollY}px`; const now2 = menu.querySelector('.msong[aria-checked=true]') || menu.querySelector('[aria-checked=true]'); now2?.scrollIntoView({ block: 'nearest' }); if (!e?.detail) (now2 || menu.querySelector('button'))?.focus({ preventScroll: true });
   }
-  addEventListener('resize', () => menu?.id === 'bedSheet' || closeMenu());
+  addEventListener('resize', () => SHEETS.includes(menu?.id) || closeMenu());
+  // On a phone the line, repeat and volume of what is on open in the bar at the bottom, right above its name, wherever the page is scrolled to. The background moves up for them. They leave their place empty, so the page doesn't move.
+  function mainSheet() { const mine = menu?.id === 'mainSheet'; if (menu) closeMenu(); if (mine) return; menu = $('#mainSheet'); const box = $('#controls'); box.style.minHeight = `${box.offsetHeight}px`; menu.append($('.time')); menu.hidden = false; menu.classList.add('menu'); $('#dName').setAttribute('aria-expanded', 'true'); }
 
   // ---- the event: each has its own run of show, and the files are the same ----
   function events(b, e) {
@@ -104,7 +106,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     $('#top .name').append(menu); b.setAttribute('aria-expanded', 'true'); if (!e?.detail) menu.querySelector('[aria-checked=true]')?.focus({ preventScroll: true });
   }
   async function toEvent(id) { if (id === runOf(state.show).id || !await editor.leave(editor.mode ? 'arrange' : null)) return; ctx.looked = null; ctx.noSearch(); state.edit(show => openRun(show, id)); $('#runBox').scrollTop = 0; }
-  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && e.target.closest('button') !== opener() && !(menu.id === 'bedSheet' && e.target.closest('#dock'))) { closeMenu(); onlyCloses(e); } }, true); addEventListener('closemenus', () => menu && closeMenu());
+  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && e.target.closest('button') !== opener() && !(SHEETS.includes(menu.id) && e.target.closest('#dock'))) { closeMenu(); onlyCloses(e); } }, true); addEventListener('closemenus', () => menu && closeMenu());
   document.addEventListener('keydown', e => {
     if (!menu) return; if (e.key === 'Escape') { e.stopImmediatePropagation(); return closeMenu(true); }
     const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!by) return; e.preventDefault(); e.stopImmediatePropagation(); const all = $$('button:not(:disabled)', menu), n = all.indexOf(document.activeElement); all[(n < 0 ? by > 0 ? 0 : all.length - 1 : n + by + all.length) % all.length]?.focus();
@@ -112,10 +114,10 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
 
   // ---- presses ----
   const presses = {
-    lock, keep: () => ctx.say('keep', { on: !ctx.s?.goes }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
+    lock, phones: () => { const on = !phonesOn(ctx); ctx.say('phones', { on }); if (ctx.link.relay) ctx.link.relay.allowed = on; draw(); }, keep: () => ctx.say('keep', { on: !ctx.s?.goes }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
     // The arrow of the preview. A file that was only looked at isn't next any more. An item of the tentative stays next until Cancel.
     pBack: () => { if (isPick(ctx.s?.nextId)) return ctx.say('cancel'); ctx.looked = null; draw(); },
-    bgNow: backgrounds, event: events, auto: () => flip('auto', 'autoplay'), bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
+    bgNow: backgrounds, dName: mainSheet, event: events, bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
   };
   let picked = -9999; // when a file was chosen in its list
   let slid = 0; // a sign over the picture went away, and “Back to” moved into its place. A second press was meant for the first one

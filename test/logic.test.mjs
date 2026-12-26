@@ -21,13 +21,11 @@ test('photos are spread over the music, or stay for the chosen time', () => {
   assert.equal(partLength({ ...show, songs: [] }, files), 20);
 });
 test('what happens when a part ends', () => {
-  const next = music({});
-  assert.equal(endAction(music({}), { next }), 'next');
-  assert.equal(endAction(music({}), { next: null }), 'stop');
-  assert.equal(endAction(music({ atEnd: 'repeat' }), { next }), 'repeat');
+  assert.equal(endAction(music({})), 'stop');
+  assert.equal(endAction(music({ atEnd: 'repeat' })), 'repeat');
   // goes: what somebody pressed for this time only
-  assert.equal(endAction(music({}), { goes: true, next }), 'repeat');
-  assert.equal(endAction(music({ atEnd: 'repeat' }), { goes: false, next }), 'next'); assert.equal(endAction(music({ atEnd: 'endless' }), { goes: false, next: null }), 'stop');
+  assert.equal(endAction(music({}), true), 'repeat');
+  assert.equal(endAction(music({ atEnd: 'repeat' }), false), 'stop'); assert.equal(endAction(music({ atEnd: 'endless' }), false), 'stop');
 });
 test('the part after the last one is nothing', () => {
   const parts = [{ id: 'a' }, { id: 'b' }];
@@ -66,11 +64,11 @@ test('the search finds a file by its name, by its part and by the note, without 
   const s = lib(), find = q => L.search(s, L.lists(s).music, q).map(L.titleOf);
   assert.deepEqual(find('awan'), ['Áwan Nano']); assert.deepEqual(find('CAKE'), ['Turning Page']); assert.deepEqual(find('violin page'), ['Turning Page']); assert.deepEqual(find('nothing like it'), []); assert.equal(find('  ').length, 4); assert.deepEqual(find('3'), [], 'the 3 of mp3 is not a name');
 });
-test('something from a list plays with the cut and volume of its part, and Autoplay follows that list', () => {
+test('something from a list plays with the cut and volume of its part, and what follows it is the next one of that list', () => {
   const s = lib(), song = L.partOf(s, L.pickId('song0002')); assert.equal(song.start, 5); assert.equal(song.volume, 0.4); assert.equal(song.name, 'Janji Suci'); assert.equal(song.list, 'music');
   assert.equal(L.follower(s, L.pickId('song0002')).name, 'Turning Page'); assert.equal(L.follower(s, L.pickId('song0004')), null); assert.equal(L.follower(s, s.parts[0].id).name, 'Pre-wed');
   assert.equal(L.follower(s, L.pickId('sing0001')).name, 'Our story'); assert.equal(L.follower(s, L.pickId('foto0001')), null); assert.equal(L.partOf(s, L.pickId('gone')), null);
-  assert.equal(L.waits(s, L.partOf(s, L.pickId('film0002'))), true); assert.equal(L.waits(s, L.partOf(s, L.pickId('film0001'))), false);
+ 
 });
 test('the key and the category reach the other device, also when two changes are sent one after the other', () => {
   const start = lib(), here = structuredClone(start); here.files.song0004.key = 3; let there = L.applyDiff(start, L.diffShow(start, here)); assert.equal(there.files.song0004.key, 3);
@@ -121,7 +119,7 @@ test('planned times say how late it is, and are only a guide', () => {
 });
 test('Endless needs one song, and the loops that were found travel with the song', () => {
   const s = base(); s.parts[0].atEnd = 'endless'; s.parts[2].atEnd = 'endless'; s.parts[2].songs = ['aaaaaaaa', 'cccccccc'];
-  assert.equal(L.endless(s.parts[0]), true); assert.equal(L.endless(s.parts[2]), false); assert.equal(L.endAction(s.parts[2], { auto: false }), 'repeat'); assert.deepEqual(L.toLoop(s), ['aaaaaaaa']);
+  assert.equal(L.endless(s.parts[0]), true); assert.equal(L.endless(s.parts[2]), false); assert.equal(L.endAction(s.parts[2]), 'repeat'); assert.deepEqual(L.toLoop(s), ['aaaaaaaa']);
   const found = structuredClone(s); found.files.aaaaaaaa.turns = [[40, 10, 0.04, 0.9], [50, 0, 4, 0]]; const got = L.applyDiff(s, L.diffShow(s, found)); assert.deepEqual(got.files.aaaaaaaa.turns, found.files.aaaaaaaa.turns); assert.deepEqual(L.toLoop(got), []);
   const bad = structuredClone(found); bad.files.aaaaaaaa.turns.push([5, 9, 1, 1], ['x'], null, [9, 1, 99, 1]); assert.equal(L.cleanShow(bad).files.aaaaaaaa.turns.length, 2);
   const old = structuredClone(s); old.files.aaaaaaaa.loop = [[40, 10, 0.04, 0.9]]; assert.deepEqual(L.toLoop(L.cleanShow(old)), ['aaaaaaaa'], 'what the old version found is looked for again'); assert.equal(L.cleanShow(old).files.aaaaaaaa.loop.length, 1, 'and stays for a device that still has it');
@@ -164,10 +162,9 @@ test('deleting a file on one device leaves what was changed in the same items on
   const swap = structuredClone(s); L.swapFile(swap, 'film0001', 'film0002'); delete swap.files.film0001; assert.equal(L.applyDiff(s, L.diffShow(s, swap)).parts[0].video, 'film0002', 'a file that took the place of another arrives');
   const both = structuredClone(here); both.parts[1].photos = ['phot0003']; assert.deepEqual(L.applyDiff(there, L.diffShow(s, both)).parts[1].photos, ['phot0003'], 'what was changed by hand as well still counts');
 });
-test('a picture that loses its song stays and says so, and Autoplay knows what follows a deleted song', () => {
+test('a picture that loses its song stays and says so', () => {
   const f = (id, type, name = id) => ({ id, type, name: `${name}.x`, ext: 'x' }), s = L.cleanShow({ files: Object.fromEntries([f('song0001', 'song', 'A'), f('song0002', 'song', 'B'), f('song0003', 'song', 'C'), f('phot0001', 'photo')].map(x => [x.id, x])), parts: [{ id: 'aaaa0001', kind: 'music', name: 'Dance', songs: ['song0001'], picture: 'phot0001' }] });
   const now = structuredClone(s); L.takeOut(now, 'song0001'); delete now.files.song0001; assert.deepEqual([now.parts[0].kind, now.parts[0].picture, L.partProblem(now.parts[0], now.files)], ['music', 'phot0001', 'No song added']);
-  assert.equal(L.heir(s, now, L.pickId('song0001')), L.pickId('song0002')); const less = structuredClone(now); delete less.files.song0002; assert.equal(L.heir(s, less, L.pickId('song0001')), L.pickId('song0003')); delete less.files.song0003; assert.equal(L.heir(s, less, L.pickId('song0001')), null);
 });
 // ---- backgrounds ----
 const bedShow = (more = {}) => { const f = (id, type) => [id, { id, type, name: `${id}.x`, ext: 'x' }]; return L.cleanShow({ files: Object.fromEntries([f('song0001', 'song'), f('song0002', 'song'), f('song0003', 'song'), f('film0001', 'video'), f('phot0001', 'photo'), f('phot0002', 'photo')]), parts: [1, 2, 3, 4].map(n => ({ id: `aaaa000${n}`, kind: 'music', name: `Item ${n}`, songs: ['song0001'] })), ...more }); };

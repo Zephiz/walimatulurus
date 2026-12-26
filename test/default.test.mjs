@@ -36,7 +36,7 @@ const press = async (page, what) => { await key(page, what).click(); await box(p
 // The password isn't written here: it is found from its mark.
 let code = ''; for (let n = 0; n < 10000 && !code; n++) if (await isCode(String(n).padStart(4, '0'))) code = String(n).padStart(4, '0');
 // Without what each device finds out by itself.
-const bare = s => ({ parts: s.parts, backgrounds: s.backgrounds, files: Object.values(s.files).map(f => [f.id, f.name, f.key]).sort(), quietTo: s.quietTo, bedQuiet: s.bedQuiet, fade: s.fade, autoplay: s.autoplay });
+const bare = s => ({ parts: s.parts, backgrounds: s.backgrounds, files: Object.values(s.files).map(f => [f.id, f.name, f.key]).sort(), quietTo: s.quietTo, bedQuiet: s.bedQuiet, fade: s.fade });
 
 before(async () => {
   makeMedia(); server = spawn(wrangler[0], [...wrangler.slice(1), 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', store], { stdio: 'ignore', detached: true });

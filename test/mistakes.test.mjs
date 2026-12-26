@@ -12,7 +12,7 @@ const status = () => page.evaluate(() => st), wait = ms => page.waitForTimeout(m
 const until = async (good, what, ms = 6000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(40); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s)}`); };
 const play = async id => { await say('play', { id }); return until(s => s.currentId === id && s.state === 'playing' && !s.held && s.position > 0.05, `${id} plays`); };
 const change = async fn => { const at = await page.evaluate(`(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), part = name => show.parts.find(p => p.name === name); await (${fn})(show, part); await S.saveShow(show); line.postMessage({ to: 'guest', order: 'reload' }); line.postMessage({ to: 'control', type: 'changed' }); return show.changed; })()`); await until(s => s.changed === undefined || s.changed >= at, 'the change arrived'); await wait(500); };
-const reset = async (auto = false) => { await change(`show => { show.autoplay = ${auto}; show.background = true; }`); await say('fadeOut', { seconds: 1 }); await say('photoAway'); await until(s => s.state === 'waiting' && !s.fading && !s.bed, 'quiet'); await say('startOver'); await wait(1100); };
+const reset = async () => { await change(`show => { show.background = true; }`); await say('fadeOut', { seconds: 1 }); await say('photoAway'); await until(s => s.state === 'waiting' && !s.fading && !s.bed, 'quiet'); await say('startOver'); await wait(1100); };
 const listen = () => page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') { window.st = e.data.status; window.heard?.push(st.key); } }; });
 
 before(async () => {
@@ -48,7 +48,7 @@ test('an item that ends in silence also ends the music under it', async () => {
   await change(`(show, part) => { Object.assign(part('Photo slideshow'), { atEnd: 'silence', photoSeconds: 1 }); part('Photo slideshow').photos.length = 2; }`); await reset(); await say('backup'); await until(s => s.bed, 'background music'); await play(ids['Photo slideshow']); await until(s => s.state === 'waiting', 'ended', 8000); await until(s => !s.bed, 'and silent', 4000); await wait(1500); assert.equal((await status()).bed, null);
 });
 test('Go back isn’t offered for an item that ended by itself', async () => {
-  await reset(true); await play(ids.Cake); await say('moveTo', { at: 2.4 }); const s = await until(s => s.currentId === ids['Photo slideshow'], 'Autoplay went on'); assert.equal(s.undo, null);
+  await reset(); await play(ids.Cake); await say('moveTo', { at: 2.4 }); const s = await until(s => s.state === 'waiting', 'it ended'); assert.equal(s.undo, null);
 });
 test('the arrow keys pass over the item that plays', async () => {
   await reset(); await play(ids['Our story']); await page.keyboard.press('ArrowUp'); let s = await until(s => s.chosen, 'the one before is chosen'); assert.equal(s.nextId, ids['Guests arrive']); await page.keyboard.press('Escape'); await until(s => !s.chosen, 'given back');

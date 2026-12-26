@@ -8,7 +8,7 @@ import { Room, Sent } from './room.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
 
-const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Chosen in a list', choose: 'Next item chosen', next: 'Next pressed', hush: 'Stopped at once', moveTo: 'Moved to another second', speech: 'Speech volume changed', bedSpeech: 'Speech volume changed', bedVolume: 'Background volume changed', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Display pressed', quiet: 'Speech pressed', backup: 'Background pressed', background: 'Background changed', setBed: 'Background chosen', bedMoveTo: 'Background moved to another second', key: 'Key changed', photoAway: 'Photo taken away', keep: 'Repeat changed', master: 'Volume changed', auto: 'Autoplay changed', testSound: 'Test sound played', startOver: 'Started from the top' };
+const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Chosen in a list', choose: 'Next item chosen', next: 'Next pressed', hush: 'Stopped at once', moveTo: 'Moved to another second', speech: 'Speech volume changed', bedSpeech: 'Speech volume changed', bedVolume: 'Background volume changed', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Display pressed', quiet: 'Speech pressed', backup: 'Background pressed', background: 'Background changed', setBed: 'Background chosen', bedMoveTo: 'Background moved to another second', key: 'Key changed', photoAway: 'Photo taken away', keep: 'Repeat changed', master: 'Volume changed', testSound: 'Test sound played', startOver: 'Started from the top' };
 
 class Relay {
   constructor() {
@@ -26,20 +26,27 @@ class Relay {
   get allowed() { return localStorage.getItem('phones') !== 'off'; }
   // Each phone can be switched off on its own. That is kept on this laptop, by the mark of the phone.
   get off() { try { return JSON.parse(localStorage.getItem('phonesOff')) || []; } catch { return []; } }
-  barred(phone) { const x = this.who.get(phone); return !!x && this.off.includes(x.id); }
-  // The phones that are connected now, each once: one that comes back can be there twice for a moment. late: how many have an older version open, that doesn't say who it is.
+  // New phones come in switched on, unless that was turned off. Then only those that were here before, or are switched on by hand, can press.
+  get fresh() { return localStorage.getItem('phonesNew') !== 'off'; }
+  barred(phone) { const x = this.who.get(phone); return x ? this.off.includes(x.id) : !this.fresh; }
+  // Every phone that was here in the last 30 days, so it can be switched off or on also when it isn't connected.
+  get before() { try { return (JSON.parse(localStorage.getItem('phonesKnown')) || []).filter(x => Date.now() - x.seen < 30 * 864e5); } catch { return []; } }
+  note({ id, name, kind }) { localStorage.setItem('phonesKnown', JSON.stringify([{ id, name, kind, seen: Date.now() }, ...this.before.filter(x => x.id !== id)].slice(0, 40))); }
+  bar(id, on) { const off = this.off.filter(x => x !== id); if (!on) off.push(id); localStorage.setItem('phonesOff', JSON.stringify(off.slice(-80))); this.key = ''; }
+  // The phones: first those that are connected, each once, because one that comes back can be there twice for a moment. Then the others. late: how many have an older version open, that doesn't say who it is.
   get list() {
     const here = [...this.who].filter(([k]) => !this.ids || this.ids.includes(k)), each = new Map(here.map(([, x]) => [x.id, x])), { off } = this;
-    return [...each.values()].sort((a, b) => a.since - b.since).map(({ id, name, kind }) => ({ id, name, kind, on: !off.includes(id) }));
+    return [...[...each.values()].sort((a, b) => a.since - b.since).map(x => ({ ...x, here: true })), ...this.before.filter(x => !each.has(x.id))].map(({ id, name, kind, here, seen }) => ({ id, name, kind, here: !!here, seen, on: !off.includes(id) }));
   }
   get late() { return this.ids && Date.now() - this.changedAt > 5000 ? this.ids.filter(k => !this.who.has(k)).length : 0; }
-  one({ id, on, name }) {
-    if (on !== undefined) { const off = this.off.filter(x => x !== id); if (!on) off.push(id); localStorage.setItem('phonesOff', JSON.stringify(off.slice(-50))); this.key = ''; this.state(); }
-    if (name !== undefined) for (const [phone, x] of this.who) if (x.id === id) { x.name = name; this.room.send({ type: 'name', name, phone }); }
+  one({ id, on, name, forget }) {
+    if (on !== undefined) { this.bar(id, on); this.state(); }
+    if (forget) localStorage.setItem('phonesKnown', JSON.stringify(this.before.filter(x => x.id !== id))); // one that was switched off stays off, also when it comes back
+    if (name !== undefined) for (const [phone, x] of this.who) if (x.id === id) { x.name = name; this.note(x); this.room.send({ type: 'name', name, phone }); }
     this.tell();
   }
   // Tells the laptop's own windows how the phones are doing.
-  tell() { this.say({ to: 'control', type: 'relay', relay: { phones: this.phones, list: this.list, late: this.late, allowed: this.allowed, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut, full: this.full } }); }
+  tell() { this.say({ to: 'control', type: 'relay', relay: { phones: this.phones, list: this.list, late: this.late, allowed: this.allowed, fresh: this.fresh, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut, full: this.full } }); }
 
   // ---- from the laptop's windows ----
   local(data) {
@@ -48,6 +55,7 @@ class Relay {
     if (data?.type === 'desk') { this.desk = data.desk; this.deskHeard = Date.now(); this.sendDesk(); }
     if (data?.to === 'guest' && data.order === 'reload') this.sync();
     if (data?.to === 'relay' && data.order === 'phones' && data.id) return this.one(data);
+    if (data?.to === 'relay' && data.order === 'phones' && data.fresh !== undefined) { localStorage.setItem('phonesNew', data.fresh ? 'on' : 'off'); return this.tell(); }
     if (data?.to === 'relay' && data.order === 'phones') { localStorage.setItem('phones', data.on ? 'on' : 'off'); this.key = ''; this.state(); this.tell(); }
   }
   // ---- to the phones ----
@@ -63,10 +71,13 @@ class Relay {
   // ---- from a phone ----
   async phone(m) {
     if (m.type === 'show') return this.sync(m);
-    if (m.type === 'phones') { this.phones = m.count; this.ids = Array.isArray(m.ids) ? m.ids : null; this.changedAt = Date.now(); if (this.ids) for (const k of this.who.keys()) if (!this.ids.includes(k)) this.who.delete(k); if (m.hello) this.state(); return this.tell(); }
+    if (m.type === 'phones') { this.phones = m.count; this.ids = Array.isArray(m.ids) ? m.ids : null; this.changedAt = Date.now(); if (this.ids) for (const [k, x] of this.who) if (!this.ids.includes(k)) { this.who.delete(k); this.note(x); } if (m.hello) this.state(); return this.tell(); }
     if (m.type !== 'order') return;
     const { phone, who } = m;
-    if (m.order === 'hello' && who?.id) { this.who.set(phone, { id: String(who.id).slice(0, 40), name: clean(who.name), kind: clean(who.kind) || 'Phone', since: this.who.get(phone)?.since ?? Date.now() }); this.tell(); }
+    if (m.order === 'hello' && who?.id) {
+      const x = { id: String(who.id).slice(0, 40), name: clean(who.name), kind: clean(who.kind) || 'Phone', since: this.who.get(phone)?.since ?? Date.now() };
+      if (!this.fresh && !this.before.some(k => k.id === x.id)) this.bar(x.id, false); this.who.set(phone, x); this.note(x); this.tell();
+    }
     if (!this.allowed || this.barred(phone) && !['hello', 'watch'].includes(m.order)) return this.state(phone);
     if (Object.hasOwn(PLAY, m.order)) { const { type, phone: p, laptop, ...order } = m; this.last = { text: this.who.get(phone)?.name ? `${this.who.get(phone).name}: ${PLAY[m.order].toLowerCase()}` : `${PLAY[m.order]} from a phone`, at: Date.now() }; this.key = ''; this.say({ to: 'guest', ...order }); return this.tell(); }
     if (m.order === 'hello') { if (Array.isArray(m.played)) this.say({ to: 'guest', order: 'played', ids: m.played }); this.state(phone); this.say({ to: 'control', type: 'job', job: 'desk' }); return this.sendDesk(phone); }

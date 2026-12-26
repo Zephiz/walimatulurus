@@ -45,16 +45,8 @@ test('a late Space after the end does not start the next item', async () => {
   await play('Cake'); await say('moveTo', { at: 2.4 }); await until(s => s.state === 'waiting', 'ended'); await say('space'); await wait(500);
   assert.equal((await status()).state, 'waiting'); await wait(1100); await say('space'); await until(s => s.currentId === ids['Photo slideshow'], 'then it starts');
 });
-test('with Autoplay on, the next item follows', async () => {
-  await say('auto', { on: true }); await play('Cake'); await say('moveTo', { at: 2.4 }); await until(s => s.currentId === ids['Photo slideshow'], 'next started');
-});
-test('an item chosen by hand comes next by itself with Autoplay on, and waits for Play without it', async () => {
-  await play('Cake'); await say('choose', { id: ids['First dance'] }); await say('moveTo', { at: 2.4 }); await until(s => s.currentId === ids['First dance'], 'the chosen one starts');
-  await say('auto', { on: false }); await play('Cake'); await say('choose', { id: ids['First dance'] }); await say('moveTo', { at: 2.4 }); const s = await until(s => s.state === 'waiting', 'waits'); assert.equal(s.nextId, ids['First dance']); await wait(1100);
-});
-test('Next starts the next item with one press when Autoplay is on, and a second press just after it does nothing', async () => {
-  await say('auto', { on: true }); await play('Our story'); await wait(2200); await say('next', { id: ids.Cake, go: false }); await until(s => s.currentId === ids.Cake, 'it starts'); await wait(500);
-  await say('next', { id: ids['Photo slideshow'], go: false }); await wait(600); const s = await status(); assert.equal(s.currentId, ids.Cake); assert.equal(s.chosen, false); await say('auto', { on: false });
+test('an item chosen by hand is next, and waits for Play', async () => {
+  await play('Cake'); await say('choose', { id: ids['First dance'] }); await say('moveTo', { at: 2.4 }); const s = await until(s => s.state === 'waiting', 'waits'); assert.equal(s.nextId, ids['First dance']); await wait(1100);
 });
 test('repeat now holds the item, and only for this time', async () => {
   await play('Cake'); await say('keep', { on: true }); await say('moveTo', { at: 2.5 }); await wait(1300);

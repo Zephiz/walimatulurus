@@ -3,10 +3,10 @@
 export const PLAN = [
   { group: 'The day changes', rows: [
     { what: 'The MC starts early, or the order changes', do: 'Press that item, then Play now. Any item can go next.', self: 'Your order stays as it was. The item you left can be picked up again.' },
-    { what: 'A speech runs long', do: 'Press the repeat sign (R) above the song, so the music doesn’t run out.', self: 'With Autoplay off, no new item starts by itself.' },
-    { what: 'Someone speaks while music plays', do: 'Press Speech (Q). Press it again after the speech.', self: 'The music goes down to 20% or less. When you press Play, the next item starts at normal volume. With Autoplay it stays quiet until you press Speech again.' },
+    { what: 'A speech runs long', do: 'Press the repeat sign (R) above the song, so the music doesn’t run out.', self: 'No new item starts by itself.' },
+    { what: 'Someone speaks while music plays', do: 'Press Speech (Q). Press it again after the speech.', self: 'The music goes down to 20% or less. When you press Play, the next item starts at normal volume.' },
     { what: 'There is a gap, or someone is late', do: 'Nothing. The background comes in after an item. If it is silent, press ▶ beside Background (M).', self: 'It goes round until you press Play.' },
-    { what: 'Someone wants another song, video or photo', do: 'Open Music, Videos or Photos, and press ▶ beside it. If something is playing, press Play now.', self: 'The tentative stays as it was.' },
+    { what: 'Someone wants another song, video or photo', do: 'Open Music, Videos or Photos, and press ▶ beside it twice.', self: 'The tentative stays as it was.' },
     { what: 'A song is too high or too low for the singer', do: 'Switch on “Show key for karaoke” in Settings. Then press − or + beside Key.', self: 'The speed stays the same. The key is remembered for that song.' },
     { what: 'The music must stop now', do: 'Press Pause (Space). If it must stay silent, turn Background off first.', self: 'The sound goes away softly. Play goes on from the same second.' },
     { what: 'A new video or photo arrives today', do: 'Press the pencil and then + Files, on a phone or on the laptop. Turn the lock off first. Then press “Download all” in Offline files on the laptop.', self: 'It checks that the file can play. The show carries on.' },
@@ -18,7 +18,7 @@ export const PLAN = [
     { what: 'The projector goes off, or its cable comes out', do: 'Check the cable and the projector. Then press “Put the projector back”.', self: 'The music keeps playing, and the controls stay free.' },
     { what: 'There is no sound', do: 'Check the speaker cable, then the mixer, then the sound output in Windows. Connecting a screen often changes that output.', self: 'The picture carries on.' },
     { what: 'The window closes, or the laptop restarts', do: 'Open the software and the projector again. Then press “Back to …”.', self: 'It remembers the item and the second for 12 hours.' },
-    { what: 'The phone control stops, or someone presses by mistake', do: 'Use the laptop. Press the gear, then “Something wrong?”, and turn Phone control off.', self: 'The laptop never needs the phone.' },
+    { what: 'The phone control stops, or someone presses by mistake', do: 'Use the laptop. Turn off Phone control at the top.', self: 'The laptop never needs the phone.' },
     { what: 'The internet is gone', do: 'Nothing, if “Download all” was pressed before.', self: 'The files on the laptop play as normal. Only the phone control stops.' },
     { what: 'The power goes out', do: 'Press Pause. When power is back, check the screen and speakers, then press Play.', self: 'The laptop runs on its battery and keeps the place.' },
   ] },
@@ -32,5 +32,5 @@ export const PLAN = [
 export const BEFORE = [
   { group: 'Bring', rows: ['Two laptops, both with the finished show and both checked', 'USB stick with the backup', 'Both chargers and an extension cable', 'Two screen cables (HDMI) and any adapter the laptops need', 'Two sound cables, and an adapter for a phone', 'A phone on which “Download all” was pressed, and a small torch'] },
   { group: 'The day before, at the venue', rows: ['Play every item once on the real projector and speakers', 'Set the loudest and the quietest item from the back of the hall', 'Practise three things: the “Back to …” button, Pause with the background, and changing to the second laptop', 'Make sure two people can run the show'] },
-  { group: 'One hour before', rows: ['In Windows: Do not disturb on, updates paused, sleep set to Never', 'In Offline files, press “Download all” on both laptops', 'Close every other program, and turn off phone calls on the laptop', 'Press the gear and look at the checks. Everything must have a tick', 'Agree on one hand signal with the MC that means “play now”', 'Decide if Autoplay is on or off, and tell the second person', 'Turn on “Lock for the event”, so nothing can be changed by accident'] },
+  { group: 'One hour before', rows: ['In Windows: Do not disturb on, updates paused, sleep set to Never', 'In Offline files, press “Download all” on both laptops', 'Close every other program, and turn off phone calls on the laptop', 'Press the gear and look at the checks. Everything must have a tick', 'Agree on one hand signal with the MC that means “play now”', 'Turn on “Lock for the event”, so nothing can be changed by accident'] },
 ];

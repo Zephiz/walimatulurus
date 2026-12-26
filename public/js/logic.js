@@ -15,7 +15,7 @@ export function newPart(kind, name) {
     start: 0, end: null, volume: 1,
     fadeIn: kind === 'music' ? 1 : 0, fadeOut: kind === 'video' ? 1 : 3,
     atEnd: 'stop', photoSeconds: null, time: null,
-    wait: false, // "Always wait for me": Autoplay never starts it
+    wait: false, // only the earlier version, which has Autoplay, uses this and show.autoplay
   };
 }
 
@@ -270,9 +270,9 @@ export const jumpsOf = file => file?.turns || file?.loop || null;
 // Songs that should play without an end, and nobody looked for their loops yet.
 export const toLoop = show => [...new Set(allParts(show).filter(endless).map(p => p.songs[0]))].filter(id => show.files[id] && !show.files[id].turns && show.files[id].duration <= LONG_SONG);
 
-// What happens when a part reaches its end. next: the one that Autoplay may start, or null.
+// What happens when a part reaches its end. No item starts by itself after another one.
 // goes: somebody pressed the repeat sign, on or off, for this time only.
-export function endAction(part, { goes = null, next }) { return (goes ?? repeats(part)) ? 'repeat' : next ? 'next' : 'stop'; }
+export function endAction(part, goes = null) { return (goes ?? repeats(part)) ? 'repeat' : 'stop'; }
 
 // ---- the lists: any song, video or photo can be played at any time, outside the order of the day ----
 const PICK = 'file:';
@@ -317,17 +317,12 @@ function pickPart(show, fileId) {
 }
 // A part of the day, the background music, or a file from a list.
 export const partOf = (show, id) => !show || !id ? null : id === BACKUP ? show.backup : isPick(id) ? pickPart(show, fileOf(id)) : show.parts.find(p => p.id === id) || null;
-// Autoplay never starts an item with the hand.
-export const waits = (show, part) => isPick(part.id) ? show.parts.some(p => p.wait && tracksOf(p).includes(fileOf(part.id))) : !!part.wait;
-// What Autoplay plays after this one: the next in the list it is in. Photos have no next one.
+// The next one in the list it is in. Photos have no next one.
 export function follower(show, id) {
   if (!isPick(id)) return after(show.parts, id);
   const f = show.files[fileOf(id)], which = f && listOf(f); if (!['music', 'videos'].includes(which)) return null;
   const list = lists(show)[which], next = list[list.indexOf(f) + 1]; return next ? pickPart(show, next.id) : null;
 }
-
-// The one that Autoplay plays after a library file that was deleted while it is on.
-export function heir(was, now, id) { while (id && !now.files[fileOf(id)]) id = follower(was, id)?.id; return id || null; }
 
 export function clock(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));
