@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { Net } from './net.js';
-import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, mergePart, needs, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, sings, snapshot, swapFile, toDefault, toLoop, tracksOf } from './logic.js';
+import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, mergePart, needs, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, sings, snapshot, swapFile, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -167,6 +167,8 @@ export class State extends EventTarget {
     const f = this.show.files[id]; if (!f) return; delete this.show.files[id]; this.missing.delete(id); this.bin = this.bin?.filter(({ part: r }) => ![r.video, r.picture, ...r.songs, ...r.photos].includes(id));
     (this.leftover ||= []).push(f); await this.save(); this.tidy();
   }
+  // Delete was pressed for one file. Items that used it stay, and say what they miss.
+  async erase(id) { if (this.locked || !this.show.files[id]) return; this.edit(show => takeOut(show, id)); await this.forget(id); }
   tidy() {
     for (const f of this.leftover || []) if (!needs(this.show, f.id) && !this.inUse(f.id)) { removeOnline(f); store.dropFile(f).catch(() => {}); f.done = true; }
     this.leftover = this.leftover?.filter(f => !f.done && !needs(this.show, f.id));

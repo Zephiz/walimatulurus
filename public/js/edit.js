@@ -1,7 +1,7 @@
 // Changing the show: the order of the run of show, one open item with its Save button, and files that come in.
 import { LoopMedia, decodeSong } from './loop-player.js';
 import { smooth } from './loop.js';
-import { BACKUP, KEYS_MOST, LONG_SONG, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, isSung, keyText, newPart, partLength, photoTime, picturesOf, putIn, readClock, shapeList, songsOf, tracksOf } from './logic.js';
+import { BACKUP, KEYS_MOST, LONG_SONG, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, isSung, keyText, newPart, partLength, photoTime, pickId, picturesOf, putIn, readClock, shapeList, songsOf, tracksOf, usedIn } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { Tuner, isLed } from './key.js';
 import { ahead } from './net.js';
@@ -197,11 +197,18 @@ export function startEditor(ctx, redraw) {
     put($('#news'), says.join('')); put($('#runNews'), mode === 'edit' || show.lock ? '' : here.join('')); const f = $('#fNews'); if (f) put(f, ctx.phone ? says.join('') : '');
   }
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
+  // Where they will be gone. A file of the default comes back with a reset.
+  const warns = text => `<li class="warns">${icon('warn')}<span>${esc(text)}</span></li>`;
+  const where = list => { const kept = list.filter(f => state.show.def?.files[f.id]).length; return [...(kept < list.length ? [warns(onlinePart ? 'Here, online and on every device' : `From this ${HERE}`)] : []), ...(kept ? [warns(`A reset to the default brings ${kept < list.length ? `${kept} of them` : list.length > 1 ? 'them' : 'it'} back`)] : [])]; };
+  async function erase(id) {
+    const f = file(id), { s } = ctx; if (!f || state.locked) return; const used = usedIn(state.show, id), on = s && (s.state !== 'waiting' && s.trackId === id || s.still?.id === pickId(id));
+    if (await ask(`Delete “${f.name}”?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...(on ? [warns('It is on now')] : []), ...(used.length ? [warns(`Still used in ${used.slice(0, 6).map(n => `“${n}”`).join(', ')}${used.length > 6 ? ` and ${used.length - 6} more` : ''}`)] : []), ...where([f])]) === 'yes') await state.erase(id);
+  }
   const jobs = {
     stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
     undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const id = state.putBack(); if (id) show(id); }, forgetRemoved: () => { state.removed = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.added = null; },
     unAdd: () => { const on = ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null, out = new Set(state.added); state.added = null; state.edit(show => { show.parts = show.parts.filter(p => !out.has(p.id) || p.id === on); }); },
-    deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [`<li class="warns">${icon('warn')}<span>${onlinePart ? 'Here, online and on every device' : `From this ${HERE}`}</span></li>`, ...(n > 1 ? list.slice(0, 12).map(f => `<li>${esc(f.name)}</li>`) : []), ...(n > 12 ? [`<li>and ${n - 12} more</li>`] : [])]) === 'yes') for (const f of list) await state.forget(f.id); },
+    deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...where(list), ...(n > 1 ? list.slice(0, 12).map(f => `<li>${esc(f.name)}</li>`) : []), ...(n > 12 ? [`<li>and ${n - 12} more</li>`] : [])]) === 'yes') for (const f of list) await state.forget(f.id); },
   };
 
   // ---- the small menu of a song ----
@@ -227,7 +234,7 @@ export function startEditor(ctx, redraw) {
     const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
     const d = b.dataset;
     if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { await jobs[d.job](); return redraw(); }
-    if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return pick({ karaoke: FILES.video }[library.which] || '', null);
+    if (d.erase) return erase(d.erase); if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return pick({ karaoke: FILES.video }[library.which] || '', null);
     if (mode !== 'edit') return; if (d.more) return openMenu(b, Number(d.more)); if (d.add) return pick(FILES[d.add], 'draft'); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
     if (d.end) return change(p => { p.atEnd = d.end === 'once' ? 'stop' : d.end; }); if (b.id === 'fWait') return change(p => { p.wait = !p.wait; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; });
     if (b.id === 'listen') { if (ear || join) { const again = join; stopListening(); if (again) fill(); return; } return await allowed() && listen(); } if (b.id === 'join') { if (join) { stopListening(); return fill(); } return await allowed() && hearLoop(); }

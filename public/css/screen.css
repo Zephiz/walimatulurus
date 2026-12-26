@@ -177,13 +177,13 @@ body.dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .find input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--light);height:2.5rem;font-size:.9375rem}.find input::placeholder{color:var(--soft);opacity:1}.find input::-webkit-search-cancel-button{display:none}
 .find button{display:grid;place-items:center;width:2.25rem;height:2.25rem}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(19rem,100%),1fr));gap:.75rem}
-.cards:has(.tune + .press){grid-template-columns:repeat(auto-fill,minmax(min(25rem,100%),1fr))}
+.cards:has(.press.add){grid-template-columns:repeat(auto-fill,minmax(min(23rem,100%),1fr))}.cards:has(.tune ~ .press.add){grid-template-columns:repeat(auto-fill,minmax(min(28rem,100%),1fr))}
 .card{position:relative;display:flex;align-items:center;gap:.8125rem;min-height:4.5rem;padding:.5rem .375rem .5rem .75rem;border:1px solid var(--border);border-radius:.8125rem;background:var(--surface);min-width:0}
 .card .tile{width:4rem;height:2.75rem;background:var(--on);border-color:transparent;color:var(--a)}
 .card .words{flex:1}
 .card .press{display:grid;place-items:center;width:2.75rem;height:2.75rem;border-radius:var(--r2);flex:none}
 .card .press svg.i{width:1rem;height:1rem}.card .press .up{width:auto;font-size:.8125rem;font-weight:650;color:var(--a)}
-.card .press.add{border:1px solid var(--edge);background:var(--field);color:var(--a);margin-right:.25rem}
+.card .square{margin:0 -.625rem 0 -.5rem}.card .press.add{border:1px solid var(--edge);background:var(--field);color:var(--a);margin-right:.25rem}
 .card .press.tune,.card .tune{flex:none;gap:0;margin-right:.125rem}.card .tune button{width:2.25rem;height:2.5rem}.card .tune output{min-width:1.375rem}
 .card.live{background:var(--row);border-color:var(--row-edge)}.card.live .words b,.card.live .press{color:var(--a)}
 .card.chosen{border-color:var(--row-edge)}
@@ -318,7 +318,7 @@ dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:
   .row .end .w{display:none}
   .arrange .row{grid-template-columns:1.25rem 3.5rem minmax(0,1fr) auto;padding-right:.125rem}.arrange .row > .no,.arrange .row > .cut{display:none}
   .arrange .row.fixed{padding-left:.5rem}
-  .card{min-height:3.75rem;padding:.375rem .25rem .375rem .625rem}
+  .card{min-height:3.75rem;padding:.375rem .25rem .375rem .625rem}.card:has(.tune + .square){flex-wrap:wrap;row-gap:.125rem}.card:has(.tune + .square) .tune{order:1;flex:0 0 100%;padding-left:4.25rem}
   .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;flex:1 0 100%}.seg button{padding:0 .25rem}
   .across.wrap{flex-wrap:wrap}
   .drawer{border-left:0}.drawer .tab{flex:1;justify-content:center}.drawer .tab svg.i{display:none}

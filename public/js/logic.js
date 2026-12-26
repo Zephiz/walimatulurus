@@ -373,6 +373,18 @@ export function swapFile(show, from, to) {
   }
   show.restPicture = sw(show.restPicture); return names;
 }
+// Where a file is used, by name. And taking it out everywhere: the items stay, and those that have nothing else say what they miss.
+export const BETWEEN = 'Between items';
+const uses = (p, id) => [p.video, p.picture, ...p.songs, ...p.photos].includes(id);
+export const usedIn = (show, id) => [...[...show.parts, show.backup].filter(p => uses(p, id)).map(p => p.name), ...(show.restPicture === id ? [BETWEEN] : [])];
+export function takeOut(show, id) {
+  for (const p of [...show.parts, show.backup]) if (uses(p, id)) {
+    if (p.video === id) Object.assign(p, { kind: 'music', video: null, start: 0, end: null, fadeIn: 1, fadeOut: 3 });
+    songsOf(p, list => list.splice(0, list.length, ...list.filter(x => x !== id)));
+    if (p.kind === 'photos' || p.picture) picturesOf(p, (p.kind === 'photos' ? p.photos : [p.picture]).filter(x => x !== id));
+  }
+  if (show.restPicture === id) show.restPicture = null;
+}
 // Puts other files in a part. The part keeps its name, note and place, and becomes a video, a song or a slideshow, as the files need.
 // Returns the files that didn't fit in it.
 export function replaceIn(part, files, ids) {

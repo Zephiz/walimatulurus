@@ -145,3 +145,12 @@ test('with more songs, Start belongs to the first and End to the last, and they 
 test('names of files fit in a Windows folder', () => {
   assert.equal(L.folderName({ name: 'Where are you?.mp3', ext: 'mp3' }), 'Where are you.mp3'); assert.equal(L.folderName({ name: 'A: B/C.mp4', ext: 'mp4' }, 2), 'A B C (2).mp4'); assert.equal(L.folderName({ name: 'IMG_1.HEIC', ext: 'jpg', resized: true }), 'IMG_1.jpg');
 });
+test('a file that is deleted goes out of every item, and the items stay', () => {
+  const f = (id, type) => ({ id, type, name: `${id}.x`, ext: 'x' }), s = L.cleanShow({ files: Object.fromEntries([f('song0001', 'song'), f('song0002', 'song'), f('film0001', 'video'), f('phot0001', 'photo'), f('phot0002', 'photo')].map(x => [x.id, x])), backup: { songs: ['song0001', 'song0002'] }, restPicture: 'phot0001', parts: [
+    { id: 'aaaa0001', kind: 'music', name: 'Two', songs: ['song0001', 'song0002'], start: 5, end: 9 }, { id: 'aaaa0002', kind: 'video', name: 'Film', video: 'film0001', start: 3, note: 'Lights down', time: '20:15' },
+    { id: 'aaaa0003', kind: 'photos', name: 'Slides', photos: ['phot0001', 'phot0002'], songs: ['song0001'] }, { id: 'aaaa0004', kind: 'music', name: 'One', songs: ['song0001'], picture: 'phot0001' }] });
+  assert.deepEqual(L.usedIn(s, 'song0001'), ['Two', 'Slides', 'One', 'Background music']); assert.deepEqual(L.usedIn(s, 'phot0001'), ['Slides', 'One', 'Between items']); assert.deepEqual(L.usedIn(s, 'film0001'), ['Film']);
+  const now = structuredClone(s); for (const id of ['song0001', 'film0001', 'phot0001']) { L.takeOut(now, id); delete now.files[id]; assert.deepEqual(L.usedIn(now, id), []); } const [two, film, slides, one] = now.parts;
+  assert.deepEqual([two.songs, two.start, two.end], [['song0002'], 0, 9]); assert.deepEqual([film.kind, film.video, film.note, film.time, film.start], ['music', null, 'Lights down', '20:15', 0]); assert.deepEqual([slides.kind, slides.photos, slides.picture, slides.songs], ['photos', ['phot0002'], null, []]); assert.deepEqual([one.songs, one.picture], [[], null]); assert.equal(now.restPicture, null); assert.deepEqual(now.backup.songs, ['song0002']);
+  assert.deepEqual(L.cleanShow(now).parts, now.parts, 'nothing is left that points at it'); const merged = L.applyDiff(s, L.diffShow(s, now)); assert.deepEqual(merged.parts, now.parts); assert.deepEqual(Object.keys(merged.files).sort(), ['phot0002', 'song0002']);
+});
