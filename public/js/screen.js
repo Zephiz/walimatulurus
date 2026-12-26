@@ -103,7 +103,7 @@ function drawPlayer(ctx, v) {
 
   // ---- the background ----
   // During a speech its slider sets how quiet music is then, and never above 20%. Its play sign is only there while nothing is heard: before the first item, or with photos that have no song.
-  const chip = $('#bgNow'), heardSong = bg && s?.bg?.id === bg.id && files[s.bg.song]; chip.hidden = !show.backgrounds.length && show.lock; chip.classList.toggle('sung', !!heardSong); chip.classList.toggle('on', !!s?.bed); $('#bgSkip').hidden = !heardSong || bg.songs.length < 2; $('#bgSkip').disabled = off;
+  const chip = $('#bgNow'), heardSong = bg && s?.bg?.id === bg.id && files[s.bg.song]; chip.hidden = !show.backgrounds.length && show.lock; chip.classList.toggle('sung', !!heardSong); chip.classList.toggle('on', !!s?.bed); $('#bgSkip').hidden = !(bg?.songs.length > 1); $('#bgSkip').disabled = off || !heardSong;
   put(chip, heardSong ? `<span class="now"><small>${esc(bg.name)}</small><b>${esc(fileWords(heardSong).title)}</b></span>${icon('down')}` : bg ? `${bedTile(bg, files)}<span>${esc(bg.name)}</span>${icon('down')}` : `<span>None yet</span>${icon('down')}`); chip.setAttribute('aria-label', `Background: ${bg?.name || 'none yet'}${heardSong ? `, ${fileWords(heardSong).title}` : ''}`); chip.title = heardSong ? `${bg.name}: ${fileWords(heardSong).title}` : bg?.name || '';
   $('#bedNow').hidden = !s?.ready || live && (s.tracks > 0 || s.state === 'paused') || !!fading || !!s.bed || !s.background || !heard; $('#bedNow').disabled = off;
   setLever($('#bed'), s ? s.background : show.background); const bed = $('#bedVol'), speech = !!s?.quiet, value = Math.round((speech ? s.speech : s?.bedVolume ?? bg?.volume ?? 0.6) * 100); bed.disabled = !bg && !speech;

@@ -11,7 +11,7 @@ const key = (job, text, { sign = '', off = false, cls = '' } = {}) => `<button c
 const TABS = [['checks', 'Checks', 'check'], ['help', 'Something wrong?', 'help'], ['settings', 'Settings', 'gear']];
 
 export function startDrawers(ctx, redraw) {
-  const { state, link, phone } = ctx, box = document.createElement('aside'); box.className = 'drawer'; box.hidden = true; $('#page').append(box); let which = null, tab = 'checks', version = '', note = '', cleared = false, from = null;
+  const { state, link, phone } = ctx, box = document.createElement('aside'); box.className = 'drawer'; box.hidden = true; $('#page').append(box); let which = null, tab = 'checks', version = '', note = '', updating = false, cleared = false, from = null;
   box.innerHTML = `<div class="bar"><h2></h2><span class="gap"></span><button class="square bare" data-gear="close" aria-label="Close">${icon('close')}</button></div><div class="tabs" role="tablist">${TABS.map(([id, name, sign]) => `<button class="tab" role="tab" data-part="${id}">${icon(sign)}${name}</button>`).join('')}</div><div class="in"></div>`;
   const inside = $('.in', box), here = phone ? 'this phone' : 'this laptop', says = () => ctx.s, hasLaptop = () => !!link.box && link.room?.open;
   caches?.open('wedding-show-version').then(c => c.match('/__now')).then(r => r?.text()).then(t => { version = t || ''; redraw(); }).catch(() => {});
@@ -64,14 +64,14 @@ export function startDrawers(ctx, redraw) {
     const id = ids.find(x => state.show.files[x]?.type === 'photo'); if (id) state.edit(show => { show.display = id; }); else trouble = state.failures.at(-1)?.why || 'That isn’t a picture'; redraw();
   });
   function settings() {
-    const { show } = state, s = says(), playing = s && s.state !== 'waiting', usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show);
+    const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show);
     return `<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out at Pause and when you play another item"${show.lock ? ' disabled' : ''}><output></output></div></section>
     ${pictures(show)}
     <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>
     ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy && !state.busy.quiet || !('showDirectoryPicker' in window) })}</div></section>`}
     ${ctx.ears.settings()}<section><h3>Default</h3>${show.def ? `<p>${news ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>
     ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then unzip this and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}
-    <section><h3>Version ${esc(version)}</h3><p>Don’t update on the wedding day</p>${note ? `<p><b>${esc(note)}</b></p>` : ''}<div class="pair">${key('update', 'Get the newest version', { off: playing || show.lock })}</div></section>`}`;
+    <section><h3>Version ${esc(version)}</h3><p>Don’t update on the wedding day</p>${note ? `<p><b>${esc(note)}</b></p>` : ''}<div class="pair">${key('update', 'Get the newest version', { off: updating })}</div></section>`}`;
   }
   const waits = () => phone && !link.room.open ? 'No connection' : state.busy && !state.busy.quiet ? 'Files are still being copied' : '';
   // What a reset deletes and puts back is told first, by name.
@@ -113,10 +113,17 @@ export function startDrawers(ctx, redraw) {
     connect: () => tried(state.connectFolder().then(ok => ok && !state.locked && state.get())), get: () => tried(state.get()), send: () => tried(state.send()), toFolder: () => tried(state.needFolder().then(ok => ok && state.toFolder())),
   };
   async function update() {
-    const worker = navigator.serviceWorker?.controller, way = new MessageChannel(); note = 'Looking for a newer version…'; redraw();
+    if (updating) return; updating = true; const tell = text => { note = text; redraw(); }; tell('Looking for a newer version…'); try { tell(await newest(tell)); } finally { updating = false; }
+  }
+  // Only when there really is a newer one, and it would stop something, somebody is asked.
+  async function newest(tell) {
+    const got = await fetch('/files.json', { cache: 'no-store', signal: AbortSignal.timeout(20000) }).then(r => r.ok ? r.json() : { error: r.status === 401 ? 'signed-out' : 'offline' }).catch(() => ({ error: 'offline' })); if (got.version && got.version === version) return 'You have the newest version';
+    const s = says(), stops = [s && (s.state !== 'waiting' || s.bed) && warns('Guests see or hear something now. It stops, and the projector has to be opened again'), state.show.lock && warns('Locked for the event')].filter(Boolean);
+    if (got.version && stops.length) { tell(''); if (await ask('Update now?', [['yes', 'Update', 'bad'], ['no', 'Cancel']], stops) !== 'yes') return ''; tell('Getting it…'); }
+    const worker = navigator.serviceWorker?.controller || (await navigator.serviceWorker?.getRegistration())?.active, way = new MessageChannel(); // a page that was opened with Ctrl + F5 has no controller
     const answer = worker ? await new Promise(ok => { way.port1.onmessage = m => ok(m.data); setTimeout(() => ok({ error: 'time' }), 60000); worker.postMessage('update', [way.port2]); }) : { error: 'none' };
-    if (answer.version && answer.version !== version) { note = 'Updated. Opening it now.'; redraw(); link.say('close'); setTimeout(() => location.reload(), 600); }
-    else note = answer.version ? 'You have the newest version' : answer.error === 'signed-out' ? 'Sign in again first: open this address in a new tab' : 'No newer version could be fetched. Check the internet.';
+    if (answer.version && answer.version !== version) { link.say('close'); setTimeout(() => location.reload(), 600); return 'Updated. Opening it now.'; }
+    return answer.version ? 'You have the newest version' : answer.error === 'signed-out' ? 'Sign in again first: open this address in a new tab' : 'No newer version could be fetched. Check the internet.';
   }
   box.addEventListener('click', async e => {
     e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.part) { tab = d.part; inside.scrollTop = 0; return redraw(); }

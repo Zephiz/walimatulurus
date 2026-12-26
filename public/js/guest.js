@@ -11,7 +11,7 @@ import { addressOf, contentOf, lacking, loadShow, missingFiles } from './store.j
 const stage = document.getElementById('stage'), setup = document.getElementById('setup');
 const line = new BroadcastChannel('wedding-show');
 const player = new Player({ stage, source: addressOf, bytes: contentOf });
-let ready = false, wake = null, preview = 0, unplugged = false;
+let ready = false, wake = null, preview = 0, unplugged = false, closing = false;
 
 const send = message => line.postMessage({ to: 'control', ...message });
 
@@ -29,7 +29,7 @@ function tell() {
 const orders = {
   ...ordersOf(player), hello: tell, reload,
   preview: () => { preview = performance.now(); },
-  close: () => window.close(),
+  close: () => { closing = true; window.close(); }, // somebody chose it on the laptop, so nothing asks again here
 };
 
 async function enter() {
@@ -117,7 +117,7 @@ async function speakers(round = 0) {
 }
 navigator.mediaDevices?.addEventListener('devicechange', () => speakers()); addEventListener('storage', e => e.key?.startsWith('wedding-show-sound') && speakers());
 for (const t of ['online', 'offline']) addEventListener(t, () => reload().then(tell));
-addEventListener('beforeunload', e => { if (player.state === 'playing') e.preventDefault(); player.remember(); });
+addEventListener('beforeunload', e => { if (player.state === 'playing' && !closing) e.preventDefault(); player.remember(); });
 
 navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock => {
   if (!lock) {
