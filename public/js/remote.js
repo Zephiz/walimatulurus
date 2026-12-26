@@ -1,6 +1,6 @@
 // The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
-import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, partProblem } from './logic.js';
+import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, onlyFound, partProblem } from './logic.js';
 import { Room, Sent } from './room.js';
 import { State } from './state.js';
 import { makeSmall, worthIt } from './small.js';
@@ -86,7 +86,7 @@ export class RemoteState extends State {
   async save() {
     clearTimeout(this.timer); this.timer = null; const diff = diffShow(this.sent.on(this.base), this.show); if (noChange(diff)) { this.saveError = null; return; }
     for (const f of Object.values(diff.files)) diff.files[f.id] = { ...f, thumb: null };
-    this.saveError = this.link.room.open && this.link.room.send({ order: 'edit', id: this.show.id, diff, n: this.sent.add(diff) }) ? null : 'No connection. The last change isn’t saved yet. Keep this page open.';
+    this.saveError = this.link.room.open && this.link.room.send({ order: 'edit', id: this.show.id, diff, n: this.sent.add(diff) }) || onlyFound(diff, this.base) ? null : 'No connection. The last change isn’t saved yet. Keep this page open.';
     this.fire();
   }
   async testFiles() {}

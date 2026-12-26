@@ -206,14 +206,15 @@ export function startEditor(ctx, redraw) {
     rest: () => pick(FILES.photos, 'rest'), noRest: () => state.edit(show => { show.restPicture = null; }), files: () => pick('', { at: 0 }),
   };
   $('#page').addEventListener('click', async e => {
-    const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && !e.target.closest('.handle') && hearAt(e)); const d = b.dataset;
+    const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
+    const d = b.dataset;
     if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { await jobs[d.job](); return redraw(); }
     if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return pick({ karaoke: FILES.video }[library.which] || '', null);
     if (mode !== 'edit') return; if (d.more) return openMenu(b, Number(d.more)); if (d.add) return pick(FILES[d.add], 'draft'); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
     if (d.end) return change(p => { p.atEnd = d.end === 'once' ? 'stop' : d.end; }); if (b.id === 'fWait') return change(p => { p.wait = !p.wait; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; });
     if (b.id === 'listen') { if (ear || join) { const again = join; stopListening(); if (again) fill(); return; } return await allowed() && listen(); } if (b.id === 'join') { if (join) { stopListening(); return fill(); } return await allowed() && hearLoop(); }
   });
-  async function hearAt(e) { if (slid) return; const r = $('#fWave').getBoundingClientRect(), { spans, total } = lineOf(draft), t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total, nth = Math.max(0, spans.findLastIndex(s => s.at <= t)); if (await allowed()) listen(t - spans[nth].at, nth); }
+  async function hearAt(e) { if (slid) return; const r = $('#fWave').getBoundingClientRect(), { spans, total } = lineOf(draft), at = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total, t = e.target.closest('.handle') ? Math.max(draft.start, at) : at, nth = Math.max(0, spans.findLastIndex(s => s.at <= t)); if (await allowed()) listen(t - spans[nth].at, nth); }
   form.addEventListener('input', e => { const { id, value } = e.target; if (id === 'fName') draft.name = value; if (id === 'fNote') draft.note = value; if (id === 'fTime') draft.time = value || null; if (id === 'eVol') { draft.volume = value / 100; words($('#fLoud'), `${value}%`); } bar(); });
   form.addEventListener('change', e => { // typed times: 75, 1:15, 1:02:03 or 1.5 s
     const k = e.target.dataset.cut; if (!k) return; const v = readClock(e.target.value.replace(',', '.').replace(/\s*(s|sec|seconds?)\s*$/i, '')); e.target.value = ''; if (v !== null) { draft[k] = v; limit(draft); } fill();

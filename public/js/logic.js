@@ -327,6 +327,8 @@ export function underLock(show, d) {
   if (backup) top.backup = { ...show.backup, volume: backup.volume };
   return { top, parts: {}, gone: [], files: Object.fromEntries(Object.entries(d?.files || {}).filter(([id]) => show.files[id])), noFiles: [], marks: Object.fromEntries(Object.entries(d?.marks || {}).filter(([id, m]) => show.files[id] && m && 'key' in m).map(([id, m]) => [id, { key: m.key }])) };
 }
+// Only what a device found out by itself about files that are here already, such as the shape of a song. Nobody has to know when that isn't saved yet.
+export const onlyFound = (d, base) => !Object.keys(d.top || {}).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !d.noFiles.length && !Object.keys(d.marks || {}).length && Object.values(d.files).every(f => { const b = base.files[f.id]; return b && b.path === f.path && b.online === f.online && b.small === f.small; });
 // One item that was open on a device: only what was changed there goes on top of the item as it is now.
 export const mergePart = (was, mine, now, files) => { const c = changedIn(was, mine); return !now ? mine : c ? blend(now, c, files) : now; };
 export function applyDiff(show, d) {
