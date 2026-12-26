@@ -147,7 +147,7 @@ export function shapeOfPart(part, files) {
 // ---- the run of show ----
 let shown = '';
 function drawRun(ctx, v, editor) {
-  const { s, show } = ctx, { parts, files, live, part, chosen, held, mode, bad } = v, i = parts.findIndex(p => p.id === part?.id), edits = editor.mode, next = parts.findIndex(p => p.id === s?.nextId), begun = live || v.done.length > 0, came = i >= 0 ? i : next >= 0 ? next : mode === 'finished' ? parts.length : 1 + parts.findLastIndex(p => v.done.includes(p.id)); // came: how far the day is. What stands before it and wasn't played was passed over
+  const { s, show } = ctx, { parts, files, live, part, chosen, held, mode, bad } = v, i = parts.findIndex(p => p.id === part?.id), edits = editor.mode, next = parts.findIndex(p => p.id === (isPick(s?.nextId) ? s.planned : s?.nextId)), last = parts.findIndex(p => p.id === s?.lastId), begun = live || v.done.length > 0, came = i >= 0 ? i : next >= 0 ? next : last >= 0 ? last + 1 : 1 + parts.findLastIndex(p => v.done.includes(p.id)); // came: how far the day is. What stands before it and wasn't played was passed over
   $('#form').hidden = edits !== 'edit'; $('#list').hidden = edits === 'edit'; $('#beds').hidden = edits !== 'arrange';
   if (edits === 'edit') return; put($('#runBar'), edits === 'arrange' ? `<h2>Run of show</h2><span class="gap"></span><button class="key" data-edit="add">${icon('plus')}Item</button><button class="key go" data-edit="done">Done</button>`
     : `<h2>Run of show</h2><span class="count">${i >= 0 ? `${i + 1} of ${parts.length}` : parts.length || ''}</span><span class="gap"></span>${lever('auto', 'Autoplay', v.auto)}${show.lock ? '' : `<button class="square" data-edit="arrange" aria-label="Edit the run of show">${icon('pencil')}</button>`}`);

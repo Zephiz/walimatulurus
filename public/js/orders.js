@@ -31,6 +31,7 @@ export const ordersOf = player => ({
   jump: ({ seconds }) => player.jump(seconds),
   moveTo: ({ at }) => player.moveTo(at),
   startOver: () => player.startOver(),
+  played: ({ ids }) => player.played(ids),
   testSound: async () => { const a = through(new Audio('/test-sound.mp3')); a.volume = player.master; await ready(a); return a.play(); },
 });
 // Media keys on a keyboard, and the buttons in a phone's messages, go through the same orders instead of stopping the music on their own.

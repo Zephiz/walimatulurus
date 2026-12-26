@@ -137,7 +137,8 @@ async function samples(blob) {
 }
 const hex = async data => [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
 // The same file gets the same id on every device, so an order made on one laptop fits the files on another.
-export const idOf = async file => hex(await new Blob([`${file.name.toLowerCase()}|${file.size}|`, await samples(file)]).arrayBuffer());
+const idFor = async (name, size, some) => hex(await new Blob([`${name.toLowerCase()}|${size}|`, some]).arrayBuffer());
+export const idOf = async file => idFor(file.name, file.size, await samples(file));
 const alike = async (a, b) => a.size === b.size && await hex(await samples(a)) === await hex(await samples(b));
 
 export function kindOf(file) {
@@ -371,26 +372,41 @@ export async function listFolder(dir, before = '', depth = 0) {
   return found.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
 }
 
+// One file as it lies in the folder now. When it is changed there it gets another key.
+export const keyOf = (path, file) => `${path}|${file.size}|${file.lastModified}`;
+const nameIn = f => f.path?.split('/').pop() || f.name, kindIs = (file, type) => { try { return kindOf(file) === type; } catch { return true; } };
+// The file of the show that this one really is, although it has another name or lies somewhere else: somebody tidied up in Google Drive, or another laptop put it there too.
+async function twinOf(files, file, paths) {
+  let some = null; for (const f of files) {
+    if (f.size === file.size && kindIs(file, f.type)) { const mine = await getFile(f); if (mine && await alike(mine, file)) return f; }
+    if (f.resized && f.path && !paths.has(f.path) && kindIs(file, 'photo') && await idFor(nameIn(f), file.size, some ||= await samples(file)) === f.id) return f; // only the big one lies there, and here is a smaller copy
+  } return null;
+}
+// Somebody deleted it from the show. It may have another name by now, or lie in another folder.
+async function wasDeleted(list, file) {
+  let some = null; for (const x of list) if (x.size === file.size && x.name.split('.').pop().toLowerCase() === file.name.split('.').pop().toLowerCase() || await idFor(x.name, file.size, some ||= await samples(file)) === x.id) return true; return false;
+}
 // Copies every new file onto this laptop. One bad file never stops the others.
-// onRecord gets each file's record at once, because the show can change while the copying goes on.
-// only: the paths of a few files. left: those that weren't looked at any more, because it was stopped.
+// show: a function, because the show can change while the copying goes on. onRecord gets each file's record at once, for the same reason.
+// only: the paths of a few files. left: those that weren't looked at any more, because it was stopped. keys: those that were looked at.
 export async function getFromFolder(show, dir, { onFile = () => {}, onProgress = () => {}, onRecord = () => {}, using = [], only = null, signal } = {}) {
-  const all = await listFolder(dir), list = only ? all.filter(x => only.has(x.path)) : all, missing = await missingFiles(show), order = await folderOrder(dir).catch(() => null);
-  const known = new Map(Object.values(order?.files || {}).filter(f => f.path).map(f => [f.path, f])), result = { added: [], same: 0, failed: [], left: new Set() };
+  const all = await listFolder(dir), list = only ? all.filter(x => only.has(x.path)) : all, paths = new Set(all.map(x => x.path)), missing = await missingFiles(show()), order = await folderOrder(dir).catch(() => null);
+  const known = new Map(Object.values(order?.files || {}).filter(f => f.path).map(f => [f.path, f])), result = { added: [], same: 0, failed: [], left: new Set(), keys: [] };
   for (const [i, item] of list.entries()) {
     if (signal?.aborted) { result.left.add(item.path); continue; }
-    onFile({ index: i + 1, count: list.length, name: item.name });
+    onFile({ index: i + 1, count: list.length, name: item.name }); let key = null;
     try {
-      const file = await item.handle.getFile(), had = Object.values(show.files).find(f => f.path === item.path && f.size === file.size && !missing.has(f.id)), mine = had && await getFile(had);
-      if (mine && (had.resized || await alike(mine, file).catch(() => true))) { result.same++; continue; }
+      const file = await item.handle.getFile(); key = keyOf(item.path, file); const here = () => Object.values(show().files).filter(f => !missing.has(f.id)), had = here().find(f => f.path === item.path && f.size === file.size), mine = had && await getFile(had);
+      if (mine && (had.resized || await alike(mine, file).catch(() => true))) { result.same++; result.keys.push(key); continue; }
       const theirs = known.get(item.path), as = theirs?.size === file.size ? theirs : null, id = as?.id || await idOf(file);
-      if (show.files[id] && !missing.has(id)) { const f = show.files[id]; onRecord({ ...f, path: item.path, karaoke: f.karaoke || f.type === 'video' && /^karaoke\//i.test(item.path) && !all.some(x => x.path === f.path) }); result.same++; continue; } // a video that was moved to the folder Karaoke goes to that list
-      const record = await addFile(file, { path: item.path, onProgress, signal, as, id, was: show.files[id], using });
-      if (!show.files[id]) { record.key = as?.key || 0; record.karaoke = record.type === 'video' && (!!as?.karaoke || /^karaoke\//i.test(item.path)); } // the folder Karaoke has its own list
-      onRecord(record); result.added.push(id);
+      const f = missing.has(id) ? null : show().files[id] || await twinOf(here(), file, paths); if (f) { if (!paths.has(f.path)) onRecord({ ...f, path: item.path, karaoke: f.karaoke || f.type === 'video' && /^karaoke\//i.test(item.path) }); result.same++; result.keys.push(key); continue; } // a video that was moved to the folder Karaoke goes to that list
+      if (only && !show().files[id] && await wasDeleted(show().deleted || [], file)) { result.keys.push(key); continue; }
+      const record = await addFile(file, { path: item.path, onProgress, signal, as, id, was: show().files[id], using });
+      if (!show().files[id]) { record.online = false; record.small = 0; record.key = as?.key || 0; record.karaoke = record.type === 'video' && (!!as?.karaoke || /^karaoke\//i.test(item.path)); } // the folder Karaoke has its own list
+      onRecord(record); result.added.push(id); result.keys.push(key);
     } catch (error) {
       if (signal?.aborted) { result.left.add(item.path); continue; } const why = error?.name === 'NotFoundError' || error?.name === 'NotReadableError' ? NOT_READ : error.message;
-      result.failed.push({ name: item.name, path: item.path, why, soon: why === NOT_READ });
+      result.failed.push({ name: item.name, path: item.path, why, soon: why === NOT_READ }); if (key && why !== NOT_READ) result.keys.push(key);
     }
   }
   return result;
@@ -413,15 +429,18 @@ async function placeFor(dir, f, taken) {
   }
 }
 const pathsOf = files => new Map(files.filter(f => f.path).map(f => [f.path.toLowerCase(), f.id]));
-// Puts every file that isn't there yet in the shared folder. One that can't be saved doesn't stop the others.
-export async function putFiles(show, dir, onProgress = () => {}, stopped = () => false) {
-  const list = Object.values(show.files), all = list.reduce((a, f) => a + f.size, 0) || 1, taken = pathsOf(list), out = { copied: 0, paths: {}, newer: [], failed: [] }; let before = 0;
+// Puts every file that isn't there yet in the shared folder. One that can't be saved doesn't stop the others. only: the ids of a few files.
+export async function putFiles(show, dir, onProgress = () => {}, stopped = () => false, only = null) {
+  const list = Object.values(show.files).filter(f => !only || only.has(f.id)), all = list.reduce((a, f) => a + f.size, 0) || 1, taken = pathsOf(Object.values(show.files)); let lies = null;
+  // It may lie there already, with another name or in another folder.
+  const twin = async (f, blob) => { lies ||= (await Promise.all((await listFolder(dir)).map(x => x.handle.getFile().then(file => ({ path: x.path, file }), () => null)))).filter(Boolean); for (const { path, file } of lies) if (file.size === blob.size && !taken.has(path.toLowerCase()) && await alike(blob, file).catch(() => false)) return path; return null; };
+  const out = { copied: 0, paths: {}, newer: [], failed: [] }; let before = 0;
   for (const f of list) {
     if (stopped()) break;
     try {
       const place = await placeFor(dir, f, taken);
-      if (place.other) { if (!list.some(x => x !== f && x.path === f.path)) out.newer.push(f.name); }
-      else if (!place.have) { const blob = await getFile(f); if (!blob) { before += f.size; continue; } await writeTo(await place.open(), place.path.split('/').pop(), blob, b => onProgress(f.name, (before + b) / all)); out.copied++; }
+      if (place.other) { if (!Object.values(show.files).some(x => x !== f && x.path === f.path)) out.newer.push(f.name); }
+      else if (!place.have) { const blob = await getFile(f); if (!blob) { before += f.size; continue; } const there = await twin(f, blob); if (there) { taken.delete(place.path.toLowerCase()); taken.set(there.toLowerCase(), f.id); out.paths[f.id] = there; before += f.size; continue; } await writeTo(await place.open(), place.path.split('/').pop(), blob, b => onProgress(f.name, (before + b) / all)); out.copied++; }
       out.paths[f.id] = place.path;
     } catch (error) { if (error.name === 'NotFoundError') throw error; out.failed.push({ name: f.name, why: `It couldn’t be saved in the folder. ${error.message}` }); }
     before += f.size;

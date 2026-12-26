@@ -86,6 +86,7 @@ output{font-size:.875rem;color:var(--soft);min-width:2.375rem;text-align:right}
 /* What can be pressed over the picture, and what comes at its end. They share one line, and none lies over another. */
 #low{position:absolute;inset:auto .625rem .625rem;z-index:5;display:flex;align-items:flex-end;gap:.5rem;pointer-events:none}#low:not(:has(#under:not(:empty),#ends:not([hidden]))){display:none}
 #under{display:grid;gap:.5rem;min-width:0;flex:0 1 auto;justify-items:start}#under:empty{display:none}.chips{display:flex;gap:.5rem;min-width:0;max-width:100%}#under .chip{pointer-events:auto}
+@media (max-width:47.99rem){.chips{flex-wrap:wrap}}
 #ends{margin-left:auto;flex:0 1 auto;min-width:8.5rem;color:var(--warn)}
 .chip{display:inline-flex;align-items:center;gap:.5rem;min-height:2.625rem;max-width:100%;padding:0 .875rem;border-radius:1.375rem;border:1px solid var(--edge);background:#0b1920f2;font-weight:600;font-size:.9375rem;white-space:nowrap}
 .chip span{overflow:hidden;text-overflow:ellipsis}.chip .at{flex:none;margin-left:-.5rem}.chip.tune{flex:none}.chips > .chip:not(.tune,.away){min-width:0}.chip.away{flex:none}.chip.go{border-color:var(--a);color:var(--a)}.chip.sounds{color:var(--a)}.chip.off,.square.off,.square.off svg.i{color:var(--warn)}.chip.off{flex:none;border-color:var(--warn-edge)}
@@ -186,7 +187,7 @@ body[data-list=files] #runBox,body[data-list=day] #lib{display:none}
 .find:focus-within{border-color:var(--a)}
 .find input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--light);height:2.5rem;font-size:.9375rem}.find input::placeholder{color:var(--soft);opacity:1}.find input::-webkit-search-cancel-button{display:none}
 .find button{display:grid;place-items:center;width:2.25rem;height:2.25rem}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(17rem,100%),1fr));gap:.125rem .5rem}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr));gap:.125rem .5rem}
 .cards:has(.press.add){grid-template-columns:repeat(auto-fill,minmax(min(21rem,100%),1fr))}.cards:has(.tune ~ .press.add){grid-template-columns:repeat(auto-fill,minmax(min(28rem,100%),1fr))}
 .card{position:relative;display:flex;align-items:center;gap:.8125rem;min-height:4.5rem;padding:.5rem .25rem .5rem .5rem;border:1px solid transparent;border-radius:.8125rem;min-width:0}
 .card .tile{width:4rem;height:2.75rem;background:var(--on);border-color:transparent;color:var(--a)}

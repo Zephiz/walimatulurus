@@ -17,17 +17,17 @@ async function keepOn() { if (wake || document.visibilityState !== 'visible') re
 // ---- who plays: the laptop, or this phone ----
 // A phone that has followed a laptop changes over only when somebody asks for it. So a press that was meant for the guests never plays something here.
 // It is written down with the place where the laptop was, because a phone often opens the page again by itself.
-const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null, noted = 0, stays = false; // stays: somebody asked for this phone, so only somebody can end it
+const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null, noted = 0, stays = false, ticks = null; // ticks: what had been played when this phone took over from the laptop. stays: somebody asked for this phone, so only somebody can end it
 try { const was = JSON.parse(localStorage.getItem('followed')); if (opened - was.at < KEEP) { followed = true; last = was.last; } } catch { /* it never followed one */ }
 function follow() {
   followed = true; const s = link.box?.status; if (!s?.ready || !state.show) return; const on = s.state !== 'waiting' && partOf(state.show, s.currentId);
-  last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : null, undo: s.undo, nextId: s.nextId, lastId: on && !isPick(on.id) ? on.id : s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, master: s.muted ?? s.master, when: Date.now(), show: state.show.id };
+  last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : null, undo: s.undo, nextId: s.nextId, plan: s.plan ?? null, lastId: on && !isPick(on.id) ? on.id : s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, master: s.muted ?? s.master, when: Date.now(), show: state.show.id };
   if (Date.now() - noted > 1000) { noted = Date.now(); try { localStorage.setItem('followed', JSON.stringify({ at: noted, last })); } catch { /* the phone is full */ } }
 }
 function change(to, asked = false) {
   stays = to === 'phone' && asked; if (stays && link.laptopReady) own.used = true;
   settled = link.status ? Date.now() + 700 : 0; link.own = to === 'phone' ? own : null; // a press that was on its way to the other one doesn't count
-  if (link.own) { followed = false; localStorage.removeItem('followed'); own.start(last); last = null; } else { followed = true; own.stop(); link.order('hello'); } page.draw();
+  if (link.own) { followed = false; localStorage.removeItem('followed'); ticks = last?.doneIds || null; own.start(last); last = null; } else { const now = own.status?.doneIds, played = ticks && now?.filter(id => !ticks.includes(id) && !isPick(id)); followed = true; own.stop(); link.order('hello', played?.length ? { played } : {}); ticks = null; } // the laptop ticks what guests saw here meanwhile page.draw();
 }
 // In the first moments it isn't clear yet who plays. The lists come after that, so they never move away under a finger.
 const opening = () => !link.status && !link.signedOut && !followed && Date.now() - opened < 6000, asked = () => link.room.open && Date.now() - link.openedAt > 1000;

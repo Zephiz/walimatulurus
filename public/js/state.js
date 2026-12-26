@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { Net } from './net.js';
-import { applyDiff, bedOf, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, mergePart, needs, noChange, partProblem, partsFrom, placeByTime, placeholderFor, putIn, replaceIn, sameName, sings, snapshot, soundsOf, swapFile, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
+import { applyDiff, bedOf, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, mergePart, needs, noChange, partProblem, partsFrom, placeByTime, placeholderFor, putIn, replaceIn, sameName, sings, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -37,7 +37,7 @@ export class State extends EventTarget {
   get keepsCopies() { return localStorage.getItem('keepCopies') === 'yes'; }
   set keepsCopies(on) { if (on) localStorage.setItem('keepCopies', 'yes'); else localStorage.removeItem('keepCopies'); }
   // Is there room for a download that nobody asked for? Not while guests see a video that comes from the internet.
-  get calm() { const s = this.link.on ? this.link.status : null; return navigator.onLine && !this.net.weak && !(s && (s.weak || s.state === 'playing' && this.away.has(s.trackId) && this.show.files[s.trackId]?.type === 'video')); }
+  get calm() { const s = this.link.on ? this.link.status : null; return navigator.onLine && !this.net.weak && !(s && (s.weak || s.bg?.stands || s.state === 'playing' && this.away.has(s.trackId) && this.show.files[s.trackId]?.type === 'video')); }
   // Somebody pressed a button that needs the files: what goes on by itself makes way, and goes on later.
   async makeWay() { if (!this.busy?.quiet) return; this.soft?.abort(); for (let i = 0; i < 100 && this.busy?.quiet; i++) await new Promise(ok => setTimeout(ok, 50)); }
   // Where a file can be watched or heard from: this laptop first, then the internet.
@@ -88,7 +88,7 @@ export class State extends EventTarget {
   setKey(id, value) { this.link.say('key', { id, value }); this.edit(show => { if (show.files[id]) show.files[id].key = value; }, true); }
 
   async addFiles(files, into) {
-    if (this.locked) return []; await this.makeWay(); const list = [...files], added = []; if (!this.busy) this.failures = []; // what went wrong with files that came in at the same time stays
+    if (this.locked) return []; if (!this.busy || this.busy.quiet) this.failures = []; await this.makeWay(); const list = [...files], added = []; // what went wrong with files that came in at the same time stays
     for (const [i, file] of list.entries()) {
       const text = `Copying ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`;
       this.busy = { text, done: 0 }; this.fire();
@@ -103,7 +103,7 @@ export class State extends EventTarget {
       } catch (error) { this.failures.push({ name: file.name, why: error.message }); }
     }
     this.busy = null; await this.save();
-    if (store.onlinePart && this.folderReady && added.length) this.toFolder().catch(() => {});
+    if (store.onlinePart && this.folderReady && added.length) this.toFolder(false, new Set(added)).catch(() => {});
     return added;
   }
   // Files added in one of the lists stay out of the day. A placeholder with the same name makes way for the real file.
@@ -175,7 +175,7 @@ export class State extends EventTarget {
   // Takes a file out of the show. The file itself goes when the big screen has no more use for it.
   async forget(id) {
     if (this.locked) return;
-    const f = this.show.files[id]; if (!f) return; delete this.show.files[id]; this.missing.delete(id);
+    const f = this.show.files[id]; if (!f) return; markDeleted(this.show, f); delete this.show.files[id]; this.missing.delete(id);
     const has = ({ part, bed }) => bed ? filesOfBed(bed).length : part.video || part.picture || part.songs.length || part.photos.length, bin = this.bin?.filter(has); if (bin) { takeOut({ parts: bin.flatMap(r => r.part || []), backgrounds: bin.flatMap(r => r.bed || []) }, id); this.bin = this.bin.filter(r => has(r) || !bin.includes(r)); } // an item that was removed can still be put back, as long as something is left in it
     (this.leftover ||= []).push(f); await this.save(); this.tidy();
   }
@@ -206,8 +206,8 @@ export class State extends EventTarget {
 
   // ---- shared folder ----
   async connectFolder() {
-    this.folder = await store.chooseFolder(); this.folderReady = await store.allowFolder(this.folder, true); this.fire();
-    return this.folderReady;
+    const dir = await store.chooseFolder(); if (!await store.seenIn(dir)) await store.saveSeen(dir, []); // whatever lies in it already comes in too
+    this.folder = dir; this.folderGone = false; this.folderReady = await store.allowFolder(dir, true); this.fire(); return this.folderReady;
   }
   async needFolder() {
     if (!this.folder) return this.connectFolder();
@@ -217,7 +217,7 @@ export class State extends EventTarget {
   async get() {
     if (this.locked || !await this.needFolder()) return null; await this.makeWay(); this.failures = [];
     try {
-      const result = await this.fromFolder(); this.dispatchEvent(new CustomEvent('folder', { detail: 'all' }));
+      const result = await this.fromFolder(); this.folderGone = false; this.dispatchEvent(new CustomEvent('folder', { detail: result.keys }));
       this.failures = result.failed; await this.look();
       const order = await store.folderOrder(this.folder), shared = await store.lastShared();
       this.theirs = order?.parts.length && order.changed !== shared && !(store.onlinePart && this.show.parts.length) ? order : null; // online, everyone already has the newest order
@@ -231,13 +231,14 @@ export class State extends EventTarget {
     }
   }
   fromFolder(only = null, signal = undefined) {
-    let text = 'Reading the shared folder'; const say = done => { this.busy = { text, done, quiet: !!only }; this.fire(); }; say(0);
-    return store.getFromFolder(this.show, this.folder, { only, signal, onFile: f => { text = `Copying ${f.name}${f.count > 1 ? ` (${f.index} of ${f.count})` : ''}`; say(0); }, onProgress: say, onRecord: r => { this.show.files[r.id] = { ...store.joined(r, this.show.files[r.id]), ...(r.karaoke ? { karaoke: true } : {}) }; }, using: this.using });
+    let text = 'Reading the shared folder'; const { using } = this, say = done => { if (signal?.aborted) return; this.busy = { text, done, quiet: !!only }; this.fire(); }; say(0);
+    return store.getFromFolder(() => this.show, this.folder, { only, signal, onFile: f => { text = `Copying ${f.name}${f.count > 1 ? ` (${f.index} of ${f.count})` : ''}`; say(0); }, onProgress: say, onRecord: r => { using.push(r.id); this.show.files[r.id] = { ...store.joined(r, this.show.files[r.id]), ...(r.karaoke ? { karaoke: true } : {}) }; }, using });
   }
-  // New files that somebody put in the folder come into the lists by themselves.
+  // New files that somebody put in the folder come into the lists by themselves. A file that Google Drive is still bringing never holds up what somebody has pressed: then it goes on behind that.
   async takeNew(paths) {
-    const { signal } = this.soft = new AbortController(), timer = setInterval(() => (this.calm && !this.locked) || this.soft.abort(), 500); let result = null;
-    try { result = await this.fromFolder(paths, signal); await this.look(); } catch (error) { console.warn(error); } clearInterval(timer); this.busy = null; if (result?.added.length || result?.same) await this.save(); this.fire(); return result;
+    const { signal } = this.soft = new AbortController(), timer = setInterval(() => (this.calm && !this.locked) || this.soft.abort(), 500), over = new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('stopped')))); let result = null;
+    const work = this.taking = this.fromFolder(paths, signal).then(async r => { if (r.added.length || r.same) { await this.look(); await this.save(); } return r; }).finally(() => { if (this.taking === work) this.taking = null; });
+    try { result = await Promise.race([work, over]); } catch (error) { if (!signal.aborted) console.warn(error); } clearInterval(timer); if (this.busy?.quiet) this.busy = null; this.fire(); return result;
   }
   // Takes the running order from the folder. Files are matched by name and size, so nothing is copied twice.
   async useTheirs() {
@@ -291,7 +292,7 @@ export class State extends EventTarget {
     }
     const left = g.list.filter(id => !g.over.has(id)).length; if (left && !this.stopped && later.length && !g.quiet) this.failures.push({ name: left === 1 ? '1 file' : `${left} files`, why: 'The internet stopped. Press Continue download when it is back.' });
     wake?.release().catch(() => {}); this.busy = this.getting = null; this.cant = new Set(store.cantPlay()); await this.look(); if (!this.toDownload.length) localStorage.removeItem('downloading'); if (!g.quiet || out.came) await this.save();
-    if (!halt() && (!g.quiet || out.came)) await this.toFolder(g.quiet); return out;
+    if (!halt() && !g.quiet) await this.toFolder(); return out;
   }
   // The big screen uses the copy on this device from now on.
   arrived(id) { this.away.delete(id); this.begun.delete(id); this.link.say('reload'); }
@@ -301,13 +302,14 @@ export class State extends EventTarget {
   }
   // The same original files, in the shared Google Drive folder.
   get notInFolder() { return this.show && this.folder && store.onlinePart ? Object.values(this.show.files).filter(f => !f.path && !this.away.has(f.id)) : []; }
-  async toFolder(quiet = false) {
+  // only: the ids of a few files. quiet: nobody asked for it. Then only files that never had a place there are saved.
+  async toFolder(quiet = false, only = null) {
     if (!this.folder || !this.folderReady) return; if (!quiet) await this.makeWay(); const { signal } = this.soft = new AbortController();
     const text = name => `Saving ${name} in “${this.folder.name}”`, say = (text, done) => { this.busy = { text, done, canStop: true, quiet }; this.fire(); }; this.stopped = false; say(`Looking in “${this.folder.name}”`, 0);
     try {
-      const saved = await store.putFiles(this.show, this.folder, (name, done) => say(text(name), done), () => this.stopped || quiet && signal.aborted);
+      const saved = await store.putFiles(this.show, this.folder, (name, done) => say(text(name), done), () => this.stopped || quiet && signal.aborted, only); this.folderGone = false;
       if (!quiet) this.folderSays(saved); this.placed(saved.paths); await this.save(); await store.writeOrder(this.show, this.folder); this.dispatchEvent(new CustomEvent('folder'));
-    } catch (error) { this.failures.push({ name: 'The Google Drive folder', why: error.name === 'NotFoundError' ? 'It isn’t there any more. Choose it again. The files are safe on this laptop.' : `${error.message} The files are safe on this laptop.` }); if (error.name === 'NotFoundError') this.folder = null; }
+    } catch (error) { if (quiet) { console.warn(error); this.folderGone = error.name === 'NotFoundError'; } else this.failures.push({ name: 'The Google Drive folder', why: error.name === 'NotFoundError' ? 'It isn’t there any more. Choose it again. The files are safe on this laptop.' : `${error.message} The files are safe on this laptop.` }); if (!quiet && error.name === 'NotFoundError') this.folder = null; }
     this.busy = null; this.fire();
   }
   placed(paths) { for (const [id, path] of Object.entries(paths)) if (this.show.files[id]) this.show.files[id].path = path; }
@@ -355,7 +357,7 @@ export class State extends EventTarget {
     add(!!this.show.parts.length && !bad.length, 'Every item has its files', this.show.parts.length ? `${bad.map(b => b.part.name).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No items added yet');
     if (this.show.background || full) add(full && !broken.length, `The background${beds.length > 1 ? 's are' : ' is'} ready`, !full ? 'The background is still empty. Press the pencil and open it at the end of the list' : `${broken.map(b => b.name).join(', ')}: a file of the background is missing or can’t play. Press the pencil and open it at the end of the list`);
     if (store.onlinePart) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Offline files, press “Download all”`);
-    if (store.onlinePart && this.folder && !this.folderReady) add(false, '', `New files in “${this.folder.name}” don’t come in yet. In Offline files, press “Get new files”`);
+    if (store.onlinePart && this.folder && !this.locked) if (this.folderReady && this.folderGone) add(false, '', `The folder “${this.folder.name}” can’t be found. Start Google Drive`); else if (!this.folderReady) add(false, '', `New files in “${this.folder.name}” don’t come in yet. In Offline files, press “Get new files”`);
     const bare = this.show.parts.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => p.name).join(', ')}: the picture is missing. The song plays without it`);
     const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. Open the item, then replace it`);
     add(!!s?.ready, 'The projector window is open', 'The projector window isn’t open yet');

@@ -8,51 +8,63 @@ const shortOf = f => `${f.path}|${f.size}`;
 export class KeepUp {
   constructor(state) {
     this.state = state; this.wait = 0; this.folderAt = 0; // until when it rests
-    this.rest = new Map(); this.told = new Set(); this.first = new Map(); // one file that is left alone for a while, what was said already, and when a new file in the folder was seen first
+    this.rest = new Map(); this.told = new Set(); this.first = new Map(); this.due = new Map(); // one file that is left alone for a while, what was said already, when a new file in the folder was seen first, and when one may be saved there
     this.keys = null; this.dir = null; // what was in the folder already, so a file that was deleted from the show never comes back by itself
     setInterval(() => this.go(), EACH); addEventListener('focus', () => { this.folderAt = 0; this.go(); }); addEventListener('online', () => { this.wait = 0; });
-    state.addEventListener('folder', ({ detail }) => this.mark(detail === 'all').catch(error => console.warn(error))); state.addEventListener('change', () => this.known());
+    state.addEventListener('folder', ({ detail }) => this.mark(detail).catch(error => console.warn(error))); state.addEventListener('change', () => this.known());
   }
   // One window of the laptop at a time.
   async go() {
     const { state } = this; if (this.on || !store.onlinePart || !state.show || state.busy || state.timer) return; this.on = true;
-    try { await navigator.locks.request('wedding-keep-up', { ifAvailable: true }, async lock => { if (lock) { await this.copies(); await this.folder(); } }); } catch (error) { console.warn(error); } this.on = false;
+    try { await navigator.locks.request('wedding-keep-up', { ifAvailable: true }, async lock => { if (lock) { await this.copies(); await this.folder(); await this.place(); } }); } catch (error) { console.warn(error); } this.on = false;
   }
   tell(key, { name, why }) { if (this.told.has(key)) return; this.told.add(key); this.state.failures.push({ name, why }); this.state.fire(); }
 
   // ---- files that are online ----
   async copies() {
-    const { state, rest } = this, now = Date.now(); if (!state.keepsCopies || !state.calm || now < this.wait) return;
-    const ids = state.toDownload.map(f => f.id).filter(id => !(rest.get(id) > now)), out = ids.length && await state.download(ids, { quiet: true }); if (!out) return;
+    const { state, rest } = this, now = Date.now(), bg = state.link.on && state.link.status.bg; if (bg?.stands) this.wait = Math.max(this.wait, now + MINUTE / 2); if (!state.keepsCopies || !state.calm || now < this.wait) return; // the video of the background needs the internet more than this does
+    const film = bg && state.show.backgrounds.find(b => b.id === bg.id)?.video, ids = state.toDownload.map(f => f.id).filter(id => !(rest.get(id) > now)).sort((a, b) => (b === film) - (a === film)), out = ids.length && await state.download(ids, { quiet: true }); if (!out) return;
     if (out.net) this.wait = Date.now() + MINUTE; if (out.signIn) this.wait = Date.now() + 10 * MINUTE;
     for (const x of out.failed) { if (x.full) this.wait = Date.now() + 30 * MINUTE; else rest.set(x.id, Date.now() + (x.twice ? 1 : 30) * MINUTE); if (!x.twice) this.tell(x.full ? 'full' : x.id, x); }
   }
 
   // ---- the Google Drive folder ----
+  // A file that came in online is saved there too. Two laptops can have the same folder, so each waits a different while, and looks again if the other one was first.
+  async place() {
+    const { state, due } = this; if (!state.keepsCopies || !state.folder || !state.folderReady || state.busy || state.timer || !state.calm) return;
+    const now = Date.now(), ids = state.notInFolder.map(f => f.id); for (const id of ids) if (!due.has(id)) due.set(id, now + 5000 + Math.random() * MINUTE / 2);
+    const some = ids.filter(id => due.get(id) <= now); if (!some.length) return; for (const id of some) due.set(id, now + MINUTE); await state.toFolder(true, new Set(some));
+  }
   async list(dir) {
-    const out = []; for (const x of await store.listFolder(dir)) try { const { size, lastModified } = await x.handle.getFile(); out.push({ path: x.path, name: x.name, size, key: `${x.path}|${size}|${lastModified}` }); } catch { /* it can't be read now */ } return out;
+    const out = []; for (const x of await store.listFolder(dir)) try { const file = await x.handle.getFile(); out.push({ ...x, size: file.size, key: store.keyOf(x.path, file) }); } catch { /* it can't be read now */ } return out;
   }
   // Files of the show that lie in the folder. Their names stay known when they are deleted from the show.
   known() { if (this.keys && this.dir === this.state.folder) for (const f of Object.values(this.state.show?.files || {})) if (f.path && !f.resized) this.keys.add(shortOf(f)); }
   async load(dir) { if (this.dir === dir && this.keys) return true; const keys = await store.seenIn(dir); if (this.dir === dir && this.keys) return true; this.dir = dir; this.keys = keys && new Set(keys); this.kept = keys?.length; return !!keys; }
-  isOurs(x) { return Object.values(this.state.show.files).some(f => f.path === x.path && (f.resized || f.size === x.size)); }
-  async mark(all, list = null) {
-    const dir = this.state.folder; if (!dir) return; list ||= await this.list(dir); if (!await this.load(dir)) { this.keys = new Set(); all = true; } // the first time, everything that is there was there before
-    this.known(); for (const x of list) if (all || this.isOurs(x)) this.keys.add(x.key); this.kept = this.keys.size; await store.saveSeen(dir, [...this.keys].slice(-9000));
+  // A big photo has a smaller copy in the show, so there only what is in the file itself says if it is the same one.
+  async isOurs(x) {
+    for (const f of Object.values(this.state.show.files)) if (f.path === x.path) { if (f.size === x.size) return true; if (f.resized && await x.handle.getFile().then(store.idOf).catch(() => f.id) === f.id) return true; } return false;
+  }
+  async keep(dir) { this.known(); this.kept = this.keys.size; await store.saveSeen(dir, [...this.keys].slice(-9000)); }
+  // keys: files that were looked at, because somebody pressed "Get new files".
+  async mark(keys = null) {
+    const dir = this.state.folder; if (!dir || !await this.load(dir) && !keys) return; this.keys ||= new Set(); for (const k of keys || []) this.keys.add(k); await this.keep(dir);
   }
   async folder() {
-    const { state, rest } = this, dir = state.folder; if (!dir || !state.folderReady || state.locked || state.busy || !state.calm || Date.now() < this.folderAt) return; this.folderAt = Date.now() + FOLDER;
-    const list = await this.list(dir).catch(() => null); if (!list || dir !== state.folder) return; if (!await this.load(dir)) await this.mark(true, list); this.known();
-    for (const x of list) if (this.isOurs(x)) this.keys.add(x.key); if (this.keys.size !== this.kept) await this.mark(false, []);
+    const { state, rest } = this, dir = state.folder; if (!dir || !state.folderReady || state.locked || state.busy || state.taking || !state.calm || Date.now() < this.folderAt) return; this.folderAt = Date.now() + FOLDER;
+    const list = await this.list(dir).catch(() => null), gone = !list; if (dir !== state.folder) return; if (!!state.folderGone !== gone) { state.folderGone = gone; state.fire(); } if (gone) return;
+    // The first time with a folder that an older version of this page had. Files that were deleted from the show may still lie there, so nothing comes in by itself.
+    if (!await this.load(dir)) { this.keys = new Set(); let n = 0; for (const x of list) { if (!await this.isOurs(x)) n++; this.keys.add(x.key); } await this.keep(dir); if (n) this.tell('first', { name: `The folder “${dir.name}”`, why: `${n === 1 ? '1 file in it isn’t' : `${n} files in it aren’t`} in the show. To add ${n === 1 ? 'it' : 'them'}, press “Get new files” in Offline files.` }); return; }
+    this.known(); const seen = x => this.keys.has(x.key) || this.keys.has(shortOf(x)); for (const x of list) if (!seen(x) && await this.isOurs(x)) this.keys.add(x.key); if (this.keys.size !== this.kept) await this.keep(dir);
     // A new one is taken when it stayed the same for a moment, because it may still be on its way into the folder.
-    const now = Date.now(), fresh = list.filter(x => x.size && !this.keys.has(x.key) && !this.keys.has(shortOf(x))); for (const x of fresh) if (!this.first.has(x.key)) this.first.set(x.key, now);
+    const now = Date.now(), fresh = list.filter(x => x.size && !seen(x)); for (const x of fresh) if (!this.first.has(x.key)) this.first.set(x.key, now);
     const still = x => now - this.first.get(x.key) >= STILL, sure = fresh.filter(x => still(x) && !(rest.get(x.key) > now)); if (!fresh.every(still)) this.folderAt = 0;
-    if (!sure.length) return; const result = await state.takeNew(new Set(sure.map(x => x.path))); if (!result) return;
+    if (!sure.length || state.busy) return; const result = await state.takeNew(new Set(sure.map(x => x.path))); if (!result) return;
     for (const x of sure) {
       const bad = result.failed.find(f => f.path === x.path); if (result.left.has(x.path)) continue; if (!bad) { this.keys.add(x.key); continue; }
       // It may still be on its way, or Google Drive has no internet: then it is tried again.
       if (Date.now() - this.first.get(x.key) < (bad.soon ? 30 : 3) * MINUTE) { rest.set(x.key, Date.now() + MINUTE / 2); continue; } this.tell(x.key, bad); this.keys.add(x.key);
     }
-    await this.mark(false, []);
+    await this.keep(dir);
   }
 }

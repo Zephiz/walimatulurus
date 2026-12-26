@@ -51,7 +51,7 @@ class Relay {
     if (!this.allowed) return this.state(m.phone);
     const { phone } = m;
     if (Object.hasOwn(PLAY, m.order)) { const { type, phone: p, laptop, ...order } = m; this.last = { text: `${PLAY[m.order]} from a phone`, at: Date.now() }; this.key = ''; this.say({ to: 'guest', ...order }); return this.tell(); }
-    if (m.order === 'hello') { this.state(phone); this.say({ to: 'control', type: 'job', job: 'desk' }); return this.sendDesk(phone); }
+    if (m.order === 'hello') { if (Array.isArray(m.played)) this.say({ to: 'guest', order: 'played', ids: m.played }); this.state(phone); this.say({ to: 'control', type: 'job', job: 'desk' }); return this.sendDesk(phone); }
     if (m.order === 'watch') { this.watch = Date.now() + 9000; return this.say({ to: 'guest', order: 'preview' }); }
     if (m.order === 'job') return this.say({ to: 'control', type: 'job', job: String(m.job) });
   }

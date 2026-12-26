@@ -62,8 +62,8 @@ test('a USB stick gives a second laptop everything: the order, the large photos 
     const show = await fresh(), ids = []; for (const f of real.files) { const x = await S.addFile(f); show.files[x.id] = x; ids.push(x.id); }
     show.parts = [Object.assign(L.newPart('photos', 'Photos'), { photos: ids.slice(0, 2), songs: [ids[2]] }), Object.assign(L.newPart('video', 'Film'), { video: ids[3] })]; await S.saveShow(show);
     const stick = await folder('stick'); await S.saveBackup(show, stick);
-    const files = await tree(stick), second = await fresh(), dir = await S.inBackup(stick), got = await S.getFromFolder(second, dir, { onRecord: x => { second.files[x.id] = x; } }), order = await S.folderOrder(dir);
-    const now = L.cleanShow({ ...order, files: { ...order.files, ...second.files } }), missing = await S.missingFiles(now), again = await S.getFromFolder(now, dir);
+    const files = await tree(stick), second = await fresh(), dir = await S.inBackup(stick), got = await S.getFromFolder(() => second, dir, { onRecord: x => { second.files[x.id] = x; } }), order = await S.folderOrder(dir);
+    const now = L.cleanShow({ ...order, files: { ...order.files, ...second.files } }), missing = await S.missingFiles(now), again = await S.getFromFolder(() => now, dir);
     return { files, dir: dir.name, failed: got.failed, added: got.added.length, parts: order.parts.map(p => p.name), problems: now.parts.map(p => L.partProblem(p, now.files, missing)), count: Object.keys(now.files).length, again: [again.added.length, again.same] };
   });
   assert.equal(r.dir, 'Wedding show backup'); assert.deepEqual(r.failed, []); assert.equal(r.added, 4); assert.deepEqual(r.parts, ['Photos', 'Film']); assert.deepEqual(r.problems, [null, null]); assert.equal(r.count, 4); assert.deepEqual(r.again, [0, 4]);

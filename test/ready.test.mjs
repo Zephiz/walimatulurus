@@ -1,0 +1,46 @@
+// What stands ready, and what the list says about it, when somebody changes the day, chooses something else or closes the projector window in between. And presses that were meant for something that has just gone away.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { seed, shots, start } from './help.mjs';
+
+let app, page, big, ids; const wait = ms => page.waitForTimeout(ms), status = () => page.evaluate(() => window.st || {}), say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
+const until = async (what, fn, ms = 7000) => { const end = Date.now() + ms; let last; do { try { last = await fn(); } catch (e) { last = null; } if (last) return last; await wait(50); } while (Date.now() < end); await page.screenshot({ path: join(shots, 'ready-fault.png') }); assert.fail(`${what}: ${JSON.stringify(last)}`); };
+const row = name => page.locator('#list .row', { hasText: name }).first(), end = async name => (await row(name).locator('.end').innerText()).replace(/\s+/g, ' ').trim(), missed = () => page.locator('.row .end', { hasText: 'Not played' }).count(), plays = id => until('it plays', async () => { const s = await status(); return s.currentId === id && s.state === 'playing' && s.position > 0.05; });
+// Somebody else changes the show: it is saved, and both windows are told.
+const change = (work, ...args) => page.evaluate(`(async () => { const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow(), out = (${work})(show, L, ...${JSON.stringify(args)}); await S.saveShow(show); line.postMessage({ to: 'guest', order: 'reload' }); line.postMessage({ to: 'control', type: 'changed' }); return out; })()`);
+const insert = (name, before) => change((show, L, name, before) => { const song = Object.values(show.files).find(f => f.type === 'song').id, p = Object.assign(L.newPart('music', name), { songs: [song] }); show.parts.splice(show.parts.findIndex(x => x.name === before), 0, p); return p.id; }, name, before);
+const open = async () => { [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForSelector('#setup'); await big.click('#setup'); await until('ready', async () => (await status()).ready); await wait(300); };
+
+before(async () => {
+  app = await start(8791, { height: 1000 }); page = app.page; ids = await seed(page); await page.reload(); await page.waitForSelector('#list .row');
+  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; }); await open();
+});
+after(() => app?.stop());
+
+test('a new item before the one that is ready comes first, unless somebody chose that one', async () => {
+  assert.equal((await status()).nextId, ids['Guests arrive']); const prayer = await insert('Opening prayer', 'Guests arrive'); await until('the new one is ready', async () => (await status()).nextId === prayer); assert.equal(await missed(), 0);
+  await say('choose', { id: ids.Cake }); await until('chosen', async () => (await status()).nextId === ids.Cake); await insert('Doors open', 'Opening prayer'); await wait(500); assert.equal((await status()).nextId, ids.Cake, 'somebody chose it');
+  await big.close(); await until('it is closed', async () => /Open the projector/.test(await page.innerText('#play'))); await open(); await insert('Welcome drink', 'Doors open'); await wait(500); assert.equal((await status()).nextId, ids.Cake, 'also after the window was closed'); await say('play', { id: prayer }); await plays(prayer); await say('fadeOut', { seconds: 0.3 }); await until('nothing plays', async () => (await status()).state === 'waiting');
+  assert.equal((await status()).nextId, ids['Guests arrive']); const cards = await insert('Seating cards', 'Guests arrive'); await until('the one right after it', async () => (await status()).nextId === cards);
+});
+test('an item that was on when the window was closed counts as played', async () => {
+  await say('play', { id: ids['Our story'] }); await plays(ids['Our story']); await wait(1300); await big.close(); await until('it is closed', async () => /Open the projector/.test(await page.innerText('#play'))); await open(); assert.equal((await status()).nextId, ids['Our story'], 'it stands ready');
+  await say('play', { id: ids['Photo slideshow'] }); await plays(ids['Photo slideshow']); await until('it has its tick', async () => await end('Our story') !== 'Not played' && await row('Our story').locator('.end svg').count() === 1); assert.equal(await end('Cake'), 'Not played');
+});
+test('what is still to come never says “Not played”, also when a later item was tried before', async () => {
+  await say('play', { id: ids['Last song'] }); await plays(ids['Last song']); await say('play', { id: ids.Cake }); await plays(ids.Cake); const n = await missed(); await until('Cake is over', async () => (await status()).state === 'waiting');
+  await page.click('[data-tab=music]'); await page.click('.card:has-text("Song 4") .press:not(.hear)'); await until('a song of the lists', async () => (await status()).currentId?.startsWith('file:')); await page.click('.card:has-text("Song 2") .press:not(.hear)'); await until('and another one next', async () => (await status()).nextId?.startsWith('file:')); await page.click('[data-tab=day]');
+  assert.equal(await missed(), n); for (const name of ['Photo slideshow', 'First dance', 'Thank you']) assert.notEqual(await end(name), 'Not played', name); await say('fadeOut', { seconds: 0.3 }); await until('nothing plays', async () => (await status()).state === 'waiting');
+});
+test('a second press on Muted never lands on “Back to”', async () => {
+  await say('play', { id: ids['Guests arrive'] }); await plays(ids['Guests arrive']); await wait(1100); await say('play', { id: ids['First dance'] }); await plays(ids['First dance']); await page.waitForSelector('.chip.back');
+  await page.click('#mute'); const box = await page.locator('#soundOn').boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2; await wait(400); await page.mouse.click(x, y); await until('the sound is on', async () => (await status()).master > 0); await wait(650); assert.ok(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.chip.back'), [x, y]), '“Back to” stands there now'); await page.mouse.click(x, y); await wait(700); assert.equal((await status()).currentId, ids['First dance']);
+  await wait(900); await page.click('.chip.back'); await until('a press that is meant goes back', async () => (await status()).currentId === ids['Guests arrive']); await say('fadeOut', { seconds: 0.3 }); await until('nothing plays', async () => (await status()).state === 'waiting');
+});
+test('a press isn’t taken by another file when a new one has just moved the list', async () => {
+  await page.click('[data-tab=music]'); await wait(3500); const box = await page.locator('.card:has-text("Song 2") .press:not(.hear)').boundingBox();
+  const moved = page.evaluate(() => new Promise(ok => new MutationObserver((_, o) => { o.disconnect(); ok(); }).observe(document.querySelector('#cards'), { childList: true, subtree: true }))); await change(show => { const f = Object.values(show.files).find(f => f.name.startsWith('Song 1')); show.files.aaaaaaaaaaaaaaaa = { ...f, id: 'aaaaaaaaaaaaaaaa', name: 'A new song.mp3', path: null }; });
+  await moved; await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); await wait(600); assert.equal((await status()).state, 'waiting');
+});
+test('no errors on the pages', () => assert.deepEqual(app.errors.filter(e => !/net::ERR/.test(e)), []));

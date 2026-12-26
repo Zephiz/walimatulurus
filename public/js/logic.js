@@ -45,7 +45,7 @@ export const SPEECH_MOST = 0.2;
 export const speechOf = show => Math.min(SPEECH_MOST, show?.quietTo ?? SPEECH_MOST);
 
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, lock: false, def: null, reset: null, changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -125,11 +125,15 @@ export function cleanShow(raw) {
   mirror(show);
   if (Array.isArray(raw.def?.parts)) show.def = snapshot(cleanShow({ ...raw.def, def: null }), typeof raw.def.at === 'string' ? raw.def.at : null);
   show.reset = typeof raw.reset === 'string' ? raw.reset : null;
+  show.deleted = (Array.isArray(raw.deleted) ? raw.deleted : []).filter(x => /^[a-z0-9]{6,40}$/.test(x?.id) && typeof x.name === 'string' && x.size > 0 && !show.files[x.id]).slice(-300).map(({ id, name, size }) => ({ id, name: name.slice(0, 200), size }));
   return show;
 }
 
 // The first background, in the words of the older version.
 function mirror(show) { const [first] = show.backgrounds; show.backup.songs = [...first?.songs || []]; show.backup.volume = first?.volume ?? 0.6; show.restPicture = first?.photos[0] || null; }
+
+// A file that was deleted from the show may still lie in the shared folder. It is remembered here, so that no laptop brings it back by itself. name: how it is called there.
+export function markDeleted(show, f) { if (f) show.deleted = [...(show.deleted || []).filter(x => x.id !== f.id), { id: f.id, name: f.path?.split('/').pop() || f.name, size: f.size }]; }
 
 // ---- the default: how the show was when somebody pressed "Make this the default" ----
 const KEEPS = ['parts', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'quietTo', 'fade'];
@@ -394,7 +398,7 @@ export function applyDiff(show, d) {
   for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : m[k]; // the key of a song and the karaoke mark travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) {
     if (older && out.backgrounds.some(b => filesOfBed(b).includes(id))) { const f = out.files[id], real = isPlaceholder(f) && Object.values(out.files).find(x => x.type === f.type && !isPlaceholder(x) && placeholderFor(x, { [id]: f })); if (!real) continue; swapFile({ parts: [], backgrounds: out.backgrounds }, id, real.id); }
-    takeOut(out, id); delete out.files[id];
+    markDeleted(out, out.files[id]); takeOut(out, id); delete out.files[id];
   }
   const parts = new Map(out.parts.map(p => [p.id, p])), gone = new Set(d?.gone || []), fresh = [];
   for (const p of Object.values(d?.parts || {})) { const now = p && blend(parts.get(p.id), p, out.files); if (!now) continue; if (!parts.has(p.id)) fresh.push(p); parts.set(p.id, now); }

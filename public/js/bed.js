@@ -9,7 +9,7 @@ export class Bed {
   constructor({ box, source, say, places = new Map(), allow = 'Click once on the projector window to allow sound', fixed = false }) {
     this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = through(new Audio()); this.audio.preload = 'auto';
     this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.video = through(box.querySelector('video')); this.images = [...box.querySelectorAll('img')]; this.video.muted = true;
-    this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.still();
+    this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.far = false; this.dry = this.swapped = 0; this.away = null; this.still(); // far: its video comes from the internet. dry: since when that isn't fast enough. away: the files that aren't on this device
     this.audio.addEventListener('ended', () => this.on && !this.own && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && !this.own && (isOut(this.audio.error) ? this.again(this.audio) : this.failed()));
     this.video.addEventListener('error', () => { if (!this.video.getAttribute('src')) return; if (isOut(this.video.error)) return this.again(this.video); this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); this.video.addEventListener('loadeddata', () => this.say());
   }
@@ -40,12 +40,14 @@ export class Bed {
   // It is here, but only its own window decides whether it is seen: an item with a picture lies over it.
   show(on) { this.shown = !!on; this.box.classList.toggle('on', this.shown && this.pictured); }
   clear() { this.look++; this.film = this.photo = this.loading = null; this.video.pause(); if (this.video.getAttribute('src')) { this.video.removeAttribute('src'); this.video.load(); } for (const img of this.images) { img.removeAttribute('src'); img.classList.remove('on'); } for (const url of this.urls.values()) URL.revokeObjectURL(url); this.urls.clear(); }
+  // The video is stopped, because the internet is too slow for it.
+  get stands() { return !!this.dry && performance.now() - this.dry > 700; }
   usable(id) { return !!id && !this.gone(id) && !(performance.now() - this.bad.get(id) < 60000); }
   get photos() { return (this.bg?.photos || []).filter(id => this.usable(id)); }
-  async picture() {
+  async picture(at = 0) {
     const film = this.usable(this.bg?.video) ? this.bg.video : null, turn = this.look;
     if (film !== this.film) {
-      this.clear(); if (film) { this.film = film; const now = this.look, url = await this.source(this.files[film]).catch(() => null); if (now !== this.look) { if (url) URL.revokeObjectURL(url); return; } if (url) { this.urls.set(film, url); this.video.src = url; } else { this.bad.set(film, performance.now()); this.film = null; } }
+      this.clear(); if (film) { this.film = film; const now = this.look, url = await this.source(this.files[film]).catch(() => null); if (now !== this.look) { if (url) URL.revokeObjectURL(url); return; } if (url) { this.urls.set(film, url); this.far = url.startsWith('/'); this.video.src = url; if (at) this.video.currentTime = at; } else { this.bad.set(film, performance.now()); this.film = null; } }
     }
     if (!film) { const list = this.photos; if (!list.length) { if (this.photo && turn === this.look) this.clear(); } else if (!list.includes(this.photo)) await this.turnTo(list[0]); }
     this.show(this.shown); this.say();
@@ -106,6 +108,8 @@ export class Bed {
     if (this.duck !== wanted) this.duck = wanted > this.duck ? Math.min(wanted, this.duck + step * 1.3) : Math.max(wanted, this.duck - step * 1.3);
     this.volumes(master); const heard = this.own && (this.on || this.level > 0 && !!this.ramp), run = heard || open && this.shown; // starting it also makes a browser that saves data fetch it
     if (this.film && this.video.getAttribute('src')) { if (!heard && !this.video.muted) this.video.muted = true; if (run && this.video.paused && !this.trying) { this.trying = true; this.video.play().catch(() => {}).finally(() => setTimeout(() => { this.trying = false; }, 500)); } else if (!run && !this.video.paused) this.video.pause(); }
+    this.dry = run && this.film && this.far && this.video.getAttribute('src') && this.video.readyState < 3 ? this.dry || now : 0;
+    if (this.film && this.far && this.away && !this.away.has(this.film) && (!run || this.stands) && now - this.swapped > 10000) { this.swapped = now; const at = this.video.currentTime; this.clear(); this.picture(at); } // it has arrived on this device: from now on without the internet
     if (this.shown && this.film && this.pictured && !this.box.classList.contains('on')) this.box.classList.add('on');
     const list = open && this.shown && !this.film && !this.loading && this.photo && now - this.photoAt > EACH ? this.photos : []; if (list.length > 1) this.turnTo(list[(list.indexOf(this.photo) + 1) % list.length]);
   }
