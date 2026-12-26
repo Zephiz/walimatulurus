@@ -22,7 +22,9 @@ export function startDrawers(ctx, redraw) {
   }
   function close() { if (!which) return; which = null; box.hidden = true; for (const id of ['#gear', '#offlineKey']) $(id)?.setAttribute('aria-expanded', 'false'); from?.focus?.({ preventScroll: true }); from?.blur?.(); }
   // The checks are made again each time they are opened, and while they are looked at. So a phone never shows an old tick.
-  const look = () => { if (onlinePart) askDoor(redraw); if (phone && hasLaptop()) state.checked = null; return check(); };
+  // On a phone the last answer stays, in grey, until the new one is there. seen: which answer that was. An older version of the laptop doesn't number them.
+  let old = null, seen = 0, askedAt = 0; const fresh = () => !phone || !!state.checked && (seen === undefined || state.desk?.checkedAt !== seen);
+  const look = () => { if (onlinePart) askDoor(redraw); if (phone && hasLaptop()) { old = state.checked || old; seen = state.desk?.checkedAt; if (seen === undefined) state.checked = null; askedAt = Date.now(); } return check(); };
   const check = () => !phone ? state.checks() : hasLaptop() ? link.order('job', { job: 'checks' }) : null; setInterval(() => { if (which === 'gear' && tab === 'checks' && document.visibilityState === 'visible') check(); }, 8000);
   // The keys of the show rest while a drawer lies over it. They turn its pages.
   function turn(e) {
@@ -38,9 +40,9 @@ export function startDrawers(ctx, redraw) {
 
   // ---- Checks ----
   function checks() {
-    const list = state.checked || [], s = says(), bad = list.filter(x => !x.ok), playing = s && s.state !== 'waiting';
-    return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? list.length ? 'The laptop' : 'Checking the laptop…' : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check again</button></div>
-      <ul class="checks">${[...bad, ...list.filter(x => x.ok)].map(x => `<li class="${x.ok ? '' : 'bad'}">${icon(x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul></section>`}
+    const now = fresh(), off = phone && link.box?.allowed === false, list = (now ? state.checked : off ? null : old) || [], s = says(), bad = list.filter(x => !x.ok), playing = s && s.state !== 'waiting';
+    return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? now ? 'The laptop' : off ? 'Phone control is turned off on the laptop' : Date.now() - askedAt > 6000 ? 'The laptop didn’t answer' : 'Checking the laptop…' : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check again</button></div>
+      <ul class="checks${now || off ? '' : ' old'}">${[...bad, ...list.filter(x => x.ok)].map(x => `<li class="${x.ok || !now ? '' : 'bad'}">${icon(!now ? 'clock' : x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul></section>`}
     <section><div class="pair">${key('sound', 'Play a test sound', { sign: 'volume', off: !ctx.can })}${key('clear', cleared ? 'Cleared' : 'Start from the top', { sign: cleared ? 'tick' : 'up', off: playing || !ctx.can })}</div></section>
     ${onlinePart && doorNews() ? `<section><h3>Signing in</h3><p>${wrongToday() ? `${count(wrongToday(), 'wrong password')} today` : 'They can try again now'}</p>${wrongToday() ? `<div class="pair">${key('door', 'Let them try again')}</div>` : ''}</section>` : ''}
     <section><h3>If the laptop fails</h3><div class="pair"><a class="key" href="/backup-plan.html" target="_blank">${icon('note')}<span>Open and print the backup plan</span></a></div></section>`;

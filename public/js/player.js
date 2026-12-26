@@ -359,12 +359,12 @@ export class Player extends EventTarget {
   // A part has ended and nothing follows: soft music comes by itself, a moment later. Not after Fade out: then silence was asked for.
   settle(part) { this.bedAt = this.background && part?.atEnd !== 'silence' ? performance.now() + 1000 : 0; }
   // pressed: somebody switched it on here, so it also begins when nothing has played yet.
-  setBackground(on, pressed = false) { this.background = !!on; if (this.show) this.show.background = this.background; this.hold('background', this.background); if (!on) { this.bedAt = 0; this.bed.stop(1.5); } else if (this.state === 'waiting' && pressed) this.bed.start(1.5); else if (this.state === 'waiting' && this.endedItself) this.settle(); this.changed(); }
-  // The Background music button. Pressed again it stops. A nervous double press is one press. It never cuts off a part that plays well: for that there is Fade out.
+  setBackground(on, pressed = false) { this.background = !!on; if (this.show) this.show.background = this.background; this.hold('background', this.background); if (!on) { this.bedAt = 0; this.bed.stop(1.5); } else if ((this.state === 'waiting' || this.on && !this.on.tracks.length) && pressed) this.bed.start(1.5); else if (this.state === 'waiting' && this.endedItself) this.settle(); this.changed(); }
+  // The Background music button. Pressed again it stops. A nervous double press is one press. It never cuts off a part that plays well: for that there is Fade out. Under photos without a song it plays along.
   toBackground() {
     if (this.bed.on) { if (performance.now() - (this.bedPressed ?? -9999) > 1000) { this.bedPressed = performance.now(); this.bed.stop(1.5); this.changed(); } return; }
-    if (!this.bed.songs.length || performance.now() - (this.bedPressed ?? -9999) < 1000 || this.on && this.problem?.part !== this.on.part.id) return;
-    if (this.on) this.fadeOut(2); this.bedAt = 0; this.bedPressed = performance.now(); this.bed.start(2);
+    if (!this.bed.songs.length || performance.now() - (this.bedPressed ?? -9999) < 1000 || this.on?.tracks.length && this.problem?.part !== this.on.part.id) return;
+    if (this.on?.tracks.length) this.fadeOut(2); this.bedAt = 0; this.bedPressed = performance.now(); this.bed.start(2);
   }
 
   twice() { const now = performance.now(), again = now - (this.heldAt ?? -9999) < 400; if (!again) this.heldAt = now; return again; }
@@ -549,7 +549,7 @@ export class Player extends EventTarget {
   // ---- telling the control window, and remembering the place ----
   remember() {
     const p = this.on && { id: this.on.part.id, at: Math.max(0, this.position() - 1), name: this.on.part.name };
-    try { localStorage.setItem(this.where, JSON.stringify({ on: p, nextId: this.nextId, lastId: this.lastId, doneIds: this.doneIds, master: this.master, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
+    try { localStorage.setItem(this.where, JSON.stringify({ on: p, undo: this.undo || null, nextId: this.nextId, lastId: this.lastId, doneIds: this.doneIds, master: this.master, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
   }
   recall(last = null) { // last: where another device was that played the show
     try {
@@ -558,7 +558,7 @@ export class Player extends EventTarget {
       this.doneIds = (w.doneIds || []).filter(id => this.part(id)); this.master = Number.isFinite(w.master) ? w.master : 0.8;
       this.chosen = false; this.plan = null; this.lastId = w.lastId ?? null;
       if (this.part(w.nextId)) this.nextId = w.nextId; else if (this.part(this.lastId)) this.nextId = this.following(this.lastId);
-      this.undo = w.on && w.on.id !== BACKUP && this.part(w.on.id) ? w.on : null;
+      const back = w.on || w.undo; this.undo = back && back.id !== BACKUP && this.part(back.id) ? back : null;
       this.prepare(); this.changed();
     } catch { /* nothing to recall */ }
   }

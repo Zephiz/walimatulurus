@@ -403,10 +403,11 @@ export function picturesOf(part, list) {
 // ---- turning files into parts ----
 export const niceName = name => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, 80) || 'New item';
 // One part for each video and each song. All photos added together make one slideshow.
-export function partsFrom(files, ids) {
+// sung: also a karaoke video, because somebody pressed its plus.
+export function partsFrom(files, ids, sung = false) {
   const made = [];
   for (const id of ids) {
-    if (files[id]?.karaoke) continue; // it has its own list
+    if (files[id]?.karaoke && !sung) continue; // it has its own list
     if (files[id]?.type === 'video') made.push(Object.assign(newPart('video', niceName(files[id].name)), { video: id }));
     if (files[id]?.type === 'song') made.push(Object.assign(newPart('music', niceName(files[id].name)), { songs: [id] }));
   }

@@ -435,7 +435,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
   for (const [i, part] of [...show.parts, show.backup].entries()) {
     const ids = tracksOf(part).filter(id => show.files[id]);
     ids.forEach((id, n) => jobs.push({ f: show.files[id], plain: true, name: copyName(i + 1, part, show.files[id], n, ids.length) }));
-    if (part !== show.backup || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note})` : ''}`);
+    if (part !== show.backup || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note.replace(/\s*\n\s*/g, ' / ')})` : ''}`);
   }
   onStart();
   const dir = await folder.getDirectoryHandle(BOX, { create: true }), plain = await dir.getDirectoryHandle(PLAIN, { create: true });

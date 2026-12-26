@@ -105,9 +105,9 @@ export class State extends EventTarget {
     for (const id of ids) for (const old of Object.values(files).filter(f => files[id] && f.id !== id && isPlaceholder(f) && f.type === files[id].type && !used.has(f.id) && sameName(f, files[id]))) { swapFile({ parts: bin, backup: { songs: [], photos: [] } }, old.id, id); this.forget(old.id); }
   }
   // at: the place in the run of show. Without it they go to the end.
-  makeParts(ids, at = this.show.parts.length) {
-    for (const id of new Set(ids)) if (this.show.files[id]?.karaoke) this.failures.push({ name: this.show.files[id].name, why: 'It is a karaoke video, so it stays out of the run of show.' });
-    const made = partsFrom(this.show.files, ids); this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
+  makeParts(ids, at = this.show.parts.length, sung = false) {
+    for (const id of new Set(ids)) if (this.show.files[id]?.karaoke && !sung) this.failures.push({ name: this.show.files[id].name, why: 'It is a karaoke video, so it stays out of the run of show.' });
+    const made = partsFrom(this.show.files, ids, sung); this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
   replace(partId, ids) {
     const files = this.show.files, held = new Set(store.usedFiles(this.show)); let extra = [];
     this.edit(show => { const part = partId === BACKUP ? show.backup : show.parts.find(p => p.id === partId); if (!part) return; const old = part.video || (part.songs.length === 1 ? part.songs[0] : null); extra = replaceIn(part, files, ids);
@@ -341,6 +341,6 @@ export class State extends EventTarget {
     add(s ? !!s.awake : false, 'The laptop won’t go to sleep during the show', s?.ready ? 'The laptop may go to sleep. In Windows, set Sleep and Screen off to Never' : 'Open the projector first to stop the laptop from sleeping');
     const { quota = 0, usage = 0 } = await navigator.storage.estimate();
     add(!this.full && quota - usage > 2e9, 'There is enough free space', 'The laptop is almost full. Free some space');
-    this.checked = list; this.fire(); return list;
+    this.checked = list; this.checkedAt = Date.now(); this.fire(); return list;
   }
 }

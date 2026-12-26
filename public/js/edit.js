@@ -18,6 +18,7 @@ export function startEditor(ctx, redraw) {
   const file = id => state.show.files[id], gone = id => !file(id) || state.missing.has(id), back = () => draft?.id === BACKUP, setMode = to => { mode = to; document.body.dataset.mode = to || 'show'; };
   const changed = () => !!draft && (JSON.stringify(draft) !== JSON.stringify(was) || Object.entries(keys).some(([id, k]) => file(id) && k !== (file(id).key || 0)));
   const at = () => state.show.parts.findIndex(p => p.id === draft?.id);
+  let putBackAt = 0; // a double press puts back one item, not the one before it too
   let hint = null; // { at, text }: one line inside the open item, at the place where it belongs
 
   // ---- going in and out ----
@@ -32,13 +33,18 @@ export function startEditor(ctx, redraw) {
     close(to); return true;
   }
   let from = 0; // where the page of a phone was
-  function close(to) { stopListening(); closeMenu(); const id = draft?.id; draft = was = null; form.innerHTML = ''; setMode(to); redraw(); if (ctx.phone) scrollTo(0, from); if (to && id) show(id); }
+  function close(to) { stopListening(); closeMenu(); const id = draft?.id; draft = was = null; form.innerHTML = ''; setMode(to); redraw(); if (ctx.phone && to) scrollTo(0, from); if (to && id) show(id); }
   function save(to = 'arrange') {
-    if (state.locked) return false; draft.name = draft.name.trim() || autoName(draft); limit(draft); const both = clash(state.part(draft.id)); state.savePart(was, draft); if (both) state.clash = `<b>${esc(draft.name)}</b>: someone else changed ${both} at the same time. Yours is saved.`; for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
+    if (state.locked) return false; if (hint?.at === 'fOops' && !hint.read && Date.now() - hint.made < 800) { hint.read = true; return false; } // this very press changed a time in another way than it was typed: that is read first
+    draft.name = draft.name.trim() || autoName(draft); draft.note = draft.note?.trim() ?? draft.note; limit(draft); const theirs = structuredClone(state.part(draft.id)); state.savePart(was, draft); state.clash = clash(theirs, state.part(draft.id)); for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
   }
-  // What two people changed in the same item, each in another way.
+  // What two people changed in the same item. Some things go together, such as a song and its Start and End, so what was lost is what isn't in the item now.
   const NAMES = { name: 'the name', note: 'the note', time: 'the planned time', songs: 'the songs', video: 'the video', photos: 'the photos', picture: 'the picture', start: 'the start', end: 'the end', volume: 'the volume', fadeIn: 'the fade in', fadeOut: 'the fade out', atEnd: 'the ending' };
-  const clash = now => { const s = JSON.stringify, list = now ? Object.keys(NAMES).filter(k => s(now[k]) !== s(was[k]) && s(draft[k]) !== s(was[k]) && s(now[k]) !== s(draft[k])).map(k => NAMES[k]) : []; return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]; };
+  const clash = (theirs, now) => {
+    if (!theirs || !now) return null; const s = JSON.stringify, all = Object.keys(NAMES), names = keys => { const l = keys.map(k => NAMES[k]); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]; };
+    const changed = all.filter(k => s(theirs[k]) !== s(was[k])); if (!changed.length) return null; const lost = changed.filter(k => s(now[k]) !== s(theirs[k])), mine = all.filter(k => s(draft[k]) !== s(was[k]) && s(now[k]) !== s(draft[k]));
+    return mine.length ? `<b>${esc(draft.name)}</b>: someone else put another file in it at the same time, so your change of ${names(mine)} isn’t saved.` : lost.length ? `<b>${esc(draft.name)}</b>: someone else changed ${names(lost)} at the same time. Yours is saved.` : null;
+  };
   const autoName = p => { const f = file(tracksOf(p)[0]); return f ? fileWords(f).title : p.photos.length ? 'Photos' : 'New item'; };
   function show(id) { requestAnimationFrame(() => $('#list').querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })); }
   async function arrange() { if (await leave('arrange')) redraw(); }
@@ -63,7 +69,7 @@ export function startEditor(ctx, redraw) {
       <div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><p class="hint" id="fSwap" hidden></p><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
         <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span><span class="gap"></span><span class="seg" role="radiogroup" aria-label="At its end" id="fEnd"></span></div><div class="across wrap" id="fLoop"></div></div>
       <div class="two" id="fAdd"></div><div class="pics" id="fPics" data-sort="photos"></div>${b ? '' : `<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p><div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this item"><output id="fLoud"></output></div>
-      ${lever('fWait', `${icon('hand')}<span>Always wait for me</span>`, draft.wait)}${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" enterkeyhint="done" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
+      ${lever('fWait', `${icon('hand')}<span>Always wait for me</span>`, draft.wait)}${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
     fill();
   }
   // Only the pieces that changed are written again, so nobody loses a field while typing, and a video keeps playing.
@@ -168,7 +174,7 @@ export function startEditor(ctx, redraw) {
     else if (to === 'draft') { stopListening(); let left; const before = tracksOf(draft); change(p => { left = putIn(p, state.show.files, ids, state.missing); }); const out = before.find(id => !tracksOf(draft).includes(id) && isPlaceholder(file(id))), came = tracksOf(draft).find(id => ids.includes(id)); if (out && came) { hint = { at: 'fSwap', text: `It takes the place of the placeholder “${fileWords(file(out)).title}”` }; fill(); } if (left.length) { state.failures = left.map(id => ({ name: file(id).name, why: draft.kind === 'video' ? 'An item with a video has room for nothing else. It is in the library.' : 'It doesn’t fit in this item. It is in the library.' })); state.fire(); } }
     else if (to.replace !== undefined) { const id = ids.find(x => file(x)?.type === (draft.kind === 'video' ? 'video' : 'song')), other = ids.find(x => ['video', 'song'].includes(file(x)?.type)); stopListening(); change(p => { if (id && p.kind === 'video') Object.assign(p, { video: id, start: 0, end: null }); else if (id) { songsOf(p, list => { list[to.replace] = id; }); p.songs = [...new Set(p.songs)]; } else if (other && tracksOf(p).length === 1) Object.assign(p, file(other).type === 'video' ? { kind: 'video', video: other, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 } : { kind: 'music', video: null, songs: [other], start: 0, end: null }); }); }
     else if (to.row) state[state.part(to.row).photos.length || state.part(to.row).songs.length > 1 ? 'assign' : 'replace'](to.row, ids);
-    else { const rest = to.found ? ids : state.fill(ids); if (rest.length) { const made = state.makeParts(rest, to.at); state.added = made.map(p => p.id); if (made.length) show(made[0].id); } redraw(); }
+    else { const rest = to.found ? ids : state.fill(ids); if (rest.length) { const made = state.makeParts(rest, to.at, to.found && ids.length === 1); state.added = made.map(p => p.id); if (made.length) show(made[0].id); } redraw(); }
   }
 
   // Is the picture between items on the projector at this moment?
@@ -193,7 +199,7 @@ export function startEditor(ctx, redraw) {
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   const jobs = {
     stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
-    undo: () => { const id = state.putBack(); if (id) show(id); }, forgetRemoved: () => { state.removed = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.added = null; },
+    undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const id = state.putBack(); if (id) show(id); }, forgetRemoved: () => { state.removed = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.added = null; },
     unAdd: () => { const on = ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null, out = new Set(state.added); state.added = null; state.edit(show => { show.parts = show.parts.filter(p => !out.has(p.id) || p.id === on); }); },
     deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [`<li class="warns">${icon('warn')}<span>${onlinePart ? 'Here, online and on every device' : `From this ${HERE}`}</span></li>`, ...(n > 1 ? list.slice(0, 12).map(f => `<li>${esc(f.name)}</li>`) : []), ...(n > 12 ? [`<li>and ${n - 12} more</li>`] : [])]) === 'yes') for (const f of list) await state.forget(f.id); },
   };
@@ -229,10 +235,13 @@ export function startEditor(ctx, redraw) {
   async function hearAt(e) { if (slid) return; const r = $('#fWave').getBoundingClientRect(), { spans, total } = lineOf(draft), at = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total, t = e.target.closest('.handle') ? Math.max(draft.start, at) : at, nth = Math.max(0, spans.findLastIndex(s => s.at <= t)); if (await allowed()) listen(t - spans[nth].at, nth); }
   form.addEventListener('input', e => { const { id, value } = e.target; if (id === 'fName') draft.name = value; if (id === 'fNote') draft.note = value; if (id === 'fTime') draft.time = value || null; if (id === 'eVol') { draft.volume = value / 100; words($('#fLoud'), `${value}%`); } bar(); });
   form.addEventListener('change', e => { // typed times: 75, 1:15, 1:02:03 or 1.5 s
-    const k = e.target.dataset.cut; if (!k) return; const v = readClock(e.target.value.replace(',', '.').replace(/\s*(s|sec|seconds?)\s*$/i, '')); e.target.value = ''; hint = null; if (v !== null) { const one = tracksOf(draft).length === 1, last = file(tracksOf(draft).at(-1))?.duration || 0, wrong = one && (k === 'end' && v < draft.start + 1 ? `The end must come after the start, ${exact(draft.start)}` : k === 'start' && v > (draft.end ?? last) - 1 ? `The start must come before the end, ${exact(draft.end ?? last)}` : null); if (wrong) hint = { at: 'fOops', text: wrong }; else { draft[k] = v; limit(draft); } } fill();
+    const k = e.target.dataset.cut; if (!k) return; const v = readClock(e.target.value.replace(',', '.').replace(/\s*(s|sec|seconds?)\s*$/i, '')); e.target.value = ''; hint = null; if (v !== null) { const one = tracksOf(draft).length === 1, last = file(tracksOf(draft).at(-1))?.duration || 0; let says = null;
+    // Start and End are typed one after the other. When the new one is on the wrong side of the other, that one makes way, and it says so.
+    if (one && k === 'start' && last && v > last - 1) says = `It is only ${clock(last)} long`; else { draft[k] = v; if (one && k === 'start' && draft.end !== null && v > draft.end - 1) { draft.end = null; says = 'The end was before it. Now it plays to the end.'; } else if (one && k === 'end' && v < draft.start + 1) { draft.start = 0; says = 'The start was after it. Now it plays from the beginning.'; } limit(draft); }
+    if (says) hint = { at: 'fOops', text: says, made: Date.now() }; } fill();
   });
   form.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.matches('input,textarea')) { e.preventDefault(); return e.target.blur(); } const k = e.target.dataset.handle || e.target.dataset.cut; if (!k) return; const by = { ArrowLeft: -1, ArrowRight: 1, ...(e.target.dataset.cut ? { ArrowLeft: 0, ArrowRight: 0, ArrowUp: 1, ArrowDown: -1 } : {}) }[e.key]; if (!by) return;
+    if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); return e.target.blur(); } const k = e.target.dataset.handle || e.target.dataset.cut; if (!k) return; const by = { ArrowLeft: -1, ArrowRight: 1, ...(e.target.dataset.cut ? { ArrowLeft: 0, ArrowRight: 0, ArrowUp: 1, ArrowDown: -1 } : {}) }[e.key]; if (!by) return;
     e.preventDefault(); const { last } = lineOf(draft); change(p => { p[k] = (p[k] ?? (k === 'photoSeconds' ? Math.round(photoTime(p, state.show.files)) : last.d)) + by * (e.shiftKey ? 5 : 0.5) * (k === 'photoSeconds' ? 2 : 1); limit(p); }); if (e.target.dataset.cut) e.target.value = k === 'start' ? exact(draft.start) : k === 'end' ? exact(draft.end ?? last.d) : `${draft[k]} s`;
   });
   // Start and End on the shape of the sound.

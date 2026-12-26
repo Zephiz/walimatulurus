@@ -26,12 +26,14 @@ addEventListener('error', e => { if (e.target.matches?.('.tile img,.thumb img'))
 
 // What a file is called, and what stands under it: "A Thousand Years" and "Instrumental · 4:45".
 export function fileWords(f) { const [title, more] = nameParts(titleOf(f)); return { title, more, length: f.type === 'photo' ? '' : clock(f.duration) }; }
+// A note with more lines, where there is room for one line only.
+export const oneLine = text => text.trim().replace(/\s*\n\s*/g, ' · ');
 // The small line under the name of an item: its song, or its note, or how much is in it.
 export function under(part, files) {
-  const one = tracksOf(part).length === 1 && files[tracksOf(part)[0]], w = one && fileWords(one), photos = part.kind === 'photos' ? `${part.photos.length} photo${part.photos.length === 1 ? '' : 's'}` : '';
-  if (part.kind === 'video') return part.note || (w ? `Video · ${clock(partLength(part, files))}` : '');
-  if (w) { const same = w.title.toLowerCase() === part.name.toLowerCase(); return [same ? '' : w.title, w.more, photos, same && !w.more ? part.note || clock(partLength(part, files)) : ''].filter(Boolean).join(' · '); }
-  return [part.songs.length ? `${part.songs.length} songs` : '', photos, part.note].filter(Boolean).join(' · ');
+  const note = oneLine(part.note), one = tracksOf(part).length === 1 && files[tracksOf(part)[0]], w = one && fileWords(one), photos = part.kind === 'photos' ? `${part.photos.length} photo${part.photos.length === 1 ? '' : 's'}` : '';
+  if (part.kind === 'video') return note || (w ? `Video · ${clock(partLength(part, files))}` : '');
+  if (w) { const same = w.title.toLowerCase() === part.name.toLowerCase(); return [same ? '' : w.title, w.more, photos, same && !w.more ? note || clock(partLength(part, files)) : ''].filter(Boolean).join(' · '); }
+  return [part.songs.length ? `${part.songs.length} songs` : '', photos, note].filter(Boolean).join(' · ');
 }
 // "8:15 PM", with the PM small.
 export const timeOf = t => { const [a, b] = dayTime(t).split(' '); return t ? `${a}<small>${b}</small>` : ''; };

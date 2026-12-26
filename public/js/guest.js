@@ -69,9 +69,10 @@ async function drawPreview() {
   } catch { /* the preview is only a help */ } finally { drawing = false; }
 }
 
+let theirs = null; // when the control window or a phone chose the next item
 line.onmessage = ({ data }) => {
   if (data?.to !== 'guest' || !orders[data.order]) return;
-  Promise.resolve(orders[data.order](data)).then(tell, error => console.error(error));
+  const was = player.chosenAt; Promise.resolve(orders[data.order](data)).then(() => { if (player.chosenAt !== was) theirs = player.chosenAt; tell(); }, error => console.error(error));
 };
 // The control window lends its click, so this window can fill the big screen without being touched.
 addEventListener('message', event => {
@@ -97,6 +98,7 @@ addEventListener('keydown', e => {
   if (!ready || e.ctrlKey || e.altKey || e.metaKey || ['F11', 'F12'].includes(e.key)) return;
   e.preventDefault(); if (e.repeat) return; // also F5, which many clickers send with their start button: it would open this page again in front of the guests
   const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (['next', 'enter'].includes(order) && player.chosen && player.chosenAt === theirs && performance.now() - theirs < 2000) return; // somebody else has just pressed Next, so this press was meant for the same thing
   if (order) Promise.resolve(orders[order]({})).then(tell);
 });
 mediaKeys(orders);

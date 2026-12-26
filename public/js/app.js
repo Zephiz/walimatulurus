@@ -54,13 +54,15 @@ document.addEventListener('keydown', e => {
   }
   if (['+', '=', '-'].includes(e.key)) { e.preventDefault(); return volume(e.key === '-' ? -5 : 5); }
   if (e.key === 'Enter' && document.activeElement?.matches('button,a,summary')) return; // someone is moving with Tab
+  if (page.editor.mode === 'edit' && /^[a-z]$/i.test(e.key)) return e.preventDefault(); // somebody is writing: a letter that missed its field never reaches the guests
   const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (!order) return;
+  if (page.v?.fresh && ['next', 'enter'].includes(order)) return e.preventDefault(); // somebody else has just chosen, so this press was meant for the same thing
   e.preventDefault(); const s = ctx.s, on = { black: !s?.black, quiet: !s?.quiet, keep: !s?.goes }[order]; if (!e.repeat) ctx.say(order, on === undefined ? {} : { on }); // holding a key down counts once
 });
 document.addEventListener('keyup', e => { if (e.key === ' ' && !e.target.matches?.('input,textarea') && !$('dialog[open]') && !page.drawers.on) e.preventDefault(); });
 
 // ---- phones: what this window can do for them ----
-const desk = () => link.tell({ to: 'relay', type: 'desk', desk: { folder: state.folder?.name ?? null, folderReady: state.folderReady, busy: state.busy, failures: state.failures, theirs: state.theirs && { changed: state.theirs.changed, parts: state.theirs.parts.length }, checked: state.checked || null, cant: [...state.cant], away: state.toDownload.length, awaySize: state.toDownload.reduce((a, f) => a + f.size, 0) } });
+const desk = () => link.tell({ to: 'relay', type: 'desk', desk: { folder: state.folder?.name ?? null, folderReady: state.folderReady, busy: state.busy, failures: state.failures, theirs: state.theirs && { changed: state.theirs.changed, parts: state.theirs.parts.length }, checked: state.checked || null, checkedAt: state.checkedAt || 0, cant: [...state.cant], away: state.toDownload.length, awaySize: state.toDownload.reduce((a, f) => a + f.size, 0) } });
 let deskTimer = 0; const deskSoon = () => { deskTimer ||= setTimeout(() => { deskTimer = 0; desk(); }, 300); };
 const forPhones = { desk, checks: () => state.checks(), get: () => folderJob(() => state.get()), send: () => folderJob(() => state.send()), theirs: () => state.useTheirs(), download: () => state.busy || state.download(), mine: () => folderJob(() => state.send(true)), seen: () => { state.failures = []; state.fire(); } };
 function folderJob(work) { if (state.folderReady) return work(); state.failures = [{ name: 'The shared folder', why: 'Press “Get new files” in Offline files once on the laptop, so the browser there allows it.' }]; state.fire(); }

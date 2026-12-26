@@ -22,7 +22,7 @@ const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null,
 try { const was = JSON.parse(localStorage.getItem('followed')); if (opened - was.at < KEEP) { followed = true; last = was.last; } } catch { /* it never followed one */ }
 function follow() {
   followed = true; const s = link.box?.status; if (!s?.ready || !state.show) return; const on = s.state !== 'waiting' && partOf(state.show, s.currentId);
-  last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : s.undo, nextId: s.nextId, lastId: on && !isPick(on.id) ? on.id : s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, master: s.master, when: Date.now(), show: state.show.id };
+  last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : null, undo: s.undo, nextId: s.nextId, lastId: on && !isPick(on.id) ? on.id : s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, master: s.master, when: Date.now(), show: state.show.id };
   if (Date.now() - noted > 1000) { noted = Date.now(); try { localStorage.setItem('followed', JSON.stringify({ at: noted, last })); } catch { /* the phone is full */ } }
 }
 function change(to, asked = false) {
@@ -75,11 +75,13 @@ function drawWhere() {
   const on = !mine && link.laptopReady; p.className = `link${on ? '' : ' bad'}`; put(p, `<i class="dot"></i><span>${on ? 'Projector on' : !link.box || !link.room.open ? 'Not connected' : link.box.allowed ? 'Projector off' : 'Phone control is off'}</span>`);
 }
 // The buttons that matter come along at the bottom while the player is out of sight.
-const dock = document.createElement('div'); dock.id = 'dock'; dock.hidden = true; document.body.append(dock); let past = false;
+const dock = document.createElement('div'); dock.id = 'dock'; dock.hidden = true; document.body.append(dock); let past = false, upId = null, upAt = 0;
 function drawDock(v) {
   const s = link.status, show = !!v && !!v.part && !!s?.ready && (past || document.body.dataset.mode === 'edit' && v.live); dock.hidden = !show; document.body.classList.toggle('docked', show); if (!show) return;
   const { part, live, fading, mode, files } = v, dis = ctx.can ? '' : ' disabled', [order, sign, extra] = { playing: ['pause', 'pause'], paused: ['resume', 'play'], fading: ['keepPlaying', 'play'] }[mode] || ['play', part.list === 'photos' ? 'photos' : 'play', { id: part.id }];
-  const up = v.chosen, go = up ? `<div class="up"><span class="link a">${icon('skip')}</span><b>${esc(up.name)}</b><button class="little" ${act('cancel')}${dis} aria-label="Cancel">${icon('close')}</button><button class="key go" ${act('next', { id: up.id, go: true })}${v.fresh ? ' disabled' : dis}>${icon(up.list === 'photos' ? 'photos' : 'play')}${up.list === 'photos' ? 'Show now' : 'Play now'}</button></div>` : '';
+  // It has just come up where a finger chose something in the list. So the second touch of a nervous double one does nothing.
+  if (upId !== (v.chosen?.id || null)) { upId = v.chosen?.id || null; upAt = Date.now(); if (upId) setTimeout(() => page.draw(), 1250); }
+  const up = v.chosen, go = up ? `<div class="up"><span class="link a">${icon('skip')}</span><b>${esc(up.name)}</b><button class="little" ${act('cancel')}${dis} aria-label="Cancel">${icon('close')}</button><button class="key go" ${act('next', { id: up.id, go: true })}${v.fresh || Date.now() - upAt < 1200 ? ' disabled' : dis}>${icon(up.list === 'photos' ? 'photos' : 'play')}${up.list === 'photos' ? 'Show now' : 'Play now'}</button></div>` : '';
   put(dock, `${go}${tile(part, files)}<span class="words"><b>${esc(part.name)}</b><small>${live && !(part.list === 'photos') ? `${clock(link.position)} / ${s.endless ? icon('endless') : clock(s.length)}` : fading ? 'Fading out' : live ? 'On now' : 'Ready'}</small></span>
     ${ctx.own?.fixed ? '' : `<button class="square bare${s.quiet ? ' lit' : ''}" ${act('quiet', { on: !s.quiet })} aria-label="Speech" aria-pressed="${!!s.quiet}"${ctx.can && (live || s.bed) ? '' : ' disabled'}>${icon('mic')}</button>`}<button class="play" ${act(order, extra)} aria-label="${{ pause: 'Pause', play: 'Play', photos: 'Show' }[sign]}"${dis}${mode === 'waiting' && s.justEnded ? ' disabled' : ''}>${icon(sign)}</button>`);
 }
