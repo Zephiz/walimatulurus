@@ -1,6 +1,8 @@
 // The front door. Nothing of the app is sent before the password is right.
 // Videos, music and photos are kept in the private storage of this account, and only someone with the password can reach them.
 import { waitText } from './door-rules.js';
+import { roomOf } from './place.js';
+
 const COOKIE = 'wedding_show', DEVICE = 'wedding_device', DAYS = 30;
 const enc = new TextEncoder();
 const hex = buffer => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -61,7 +63,7 @@ async function media(request, env, url) {
     return new Response(o.body, { status: 206, headers: { ...headers, 'Content-Range': `bytes ${from}-${from + size - 1}/${o.size}`, 'Content-Length': String(size) } });
   }
   if (request.headers.get('Origin') !== url.origin) return say('', 403); // another website can't use a team member's sign-in
-  if (request.method === 'DELETE') { if (await env.ROOM.get(env.ROOM.idFromName('the-wedding')).keeps(id)) return new Response(null, { status: 204 }); await env.MEDIA.delete(kind === 'media' ? [key, `small/${id}.mp4`, `thumbs/${id}.jpg`] : key); return new Response(null, { status: 204 }); }
+  if (request.method === 'DELETE') { if (await roomOf(env).keeps(id)) return new Response(null, { status: 204 }); await env.MEDIA.delete(kind === 'media' ? [key, `small/${id}.mp4`, `thumbs/${id}.jpg`] : key); return new Response(null, { status: 204 }); }
   if (kind === 'thumb') { if (request.method !== 'PUT' || !(length > 0 && length < 300000)) return say('', 413); await env.MEDIA.put(key, request.body); return new Response(null, { status: 204 }); }
   if (request.method === 'POST' && q.has('start')) return Response.json({ upload: (await env.MEDIA.createMultipartUpload(key, { httpMetadata: { contentType: type } })).uploadId });
   const part = Number(q.get('part'));
@@ -117,7 +119,7 @@ export default {
     if (url.pathname === '/room') { // phone control
       if (request.headers.get('Upgrade') !== 'websocket') return withSafe(new Response(null, { status: 426 }));
       if (request.headers.get('Origin') !== url.origin) return withSafe(new Response(null, { status: 403 })); // another website can't use a team member's sign-in
-      return env.ROOM.get(env.ROOM.idFromName('the-wedding')).fetch(request);
+      return roomOf(env).fetch(request);
     }
     if (url.pathname === '/') request = new Request(new URL('/index.html', url), request); // the storage of the app doesn't add this name by itself
     return withSafe(await env.ASSETS.fetch(request), { 'Cache-Control': 'private, no-cache' });
