@@ -125,7 +125,7 @@ export function cleanShow(raw) {
   mirror(show);
   if (Array.isArray(raw.def?.parts)) show.def = snapshot(cleanShow({ ...raw.def, def: null }), typeof raw.def.at === 'string' ? raw.def.at : null);
   show.reset = typeof raw.reset === 'string' ? raw.reset : null;
-  show.deleted = (Array.isArray(raw.deleted) ? raw.deleted : []).filter(x => /^[a-z0-9]{6,40}$/.test(x?.id) && typeof x.name === 'string' && x.size > 0 && !show.files[x.id]).slice(-300).map(({ id, name, size }) => ({ id, name: name.slice(0, 200), size }));
+  show.deleted = (Array.isArray(raw.deleted) ? raw.deleted : []).filter(x => typeof x?.id === 'string' && /^[a-z0-9]{6,40}$/.test(x.id) && typeof x.name === 'string' && x.size > 0 && !show.files[x.id]).slice(-300).map(({ id, name, size }) => ({ id, name: name.slice(0, 200), size }));
   return show;
 }
 

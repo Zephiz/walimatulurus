@@ -19,8 +19,8 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // A warning that comes in moves the lists down. A press that was already on its way would land on something else.
   let moved = -9999; const begun = performance.now(), warned = () => { if (fingerOn(document.documentElement)) return whenFree(draw); const el = $('#warn'), old = el.offsetHeight; put(el, warns().join('')); if (el.offsetHeight !== old && performance.now() - begun > 3000) moved = performance.now(); }; // while the page opens nobody presses yet
   for (const el of [$('#runBox'), $('#cards')]) el.addEventListener('click', e => { if (e.detail && performance.now() - moved < 300) { e.preventDefault(); e.stopPropagation(); } }, true);
-  // The same when a new file comes into a list by itself, and the others make room for it.
-  let cards = '', opened = ''; const lined = () => { const now = $$('#cards .card').map(x => x.dataset.file).join(), list = `${library.day}|${library.which}|${library.query}|${editor.mode}`; if (cards && now !== cards && list === opened) moved = performance.now(); cards = now; opened = list; };
+  // The same when a file comes or goes by itself and the others move up or down. One that comes at the end moves nothing, and after a press on another tab the person looks again.
+  let cards = '', opened = ''; const lined = () => { const now = $$('#cards .card').map(x => x.dataset.file).join(), list = `${library.day}|${library.which}|${library.query}|${editor.mode}`; if (list !== opened) moved = -9999; else if (cards && !`${now},`.startsWith(`${cards},`)) moved = performance.now(); cards = now; opened = list; };
   function draw() {
     const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#lock').hidden = $('#gear').hidden = !there; warned(); if (!there) return after(null);
     notice(ctx.s); if (ctx.s) loudest(ctx.s); v = paint(ctx, editor); lined(); editor.draw(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }

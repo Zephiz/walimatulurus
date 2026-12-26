@@ -15,9 +15,10 @@ let ready = false, wake = null, preview = 0, unplugged = false;
 
 const send = message => line.postMessage({ to: 'control', ...message });
 
+let turn = 0, got = 0;
 async function reload() {
-  const show = await loadShow();
-  const away = await missingFiles(show);
+  const mine = ++turn, show = await loadShow(), away = await missingFiles(show);
+  if (mine < got) return; got = mine; // on a busy laptop an older copy can come in after a newer one
   await player.setShow(show, lacking(show, away), away);
 }
 

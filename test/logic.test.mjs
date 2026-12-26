@@ -214,6 +214,12 @@ test('a reset puts the backgrounds back too', () => {
   // A default that the older version made knows the first one only.
   const old = structuredClone(s); delete old.def.backgrounds; assert.equal(toDef(old).backgrounds.length, 1);
 });
+test('the show remembers which files were deleted, until they are added again', () => {
+  const s = two(), f = Object.assign(s.files.song0001, { path: 'Music/Wrong one.mp3', size: 1234 }), now = structuredClone(s); delete now.files.song0001; for (const p of now.parts) L.takeOut(now, 'song0001');
+  const there = L.applyDiff(s, L.diffShow(s, now)); assert.deepEqual(there.deleted, [{ id: 'song0001', name: 'Wrong one.mp3', size: 1234 }]); assert.equal(L.noChange(L.diffShow(there, now)), true, 'only the side that keeps the show writes it down'); assert.deepEqual(L.cleanShow(JSON.parse(JSON.stringify(there))).deleted, there.deleted);
+  const again = structuredClone(there); again.files.song0001 = structuredClone(f); assert.deepEqual(L.applyDiff(there, L.diffShow(there, again)).deleted, []); assert.deepEqual(L.cleanShow({ deleted: [{ id: 'x' }, null, { id: 'song0009', name: 'a.mp3', size: 5, more: 1 }] }).deleted, [{ id: 'song0009', name: 'a.mp3', size: 5 }]);
+  const locked = { ...s, lock: true }; assert.deepEqual(L.applyDiff(locked, L.underLock(locked, L.diffShow(s, now))).deleted, [], 'and nothing while the show is locked');
+});
 test('a new item with a time goes to its place in the day', () => {
   const at = (...times) => times.map((time, i) => ({ id: `p${i}`, time })), place = (time, ...times) => L.placeByTime(at(...times), time);
   assert.equal(place('20:15', '19:30', '20:00', '20:30', '21:00'), 2); assert.equal(place('19:00', '19:30', '20:00'), 0); assert.equal(place('22:00', '19:30', '20:00'), 2);
