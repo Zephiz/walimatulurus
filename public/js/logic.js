@@ -253,9 +253,15 @@ export function lists(show) {
   return out;
 }
 // Every word that was typed must be somewhere in the name of the file, or in a part that uses it.
+const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), typedWords = query => plain(query).split(/\s+/).filter(Boolean);
 export function search(show, list, query) {
-  const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), need = plain(query).split(/\s+/).filter(Boolean); if (!need.length) return list;
+  const need = typedWords(query); if (!need.length) return list;
   return list.filter(f => { const all = plain([niceName(f.name), ...partsWith(show, f.id).map(p => `${p.name} ${p.note}`)].join(' ')); return need.every(w => all.includes(w)); });
+}
+// The same for the day: the number, the name, the note, the video and the songs of an item. Null when nothing is typed.
+export function searchDay(show, query) {
+  const need = typedWords(query); if (!need.length) return null;
+  return new Set(show.parts.filter((p, i) => { const all = plain([p.name, p.note, ...[p.video, ...p.songs].map(id => show.files[id]).filter(Boolean).map(f => niceName(f.name))].join(' ')); return need.length === 1 && Number(need[0]) === i + 1 || need.every(w => all.includes(w)); }).map(p => p.id));
 }
 // One file from a list, as something to play. It gets the volume and the cut of the part that uses it.
 function pickPart(show, fileId) {

@@ -1,6 +1,6 @@
 // The one screen of the show, for the laptop and for phones: the player, and beside it the day and the lists of files, under one bar.
 // ctx says who is looking: { phone, state, link, s, show, can, own, say, position }. s is what the player says, or null when there is none.
-import { KEYS_MOST, NOT_HERE, bedAt, bedOf, clock, dayTime, endAction, follower, isPick, isPlaceholder, isSung, keyText, lists, newPart, partLength, partOf, pickId, placesOf, search, shapeList, tracksOf, tracksToPlay } from './logic.js';
+import { KEYS_MOST, NOT_HERE, bedAt, bedOf, clock, dayTime, endAction, follower, isPick, isPlaceholder, isSung, keyText, lists, newPart, partLength, partOf, pickId, placesOf, search, searchDay, shapeList, tracksOf, tracksToPlay } from './logic.js';
 import { $, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, signOf, tile, timeOf, two, under, wave, words } from './ui.js';
 import { strip } from './ears.js';
 import { thumbOf } from './store.js';
@@ -33,8 +33,9 @@ export function build(phone) {
           <div class="bed"><span class="r">${lever('bed', '<span>Background</span>', false)}<button class="mini" id="bedNow" ${act('backup')} aria-label="Start the background now" title="Start the background now">${icon('play')}</button><button class="chosen" id="bgNow" aria-haspopup="menu" aria-expanded="false"></button></span><span class="r"><span id="bedMic" title="Under the speech" hidden>${icon('mic')}</span>${slide('bedVol', 'How loud the background is')}<output id="bedSays"></output></span></div></div></div>${phone ? '' : dock}
     </section>
     <section class="panel" id="run" aria-label="Run of show"><div id="head"><div class="bar" id="runBar"></div><div class="tabs" id="tabs" role="tablist" aria-label="The day, and the files"></div><div id="news"></div></div>
+      <div class="librow" id="findRow"><label class="find" id="find">${icon('search')}<input type="search" id="search" placeholder="Search" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" id="noSearch" aria-label="Clear the search" hidden>${icon('close')}</button></label><button class="key mint" id="addFiles">${icon('plus')}Add files</button></div>
       <div class="scroll" id="runBox"><ol class="rows" id="list"></ol><div id="beds" class="arrange"></div><div class="form" id="form" hidden></div></div>
-      <div id="lib"><div class="librow"><label class="find" id="find">${icon('search')}<input type="search" id="search" placeholder="Search" aria-label="Search in the files" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" id="noSearch" aria-label="Clear the search" hidden>${icon('close')}</button></label><button class="key mint" id="addFiles">${icon('plus')}Add files</button></div><div class="cards" id="cards"></div></div>${phone ? '' : strip}</section>
+      <div id="lib"><div class="cards" id="cards"></div></div>${phone ? '' : strip}</section>
   </main>${phone ? dock : ''}<input type="file" id="pick" multiple hidden>`;
 }
 
@@ -145,17 +146,19 @@ export function shapeOfPart(part, files) {
 }
 
 // ---- the run of show ----
-let shown = '';
+let shown = '', searched = false;
 function drawRun(ctx, v, editor) {
   const { s, show } = ctx, { parts, files, live, part, chosen, held, mode, bad } = v, i = parts.findIndex(p => p.id === part?.id), edits = editor.mode, next = parts.findIndex(p => p.id === (isPick(s?.nextId) ? s.planned : s?.nextId)), last = parts.findIndex(p => p.id === s?.lastId), begun = live || v.done.length > 0, came = i >= 0 ? i : next >= 0 ? next : last >= 0 ? last + 1 : 1 + parts.findLastIndex(p => v.done.includes(p.id)); // came: how far the day is. What stands before it and wasn't played was passed over
-  $('#form').hidden = edits !== 'edit'; $('#list').hidden = edits === 'edit'; $('#beds').hidden = edits !== 'arrange';
+  const hits = library.day ? searchDay(show, library.query) : null, none = hits && !hits.size; if (searched && !hits) shown = ''; searched = !!hits; // after a search the list goes back to what matters now
+  $('#form').hidden = edits !== 'edit'; $('#list').hidden = edits === 'edit'; $('#beds').hidden = edits !== 'arrange' || !!hits;
   if (edits === 'edit') return; put($('#runBar'), edits === 'arrange' ? `<h2>Run of show</h2><span class="gap"></span><button class="key" data-edit="add">${icon('plus')}Item</button><button class="key go" data-edit="done">Done</button>`
     : `<h2>Run of show</h2><span class="count">${i >= 0 ? `${i + 1} of ${parts.length}` : parts.length || ''}</span><span class="gap"></span>${lever('auto', 'Autoplay', v.auto)}${show.lock ? '' : `<button class="square" data-edit="arrange" aria-label="Edit the run of show">${icon('pencil')}</button>`}`);
   if (editor.lifting) return; const list = $('#list'), order = edits === 'arrange'; list.classList.toggle('arrange', order); list.classList.toggle('untimed', !order && !parts.some(p => p.time));
-  if (order) return put(list, editor.rows(v));
+  if (none) { const n = search(show, Object.values(show.files), library.query).length; return put(list, `<li class="empty"><b>Nothing found for “${esc(library.query.trim())}”</b>${n ? `<button class="key" data-do="inFiles">Show ${n} ${n === 1 ? 'file' : 'files'}</button>` : ''}</li>`); }
+  if (order) return put(list, editor.rows(v, hits));
   const ready = !live && !v.fading && s?.ready ? part?.id : null;
   put(list, !parts.length ? `<li class="empty"><b>No items yet</b>${show.lock ? '' : `<button class="key go" data-edit="files">${icon('plus')}Add files</button>`}</li>` : parts.map((p, n) => {
-    const on = live && p.id === part?.id, up = p.id === chosen?.id, is = p.id === ready, wrong = bad.get(p.id), stop = held?.id === p.id, done = v.done.includes(p.id) && !on && !up && !is && !stop, past = begun && n < came && !done && !on && !up && !is && !stop, long = wrong ? '' : lasts(p, files);
+    if (hits && !hits.has(p.id)) return ''; const on = live && p.id === part?.id, up = p.id === chosen?.id, is = p.id === ready, wrong = bad.get(p.id), stop = held?.id === p.id, done = v.done.includes(p.id) && !on && !up && !is && !stop, past = begun && n < came && !done && !on && !up && !is && !stop, long = wrong ? '' : lasts(p, files);
     const end = on ? s.state === 'paused' ? 'Paused' : 'Playing' : stop && !ctx.phone ? 'Stopped' : past ? 'Not played' : (long && `<span class="len">${long}</span>`) + (up ? 'Up next' : is ? 'Ready' : done ? icon('tick') : p.wait ? `${icon('hand')}<span class="w">Manual</span>` : '');
     return `<li class="row${on || is ? ' live' : up || stop ? ' chosen' : done || past ? ' gone' : ''}" data-row="${p.id}"${on ? ' aria-current="true"' : ''}><span class="no">${on ? icon(s.state === 'paused' ? 'pause' : 'bars') : is ? icon('play') : two(n + 1)}</span><time>${timeOf(p.time)}</time>${tile(p, files)}
       <span class="words"><button class="pick" ${wrong === NOT_HERE ? 'data-do="files"' : wrong ? show.lock ? 'disabled' : `data-open="${p.id}"` : on || is || up || !ctx.can ? 'disabled' : act('choose', { id: p.id })} title="${esc(p.name)}">${esc(p.name)}</button><small>${ctx.phone && p.time ? `<b class="phoneOnly" style="display:inline">${dayTime(p.time).replace(/ [AP]M/, '')} · </b>` : ''}${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : esc(under(p, files, false))}</small></span><span class="end" title="${done ? 'Played' : p.wait ? 'It never starts by itself' : ''}">${end}</span></li>`;
@@ -172,7 +175,7 @@ export const found = show => { const { which, query } = library, all = lists(sho
 function drawLibrary(ctx, v, editor) {
   const { s, show, state } = ctx, { which, query } = library, files = found(show), adds = !show.lock && editor.mode, live = v.live;
   const open = editor.mode === 'edit' ? [['day', editor.what, 'pencil'], ...TABS] : [['day', 'The day', 'clock'], ...TABS]; document.body.dataset.list = library.day ? 'day' : 'files';
-  put($('#tabs'), open.map(([id, name, sign]) => `<button class="tab" role="tab" data-tab="${id}" aria-selected="${library.day ? id === 'day' : id === which && !query.trim()}">${icon(sign)}<span>${name}</span></button>`).join('')); $('#addFiles').hidden = !!show.lock; if (library.day) return;
+  put($('#tabs'), open.map(([id, name, sign]) => `<button class="tab" role="tab" data-tab="${id}" aria-selected="${library.day ? id === 'day' : id === which && !query.trim()}">${icon(sign)}<span>${name}</span></button>`).join('')); $('#addFiles').hidden = !!show.lock || library.day && editor.mode !== 'arrange'; $('#findRow').hidden = library.day && (editor.mode === 'edit' || !editor.mode && !show.parts.length); if (library.day) return;
   put($('#cards'), !files.length ? `<p class="nothing">${query.trim() ? `Nothing found for “${esc(query.trim())}”` : NONE[which]}</p>` : files.map(f => {
     const id = pickId(f.id), on = s?.still?.id === id || live && (s.currentId === id || s.trackId === f.id), up = !on && live && s?.chosen && s.nextId === id, wrong = state.problem(partOf(show, id)), { title, more, length } = fileWords(f), picture = thumbOf(f);
     const small = wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : [isPlaceholder(f) ? '<span class="tag">Placeholder</span>' : '', length, esc(more), f.key ? `Key ${keyText(f.key)}` : ''].filter(Boolean).join(' · ');

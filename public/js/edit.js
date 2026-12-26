@@ -53,13 +53,13 @@ export function startEditor(ctx, redraw) {
     return mine.length ? `<b>${esc(draft.name)}</b>: someone else put another file in it at the same time, so your change of ${names(mine)} isn’t saved.` : lost.length ? `<b>${esc(draft.name)}</b>: someone else changed ${names(lost)} at the same time. Yours is saved.` : null;
   };
   const autoName = p => { const f = file(tracksOf(p)[0]); return f ? fileWords(f).title : p.photos.length ? 'Photos' : 'New item'; };
-  function show(id) { requestAnimationFrame(() => $('#runBox').querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })); }
+  function show(id) { const at = () => $('#runBox').querySelector(`[data-row="${CSS.escape(id)}"]`); requestAnimationFrame(() => { if (!at() && library.day) ctx.noSearch(); at()?.scrollIntoView({ block: 'nearest' }); }); } // a new item isn't among the ones that were searched
   async function arrange() { if (await leave('arrange')) redraw(); }
 
   // ---- the list, while it is being changed ----
-  function rows(v) {
+  function rows(v, hits) {
     const { files, parts, bad, live } = v; drawBeds();
-    return parts.map((p, i) => { const wrong = bad.get(p.id), on = live && ctx.s.currentId === p.id;
+    return parts.map((p, i) => { if (hits && !hits.has(p.id)) return ''; const wrong = bad.get(p.id), on = live && ctx.s.currentId === p.id;
       return `<li class="row${on ? ' live' : ''}" data-row="${p.id}"><span class="grip" title="Drag to move">${icon('grip')}</span><span class="no">${on ? icon('bars') : two(i + 1)}</span>${tile(p, files)}<span class="words"><button class="pick" data-open="${p.id}">${esc(p.name)}</button><small><b class="phoneOnly" style="display:inline">${two(i + 1)} · ${p.time ? `${dayTime(p.time)} · ` : ''}</b>${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : `${[lasts(p, files), placed(p) ? '<span class="tag">Placeholder</span>' : '', esc(under(p, files, false))].filter(Boolean).join(' · ')}`}</small></span><time>${timeOf(p.time)}</time><button class="square bare" data-open="${p.id}" aria-label="Edit ${esc(p.name)}">${icon('pencil')}</button><button class="square bare cut" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">${icon('bin')}</button></li>`; }).join('') || '<li class="empty"><b>No items yet</b></li>';
   }
   const used = p => [p.video, p.picture, ...p.songs, ...p.photos].filter(Boolean), placed = p => used(p).some(id => isPlaceholder(file(id)));
@@ -266,7 +266,7 @@ export function startEditor(ctx, redraw) {
   // ---- presses ----
   const edits = {
     arrange, done: () => { setMode(null); state.adds = []; redraw(); }, add: () => open(null), back: () => leave('arrange').then(redraw), save: () => save(), remove: async () => { const { id, name } = draft, bed = back(), on = bed && ctx.s?.bg?.id === id && !!(ctx.s.bed || ctx.s.bg.seen), mine = draft; if (on && await ask(`Remove “${name}”?`, [['yes', 'Remove', 'bad'], ['no', 'Cancel']], [warns('It is on now')]) !== 'yes' || draft !== mine) return; close('arrange'); if (bed) { state.removeBed(id); if (on && state.removed) state.removed.on = true; } else state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
-    addBed: () => open('bed'), beds: async () => { library.day = true; if (!await leave('arrange')) return; redraw(); requestAnimationFrame(() => $('#beds').scrollIntoView({ block: ctx.phone ? 'center' : 'nearest' })); }, files: () => pick('', { at: 0 }),
+    addBed: () => open('bed'), beds: async () => { library.day = true; ctx.noSearch(); if (!await leave('arrange')) return; redraw(); requestAnimationFrame(() => $('#beds').scrollIntoView({ block: ctx.phone ? 'center' : 'nearest' })); }, files: () => pick('', { at: 0 }),
   };
   // A message that was answered goes, and something else moves into its place. Presses that go on there, such as one Undo too many, were meant for the message.
   let answered = null; $('#page').addEventListener('click', e => {
@@ -276,7 +276,7 @@ export function startEditor(ctx, redraw) {
     const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
     const d = b.dataset;
     if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { if (e.detail) answered = { x: e.clientX, y: e.clientY, at: performance.now(), job: d.job }; await jobs[d.job](); return redraw(); }
-    if (d.erase) return erase(d.erase); if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return pick({ karaoke: FILES.video }[library.which] || '', null);
+    if (d.erase) return erase(d.erase); if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return library.day ? pick('', { at: state.show.parts.length }) : pick({ karaoke: FILES.video }[library.which] || '', null);
     if (mode !== 'edit') return; if (d.more) return openMenu(b, Number(d.more)); if (d.add) return pick(FILES[d.add], 'draft'); if (d.drop && back()) return change(p => { if (p.video) p.video = null; else p.photos.splice(Number(d.drop), 1); }); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
     if (d.end) return change(p => { p.atEnd = d.end === 'once' ? 'stop' : d.end; }); if (b.id === 'fWait') return change(p => { p.wait = !p.wait; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; });
     if (b.id === 'listen') { if (ear || join) { const again = join; stopListening(); if (again) fill(); return; } return await allowed() && listen(); } if (b.id === 'join') { if (join) { stopListening(); return fill(); } return await allowed() && hearLoop(); }
@@ -304,6 +304,8 @@ export function startEditor(ctx, redraw) {
   // ---- dragging ----
   const list = $('#list'), line = document.createElement('li'); line.className = 'drop'; const box = $('#run'), lists = $('#lib'), inside = (el, x, y) => { const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
   const rowsNow = skip => $$('.row[data-row]', list).filter(r => r.dataset.row !== skip); let spot = null, over = null;
+  // While somebody searches, not all rows are there. at: the place in the whole day.
+  const wholePlace = (all, i, skip) => { const ids = state.show.parts.map(p => p.id).filter(id => id !== skip), next = all[i]?.dataset.row, last = all.at(-1)?.dataset.row; return next ? ids.indexOf(next) : last ? ids.indexOf(last) + 1 : ids.length; };
   // A row that still waits for its file takes it. A finished item is never changed by a drop. A background always takes it.
   const waits = (x, y) => {
     if (!inside($('#runBox'), x, y)) return null; const bed = mode === 'arrange' && $$('#beds .row[data-row]').find(el => inside(el, x, y)); if (bed) return bed;
@@ -312,7 +314,7 @@ export function startEditor(ctx, redraw) {
   const target = r => { if (over === r) return; over?.classList.remove('target'); over = r; over?.classList.add('target'); };
   function aim(x, y, skip, fits = true) {
     target(fits && !skip && waits(x, y) || null); if (over) { spot = null; line.remove(); return; }
-    const b = $('#runBox').getBoundingClientRect(), near = skip ? 160 : 0; if (x < b.left - near / 4 || x > b.right + near / 4 || y < b.top - (skip && ctx.phone ? 1e5 : near) || y > b.bottom + near) { spot = null; line.remove(); return; } y = Math.max(b.top + 1, Math.min(b.bottom - 1, y)); const all = rowsNow(skip), i = placeIn(all, x, y); if (spot !== i || !line.isConnected) { spot = i; const next = all[i]; if (next) next.before(line); else list.append(line); }
+    const b = $('#runBox').getBoundingClientRect(), near = skip ? 160 : 0; if (x < b.left - near / 4 || x > b.right + near / 4 || y < b.top - (skip && ctx.phone ? 1e5 : near) || y > b.bottom + near) { spot = null; line.remove(); return; } y = Math.max(b.top + 1, Math.min(b.bottom - 1, y)); const all = rowsNow(skip), i = placeIn(all, x, y), at = wholePlace(all, i, skip); if (spot !== at || !line.isConnected) { spot = at; const next = all[i]; if (next) next.before(line); else list.append(line); }
   }
   // Held over a tab, something that is being dragged opens it after a moment. Let go on the tab "The day" itself, it goes to the end of the day.
   let tab = null, tabTimer = 0; const tabAt = (x, y) => $$('#tabs .tab').find(b => inside(b, x, y)) || null;

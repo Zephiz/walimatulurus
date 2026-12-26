@@ -1,5 +1,5 @@
 // What the laptop page and the phone page share: they draw the same screen, and the same presses do the same things.
-import { KEYS_MOST, SPEECH_MOST, bedAt, bedOf, bedsInOrder, partOf, pickId } from './logic.js';
+import { KEYS_MOST, SPEECH_MOST, bedAt, bedOf, bedsInOrder, partOf, pickId, searchDay } from './logic.js';
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
@@ -61,12 +61,12 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
 
   // ---- the day and the lists of files, one of them at a time ----
   // On a phone the page scrolls. A list opens where it was left, and its bar stays where it is.
-  const left = {}, run = $('#run'), placeOf = () => library.day ? 'day' : library.which;
-  function openTab(which) {
-    const y = ctx.phone ? scrollY : 0, top = ctx.phone ? run.getBoundingClientRect().top + y : 0; left[placeOf()] = y > top ? y : 0; library.day = which === 'day'; if (!library.day) library.which = which; library.query = field.value = ''; $('#noSearch').hidden = true;
+  const field = $('#search'), left = {}, run = $('#run'), placeOf = () => library.day ? 'day' : library.which;
+  function openTab(which, keep = '') { // keep: what was typed in the search
+    const y = ctx.phone ? scrollY : 0, top = ctx.phone ? run.getBoundingClientRect().top + y : 0; left[placeOf()] = y > top ? y : 0; library.day = which === 'day'; if (!library.day) library.which = which; library.query = field.value = keep; $('#noSearch').hidden = !keep;
     draw(); if (ctx.phone) { if (y > top) scrollTo(0, Math.max(top, left[placeOf()] || 0)); } else if (!library.day) $('#lib').scrollTop = 0;
   }
-  ctx.openTab = openTab;
+  ctx.openTab = openTab; ctx.noSearch = () => { if (library.query) { library.query = field.value = ''; $('#noSearch').hidden = true; draw(); } };
 
   // ---- another background, by hand ----
   let menu = null; const closeMenu = back => { menu?.remove(); menu = null; $('#bgNow').setAttribute('aria-expanded', 'false'); if (back === true) $('#bgNow').focus({ preventScroll: true }); };
@@ -99,10 +99,12 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   });
 
   // ---- the search. The keys of the show belong to the show, so on a laptop the search lets go of them by itself ----
-  const field = $('#search'); let away = false, timer = 0; const letGo = () => { clearTimeout(timer); if (!ctx.phone) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; timer = setTimeout(() => { away = false; }, 5000); } }, 6000); };
-  field.addEventListener('input', () => { library.query = field.value; $('#noSearch').hidden = !field.value; letGo(); draw(); }); field.addEventListener('focus', () => { away = false; letGo(); }); document.addEventListener('pointerdown', () => { away = false; }, true);
+  jobs.inFiles = () => { const q = library.query; openTab(library.which, q); };
+  let away = false, timer = 0; const letGo = () => { clearTimeout(timer); if (!ctx.phone) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; timer = setTimeout(() => { away = false; }, 5000); } }, 6000); };
+  field.addEventListener('input', () => { library.query = field.value; $('#noSearch').hidden = !field.value; letGo(); draw(); }); field.addEventListener('focus', () => { away = false; letGo(); if (ctx.phone) requestAnimationFrame(() => { const top = run.getBoundingClientRect().top; if (top > 0) scrollTo(0, scrollY + top); }); }); // on a phone the keyboard takes the lower half, so what is found goes above it
+  document.addEventListener('pointerdown', () => { away = false; }, true);
     // Enter takes the first one that was found: it comes next, and never starts by itself.
-  const enter = () => { const hit = library.query.trim() && !editor.mode && ctx.can && found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
+  const enter = () => { if (!library.query.trim() || editor.mode || !ctx.can) return; if (library.day) { const hits = searchDay(ctx.show, library.query), p = ctx.show.parts.find(p => hits.has(p.id) && !state.problem(p)); if (p) ctx.say('choose', { id: p.id }); return; } const hit = found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
   field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); if (!ctx.phone) enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (field.value) presses.noSearch(); else field.blur(); } });
   // away: it let go in the middle of a word, or a list was only just opened. So the next letter belongs to it, and never makes the screen black.
   const typed = e => { if (!away) return false; if (e.key === 'Enter' && library.query) { away = false; e.preventDefault(); enter(); return true; } if (e.key.length !== 1 || e.key === ' ') return false; field.focus(); return true; };

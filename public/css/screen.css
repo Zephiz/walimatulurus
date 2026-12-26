@@ -173,13 +173,13 @@ input[type=range]:disabled{--slide:#5b727b;cursor:default}
 body.dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 
 /* ---- library ---- */
-body[data-list=files] #runBox,body[data-list=day] #lib{display:none}
+body[data-list=files] #runBox,body[data-list=day] #lib{display:none}body[data-list=day] #runBox{border-top:0}
 #head{flex:none;background:var(--surface);border-bottom:1px solid var(--thin);position:relative;z-index:3}
 #run,#player{-webkit-user-select:none;user-select:none}#head .bar{min-height:3.875rem}#tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;padding:0 .625rem}
 #tabs .tab{justify-content:center;min-height:3rem;padding:0;border-radius:0;border-bottom:.125rem solid transparent;color:var(--soft);min-width:0}#tabs .tab span{overflow:hidden;text-overflow:ellipsis}#tabs .tab[aria-selected=true]{background:none;color:var(--a);border-color:currentColor}#tabs .tab.target{background:var(--row);color:var(--a);border-radius:var(--r2) var(--r2) 0 0}
 #news{padding:.5rem .625rem;max-height:40vh;overflow:auto}
-#lib{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:.75rem .625rem;scrollbar-width:thin;scrollbar-color:#3f5a63 transparent}
-.librow{display:flex;gap:.5rem;padding:0 .125rem .625rem}.librow .key{flex:none}
+#lib{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 .625rem .75rem;scrollbar-width:thin;scrollbar-color:#3f5a63 transparent}
+.librow{display:flex;gap:.5rem;padding:.75rem .75rem .625rem;flex:none}.librow[hidden]{display:none}.librow .key{flex:none}
 .tabs{display:flex;gap:.375rem;min-width:0}
 .tab{display:inline-flex;align-items:center;gap:.5rem;min-height:2.5rem;padding:0 .8125rem;border-radius:var(--r2);font-weight:600;font-size:.9375rem;color:#cbdbe1;white-space:nowrap}
 .tab[aria-selected=true]{background:var(--on);color:var(--a)}
@@ -314,7 +314,7 @@ dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:
   .wave{height:3.25rem}
   #run{overflow:clip}#run .scroll{overflow:visible;overscroll-behavior:auto}
   /* The bar of the lists stays in view while the page scrolls under it. */
-  #head{position:sticky;top:0;border-radius:var(--r) var(--r) 0 0}#lib{overflow:visible;padding:.625rem .5rem .75rem}
+  #head{position:sticky;top:0;border-radius:var(--r) var(--r) 0 0}#lib{overflow:visible;padding:0 .5rem .75rem}.librow{padding:.625rem}
   .tabs{overflow-x:auto;scrollbar-width:none}
   .tab{padding:0 .5rem;font-size:.875rem;gap:.375rem;min-height:2.5rem}.tab svg.i{width:1.0625rem;height:1.0625rem}
   .four{grid-template-columns:repeat(2,minmax(0,1fr))}
