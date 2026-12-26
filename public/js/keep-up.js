@@ -33,7 +33,7 @@ export class KeepUp {
   async place() {
     const { state, due } = this; if (!state.keepsCopies || !state.folder || !state.folderReady || state.busy || state.timer || !state.calm) return;
     const now = Date.now(), ids = state.notInFolder.map(f => f.id); for (const id of ids) if (!due.has(id)) due.set(id, now + 5000 + Math.random() * MINUTE / 2);
-    const some = ids.filter(id => due.get(id) <= now); if (!some.length) return; for (const id of some) due.set(id, now + MINUTE); await state.toFolder(true, new Set(some));
+    const some = ids.filter(id => due.get(id) <= now); if (!some.length) return; for (const id of some) due.set(id, now + MINUTE); for (const x of await state.toFolder(true, new Set(some)) || []) { due.set(x.id, Date.now() + 30 * MINUTE); this.tell('put' + x.id, x); }
   }
   async list(dir) {
     const out = []; for (const x of await store.listFolder(dir)) try { const file = await x.handle.getFile(); out.push({ ...x, size: file.size, key: store.keyOf(x.path, file) }); } catch { /* it can't be read now */ } return out;

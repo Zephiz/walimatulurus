@@ -378,13 +378,13 @@ const nameIn = f => f.path?.split('/').pop() || f.name, kindIs = (file, type) =>
 // The file of the show that this one really is, although it has another name or lies somewhere else: somebody tidied up in Google Drive, or another laptop put it there too.
 async function twinOf(files, file, paths) {
   let some = null; for (const f of files) {
-    if (f.size === file.size && kindIs(file, f.type)) { const mine = await getFile(f); if (mine && await alike(mine, file)) return f; }
-    if (f.resized && f.path && !paths.has(f.path) && kindIs(file, 'photo') && await idFor(nameIn(f), file.size, some ||= await samples(file)) === f.id) return f; // only the big one lies there, and here is a smaller copy
+    if ((f.size === file.size || f.resized) && kindIs(file, f.type)) { const mine = await getFile(f); if (mine && await alike(mine, file)) return f; }
+    if (f.resized && kindIs(file, 'photo') && await idFor(f.name, file.size, some ||= await samples(file)) === f.id) return f; // only the big one lies there, and here is a smaller copy
   } return null;
 }
 // Somebody deleted it from the show. It may have another name by now, or lie in another folder.
 async function wasDeleted(list, file) {
-  let some = null; for (const x of list) if (x.size === file.size && x.name.split('.').pop().toLowerCase() === file.name.split('.').pop().toLowerCase() || await idFor(x.name, file.size, some ||= await samples(file)) === x.id) return true; return false;
+  let some = null; for (const x of list) { if (x.size === file.size && kindIs(file, 'photo') && x.name.split('.').pop().toLowerCase() === file.name.split('.').pop().toLowerCase()) return true; for (const n of new Set([x.name, x.first || x.name])) if (await idFor(n, file.size, some ||= await samples(file)) === x.id) return true; } return false;
 }
 // Copies every new file onto this laptop. One bad file never stops the others.
 // show: a function, because the show can change while the copying goes on. onRecord gets each file's record at once, for the same reason.
@@ -442,7 +442,7 @@ export async function putFiles(show, dir, onProgress = () => {}, stopped = () =>
       if (place.other) { if (!Object.values(show.files).some(x => x !== f && x.path === f.path)) out.newer.push(f.name); }
       else if (!place.have) { const blob = await getFile(f); if (!blob) { before += f.size; continue; } const there = await twin(f, blob); if (there) { taken.delete(place.path.toLowerCase()); taken.set(there.toLowerCase(), f.id); out.paths[f.id] = there; before += f.size; continue; } await writeTo(await place.open(), place.path.split('/').pop(), blob, b => onProgress(f.name, (before + b) / all)); out.copied++; }
       out.paths[f.id] = place.path;
-    } catch (error) { if (error.name === 'NotFoundError') throw error; out.failed.push({ name: f.name, why: `It couldn’t be saved in the folder. ${error.message}` }); }
+    } catch (error) { if (error.name === 'NotFoundError') throw error; out.failed.push({ id: f.id, name: f.name, why: `It couldn’t be saved in the folder. ${error.message}` }); }
     before += f.size;
   }
   return out;

@@ -1,7 +1,7 @@
 // The one screen of the show, for the laptop and for phones: the player, and beside it the day and the lists of files, under one bar.
 // ctx says who is looking: { phone, state, link, s, show, can, own, say, position }. s is what the player says, or null when there is none.
-import { KEYS_MOST, NOT_HERE, bedAt, bedOf, clock, dayTime, endAction, follower, isPick, isPlaceholder, isSung, keyText, lists, newPart, partLength, partOf, pickId, placesOf, search, searchDay, shapeList, tracksOf, tracksToPlay } from './logic.js';
-import { $, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, signOf, tile, timeOf, two, under, wave, words } from './ui.js';
+import { KEYS_MOST, NOT_HERE, bedAt, bedOf, bedsInOrder, clock, dayTime, endAction, follower, isPick, isPlaceholder, isSung, keyText, lists, newPart, partLength, partOf, pickId, placesOf, search, searchDay, shapeList, tracksOf, tracksToPlay } from './logic.js';
+import { $, bedLine, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, signOf, tile, timeOf, two, under, wave, words } from './ui.js';
 import { strip } from './ears.js';
 import { thumbOf } from './store.js';
 
@@ -34,7 +34,7 @@ export function build(phone) {
     </section>
     <section class="panel" id="run" aria-label="Run of show"><div id="head"><div class="bar" id="runBar"></div><div class="tabs" id="tabs" role="tablist" aria-label="The day, and the files"></div><div id="news"></div></div>
       <div class="librow" id="findRow"><label class="find" id="find">${icon('search')}<input type="search" id="search" placeholder="Search" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" id="noSearch" aria-label="Clear the search" hidden>${icon('close')}</button></label><button class="key mint" id="addFiles">${icon('plus')}Add files</button></div>
-      <div class="scroll" id="runBox"><ol class="rows" id="list"></ol><div id="beds" class="arrange"></div><div class="form" id="form" hidden></div></div>
+      <div class="scroll" id="runBox"><ol class="rows" id="list"></ol><div id="beds"></div><div class="form" id="form" hidden></div></div>
       <div id="lib"><div class="cards" id="cards"></div></div>${phone ? '' : strip}</section>
   </main>${phone ? dock : ''}<input type="file" id="pick" multiple hidden>`;
 }
@@ -67,7 +67,7 @@ let choice = null, theirs = 0; // since when an item stands ready that somebody 
 export const slideTo = v => { sliding = v; };
 function drawPlayer(ctx, v) {
   const { s, show, can } = ctx, { live, fading, mode, part, real, chosen, held, files } = v, photo = part?.list === 'photos', wall = !!s?.ready, off = !can;
-  const at = live ? ctx.position() : fading ? fading.position : v.at, length = live ? s.length : part ? partLength(part, files) : 0, place = sliding ?? at, no = numberOf(v, part), bg = bedOf(show, s?.bg?.id) || (s && 'bg' in s ? null : bedAt(show, v.parts.findIndex(p => p.id === part?.id))), heard = ctx.state.heard(bg).length > 0, soft = (s ? s.background : show.background) && (heard || ctx.state.seen(bg));
+  const at = live ? ctx.position() : fading ? fading.position : v.at, length = live ? s.length : part ? partLength(part, files) : 0, place = sliding ?? at, no = numberOf(v, part), bg = bgOf(ctx, v), heard = ctx.state.heard(bg).length > 0, soft = (s ? s.background : show.background) && (heard || ctx.state.seen(bg));
   words($('#pName'), part ? `${no ? `${no} · ` : ''}${part.name}` : 'Nothing on'); $('#pName').title = part?.name || '';
   const [cls, sign, says] = { playing: ['', '', 'Playing'], paused: ['white', 'pause', 'Paused'], fading: ['', '', 'Fading out'], waiting: v.at ? ['soft', '', `Stopped at ${clock(v.at)}`] : part?.wait ? ['soft', 'hand', 'Manual'] : ['', '', 'Ready'], off: held && !ctx.phone ? ['bad', 'warn', `Stopped at ${clock(v.at)}`] : ['soft', '', ''], setup: ['soft', '', ''], finished: ['soft', 'tick', 'Finished'], none: ['soft', '', ''], empty: ['soft', '', ''] }[mode];
   $('#pState').className = `state ${cls}`; put($('#pState'), says ? `${sign ? icon(sign) : '<i class="dot"></i>'}${says}` : '');
@@ -146,16 +146,23 @@ export function shapeOfPart(part, files) {
 }
 
 // ---- the run of show ----
+// The background that is on, or comes next.
+const bgOf = ({ s, show }, v) => bedOf(show, s?.bg?.id) || (s && 'bg' in s ? null : bedAt(show, v.parts.findIndex(p => p.id === v.part?.id)));
+// The backgrounds, after the last item. A press takes that one, like in the menu beside the switch.
+function bedRows(ctx, v) {
+  const { s, show } = ctx, now = bgOf(ctx, v), on = !!s && !!(s.bed || s.bg?.seen), works = s ? s.background : show.background;
+  return `<div class="title"><h3>Backgrounds</h3></div><div class="rows">${bedsInOrder(show).map(({ bed: b, at }) => `<div class="row${b !== now ? '' : on ? ' live' : ' chosen'}" data-row="${b.id}"><span class="no">${b === now && on ? icon('bars') : ''}</span><time></time>${bedTile(b, show.files)}<span class="words"><button class="pick" ${b === now || !ctx.can ? 'disabled' : `data-bg="${b.id}"`} title="${esc(b.name)}">${esc(b.name)}</button><small>From ${two(at + 1)} · ${bedLine(b) || 'Empty'}</small></span><span class="end">${b !== now ? '' : on ? 'Playing' : works ? 'Ready' : 'Off'}</span></div>`).join('')}</div>`;
+}
 let shown = '', searched = false;
 function drawRun(ctx, v, editor) {
   const { s, show } = ctx, { parts, files, live, part, chosen, held, mode, bad } = v, i = parts.findIndex(p => p.id === part?.id), edits = editor.mode, next = parts.findIndex(p => p.id === (isPick(s?.nextId) ? s.planned : s?.nextId)), last = parts.findIndex(p => p.id === s?.lastId), begun = live || v.done.length > 0, came = i >= 0 ? i : next >= 0 ? next : last >= 0 ? last + 1 : 1 + parts.findLastIndex(p => v.done.includes(p.id)); // came: how far the day is. What stands before it and wasn't played was passed over
   const hits = library.day ? searchDay(show, library.query) : null, none = hits && !hits.size; if (searched && !hits) shown = ''; searched = !!hits; // after a search the list goes back to what matters now
-  $('#form').hidden = edits !== 'edit'; $('#list').hidden = edits === 'edit'; $('#beds').hidden = edits !== 'arrange' || !!hits;
+  $('#form').hidden = edits !== 'edit'; $('#list').hidden = edits === 'edit'; $('#beds').hidden = edits === 'edit' || !!hits || edits !== 'arrange' && !show.backgrounds.length; $('#beds').classList.toggle('arrange', edits === 'arrange');
   if (edits === 'edit') return; put($('#runBar'), edits === 'arrange' ? `<h2>Run of show</h2><span class="gap"></span><button class="key" data-edit="add">${icon('plus')}Item</button><button class="key go" data-edit="done">Done</button>`
     : `<h2>Run of show</h2><span class="count">${i >= 0 ? `${i + 1} of ${parts.length}` : parts.length || ''}</span><span class="gap"></span>${lever('auto', 'Autoplay', v.auto)}${show.lock ? '' : `<button class="square" data-edit="arrange" aria-label="Edit the run of show">${icon('pencil')}</button>`}`);
   if (editor.lifting) return; const list = $('#list'), order = edits === 'arrange'; list.classList.toggle('arrange', order); list.classList.toggle('untimed', !order && !parts.some(p => p.time));
   if (none) { const n = search(show, Object.values(show.files), library.query).length; return put(list, `<li class="empty"><b>Nothing found for “${esc(library.query.trim())}”</b>${n ? `<button class="key" data-do="inFiles">Show ${n} ${n === 1 ? 'file' : 'files'}</button>` : ''}</li>`); }
-  if (order) return put(list, editor.rows(v, hits));
+  if (order) return put(list, editor.rows(v, hits)); put($('#beds'), bedRows(ctx, v)); $('#beds').classList.toggle('untimed', list.classList.contains('untimed'));
   const ready = !live && !v.fading && s?.ready ? part?.id : null;
   put(list, !parts.length ? `<li class="empty"><b>No items yet</b>${show.lock ? '' : `<button class="key go" data-edit="files">${icon('plus')}Add files</button>`}</li>` : parts.map((p, n) => {
     if (hits && !hits.has(p.id)) return ''; const on = live && p.id === part?.id, up = p.id === chosen?.id, is = p.id === ready, wrong = bad.get(p.id), stop = held?.id === p.id, done = v.done.includes(p.id) && !on && !up && !is && !stop, past = begun && n < came && !done && !on && !up && !is && !stop, long = wrong ? '' : lasts(p, files);

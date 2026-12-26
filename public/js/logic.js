@@ -126,15 +126,15 @@ export function cleanShow(raw) {
   mirror(show);
   if (Array.isArray(raw.def?.parts)) show.def = snapshot(cleanShow({ ...raw.def, def: null }), typeof raw.def.at === 'string' ? raw.def.at : null);
   show.reset = typeof raw.reset === 'string' ? raw.reset : null;
-  show.deleted = (Array.isArray(raw.deleted) ? raw.deleted : []).filter(x => typeof x?.id === 'string' && /^[a-z0-9]{6,40}$/.test(x.id) && typeof x.name === 'string' && x.size > 0 && !show.files[x.id]).slice(-300).map(({ id, name, size }) => ({ id, name: name.slice(0, 200), size }));
+  show.deleted = (Array.isArray(raw.deleted) ? raw.deleted : []).filter(x => typeof x?.id === 'string' && /^[a-z0-9]{6,40}$/.test(x.id) && typeof x.name === 'string' && x.size > 0 && !show.files[x.id]).slice(-300).map(({ id, name, first, size }) => ({ id, name: name.slice(0, 200), first: String(first || name).slice(0, 200), size }));
   return show;
 }
 
 // The first background, in the words of the older version.
 function mirror(show) { const [first] = show.backgrounds; show.backup.songs = [...first?.songs || []]; show.backup.volume = first?.volume ?? 0.6; show.restPicture = first?.photos[0] || null; }
 
-// A file that was deleted from the show may still lie in the shared folder. It is remembered here, so that no laptop brings it back by itself. name: how it is called there.
-export function markDeleted(show, f) { if (f) show.deleted = [...(show.deleted || []).filter(x => x.id !== f.id), { id: f.id, name: f.path?.split('/').pop() || f.name, size: f.size }]; }
+// A file that was deleted from the show may still lie in the shared folder. It is remembered here, so that no laptop brings it back by itself. name: how it is called there. first: how it was called when it came, because its id is made of that.
+export function markDeleted(show, f) { if (f) show.deleted = [...(show.deleted || []).filter(x => x.id !== f.id), { id: f.id, name: f.path?.split('/').pop() || f.name, first: f.name, size: f.size }]; }
 
 // ---- the default: how the show was when somebody pressed "Make this the default" ----
 const KEEPS = ['parts', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'quietTo', 'fade'];
@@ -144,6 +144,7 @@ export const needs = (show, id) => !!(show.files[id] || show.def?.files[id]);
 export function toDefault(show, at = new Date().toISOString()) {
   if (!show.def) return; const { at: _, ...was } = structuredClone(show.def);
   for (const [id, f] of Object.entries(was.files)) if (show.files[id]) was.files[id] = { ...show.files[id], key: f.key, karaoke: f.karaoke }; // what was found out about a file since then stays
+  for (const [id, f] of Object.entries(show.files)) if (!was.files[id]) markDeleted(show, f);
   Object.assign(show, was, { reset: at });
 }
 // What a reset would do. Null when nothing is different.

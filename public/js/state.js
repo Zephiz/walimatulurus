@@ -235,8 +235,8 @@ export class State extends EventTarget {
       if (this.theirs && !this.show.parts.length) await this.useTheirs(); else await this.save();
       return { ...result, order: !!this.theirs };
     } catch (error) {
-      this.busy = null; this.failures = [{ name: 'The shared folder', why: error.name === 'NotFoundError' ? 'It isn’t there any more. Choose it again.' : error.message }];
-      if (error.name === 'NotFoundError') this.folder = null;
+      this.busy = null; this.failures = [{ name: 'The shared folder', why: error.name === 'NotFoundError' ? 'It can’t be found. Start Google Drive, or choose another folder.' : error.message }];
+      if (error.name === 'NotFoundError') this.folderGone = true;
       this.fire(); return null;
     }
   }
@@ -315,12 +315,12 @@ export class State extends EventTarget {
   // only: the ids of a few files. quiet: nobody asked for it. Then only files that never had a place there are saved.
   async toFolder(quiet = false, only = null) {
     if (!this.folder || !this.folderReady) return; if (!quiet) await this.makeWay(); const { signal } = this.soft = new AbortController();
-    const text = name => `Saving ${name} in “${this.folder.name}”`, say = (text, done) => { this.busy = { text, done, canStop: true, quiet }; this.fire(); }; this.stopped = false; say(`Looking in “${this.folder.name}”`, 0);
+    const text = name => `Saving ${name} in “${this.folder.name}”`, say = (text, done) => { this.busy = { text, done, canStop: true, quiet }; this.fire(); }; this.stopped = false; let failed = []; say(`Looking in “${this.folder.name}”`, 0);
     try {
-      const saved = await store.putFiles(this.show, this.folder, (name, done) => say(text(name), done), () => this.stopped || quiet && signal.aborted, only); this.folderGone = false;
+      const saved = await store.putFiles(this.show, this.folder, (name, done) => say(text(name), done), () => this.stopped || quiet && signal.aborted, only); this.folderGone = false; failed = saved.failed;
       if (!quiet) this.folderSays(saved); this.placed(saved.paths); await this.save(); await store.writeOrder(this.show, this.folder); this.dispatchEvent(new CustomEvent('folder'));
-    } catch (error) { if (quiet) { console.warn(error); this.folderGone = error.name === 'NotFoundError'; } else this.failures.push({ name: 'The Google Drive folder', why: error.name === 'NotFoundError' ? 'It isn’t there any more. Choose it again. The files are safe on this laptop.' : `${error.message} The files are safe on this laptop.` }); if (!quiet && error.name === 'NotFoundError') this.folder = null; }
-    this.busy = null; this.fire();
+    } catch (error) { if (quiet) { console.warn(error); this.folderGone = error.name === 'NotFoundError'; } else this.failures.push({ name: 'The Google Drive folder', why: error.name === 'NotFoundError' ? 'It can’t be found. Start Google Drive, or choose another folder.' : error.message }); if (error.name === 'NotFoundError') this.folderGone = true; }
+    this.busy = null; this.fire(); return failed;
   }
   placed(paths) { for (const [id, path] of Object.entries(paths)) if (this.show.files[id]) this.show.files[id].path = path; }
   folderSays({ failed, newer }) {

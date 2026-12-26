@@ -17,13 +17,13 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // While somebody looks for something in the list, it doesn't follow the show.
   for (const [type, more] of [['pointerdown', 0], ['pointermove', 2500], ['wheel', 2500]]) $('#runBox').addEventListener(type, () => { ctx.listAt = Date.now() + more; }, { capture: true, passive: true });
   // A warning that comes in moves the lists down. A press that was already on its way would land on something else.
-  let moved = -9999; const begun = performance.now(), warned = () => { if (fingerOn(document.documentElement)) return whenFree(draw); const el = $('#warn'), old = el.offsetHeight; put(el, warns().join('')); if (el.offsetHeight !== old && performance.now() - begun > 3000) moved = performance.now(); }; // while the page opens nobody presses yet
-  let shifted = -9999; for (const [id, when] of [['#runBox', () => moved], ['#cards', () => Math.max(moved, shifted)]]) $(id).addEventListener('click', e => { if (e.detail && performance.now() - when() < 300) { e.preventDefault(); e.stopPropagation(); } }, true);
-  // The same when a file comes or goes by itself and the others move up or down. One that comes at the end moves nothing, and after a press on another tab the person looks again.
-  let cards = '', opened = ''; const lined = () => { const now = $$('#cards .card').map(x => x.dataset.file).join(), list = `${library.day}|${library.which}|${library.query}|${editor.mode}`; if (list !== opened) moved = shifted = -9999; else if (cards && !`${now},`.startsWith(`${cards},`)) shifted = performance.now(); cards = now; opened = list; };
+  let moved = -9999, shifted = []; const begun = performance.now(), warned = () => { if (fingerOn(document.documentElement)) return whenFree(draw); const el = $('#warn'), old = el.offsetHeight; put(el, warns().join('')); if (el.offsetHeight !== old && performance.now() - begun > 3000) moved = performance.now(); }; // while the page opens nobody presses yet
+  for (const [id, when] of [['#runBox', () => moved], ['#cards', e => Math.max(moved, shifted[$$('#cards .card').indexOf(e.target.closest('.card'))] ?? -9999)]]) $(id).addEventListener('click', e => { if (e.detail && performance.now() - when(e) < 300) { e.preventDefault(); e.stopPropagation(); } }, true);
+  // The same when a file comes or goes by itself, or the line above them does: only the places where another file stands now, not one that comes at the end. After a press on another tab the person looks again.
+  let cards = [], high = 0, opened = ''; const lined = () => { const now = $$('#cards .card').map(x => x.dataset.file), news = $('#news').offsetHeight, list = `${library.day}|${library.which}|${library.query}|${editor.mode}`; if (list !== opened) { moved = -9999; shifted = []; } else now.forEach((id, i) => { if (i < cards.length && cards[i] !== id || news !== high) shifted[i] = performance.now(); }); cards = now; high = news; opened = list; };
   function draw() {
     const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#lock').hidden = $('#gear').hidden = !there; warned(); if (!there) return after(null);
-    notice(ctx.s); if (ctx.s) loudest(ctx.s); v = paint(ctx, editor); lined(); editor.draw(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
+    notice(ctx.s); if (ctx.s) loudest(ctx.s); v = paint(ctx, editor); editor.draw(); lined(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
   }
   const ears = ctx.ears = startEars(ctx, () => draw()); editor = ctx.editor = startEditor(ctx, () => draw()); drawers = startDrawers(ctx, () => draw());
 
@@ -89,9 +89,9 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     lock, keep: () => ctx.say('keep', { on: !ctx.s?.goes }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
     bgNow: backgrounds, auto: () => flip('auto', 'autoplay'), bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
   };
-  let slid = -9999; // a sign over the picture went away, and “Back to” moved into its place. A second press was meant for the first one
+  let slid = 0; // a sign over the picture went away, and “Back to” moved into its place. A second press was meant for the first one
   $('#page').addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.say === 'goBack' && performance.now() - slid < 1500) return; if (b.id === 'soundOn' || d.say === 'photoAway') slid = performance.now(); // Space must never press the button that was clicked last
+    const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.say === 'goBack' && performance.now() < slid) return; if (b.id === 'soundOn' || d.say === 'photoAway') slid = performance.now() + (d.say ? 600 : 1500); // Space must never press the button that was clicked last
     if (ctx.wait?.() && (d.say || d.key || ['mute', 'soundOn', 'loud'].includes(b.id))) return;
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.bg) { closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (menu && d.edit) closeMenu();

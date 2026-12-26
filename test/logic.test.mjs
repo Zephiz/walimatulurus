@@ -216,9 +216,10 @@ test('a reset puts the backgrounds back too', () => {
 });
 test('the show remembers which files were deleted, until they are added again', () => {
   const s = two(), f = Object.assign(s.files.song0001, { path: 'Music/Wrong one.mp3', size: 1234 }), now = structuredClone(s); delete now.files.song0001; for (const p of now.parts) L.takeOut(now, 'song0001');
-  const there = L.applyDiff(s, L.diffShow(s, now)); assert.deepEqual(there.deleted, [{ id: 'song0001', name: 'Wrong one.mp3', size: 1234 }]); assert.equal(L.noChange(L.diffShow(there, now)), true, 'only the side that keeps the show writes it down'); assert.deepEqual(L.cleanShow(JSON.parse(JSON.stringify(there))).deleted, there.deleted);
-  const again = structuredClone(there); again.files.song0001 = structuredClone(f); assert.deepEqual(L.applyDiff(there, L.diffShow(there, again)).deleted, []); assert.deepEqual(L.cleanShow({ deleted: [{ id: 'x' }, null, { id: 'song0009', name: 'a.mp3', size: 5, more: 1 }] }).deleted, [{ id: 'song0009', name: 'a.mp3', size: 5 }]);
+  const there = L.applyDiff(s, L.diffShow(s, now)); assert.deepEqual(there.deleted, [{ id: 'song0001', name: 'Wrong one.mp3', first: f.name, size: 1234 }]); assert.equal(L.noChange(L.diffShow(there, now)), true, 'only the side that keeps the show writes it down'); assert.deepEqual(L.cleanShow(JSON.parse(JSON.stringify(there))).deleted, there.deleted);
+  const again = structuredClone(there); again.files.song0001 = structuredClone(f); assert.deepEqual(L.applyDiff(there, L.diffShow(there, again)).deleted, []); assert.deepEqual(L.cleanShow({ deleted: [{ id: 'x' }, null, { id: 'song0009', name: 'a.mp3', size: 5, more: 1 }] }).deleted, [{ id: 'song0009', name: 'a.mp3', first: 'a.mp3', size: 5 }]);
   const locked = { ...s, lock: true }; assert.deepEqual(L.applyDiff(locked, L.underLock(locked, L.diffShow(s, now))).deleted, [], 'and nothing while the show is locked');
+  const kept = structuredClone(s); delete kept.files.song0001; for (const p of kept.parts) L.takeOut(kept, 'song0001'); s.def = L.snapshot(kept); L.toDefault(s); assert.deepEqual(s.deleted.map(x => x.id), ['song0001'], 'a reset deletes files too');
 });
 test('a new item with a time goes to its place in the day', () => {
   const at = (...times) => times.map((time, i) => ({ id: `p${i}`, time })), place = (time, ...times) => L.placeByTime(at(...times), time);

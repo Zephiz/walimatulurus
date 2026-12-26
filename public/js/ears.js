@@ -57,7 +57,7 @@ export function startEars(ctx, redraw) {
   async function hall(use) { await look(); const h = ctx.s?.hall, was = kept(); if (!h || !was.ears) return; const one = use && realOnes(list).find(d => d.name === h.want); if (use && !one) return; keep({ ears: was.ears, last: one ? { id: one.id, name: one.name } : was.last, beside: besides(list, find(list, was.ears)).map(d => d.name).filter(x => x !== (one || was.last)?.name) }); redraw(); }
   // The question before anything is heard. While the projector is on, the speakers of the laptop are the guests' speakers.
   async function may() {
-    if (phone) return true; const { ears } = kept(); if (ears && await connect()) return true; await route(''); if (!ctx.s?.ready || sure) return true;
+    if (phone) return true; const { ears } = kept(), was = alone; if (ears && await connect()) return true; if (was) { stop(); ctx.editor?.stopListening(); } await route(''); if (!ctx.s?.ready || sure) return true;
     const gone = ears && named(list) && !find(list, ears), lines = [...(gone ? [warns(`“${ears.name}” isn’t connected`)] : []), ...(canChoose && !ears && await granted() !== 'granted' ? ['<li>For headphones, press Allow when the browser asks for the microphone</li>'] : [])];
     const said = await ask('Guests will hear this too', canChoose ? [['choose', 'Choose headphones', 'go'], ['yes', 'Play it'], ['no', 'Cancel']] : [['yes', 'Play it', 'go'], ['no', 'Cancel']], lines);
     if (said === 'choose') return choose(); sure = said === 'yes'; return sure;

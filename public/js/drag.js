@@ -5,9 +5,9 @@ import { $ } from './ui.js';
 export function drags(find) {
   let got = null, on = false, ghost = null, from = null, last = null, timer = 0;
   const stop = () => { if (on) { got.end?.(); ghost.remove(); document.body.classList.remove('dragging'); clearInterval(timer); } got = ghost = last = null; on = false; removeEventListener('pointermove', move, true); };
-  // At the edge of the list, or of the page, it scrolls by itself.
+  // At the edge of the list, or of the page, it scrolls by itself. The search between the tabs and the list counts as the edge.
   function roll() {
-    const { x, y } = last, box = $('#runBox'), r = box.getBoundingClientRect(), inside = box.scrollHeight > box.clientHeight + 2 && x > r.left && x < r.right && y > r.top - 20 && y < r.bottom + 20, fixed = document.body.classList.contains('phone'), head = $('#head').getBoundingClientRect(), sticks = getComputedStyle($('#head')).position === 'sticky', top = fixed ? Math.max(0, head.bottom) : 0, low = fixed ? $('#dock').getBoundingClientRect().top : innerHeight, near = fixed ? Math.min(56, (low - top) / 4) : 56, more = !fixed || (sticks ? head.top < 1 : head.bottom < 0); // on the phone the tabs and the bar with Play lie over the list. more: there is something of the list above
+    const { x, y } = last, box = $('#runBox'), r = box.getBoundingClientRect(), head = $('#head').getBoundingClientRect(), inside = box.scrollHeight > box.clientHeight + 2 && x > r.left && x < r.right && y > Math.min(r.top - 20, head.bottom) && y < r.bottom + 20, fixed = document.body.classList.contains('phone'), sticks = getComputedStyle($('#head')).position === 'sticky', top = fixed ? Math.max(0, head.bottom) : 0, low = fixed ? $('#dock').getBoundingClientRect().top : innerHeight, near = fixed ? Math.min(56, (low - top) / 4) : 56, more = !fixed || (sticks ? head.top < 1 : head.bottom < 0); // on the phone the tabs and the bar with Play lie over the list. more: there is something of the list above
     if (inside && y < r.top + near) box.scrollTop -= 14; else if (inside && y > r.bottom - near) box.scrollTop += 14; else if (y < top + near / (fixed ? 2 : 1)) { if (!more) return; scrollBy(0, -16); } else if (y > low - near) scrollBy(0, 16); else return; got.over(x, y);
   }
   function move(e) {
