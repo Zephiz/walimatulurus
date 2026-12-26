@@ -87,5 +87,5 @@ test('right passwords cost nothing, however many people share one address', asyn
 test('the server remembers which files were deleted, also when a page of the older version saves', async () => {
   const { applyDiff, cleanShow, diffShow, emptyShow } = await import('../worker/logic.js'), file = { id: 'abcdef123456', type: 'song', name: 'Song.mp3', ext: 'mp3', size: 10, duration: 5, path: 'Music/Song.mp3' };
   const was = cleanShow({ ...emptyShow(), files: { [file.id]: file } }), without = { ...structuredClone(was), files: {} }; delete without.deleted; const show = applyDiff(was, diffShow(was, cleanShow(without)));
-  assert.deepEqual(show.deleted, [{ id: file.id, name: 'Song.mp3', size: 10 }]); const later = { ...structuredClone(show), autoplay: true }; delete later.deleted; assert.equal(applyDiff(show, diffShow(show, cleanShow(later))).deleted.length, 1);
+  assert.deepEqual(show.deleted, [{ id: file.id, name: 'Song.mp3', first: 'Song.mp3', size: 10 }]); const later = { ...structuredClone(show), autoplay: true }; delete later.deleted; assert.equal(applyDiff(show, diffShow(show, cleanShow(later))).deleted.length, 1);
 });
