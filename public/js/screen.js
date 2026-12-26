@@ -23,12 +23,12 @@ export function build(phone) {
   <div id="warn"></div>
   <main id="deck">
     <section class="panel" id="player" aria-label="Player">
-      <div class="bar"><h2 id="pName"></h2><span class="gap"></span><span class="state" id="pState"></span><button class="square bare" id="keep"></button><button class="square bare" id="full" aria-label="Full screen">${icon('full')}</button></div>
+      <div class="bar"><h2 id="pName"></h2><span class="gap"></span><span class="state" id="pState"></span></div>
       <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden>
         ${phone ? '<div class="screen" id="own" hidden><div class="rest"></div><img class="still" alt=""><img class="still" alt=""><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="curtain"></div></div>' : ''}
         <div id="card" hidden></div><figure id="tiny" hidden><div><img alt=""></div><figcaption>Projector</figcaption></figure><p class="pill" id="weak" hidden>Weak internet</p><button class="square" id="less" aria-label="Leave full screen">${icon('close')}</button><div id="low"><div id="under"></div><p class="pill" id="ends" hidden></p></div></div>
-      <div id="controls"><div class="time"><span class="n" id="pTime"></span>${slide('seek', 'Where it is')}<button class="square bare" id="skipSong" data-say="moveTo" aria-label="Next song of this item" title="Next song of this item" hidden>${icon('skip')}</button>
-          <button class="square bare phoneOnly" id="loud" aria-label="Volume" aria-expanded="false">${icon('volume')}</button><span class="vol" id="vol"><button class="square bare" id="mute" aria-label="Mute" aria-pressed="false">${icon('volume')}</button>${slide('master', 'Volume')}<output id="masterSays"></output></span></div>
+      <div id="controls"><div class="time"><span class="where">${slide('seek', 'Where it is')}<span class="n" id="pTime"></span></span><button class="square bare" id="skipSong" data-say="moveTo" aria-label="Next song of this item" title="Next song of this item" hidden>${icon('skip')}</button><button class="square bare" id="keep"></button>
+          <button class="square bare phoneOnly" id="loud" aria-label="Volume" aria-expanded="false">${icon('volume')}</button><span class="vol" id="vol"><button class="square bare" id="mute" aria-label="Mute" aria-pressed="false">${icon('volume')}</button>${slide('master', 'Volume')}<output id="masterSays"></output></span><button class="square bare" id="full" aria-label="Full screen" title="Full screen">${icon('full')}</button></div>
         <div class="keys">${phone ? '' : talk}
           <div class="bed"><span class="r">${lever('bed', '<span>Background</span>', false)}<button class="mini" id="bedNow" ${act('backup')} aria-label="Start the background now" title="Start the background now">${icon('play')}</button><button class="chosen" id="bgNow" aria-haspopup="menu" aria-expanded="false"></button><button class="mini" id="bgSkip" ${act('setBed', { next: true })} aria-label="Next song of the background" title="Next song of the background" hidden>${icon('skip')}</button></span><span class="r"><span id="bedMic" title="Under the speech" hidden>${icon('mic')}</span>${slide('bedVol', 'How loud the background is')}<output id="bedSays"></output></span></div></div></div>${phone ? '' : dock}
     </section>
@@ -73,7 +73,7 @@ function drawPlayer(ctx, v) {
   $('#pState').className = `state ${cls}`; put($('#pState'), says ? `${sign ? icon(sign) : '<i class="dot"></i>'}${says}` : '');
   // Repeat now, or not this time.
   const goes = live && s.goes, kind = part && signOf(part), keep = $('#keep'), endless = live ? s.endless || kind === 'endless' && goes : kind === 'endless';
-  put(keep, icon(endless || kind === 'endless' ? 'endless' : 'repeat')); keep.hidden = !live || photo; keep.disabled = off; keep.classList.toggle('lit', !!goes); keep.setAttribute('aria-pressed', String(!!goes)); keep.setAttribute('aria-label', kind === 'endless' ? 'Endless' : 'Repeat'); keep.title = kind === 'endless' ? 'Endless' : 'Repeat';
+  put(keep, icon(endless || kind === 'endless' ? 'endless' : 'repeat')); keep.hidden = !part || photo; keep.disabled = off || !live; const round = live ? !!goes : !!kind; keep.classList.toggle('lit', round); keep.setAttribute('aria-pressed', String(round)); keep.setAttribute('aria-label', kind === 'endless' ? 'Endless' : 'Repeat'); keep.title = kind === 'endless' ? 'Endless' : 'Repeat';
 
   // What is in the middle: what guests see, or a card with the song.
   const picture = !!ctx.own && !!s?.black || live && (real.kind !== 'music' || !!real.picture) || !!s?.still && live || mode === 'fading' && part && (part.kind !== 'music' || !!part.picture), card = !picture, seen = $('#seen');
