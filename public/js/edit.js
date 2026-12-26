@@ -140,10 +140,10 @@ export function startEditor(ctx, redraw) {
   async function hearLoop() {
     const p = draft, id = p.songs[0], mine = {}; stopListening(); ears.stop(); hush(); join = mine; fill();
     try {
-      const sound = await decodeSong(await state.bytes(id)); if (join !== mine) return; const media = new LoopMedia(sound, file(id).loop, { from: p.start, to: p.end ?? sound.duration }), all = media.jumps, jump = all[joinTurn++ % all.length]; media.jumps = [jump]; media.volume = loud(p); media.currentTime = Math.max(p.start, jump[0] - 4); Object.assign(mine, { media, from: p.start, to: p.end });
+      const heard = await decodeSong(await state.bytes(id)); if (join !== mine) return; const media = new LoopMedia(heard, file(id).loop, { from: p.start, to: p.end ?? heard.duration }), all = media.jumps, jump = all[joinTurn++ % all.length]; media.jumps = [jump]; media.volume = loud(p); media.currentTime = Math.max(p.start, jump[0] - 4); Object.assign(mine, { media, from: p.start, to: p.end });
       await tune(media, id); if (!await ready(sound())) throw new Error('No sound output'); await media.play(); if (join !== mine) return; media.jumps = all; // it starts just before a jump, and then goes on like in the show, until Stop
-      mine.timer = setInterval(() => { if (draft !== p || p.songs[0] !== id || !endless(p)) return stopListening(); if (media.volume !== loud(p)) media.volume = loud(p); if (!held && (p.start !== mine.from || p.end !== mine.to)) { const now = media.currentTime; Object.assign(mine, { from: p.start, to: p.end }); media.from = p.start; media.to = p.end ?? sound.duration; media.setJumps(file(id).loop); media.currentTime = now >= media.from && now < media.to - 1 ? now : media.from; } drawWave(); drawListen(); }, 200);
-    } catch { if (join === mine) stopJoin(); } if (mode === 'edit') fill();
+      mine.timer = setInterval(() => { if (draft !== p || p.songs[0] !== id || !endless(p)) return stopListening(); if (media.volume !== loud(p)) media.volume = loud(p); if (!held && (p.start !== mine.from || p.end !== mine.to)) { const now = media.currentTime; Object.assign(mine, { from: p.start, to: p.end }); media.from = p.start; media.to = p.end ?? heard.duration; media.setJumps(file(id).loop); media.currentTime = now >= media.from && now < media.to - 1 ? now : media.from; } drawWave(); drawListen(); }, 200);
+    } catch (error) { console.warn(error); if (join === mine) stopJoin(); } if (mode === 'edit') fill();
   }
   async function listen(from = draft.start, nth = 0) {
     const p = draft; stopListening(); ears.stop(); hush(); const el = p.kind === 'video' ? $('#fFilm video') : song; if (!el) return; const mine = ear = { el, index: nth, list: [...tracksOf(p)], busy: true };

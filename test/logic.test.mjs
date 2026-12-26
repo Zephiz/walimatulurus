@@ -214,3 +214,16 @@ test('a reset puts the backgrounds back too', () => {
   // A default that the older version made knows the first one only.
   const old = structuredClone(s); delete old.def.backgrounds; assert.equal(toDef(old).backgrounds.length, 1);
 });
+test('a new item with a time goes to its place in the day', () => {
+  const at = (...times) => times.map((time, i) => ({ id: `p${i}`, time })), place = (time, ...times) => L.placeByTime(at(...times), time);
+  assert.equal(place('20:15', '19:30', '20:00', '20:30', '21:00'), 2); assert.equal(place('19:00', '19:30', '20:00'), 0); assert.equal(place('22:00', '19:30', '20:00'), 2);
+  assert.equal(place('20:00', '19:30', '20:00', '20:30'), 2, 'after the one with the same time'); assert.equal(place('20:15', '19:30', '', '', '20:30'), 3, 'items without a time stay with the one before them');
+  assert.equal(place('20:00'), 0, 'an empty day'); assert.equal(place('20:00', '', ''), 2, 'nobody has a time: at the end'); assert.equal(place('20:00', '19:00', '', ''), 3);
+  assert.equal(place('00:30', '19:30', '23:45'), 2, 'after midnight is still the same evening'); assert.equal(place('23:00', '19:30', '00:15'), 1); assert.equal(place('20:15', '19:30', '22:00', '20:00', '20:30'), 3, 'one item out of order doesn’t pull the new one along');
+});
+test('a file says where it is used', () => {
+  const s = two(), names = id => L.placesOf(s, id), numbers = s.parts.map((p, i) => `${String(i + 1).padStart(2, '0')} ${p.name}`);
+  assert.deepEqual(names('nowhere1'), { short: '', all: [] }); s.backgrounds.forEach(b => Object.assign(b, { songs: [], photos: [], video: null })); for (const p of s.parts) Object.assign(p, { songs: [], photos: [], picture: null, video: null });
+  s.parts[2].songs = ['song0001']; assert.deepEqual(names('song0001'), { short: numbers[2], all: [numbers[2]] }); s.parts[0].songs = ['song0001', 'song0001']; assert.deepEqual(names('song0001'), { short: '01, 03', all: [numbers[0], numbers[2]] }, 'one item counts once');
+  s.backgrounds[0].songs = ['song0001']; assert.equal(names('song0001').short, `01, 03 · Background ${s.backgrounds[0].name}`); s.parts[1].picture = 'phot0001'; assert.equal(names('phot0001').short, numbers[1], 'the picture of a song too');
+});

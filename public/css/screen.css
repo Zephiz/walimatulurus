@@ -190,7 +190,7 @@ body[data-list=files] #runBox,body[data-list=day] #lib{display:none}
 .cards:has(.press.add){grid-template-columns:repeat(auto-fill,minmax(min(21rem,100%),1fr))}.cards:has(.tune ~ .press.add){grid-template-columns:repeat(auto-fill,minmax(min(28rem,100%),1fr))}
 .card{position:relative;display:flex;align-items:center;gap:.8125rem;min-height:4.5rem;padding:.5rem .25rem .5rem .5rem;border:1px solid transparent;border-radius:.8125rem;min-width:0}
 .card .tile{width:4rem;height:2.75rem;background:var(--on);border-color:transparent;color:var(--a)}
-.card .words{flex:1}
+.card .words{flex:1}.card .words b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;line-height:1.2}
 .card .press{display:grid;place-items:center;width:2.75rem;height:2.75rem;border-radius:var(--r2);flex:none}
 .card .press svg.i{width:1rem;height:1rem}.card .press .up{width:auto;font-size:.8125rem;font-weight:650;color:var(--a)}
 .card .square{margin:0 -.625rem 0 -.5rem}.card .press.add{border:1px solid var(--edge);background:var(--field);color:var(--a);margin-right:.25rem}
@@ -343,7 +343,7 @@ dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:
 @media (max-width:54rem){#top h1{font-size:1.25rem}#top #offlineKey span{font-size:0}#top #offlineKey{gap:0;padding:0 .5rem}}
 @media (min-width:48rem){.phoneOnly{display:none!important}}
 @media (max-width:47.99rem){.wideOnly{display:none!important}}
-@media (min-width:64rem){.keys > .key{min-width:8rem;min-height:3.5rem}.card:has(.tile img){min-height:5.25rem}.card .tile:has(img){width:7.5rem;height:4.21875rem;border-radius:var(--r2)}.cards:has(.press.add) .card .tile:has(img){width:5rem;height:2.8125rem}}
+@media (min-width:64rem){.keys > .key{min-width:8rem;min-height:3.5rem}.card:has(.tile img){min-height:5.25rem}.card .tile:has(img){width:7.5rem;height:4.21875rem;border-radius:var(--r2)}.cards:has(.press.add) .card .tile:has(img){width:5rem;height:2.8125rem}.card{container-type:inline-size}@container (max-width:24rem){.card .tile:has(img){width:5rem;height:2.8125rem}}}
 @media (min-width:64rem) and (max-width:90rem){.keys > .key{min-width:6.25rem;padding:0 .5rem;font-size:.875rem}.bed{padding-left:.25rem}.vol{flex-basis:10.5rem}.chosen#bgNow{max-width:13.5rem}}
 @media (min-width:64rem) and (max-width:80rem){#top{gap:.875rem}#top .line{display:none}.keys > .key{min-width:4.25rem;flex-direction:column;gap:.125rem;font-size:.8125rem}#play span{font-size:1.0625rem;white-space:nowrap}#head #tabs .tab{gap:.375rem;font-size:.875rem}#bgNow .tile{display:none}.chosen#bgNow{padding-left:.625rem}body[data-mode=edit] #tabs .tab:first-child svg.i{display:none}}
 @media (max-width:24rem){#where #offlineKey{gap:0;padding:0 .5rem}#where #offlineKey span{font-size:0}}

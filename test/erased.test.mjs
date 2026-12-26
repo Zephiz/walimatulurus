@@ -66,7 +66,7 @@ test('one press answers a question, and the next ones go nowhere', async () => {
   assert.equal(await desk.evaluate(() => !!document.querySelector('dialog.ask') || document.activeElement !== document.body), true); if (await desk.locator('dialog.ask').count()) { await wait(450); await desk.keyboard.press('Escape'); await wait(200); } await done(desk);
 });
 test('the key of a song that is deleted while it is sung stays', async () => {
-  const id = await add('karaoke', 'Karaoke - Zapin.mp4', 'Videos/Our story.mp4'); await tab(desk, 'karaoke'); await card(desk, 'Zapin').locator('.press').click(); await until('it plays', async () => { const s = await status(); return s.state === 'playing' && s.trackId === id; }); await desk.locator('#under [data-key="1"]').click(); await wait(200); await desk.locator('#under [data-key="1"]').click(); await until('two higher', async () => (await status()).key === 2); await wait(600);
+  const id = await add('karaoke', 'Karaoke - Zapin.mp4', 'Videos/Our story.mp4'); await tab(desk, 'karaoke'); await card(desk, 'Zapin').locator('.press:not(.hear)').click(); await until('it plays', async () => { const s = await status(); return s.state === 'playing' && s.trackId === id; }); await desk.locator('#under [data-key="1"]').click(); await wait(200); await desk.locator('#under [data-key="1"]').click(); await until('two higher', async () => (await status()).key === 2); await wait(600);
   await until('the phone has it', () => has(phone, 'karaoke', 'Zapin'), 20000); await gone(phone, 'karaoke', 'Zapin'); await done(phone); await wait(1500); const s = await status(); assert.deepEqual([s.state, s.key], ['playing', 2]); await silent();
 });
 test('Autoplay goes on after a song that was deleted while it played', async () => {

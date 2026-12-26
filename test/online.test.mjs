@@ -138,12 +138,12 @@ test('a karaoke video added on the phone comes under Karaoke on both, and not in
   await desk.click('#tabs [data-tab=karaoke]'); await until('the laptop shows it there', () => card(desk, 'Dia').isVisible()); await phone.waitForTimeout(1500); assert.equal(await phone.locator('#cards .card').count(), 1, 'it stays there'); assert.equal(await phone.getAttribute('#tabs [data-tab=karaoke]', 'aria-selected'), 'true');
 });
 test('the phone searches a song, plays it, and changes its key', async () => {
-  await phone.click('#tabs [data-tab=music]'); await phone.fill('#search', 'song 4'); await until('one song is left', async () => await phone.locator('#cards .card').count() === 1); await phone.click('#cards .press');
+  await phone.click('#tabs [data-tab=music]'); await phone.fill('#search', 'song 4'); await until('one song is left', async () => await phone.locator('#cards .card').count() === 1); await phone.click('#cards .press:not(.hear)');
   await until('it plays at once', async () => { const s = await status(); return s.state === 'playing' && s.currentId.startsWith('file:') && s.position > 0.2; }); const song = (await status()).currentId;
   await until('the key of the song that plays can be changed', async () => await phone.locator('#under [data-key]').count() === 2, 4000); await phone.click('#under [data-key="1"]'); await phone.click('#under [data-key="1"]'); await until('two higher', async () => (await status()).key === 2); await until('and remembered', async () => (await saved()).files[song.slice(5)].key === 2);
 });
 test('the phone shows a photo over the song that plays, and takes it away', async () => {
-  const song = (await status()).currentId; assert.ok(song?.startsWith('file:'), 'the song still plays'); await phone.click('#tabs [data-tab=photos]'); await phone.click('#cards .press >> nth=0'); await until('it is up next', async () => { const s = await status(); return s.chosen && s.nextId.startsWith('file:') && s.currentId === song; });
+  const song = (await status()).currentId; assert.ok(song?.startsWith('file:'), 'the song still plays'); await phone.click('#tabs [data-tab=photos]'); await phone.click('#cards .press:not(.hear) >> nth=0'); await until('it is up next', async () => { const s = await status(); return s.chosen && s.nextId.startsWith('file:') && s.currentId === song; });
   await until('the photo can be shown', async () => /Show now/.test(await phone.textContent('#nextKey')) && await phone.locator('#nextKey').isEnabled()); await phone.waitForTimeout(700); // Next and Show now are one button, so a double press counts as one
   await phone.click('#nextKey'); await until('guests see the photo and hear the song', async () => { const s = await status(); return s.still && s.currentId === song && s.state === 'playing'; }, 8000);
   await shot(phone, 'phone-photo-over-song'); await phone.click('#under [data-say=photoAway]'); await until('the photo is away', async () => !(await status()).still);

@@ -30,7 +30,8 @@ export function startEars(ctx, redraw) {
   // The headphones are there, and the guests hear something else. The projector window changes over first, if it has to.
   async function connect() {
     const was = kept(); if (!was.ears || !canChoose) return alone = false; await look(); if (!named(list) && !await names()) return alone = false; const mine = find(list, was.ears); if (!mine || !hallOf(list, was)) return alone = false;
-    const clash = () => { const { s } = ctx; if (!s) return false; const at = s.out || usual(list)?.id; return !at || at === mine.id; }; for (let i = 0; i < 25 && clash(); i++) await wait(100); if (clash()) return alone = false;
+    const clash = () => { const { s } = ctx; if (!s) return false; const at = s.out || usual(list)?.name; return !at || at === mine.name; }; // by name, because the browser may call the same output something else in another window
+    for (let i = 0; i < 25 && clash(); i++) await wait(100); if (clash()) return alone = false;
     return alone = await route(mine.id);
   }
   async function choose() {

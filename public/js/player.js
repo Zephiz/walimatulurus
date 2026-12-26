@@ -59,7 +59,7 @@ export class Player extends EventTarget {
     this.hushed = null; this.quiet = false; // quieter while someone speaks. hushed: how loud, when it was set during this speech
     this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false;
     this.background = true; this.bedAt = 0; this.bedPick = null; // the background, when it may begin by itself, and the one that somebody chose
-    this.rest.innerHTML = '<div class="back"></div><div class="back"></div>'; const places = new Map(), low = f => f.type === 'video' && this.small(f.id);
+    this.rest.innerHTML = '<div class="behind"></div><div class="behind"></div>'; const places = new Map(), low = f => f.type === 'video' && this.small(f.id);
     this.beds = [...this.rest.children].map(box => new Bed({ box, places, source: f => this.source(f, low(f)), say: () => this.changed(), allow, fixed })); this.bed = this.beds[0]; // two, so that one can go over into the other
     net.spare.push(() => this.spare); net.addEventListener('change', () => { if (this.show) this.prepare(); this.changed(); });
     this.beat(true);
