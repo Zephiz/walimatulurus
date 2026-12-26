@@ -150,7 +150,7 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-left" viewBox="0 0 24 24"><path d="M20 12H6M11 6l-6 6 6 6"/></symbol>
   <symbol id="i-once" viewBox="0 0 24 24"><path d="M4 12h14M13 6l6 6-6 6"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.220 2h-.440a2 2 0 0 0-2 2v.180a2 2 0 0 1-1 1.730l-.430.250a2 2 0 0 1-2 0l-.150-.080a2 2 0 0 0-2.730.730l-.220.380a2 2 0 0 0 .730 2.730l.150.100a2 2 0 0 1 1 1.720v.510a2 2 0 0 1-1 1.740l-.150.090a2 2 0 0 0-.730 2.730l.220.380a2 2 0 0 0 2.730.730l.150-.080a2 2 0 0 1 2 0l.430.250a2 2 0 0 1 1 1.730V20a2 2 0 0 0 2 2h.440a2 2 0 0 0 2-2v-.180a2 2 0 0 1 1-1.730l.430-.250a2 2 0 0 1 2 0l.150.080a2 2 0 0 0 2.730-.730l.220-.390a2 2 0 0 0-.730-2.730l-.150-.080a2 2 0 0 1-1-1.740v-.500a2 2 0 0 1 1-1.740l.150-.090a2 2 0 0 0 .730-2.730l-.220-.380a2 2 0 0 0-2.730-.730l-.150.080a2 2 0 0 1-2 0l-.430-.250a2 2 0 0 1-1-1.730V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
-  <symbol id="i-warn" viewBox="0 0 24 24"><path fill="currentColor" stroke-linejoin="round" d="M12 3.500L22 20.500H2z"/><path stroke="var(--hole,#142127)" stroke-width="2.400" d="M12 9.500v5M12 17.500v.010"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path fill="currentColor" stroke-linejoin="round" d="M12 3.500L22 20.500H2z"/><path stroke="var(--hole,var(--surface))" stroke-width="2.400" d="M12 9.500v5M12 17.500v.010"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path stroke-width="2.200" d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5.500 5.500 0 0 1 0 11h-2"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
