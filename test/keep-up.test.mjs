@@ -39,7 +39,7 @@ test('“Download all” puts everything on the laptop and in the folder, and ta
   const b = readFileSync(join(media, 'Music/Song 3.mp3')); writeFileSync(join(extra, 'Waiting.mp3'), Buffer.concat([b, b.subarray(1500)])); await put('Music/Waiting.mp3', join(extra, 'Waiting.mp3'));
   await desk.click('#offlineKey'); await desk.click('.drawer [data-gear=download]'); await until('everything is here', async () => (await Promise.all(['Song 1', 'Song 4', 'Our story', 'Photo 6'].map(here))).every(Boolean) && (await drive()).length >= 12, 60000); await desk.click('.drawer [data-gear=close]'); await until('it is quiet', async () => !/Downloading|Saving/.test(await spoken())); await soon('the song that lay there', () => fileOf('Waiting'));
 });
-test('Download new files automatically is off at first: a new song waits for Download. With it on, it comes by itself', async () => {
+test('Sync files automatically is off at first: a new song waits for Download. With it on, it comes by itself', async () => {
   const b = readFileSync(join(media, 'Music/Song 2.mp3')); writeFileSync(join(extra, 'Waits.mp3'), Buffer.concat([b, b.subarray(4000)])); await pick(phone, '#addFiles', join(extra, 'Waits.mp3')); await until('the laptop knows it', () => fileOf('Waits'), 20000); await wait(7000); assert.equal(await here('Waits'), false); assert.match(await desk.innerText('#offlineKey'), /1 left/);
   await desk.click('#gear'); await desk.click('.drawer [data-part=settings]'); assert.equal(await desk.getAttribute('#autoSync', 'aria-checked'), 'false'); await desk.click('#autoSync'); await desk.waitForSelector('#autoSync[aria-checked=true]'); await desk.click('.drawer [data-gear=close]'); await until('it comes by itself', () => here('Waits'), 25000);
 });

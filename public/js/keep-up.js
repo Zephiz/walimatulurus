@@ -1,4 +1,4 @@
-// What a device does by itself. With “Download new files automatically” on, files that came online on another device are copied onto it. And on a laptop new files in the Google Drive folder come into the lists.
+// What a device does by itself. With “Sync files automatically” on, files that came online on another device are copied onto it. And on a laptop new files in the Google Drive folder come into the lists.
 // Nobody is asked anything, and it stands still while a video plays that isn't on this laptop yet.
 import * as store from './store.js';
 
