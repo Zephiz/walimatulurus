@@ -1,6 +1,6 @@
 // The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
 import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
-import { fileSize, isPlaceholder, ownFade, resetNews } from './logic.js';
+import { fileSize, isPlaceholder, resetNews } from './logic.js';
 import { PLAN } from './plan.js';
 import { onlinePart, thumbOf } from './store.js';
 import { $, $$, ask, esc, fileWords, icon, lever, put, setSlide, words } from './ui.js';
@@ -54,8 +54,8 @@ export function startDrawers(ctx, redraw) {
 
   // ---- Settings ----
   function settings() {
-    const { show } = state, s = says(), playing = s && s.state !== 'waiting', own = show.parts.filter(ownFade).length, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show);
-    return `<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out"${show.lock ? ' disabled' : ''}><output></output></div>${own ? `<small>${count(own, 'item has its own time', 'items have their own time')}</small>` : ''}</section>
+    const { show } = state, s = says(), playing = s && s.state !== 'waiting', usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show);
+    return `<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out at Pause and when you play another item"${show.lock ? ' disabled' : ''}><output></output></div></section>
     ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy || !('showDirectoryPicker' in window) })}</div></section>`}
     <section><h3>Default</h3>${show.def ? `<p>${news ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>
     ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then unzip this and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}
@@ -67,7 +67,7 @@ export function startDrawers(ctx, redraw) {
     const news = resetNews(state.show); if (!news) return; const { files, removed, back, changed } = news, lines = [
       files.length && warns(`Deletes ${count(files.length, 'file')} (${fileSize(files.reduce((a, f) => a + f.size, 0))}), online and on every device: ${some(files.map(f => f.name))}`),
       removed.length && `<li>Removes ${count(removed.length, 'item')}: ${some(removed)}</li>`, back.length && `<li>Puts back ${count(back.length, 'item')}: ${some(back)}</li>`,
-      changed.length && `<li>Undoes the changes in ${count(changed.length, 'item')}: ${some(changed)}</li>`, news.again && `<li>Puts back ${count(news.again, 'file')}</li>`, news.order && '<li>Puts back the order</li>', news.settings && '<li>Puts back the settings</li>',
+      changed.length && `<li>Undoes the changes in ${count(changed.length, 'item')}: ${some(changed)}</li>`, news.again && `<li>Puts back ${count(news.again, 'file')}</li>`, news.order && '<li>Puts back the order</li>', news.beds && '<li>Puts back the backgrounds</li>', news.settings && '<li>Puts back the settings</li>',
       says() && says().state !== 'waiting' && warns(ctx.own ? 'An item is on now' : 'Guests see or hear an item now')].filter(Boolean);
     if (await ask('Reset to default?', [['yes', files.length ? 'Delete and reset' : 'Reset', files.length ? 'bad' : 'go'], ['no', 'Cancel']], lines, waits) === 'yes') await state.reset();
   }

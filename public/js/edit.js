@@ -1,13 +1,13 @@
-// Changing the show: the order of the run of show, one open item with its Save button, and files that come in.
+// Changing the show: the order of the run of show, one open item or background with its Save button, and files that come in.
 import { LoopMedia, decodeSong } from './loop-player.js';
 import { smooth } from './loop.js';
-import { BACKUP, KEYS_MOST, LONG_SONG, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, isSung, keyText, newPart, partLength, photoTime, pickId, picturesOf, putIn, readClock, shapeList, songsOf, tracksOf, usedIn } from './logic.js';
+import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, clock, dayTime, endless, fileSize, filesOfBed, isPlaceholder, isSung, keyText, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, shapeList, songsOf, startOf, tracksOf, usedIn } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { Tuner, isLed } from './key.js';
 import { ahead } from './net.js';
 import { library } from './screen.js';
 import { HERE, onlinePart, thumbOf, usedFiles } from './store.js';
-import { $, $$, ask, esc, fileWords, icon, lever, put, setLever, setSlide, tile, timeOf, two, under, wave, words } from './ui.js';
+import { $, $$, ask, bedLine, bedTile, esc, fileWords, icon, lever, put, setLever, setSlide, tile, timeOf, two, under, wave, words } from './ui.js';
 
 const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*' };
 const exact = v => { const t = Math.round(Math.max(0, v) * 10), m = Math.floor(t / 600), s = t % 600; return `${m}:${String(Math.floor(s / 10)).padStart(2, '0')}.${s % 10}`; }; // 4:42.0
@@ -15,16 +15,20 @@ const exact = v => { const t = Math.round(Math.max(0, v) * 10), m = Math.floor(t
 export function startEditor(ctx, redraw) {
   const { state, link } = ctx, picker = $('#pick'), form = $('#form');
   let mode = null, was = null, draft = null, keys = {}, choose = null, menu = null, lifting = false, deleting = 0; // draft: the open item, as it will be after Save. keys: the key of a song, changed in it
-  const file = id => state.show.files[id], gone = id => !file(id) || state.missing.has(id), back = () => draft?.id === BACKUP, setMode = to => { mode = to; document.body.dataset.mode = to || 'show'; };
+  const file = id => state.show.files[id], gone = id => !file(id) || state.missing.has(id), back = () => !!draft && 'from' in draft, setMode = to => { mode = to; document.body.dataset.mode = to || 'show'; };
   const changed = () => !!draft && (JSON.stringify(draft) !== JSON.stringify(was) || Object.entries(keys).some(([id, k]) => file(id) && k !== (file(id).key || 0)));
   const at = () => state.show.parts.findIndex(p => p.id === draft?.id);
+  // A background is changed in the same form as an item. Its songs stand where the songs of an item stand, and so does its video when there are none.
+  const asItem = b => heads({ ...newPart('music', b.name), ...structuredClone(b) }), heads = p => Object.assign(p, { kind: p.video && !p.songs.length ? 'video' : 'music' }), asBed = p => ({ id: p.id, name: p.name, from: p.from, songs: p.songs, photos: p.photos, video: p.video, volume: p.volume });
+  // A new one begins at the item after the last one that has a background of its own.
+  function another() { const { parts, backgrounds } = state.show, b = newBed(''), taken = new Set(backgrounds.map(x => x.name)); let n = backgrounds.length + 1; while (taken.has(`Background ${n}`)) n++; b.name = `Background ${n}`; b.from = backgrounds.length ? parts[(bedsInOrder(state.show).at(-1)?.at ?? -1) + 1]?.id ?? null : null; return b; }
   let putBackAt = 0; // a double press puts back one item, not the one before it too
   let hint = null; // { at, text }: one line inside the open item, at the place where it belongs
 
   // ---- going in and out ----
   async function open(id) {
-    if (state.locked || !await leave()) return; const part = id === BACKUP ? state.show.backup : id ? state.part(id) : newPart('music', ''); if (!part) return;
-    if (mode !== 'edit') from = scrollY; was = structuredClone(part); draft = structuredClone(part); keys = {}; cut.last = ''; hint = null; setMode('edit'); build(); redraw(); $('#runBox').scrollTop = 0; if (ctx.phone) scrollTo(0, 0); if (!id) $('#fName').focus();
+    const stood = mode; if (state.locked || !await leave()) return; const bed = id === 'bed' ? another() : bedOf(state.show, id), part = bed ? asItem(bed) : id ? state.part(id) : newPart('music', ''); if (!part) return;
+    if (stood !== 'edit') from = scrollY; library.day = true; was = structuredClone(part); draft = structuredClone(part); keys = {}; cut.last = ''; hint = null; setMode('edit'); build(); redraw(); $('#runBox').scrollTop = 0; if (ctx.phone) scrollTo(0, 0); if (!id) $('#fName').focus();
   }
   // False when somebody wants to stay. Nothing that was typed is ever lost without a question.
   async function leave(to = null) {
@@ -36,6 +40,7 @@ export function startEditor(ctx, redraw) {
   function close(to) { stopListening(); closeMenu(); const id = draft?.id; draft = was = null; form.innerHTML = ''; setMode(to); redraw(); if (ctx.phone && to) scrollTo(0, from); if (to && id) show(id); }
   function save(to = 'arrange') {
     if (state.locked) return false; if (hint?.at === 'fOops' && !hint.read && Date.now() - hint.made < 800) { hint.read = true; return false; } // this very press changed a time in another way than it was typed: that is read first
+    if (back()) { draft.name = draft.name.trim() || 'Background'; const { id } = draft; state.saveBed(asBed(was), asBed(draft)); close(to); show(id); return true; }
     draft.name = draft.name.trim() || autoName(draft); draft.note = draft.note?.trim() ?? draft.note; limit(draft); const theirs = structuredClone(state.part(draft.id)); state.savePart(was, draft); state.clash = clash(theirs, state.part(draft.id)); for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
   }
   // What two people changed in the same item. Some things go together, such as a song and its Start and End, so what was lost is what isn't in the item now.
@@ -46,48 +51,54 @@ export function startEditor(ctx, redraw) {
     return mine.length ? `<b>${esc(draft.name)}</b>: someone else put another file in it at the same time, so your change of ${names(mine)} isn’t saved.` : lost.length ? `<b>${esc(draft.name)}</b>: someone else changed ${names(lost)} at the same time. Yours is saved.` : null;
   };
   const autoName = p => { const f = file(tracksOf(p)[0]); return f ? fileWords(f).title : p.photos.length ? 'Photos' : 'New item'; };
-  function show(id) { requestAnimationFrame(() => $('#list').querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })); }
+  function show(id) { requestAnimationFrame(() => $('#runBox').querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })); }
   async function arrange() { if (await leave('arrange')) redraw(); }
 
   // ---- the list, while it is being changed ----
   function rows(v) {
-    const { files, parts, bad, live } = v; drawAlways();
+    const { files, parts, bad, live } = v; drawBeds();
     return parts.map((p, i) => { const wrong = bad.get(p.id), on = live && ctx.s.currentId === p.id;
       return `<li class="row${on ? ' live' : ''}" data-row="${p.id}"><span class="grip" title="Drag to move">${icon('grip')}</span><span class="no">${on ? icon('bars') : two(i + 1)}</span>${tile(p, files)}<span class="words"><button class="pick" data-open="${p.id}">${esc(p.name)}</button><small><b class="phoneOnly" style="display:inline">${two(i + 1)} · ${p.time ? `${dayTime(p.time)} · ` : ''}</b>${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : `${placed(p) ? '<span class="tag">Placeholder</span> · ' : ''}${esc(under(p, files))}`}</small></span><time>${timeOf(p.time)}</time><button class="square bare" data-open="${p.id}" aria-label="Edit ${esc(p.name)}">${icon('pencil')}</button><button class="square bare cut" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">${icon('bin')}</button></li>`; }).join('') || '<li class="empty"><b>No items yet</b></li>';
   }
   const used = p => [p.video, p.picture, ...p.songs, ...p.photos].filter(Boolean), placed = p => used(p).some(id => isPlaceholder(file(id)));
-  function drawAlways() {
-    const b = state.show.backup, rest = file(state.show.restPicture), lost = b.songs.some(gone);
-    put($('#always'), `<h3>Always there</h3><div class="rows"><div class="row fixed"><span class="tile">${icon('music')}</span><span class="words"><button class="pick" data-open="${BACKUP}">Background music</button><small>${lost ? `<span class="bad">${icon('warn')} A song is missing</span>` : b.songs.length ? `${b.songs.length} song${b.songs.length > 1 ? 's' : ''} · ${clock(partLength(b, state.show.files))}` : `<span class="bad">${icon('warn')} No song yet</span>`}</small></span><span></span><button class="square bare" data-open="${BACKUP}" aria-label="Edit the background music">${icon('pencil')}</button></div>
-      <div class="row fixed"><span class="tile">${icon('black')}${rest && thumbOf(rest) ? `<img src="${esc(thumbOf(rest))}" alt="">` : ''}</span><span class="words"><button class="pick" data-edit="rest">Between items</button><small>${rest ? esc(fileWords(rest).title) : 'Black'}</small></span>${rest ? `<button class="square bare" data-edit="noRest" aria-label="Use black">${icon('close')}</button>` : '<span></span>'}<button class="square bare" data-edit="rest" aria-label="Choose a picture">${icon('pencil')}</button></div></div>`);
+  function drawBeds() {
+    const { show } = state; put($('#beds'), `<div class="title"><h3>Backgrounds</h3><button class="little" data-edit="addBed">${icon('plus')}Background</button></div><div class="rows">${bedsInOrder(show).map(({ bed: b, at }) => { const lost = filesOfBed(b).some(gone);
+      return `<div class="row fixed" data-row="${b.id}">${bedTile(b, show.files)}<span class="words"><button class="pick" data-open="${b.id}">${esc(b.name)}</button><small>From ${two(at + 1)} · ${lost ? `<span class="bad">${icon('warn')} A file is missing</span>` : bedLine(b) || `<span class="bad">${icon('warn')} Empty</span>`}</small></span><span></span><button class="square bare" data-open="${b.id}" aria-label="Edit ${esc(b.name)}">${icon('pencil')}</button></div>`; }).join('')}</div>`);
   }
 
   // ---- one open item ----
   const field = (id, name, value, more = '') => `<label><span class="lab">${name}</span><input class="text" id="${id}" value="${esc(value)}" autocomplete="off" ${more}></label>`;
   function build() {
-    const b = back(); form.innerHTML = `<div id="fNews"></div>${b ? '' : `<div class="two">${field('fName', 'Item name', draft.name, 'maxlength="80" spellcheck="false" enterkeyhint="done"')}${field('fTime', 'Planned time', draft.time || '', 'type="time"')}</div>`}
+    const b = back(); form.innerHTML = `<div class="two">${field('fName', b ? 'Name' : 'Item name', draft.name, `maxlength="${b ? 40 : 80}" spellcheck="false" enterkeyhint="done"`)}${b ? `<label><span class="lab">Starts at item</span><select class="text" id="fFrom"></select></label>` : field('fTime', 'Planned time', draft.time || '', 'type="time"')}</div><p class="hint" id="fTwice" hidden></p>
       <div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><p class="hint" id="fSwap" hidden></p><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
-        <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span><span class="gap"></span><span class="seg" role="radiogroup" aria-label="At its end" id="fEnd"></span></div><div class="across wrap" id="fLoop"></div></div>
-      <div class="two" id="fAdd"></div><div class="pics" id="fPics" data-sort="photos"></div>${b ? '' : `<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p><div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this item"><output id="fLoud"></output></div>
+        <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span><span class="gap"></span>${b ? '' : '<span class="seg" role="radiogroup" aria-label="At its end" id="fEnd"></span>'}</div>${b ? '' : '<div class="across wrap" id="fLoop"></div>'}</div>
+      ${b ? '' : '<div id="fAdd"></div>'}<div class="pics" id="fPics" data-sort="photos"></div>${b ? '<div id="fAdd"></div>' : ''}${b ? '' : '<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p>'}<div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this ${b ? 'background' : 'item'}"><output id="fLoud"></output></div>${b ? '' : `
       ${lever('fWait', `${icon('hand')}<span>Always wait for me</span>`, draft.wait)}${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
     fill();
   }
   // Only the pieces that changed are written again, so nobody loses a field while typing, and a video keeps playing.
   function fill() {
-    if (mode !== 'edit') return; const p = draft, files = state.show.files, tracks = tracksOf(p), lost = tracks.some(gone), ready = tracks.length > 0 && !lost, i = at(), video = p.kind === 'video', b = back();
-    put($('#runBar'), `<button class="square bare" data-edit="back" aria-label="Back">${icon('left')}</button><h2>${b ? 'Background music' : i < 0 ? 'New item' : `Edit item ${two(i + 1)}`}</h2><span class="gap"></span>${b || i < 0 ? '' : `<button class="square bare" data-edit="remove" aria-label="Remove this item">${icon('bin')}</button>`}<button class="key go" data-edit="save"${changed() && !state.locked ? '' : ' disabled'}>Save</button>`);
+    if (mode !== 'edit') return; const p = draft, files = state.show.files, tracks = tracksOf(p), lost = tracks.some(gone), ready = tracks.length > 0 && !lost, i = at(), video = p.kind === 'video', b = back(), there = b ? !!bedOf(state.show, p.id) : i >= 0;
+    put($('#runBar'), `<button class="square bare" data-edit="back" aria-label="Back">${icon('left')}</button><h2>${b ? there ? 'Background' : 'New background' : i < 0 ? 'New item' : `Edit item ${two(i + 1)}`}</h2><span class="gap"></span>${!there ? '' : `<button class="square bare" data-edit="remove" aria-label="Remove this ${b ? 'background' : 'item'}">${icon('bin')}</button>`}<button class="key go" data-edit="save"${(changed() || !there && b) && !state.locked ? '' : ' disabled'}>Save</button>`);
     $('#fSong').hidden = !tracks.length; put($('#fTracks'), tracks.map((id, k) => { const f = files[id], w = f && fileWords(f), n = keyFor(id);
       return `<div class="track${gone(id) ? ' bad' : ''}" data-item="${k}">${tracks.length > 1 ? `<span class="grip" title="Drag to move">${icon('grip')}</span>` : ''}<span class="tile">${icon(gone(id) ? 'warn' : video ? 'video' : 'music')}${video && f && thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}</span><span class="words"><b>${esc(w ? w.title : 'The file')}</b><small>${gone(id) ? 'Missing' : [isPlaceholder(f) ? '<span class="tag">Placeholder</span>' : '', esc(w.more), tracks.length > 1 ? w.length : '', n ? `Key ${keyText(n)}` : ''].filter(Boolean).join(' · ')}</small></span><button class="square bare" data-more="${k}" aria-label="More for ${esc(w?.title || 'this file')}" aria-haspopup="menu">${icon('dots')}</button></div>`; }).join(''));
     drawFilm(video && ready ? p.video : null); $('#fWave').hidden = !ready || b && !shape(); $('#fPlay').hidden = !ready; drawWave(); drawListen();
     if (!b) {
       const ends = [['once', 'Once', 'once'], ['repeat', 'Repeat', 'repeat'], ...(canLoop(p) ? [['endless', 'Endless', 'endless']] : [])], now = endless(p) ? 'endless' : ['repeat', 'endless'].includes(p.atEnd) ? 'repeat' : 'once'; put($('#fEnd'), ends.map(([v, t, s]) => `<button role="radio" data-end="${v}" aria-checked="${v === now}">${icon(s)}${t}</button>`).join(''));
       const loop = ready && endless(p) ? loopLine(p) : ''; put($('#fLoop'), loop); $('#fLoop').hidden = !loop; $('#fQuiet').hidden = now !== 'once'; setLever($('#fQuiet'), p.atEnd === 'silence'); setLever($('#fWait'), p.wait);
-      $('#fCut').hidden = !ready && !p.photos.length; cut(p, tracks, ready); $('#fVol').hidden = !tracks.length; setSlide($('#eVol'), Math.round(p.volume * 100)); words($('#fLoud'), `${$('#eVol').value}%`);
-    }
-    const pics = video || b ? [] : p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : []; $('#fPics').hidden = !pics.length;
-    put($('#fPics'), pics.map((id, k) => `<div class="photo" data-item="${k}">${gone(id) ? 'Missing' : `<img src="${esc(thumbOf(file(id)))}" alt="" draggable="false">`}${pics.length > 1 ? '<span class="grip" title="Drag to move"></span>' : ''}<button data-drop="${k}" aria-label="Remove this picture">${icon('close')}</button></div>`).join(''));
+      $('#fCut').hidden = !ready && !p.photos.length; cut(p, tracks, ready); $('#fVol').hidden = !tracks.length;
+    } else starts(p);
+    setSlide($('#eVol'), Math.round(p.volume * 100)); words($('#fLoud'), `${$('#eVol').value}%`);
+    const pics = video ? [] : b ? [p.video, ...p.photos].filter(Boolean) : p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : []; $('#fPics').hidden = !pics.length;
+    put($('#fPics'), pics.map((id, k) => `<div class="photo" data-item="${k}">${gone(id) ? 'Missing' : `<img src="${esc(thumbOf(file(id)))}" alt="" draggable="false">`}${id === p.video ? icon('video') : ''}${pics.length > 1 ? '<span class="grip" title="Drag to move"></span>' : ''}<button data-drop="${k}" aria-label="Remove this ${id === p.video ? 'video' : 'picture'}">${icon('close')}</button></div>`).join(''));
     for (const el of $$('.hint', form)) { el.hidden = hint?.at !== el.id; if (el.hidden) continue; put(el, `${icon('warn')}<span>${esc(hint.text)}</span>`); if (!hint.seen) { hint.seen = true; requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); } }
-    const none = !tracks.length && !pics.length; $('#fAdd').hidden = video; put($('#fAdd'), video ? '' : `<button class="key" data-add="songs">${icon('plus')}Song</button>${b ? '' : `${none ? `<button class="key" data-add="video">${icon('plus')}Video</button>` : ''}<button class="key" data-add="photos">${icon('photos')}Picture</button>`}`); $('#fAdd').className = none && !b ? 'three' : b ? 'one' : 'two'; drawNews();
+    const none = !tracks.length && !pics.length, key = (kind, sign, name) => `<button class="key" data-add="${kind}">${icon(sign)}${name}</button>`; $('#fAdd').hidden = video && !b;
+    put($('#fAdd'), b ? key('songs', 'plus', 'Song') + key('photos', 'photos', 'Photo') + key('video', 'video', 'Video') : video ? '' : `${key('songs', 'plus', 'Song')}${none ? key('video', 'plus', 'Video') : ''}${key('photos', 'photos', 'Picture')}`); $('#fAdd').className = none || b ? 'three' : 'two'; drawNews();
+  }
+  // The item at which a background begins. The list stays as it is while somebody is choosing in it.
+  function starts(p) {
+    const el = $('#fFrom'), { parts, backgrounds } = state.show, html = parts.map((x, i) => `<option value="${i ? x.id : ''}">${two(i + 1)} · ${esc(x.name)}</option>`).join('') || '<option value="">The beginning</option>'; if (el === document.activeElement) return; put(el, html); const at = b => Math.max(0, startOf(state.show, b)); el.value = at(p) ? p.from : '';
+    const same = backgrounds.find(b => b.id !== p.id && at(b) === at(p)), t = $('#fTwice'); if (same && (!hint || hint.at === 'fTwice')) hint = { at: 'fTwice', seen: true, text: `“${same.name}” starts there too. Only one of them comes by itself.` }; else if (!same && hint?.at === 'fTwice') { hint = null; t.hidden = true; }
   }
   // Start, End and the fades. A field that somebody is typing in stays as it is.
   function cut(p, tracks, ready) {
@@ -105,7 +116,7 @@ export function startEditor(ctx, redraw) {
     const list = tracksOf(p), a = file(list[0])?.duration || 0, b = file(list.at(-1))?.duration || 0, one = list.length === 1; p.start = Math.max(0, Math.min(p.start, Math.max(0, a - 1)));
     if (p.end !== null) { p.end = Math.max(one ? p.start + 1 : 1, Math.min(b, p.end)); if (p.end >= b - 0.05) p.end = null; } p.fadeIn = Math.max(0, Math.min(15, p.fadeIn)); p.fadeOut = Math.max(0, Math.min(15, p.fadeOut)); if (p.photoSeconds) p.photoSeconds = Math.max(2, Math.min(120, p.photoSeconds));
   }
-  const change = fn => { if (!draft) return; hint = null; fn(draft); fill(); };
+  const change = fn => { if (!draft) return; hint = null; fn(draft); if (back()) heads(draft); fill(); };
 
   // ---- the shape of the sound, with Start and End on it ----
   function lineOf(p) { let sum = 0; const spans = tracksOf(p).map(id => { const s = { id, at: sum, d: file(id)?.duration || 0 }; sum += s.d; return s; }); return { spans, total: sum || 1, last: spans.at(-1) }; }
@@ -162,23 +173,21 @@ export function startEditor(ctx, redraw) {
 
   // ---- files ----
   const pick = (accept, to) => { choose = to; picker.accept = accept; picker.click(); }; picker.addEventListener('change', () => { const files = [...picker.files]; picker.value = ''; if (files.length) take(files, choose); });
-  // to: 'draft', 'rest', { replace: a song or video in the open item }, { row }, { at: a place in the run of show }, or nothing for the library.
+  // to: 'draft', { replace: a song or video in the open item }, { row }, { at: a place in the run of show }, or nothing for the lists.
   async function take(files, to) {
-    const mine = draft, which = library.which, ids = await state.addFiles(files, to ? null : which === 'karaoke' ? 'karaoke' : 'library'); if (!ids.length) return; if ((to === 'draft' || to?.replace !== undefined) && draft !== mine) to = null;
-    if (!to) { state.intoList(ids, which === 'karaoke' ? 'karaoke' : 'library'); const f = ids.map(file).find(Boolean); if (f && !(which === 'karaoke' && f.karaoke)) { library.which = { song: 'music', photo: 'photos', video: f.karaoke ? 'karaoke' : 'videos' }[f.type]; library.query = ''; $('#search').value = ''; $('#noSearch').hidden = true; } return redraw(); }
+    const mine = draft, which = library.day ? 'day' : library.which, ids = await state.addFiles(files, to ? null : which === 'karaoke' ? 'karaoke' : 'library'); if (!ids.length) return; if ((to === 'draft' || to?.replace !== undefined) && draft !== mine) to = null;
+    if (!to) { state.intoList(ids, which === 'karaoke' ? 'karaoke' : 'library'); const f = ids.map(file).find(Boolean); if (f && !(which === 'karaoke' && f.karaoke) && !(mode === 'edit' && library.day)) { const list = { song: 'music', photo: 'photos', video: f.karaoke ? 'karaoke' : 'videos' }[f.type]; if (list !== which || library.query || library.day) ctx.openTab(list); } return redraw(); }
     use(ids, to);
   }
   // Files that are in the library already, or have just come in, go where they were put.
   async function use(ids, to) {
-    if (state.locked) return; if (to === 'rest') { const id = ids.find(x => file(x)?.type === 'photo'); if (!id || seenNow() && await ask('Guests will see this photo now', [['yes', 'Use it', 'go'], ['no', 'Cancel']], [`<li><img class="look" src="${esc(thumbOf(file(id)))}" alt=""></li>`]) !== 'yes') return; state.edit(show => { show.restPicture = id; }); }
+    if (state.locked) return; if (to === 'draft' && back()) { stopListening(); let out; change(p => { out = putInBed(p, state.show.files, ids, state.missing); }); if (out) { hint = { at: 'fSwap', text: out === 'video' ? 'The photos take the place of the video' : 'The video takes the place of the photos' }; fill(); } }
     else if (to === 'draft') { stopListening(); let left; const before = tracksOf(draft); change(p => { left = putIn(p, state.show.files, ids, state.missing); }); const out = before.find(id => !tracksOf(draft).includes(id) && isPlaceholder(file(id))), came = tracksOf(draft).find(id => ids.includes(id)); if (out && came) { hint = { at: 'fSwap', text: `It takes the place of the placeholder “${fileWords(file(out)).title}”` }; fill(); } if (left.length) { state.failures = left.map(id => ({ name: file(id).name, why: draft.kind === 'video' ? 'An item with a video has room for nothing else. It is in the library.' : 'It doesn’t fit in this item. It is in the library.' })); state.fire(); } }
-    else if (to.replace !== undefined) { const id = ids.find(x => file(x)?.type === (draft.kind === 'video' ? 'video' : 'song')), other = ids.find(x => ['video', 'song'].includes(file(x)?.type)); stopListening(); change(p => { if (id && p.kind === 'video') Object.assign(p, { video: id, start: 0, end: null }); else if (id) { songsOf(p, list => { list[to.replace] = id; }); p.songs = [...new Set(p.songs)]; } else if (other && tracksOf(p).length === 1) Object.assign(p, file(other).type === 'video' ? { kind: 'video', video: other, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 } : { kind: 'music', video: null, songs: [other], start: 0, end: null }); }); }
+    else if (to.replace !== undefined) { const id = ids.find(x => file(x)?.type === (draft.kind === 'video' ? 'video' : 'song')), other = !back() && ids.find(x => ['video', 'song'].includes(file(x)?.type)); stopListening(); change(p => { if (id && p.kind === 'video') Object.assign(p, { video: id, start: 0, end: null }); else if (id) { songsOf(p, list => { list[to.replace] = id; }); p.songs = [...new Set(p.songs)]; } else if (other && tracksOf(p).length === 1) Object.assign(p, file(other).type === 'video' ? { kind: 'video', video: other, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 } : { kind: 'music', video: null, songs: [other], start: 0, end: null }); }); }
+    else if (bedOf(state.show, to.row)) state.edit(show => putInBed(bedOf(show, to.row), show.files, ids, state.missing));
     else if (to.row) state[state.part(to.row).photos.length || state.part(to.row).songs.length > 1 ? 'assign' : 'replace'](to.row, ids);
     else { const rest = to.found ? ids : state.fill(ids); if (rest.length) { const made = state.makeParts(rest, to.at, to.found && ids.length === 1); state.added = made.map(p => p.id); if (made.length) show(made[0].id); } redraw(); }
   }
-
-  // Is the picture between items on the projector at this moment?
-  const seenNow = () => { const s = ctx.s; return !!s?.ready && !ctx.own && !s.black && !s.still && (s.state === 'waiting' || s.shows?.kind === 'music' && !s.shows.picture); };
 
   // ---- what is going on, and what needs an answer ----
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -189,12 +198,12 @@ export function startEditor(ctx, redraw) {
     if (failures.length) says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p><button class="little" data-job="seen">OK</button></div>`);
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${count(theirs.parts.length ?? theirs.parts, 'item')})` : ''}</p><button class="little" data-job="theirs">Use that order</button><button class="little" data-job="mine">Keep mine and send it</button></div>`);
     if (state.filled?.length) says.push(`<div class="says"><p>Placeholders replaced: ${state.filled.map(x => `“${esc(x.name)}” in ${esc(x.names.join(' and '))}`).join(', ')}</p><button class="little" data-job="forgetFilled">OK</button></div>`);
-    const free = !show.lock && mode === 'arrange' ? state.unused : [];
+    const free = !show.lock && mode === 'arrange' && !library.day ? state.unused : [];
     if (free.length && !busy) says.push(`<div class="says"><p>${free.length === 1 ? `“${esc(free[0].name)}” isn’t in the run of show` : `${free.length} files aren’t in the run of show`}, ${fileSize(free.reduce((a, x) => a + x.size, 0))}</p><button class="little" data-job="deleteAll">${icon('bin')}Delete ${free.length === 1 ? 'it' : 'them'}</button></div>`);
     if (state.clash) here.push(`<div class="says bad">${icon('warn')}<p>${state.clash}</p><button class="little" data-job="forgetClash">OK</button></div>`);
     if (state.added?.length) here.push(`<div class="says"><p>${count(state.added.length, 'item')} added</p><button class="little" data-job="unAdd">Undo</button><button class="little" data-job="forgetAdded">OK</button></div>`);
-    if (state.removed) here.push(`<div class="says"><p>Removed “${esc(state.removed.part.name)}”</p><button class="little" data-job="undo">Put it back</button><button class="little" data-job="forgetRemoved">OK</button></div>`);
-    put($('#news'), says.join('')); put($('#runNews'), mode === 'edit' || show.lock ? '' : here.join('')); const f = $('#fNews'); if (f) put(f, ctx.phone ? says.join('') : '');
+    if (state.removed) here.push(`<div class="says"><p>Removed “${esc((state.removed.part || state.removed.bed).name)}”</p><button class="little" data-job="undo">Put it back</button><button class="little" data-job="forgetRemoved">OK</button></div>`);
+    put($('#news'), [...(mode === 'edit' || show.lock ? [] : here), ...says].join(''));
   }
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   // Where they will be gone. A file of the default comes back with a reset.
@@ -221,29 +230,29 @@ export function startEditor(ctx, redraw) {
     inside(); b.parentElement.append(menu); menu.style.cssText = 'right:0;top:100%'; menu.scrollIntoView({ block: 'nearest' }); menu.addEventListener('click', e => {
       const a = e.target.closest('button')?.dataset.act; if (!a) return; if (['lower', 'higher'].includes(a)) { keys[id] = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, keyFor(id) + (a === 'lower' ? -1 : 1))); if (ear) tune(ear.el, id); else if (join?.media) tune(join.media, id); inside(); fill.late = true; return bar(); } closeMenu();
       if (a === 'replace') return pick(draft.kind === 'video' ? FILES.video : tracksOf(draft).length > 1 || back() ? FILES.songs : `${FILES.songs},${FILES.video}`, { replace: k }); stopListening(); const swap = to => change(p => songsOf(p, l => { [l[k], l[to]] = [l[to], l[k]]; }));
-      if (a === 'up') swap(k - 1); if (a === 'down') swap(k + 1); if (a === 'out') change(p => { if (p.kind === 'video') Object.assign(p, { kind: 'music', video: null, start: 0, end: null, fadeIn: 1, fadeOut: 3 }); else { songsOf(p, l => l.splice(k, 1)); if (p.kind === 'photos' || p.picture) picturesOf(p, p.kind === 'photos' ? p.photos : [p.picture]); } });
+      if (a === 'up') swap(k - 1); if (a === 'down') swap(k + 1); if (a === 'out') change(p => { if (p.kind === 'video') Object.assign(p, { kind: 'music', video: null }, back() ? {} : { start: 0, end: null, fadeIn: 1, fadeOut: 3 }); else { songsOf(p, l => l.splice(k, 1)); if (!back() && (p.kind === 'photos' || p.picture)) picturesOf(p, p.kind === 'photos' ? p.photos : [p.picture]); } });
     });
   }
-  const bar = () => { const b = $('#runBar [data-edit=save]'); if (b) b.disabled = !changed() || state.locked; };
+  const bar = () => { const b = $('#runBar [data-edit=save]'); if (b) b.disabled = !changed() && !(back() && !bedOf(state.show, draft.id)) || state.locked; };
   document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('[data-more]')) { closeMenu(); if (fill.late) { fill.late = false; fill(); } } }, true);
 
   // ---- presses ----
   const edits = {
-    arrange, done: () => { setMode(null); state.added = null; redraw(); }, add: () => open(null), back: () => leave('arrange').then(redraw), save: () => save(), remove: () => { const { id } = draft; close('arrange'); state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
-    rest: () => pick(FILES.photos, 'rest'), noRest: () => state.edit(show => { show.restPicture = null; }), files: () => pick('', { at: 0 }),
+    arrange, done: () => { setMode(null); state.added = null; redraw(); }, add: () => open(null), back: () => leave('arrange').then(redraw), save: () => save(), remove: () => { const { id } = draft, bed = back(); close('arrange'); if (bed) state.removeBed(id); else state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
+    addBed: () => open('bed'), beds: async () => { library.day = true; if (!await leave('arrange')) return; redraw(); requestAnimationFrame(() => $('#beds').scrollIntoView({ block: ctx.phone ? 'center' : 'nearest' })); }, files: () => pick('', { at: 0 }),
   };
   $('#page').addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
     const d = b.dataset;
     if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { await jobs[d.job](); return redraw(); }
     if (d.erase) return erase(d.erase); if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return pick({ karaoke: FILES.video }[library.which] || '', null);
-    if (mode !== 'edit') return; if (d.more) return openMenu(b, Number(d.more)); if (d.add) return pick(FILES[d.add], 'draft'); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
+    if (mode !== 'edit') return; if (d.more) return openMenu(b, Number(d.more)); if (d.add) return pick(FILES[d.add], 'draft'); if (d.drop && back()) return change(p => { if (p.video) p.video = null; else p.photos.splice(Number(d.drop), 1); }); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
     if (d.end) return change(p => { p.atEnd = d.end === 'once' ? 'stop' : d.end; }); if (b.id === 'fWait') return change(p => { p.wait = !p.wait; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; });
     if (b.id === 'listen') { if (ear || join) { const again = join; stopListening(); if (again) fill(); return; } return await allowed() && listen(); } if (b.id === 'join') { if (join) { stopListening(); return fill(); } return await allowed() && hearLoop(); }
   });
   async function hearAt(e) { if (slid) return; const r = $('#fWave').getBoundingClientRect(), { spans, total } = lineOf(draft), at = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total, t = e.target.closest('.handle') ? Math.max(draft.start, at) : at, nth = Math.max(0, spans.findLastIndex(s => s.at <= t)); if (await allowed()) listen(t - spans[nth].at, nth); }
   form.addEventListener('input', e => { const { id, value } = e.target; if (id === 'fName') draft.name = value; if (id === 'fNote') draft.note = value; if (id === 'fTime') draft.time = value || null; if (id === 'eVol') { draft.volume = value / 100; words($('#fLoud'), `${value}%`); } bar(); });
-  form.addEventListener('change', e => { // typed times: 75, 1:15, 1:02:03 or 1.5 s
+  form.addEventListener('change', e => { if (e.target.id === 'fFrom') { const v = e.target.value || null; e.target.blur(); return change(p => { p.from = v; }); } // typed times: 75, 1:15, 1:02:03 or 1.5 s
     const k = e.target.dataset.cut; if (!k) return; const v = readClock(e.target.value.replace(',', '.').replace(/\s*(s|sec|seconds?)\s*$/i, '')); e.target.value = ''; hint = null; if (v !== null) { const one = tracksOf(draft).length === 1, last = file(tracksOf(draft).at(-1))?.duration || 0; let says = null;
     // Start and End are typed one after the other. When the new one is on the wrong side of the other, that one makes way, and it says so.
     if (one && k === 'start' && last && v > last - 1) says = `It is only ${clock(last)} long`; else { draft[k] = v; if (one && k === 'start' && draft.end !== null && v > draft.end - 1) { draft.end = null; says = 'The end was before it. Now it plays to the end.'; } else if (one && k === 'end' && v < draft.start + 1) { draft.start = 0; says = 'The start was after it. Now it plays from the beginning.'; } limit(draft); }
@@ -262,31 +271,53 @@ export function startEditor(ctx, redraw) {
   });
 
   // ---- dragging ----
-  const list = $('#list'), line = document.createElement('li'); line.className = 'drop'; const box = $('#run'), inside = (el, x, y) => { const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+  const list = $('#list'), line = document.createElement('li'); line.className = 'drop'; const box = $('#run'), lists = $('#lib'), inside = (el, x, y) => { const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
   const rowsNow = skip => $$('.row[data-row]', list).filter(r => r.dataset.row !== skip); let spot = null, over = null;
-  // A row that still waits for its file takes it. A finished item is never changed by a drop.
-  const waits = (x, y) => { const r = rowsNow().find(el => inside(el, x, y)); if (!r) return null; const b = r.getBoundingClientRect(), p = state.part(r.dataset.row); return p && y > b.top + b.height * 0.25 && y < b.bottom - b.height * 0.25 && (state.problem(p) || placed(p)) ? r : null; };
+  // A row that still waits for its file takes it. A finished item is never changed by a drop. A background always takes it.
+  const waits = (x, y) => {
+    const bed = mode === 'arrange' && $$('#beds .row[data-row]').find(el => inside(el, x, y)); if (bed) return bed;
+    const r = rowsNow().find(el => inside(el, x, y)); if (!r) return null; const b = r.getBoundingClientRect(), p = state.part(r.dataset.row); return p && y > b.top + b.height * 0.25 && y < b.bottom - b.height * 0.25 && (state.problem(p) || placed(p)) ? r : null;
+  };
+  const target = r => { if (over === r) return; over?.classList.remove('target'); over = r; over?.classList.add('target'); };
   function aim(x, y, skip, fits = true) {
-    const r = fits && !skip && waits(x, y); if (over !== r) { over?.classList.remove('target'); over = r || null; over?.classList.add('target'); } if (over) { spot = null; line.remove(); return; }
+    target(fits && !skip && waits(x, y) || null); if (over) { spot = null; line.remove(); return; }
     const b = $('#runBox').getBoundingClientRect(), near = skip ? 160 : 0; if (x < b.left - near / 4 || x > b.right + near / 4 || y < b.top - near || y > b.bottom + near) { spot = null; line.remove(); return; } y = Math.max(b.top + 1, Math.min(b.bottom - 1, y)); const all = rowsNow(skip), i = placeIn(all, x, y); if (spot !== i || !line.isConnected) { spot = i; const next = all[i]; if (next) next.before(line); else list.append(line); }
   }
-  const clear = () => { over?.classList.remove('target'); box.classList.remove('over'); $('#library').classList.remove('over'); line.remove(); over = null; spot = null; lifting = false; };
+  // Held over a tab, something that is being dragged opens it after a moment. Let go on the tab "The day" itself, it goes to the end of the day.
+  let tab = null, tabTimer = 0; const tabAt = (x, y) => $$('#tabs .tab').find(b => inside(b, x, y)) || null;
+  function overTab(x, y, wait, only = null) {
+    const b = tabAt(x, y), which = b?.dataset.tab ?? null; if (which === tab) return !!b; clearTimeout(tabTimer); for (const t of $$('#tabs .target')) t.classList.remove('target'); tab = which; if (!b || only && which !== only) return !!b;
+    b.classList.add('target'); if ((library.day ? 'day' : library.which) !== which || library.query) tabTimer = setTimeout(() => { ctx.openTab(which); $(`#tabs [data-tab=${which}]`)?.classList.add('target'); }, wait); return true;
+  }
+  const clear = () => { target(null); for (const el of [box, lists]) el.classList.remove('over'); clearTimeout(tabTimer); for (const t of $$('#tabs .target')) t.classList.remove('target'); tab = null; line.remove(); spot = null; lifting = false; };
+  // Where it would go now: 'draft' (the open item), { row }, { at } a place in the day, 'list', or null for nowhere.
+  function placeNow(x, y) {
+    if (tab) return tab !== 'day' ? 'list' : mode === 'edit' ? 'draft' : { at: state.show.parts.length }; if (!inside(box, x, y)) return null; if (!library.day) return 'list'; if (mode === 'edit') return 'draft';
+    return over ? { row: over.dataset.row } : spot !== null ? { at: spot } : null;
+  }
   const dragging = drags((el, finger) => {
     if (state.locked || el.closest('input,textarea,.handle')) return null; const grip = el.closest('.grip'), row = mode === 'arrange' && el.closest('#list .row'), item = mode === 'edit' && el.closest('[data-item]'), card = !finger && el.closest('[data-lift]');
     if (row && (grip || !finger && !el.closest('.square'))) { const id = row.dataset.row; return { el: row, begin: () => { lifting = true; row.classList.add('lifted'); }, over: (x, y) => aim(x, y, id), drop: () => { if (spot !== null) { const to = spot; clear(); row.classList.remove('lifted'); state.move(id, to); } }, end: () => { row.classList.remove('lifted'); clear(); redraw(); } }; }
     if (item && grip) { const all = item.parentElement, k = Number(item.dataset.item), photos = all.dataset.sort === 'photos', mark = document.createElement('div'); mark.className = photos ? 'photo drop' : 'drop'; let to = null; return { el: item, begin: () => item.classList.add('lifted'), over: (x, y) => { const rest = $$('[data-item]', all).filter(i => i !== item); to = placeIn(rest, x, y, photos); if (rest[to]) rest[to].before(mark); else all.append(mark); }, drop: () => { mark.remove(); if (to === null) return; const move = l => { const [x] = l.splice(k, 1); l.splice(to, 0, x); }; stopListening(); change(p => photos ? move(p.photos) : songsOf(p, move)); }, end: () => { mark.remove(); item.classList.remove('lifted'); all.kept = null; fill(); } }; }
-    if (card) { const id = card.dataset.file; return { el: card, near: true, begin: () => { lifting = true; }, over: (x, y) => { if (mode === 'edit') box.classList.toggle('over', inside(box, x, y)); else aim(x, y, null); }, drop: () => { const r = over, i = spot, put2 = box.classList.contains('over'); clear(); if (mode === 'edit') { if (put2) use([id], 'draft'); } else if (r) use([id], { row: r.dataset.row }); else if (i !== null) use([id], { at: i, found: true }); }, end: () => { clear(); redraw(); } }; }
+    // A file from a list goes into the day, or into the open item, over the first tab. Let go anywhere else, the list comes back.
+    if (card) { const id = card.dataset.file, was = library.which, { query } = library, y0 = lists.scrollTop; let last = null, done = false; return { el: card, near: true, begin: () => { lifting = true; },
+      over: (x, y) => { last = [x, y]; if (overTab(x, y, 500, 'day')) { target(null); spot = null; line.remove(); } else if (library.day && mode !== 'edit') aim(x, y, null); box.classList.toggle('over', library.day && mode === 'edit' && !tab && inside(box, x, y)); },
+      drop: () => { const to = placeNow(...last); clear(); if (!to || to === 'list' || to.at === undefined && !to.row && to !== 'draft') return; done = true; if (!library.day) ctx.openTab('day'); use([id], to.at !== undefined ? { at: to.at, found: true } : to); },
+      end: () => { clear(); if (!done && library.day) { ctx.openTab(was); library.query = $('#search').value = query; $('#noSearch').hidden = !query; redraw(); lists.scrollTop = y0; } redraw(); } }; }
     return null;
   });
-  // Files from the computer.
+  // Files from the computer. In the day they land between two items, in a list they only go into the lists.
   const isFile = e => e.dataTransfer?.types.includes('Files');
-  addEventListener('dragover', e => { if (!isFile(e)) return; e.preventDefault(); if (state.locked) { e.dataTransfer.dropEffect = 'none'; return; } lifting = mode !== 'edit'; const { clientX: x, clientY: y } = e, on = inside(box, x, y); if (mode === 'edit') { box.classList.toggle('over', on); } else if (on) aim(x, y, null); else { over?.classList.remove('target'); over = null; spot = null; line.remove(); } $('#library').classList.toggle('over', !on); });
+  addEventListener('dragover', e => {
+    if (!isFile(e)) return; e.preventDefault(); if (state.locked) { e.dataTransfer.dropEffect = 'none'; return; } const { clientX: x, clientY: y } = e, on = inside(box, x, y); lifting = mode !== 'edit';
+    if (overTab(x, y, 300)) { target(null); spot = null; line.remove(); } else if (library.day && mode !== 'edit') aim(x, y, null); box.classList.toggle('over', library.day && mode === 'edit' && on && !tab); lists.classList.toggle('over', !library.day && !tab);
+  });
   addEventListener('dragleave', e => { if (!e.relatedTarget && isFile(e)) { clear(); redraw(); } });
-  addEventListener('drop', e => { if (!isFile(e)) return; e.preventDefault(); const files = [...e.dataTransfer.files], r = over, i = spot, on = inside(box, e.clientX, e.clientY); clear(); if (state.locked) return redraw(); take(files, mode === 'edit' ? on ? 'draft' : null : r ? { row: r.dataset.row } : on ? { at: i ?? state.show.parts.length } : null); redraw(); });
+  addEventListener('drop', e => { if (!isFile(e)) return; e.preventDefault(); const files = [...e.dataTransfer.files], x = e.clientX, y = e.clientY, on = inside(box, x, y), kind = tab, to = placeNow(x, y); clear(); if (state.locked) return redraw(); if (kind && (library.day ? 'day' : library.which) !== kind) ctx.openTab(kind); take(files, !to && on && library.day && mode !== 'edit' ? { at: state.show.parts.length } : to === 'list' ? null : to); redraw(); });
 
   let heard = null; // what guests hear, or what this phone plays by itself
   return {
-    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, has: id => mode === 'edit' && !!draft && used(draft).includes(id), rows, open, arrange, leave, take, stopListening,
+    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, has: id => mode === 'edit' && !!draft && used(draft).includes(id), rows, open, arrange, leave, take, stopListening,
     draw() {
       const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard) { stopListening(); sure = false; } heard = now; if (!ctx.s?.ready) sure = false; // the show starts, so listening here stops: both come out of the same speakers
       if (state.locked && mode === 'arrange') { setMode(null); } if (mode === 'edit' && !menu && !held) fill(); else drawNews();

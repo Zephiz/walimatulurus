@@ -21,6 +21,9 @@ export function tile(part, files) {
   const id = part.kind === 'video' ? part.video : part.kind === 'photos' ? part.photos[0] : part.picture, small = id && thumbOf(files[id]);
   return `<span class="tile">${icon(part.kind)}${small ? `<img src="${esc(small)}" alt="" loading="lazy">` : ''}</span>`;
 }
+// A background: its first picture, and what is in it.
+export const bedTile = (bed, files) => tile({ kind: bed.video ? 'video' : bed.photos.length && !bed.songs.length ? 'photos' : 'music', video: bed.video, picture: bed.photos[0], photos: bed.photos }, files);
+export function bedLine(bed) { const n = (list, one) => list.length ? `${list.length} ${one}${list.length === 1 ? '' : 's'}` : ''; return [n(bed.songs, 'song'), n(bed.photos, 'photo'), bed.video ? bed.songs.length ? '1 video' : '1 video, with its own sound' : ''].filter(Boolean).join(' · '); }
 // A small picture that can't be fetched makes way for the sign under it.
 addEventListener('error', e => { if (e.target.matches?.('.tile img,.thumb img')) e.target.hidden = true; }, true);
 

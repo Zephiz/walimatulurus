@@ -2,7 +2,7 @@
 
 export const KINDS = { video: 'Video', music: 'Music only', photos: 'Photos with music' };
 // What comes when a part has ended and nothing follows by itself: the background music, or silence. Or it never ends.
-export const AT_END = { stop: 'Background music', silence: 'Silence', repeat: 'Repeat', endless: 'Endless' };
+export const AT_END = { stop: 'Background', silence: 'Silence', repeat: 'Repeat', endless: 'Endless' };
 
 export function newId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
