@@ -240,10 +240,10 @@ export class State extends EventTarget {
     for (const f of this.leftover || []) if (!needs(this.show, f.id) && !this.inUse(f.id)) { removeOnline(f); store.dropFile(f).catch(() => {}); f.done = true; }
     this.leftover = this.leftover?.filter(f => !f.done && !needs(this.show, f.id));
   }
-  // Back to the default. The files that came later are deleted, online and here. Another device asks first.
+  // Back to the default. No file is deleted.
   async reset() {
-    const { files, def } = this.show; if (!def || this.locked) return; await this.makeWay(); const out = Object.values(files).filter(f => !def.files[f.id]); this.goesHere(out.map(f => f.id)); (this.leftover ||= []).push(...out);
-    this.removed = this.filled = null; this.adds = []; this.failures = []; this.edit(show => toDefault(show)); await this.save(); await this.look(); this.tidy(); this.fire();
+    if (!this.show.def || this.locked) return; await this.makeWay();
+    this.removed = this.filled = null; this.adds = []; this.failures = []; this.edit(show => toDefault(show)); await this.save(); await this.look(); this.fire();
   }
   async keepDefault() {
     if (this.locked) return;

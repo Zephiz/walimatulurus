@@ -186,14 +186,16 @@ export const needs = (show, id) => !!(show.files[id] || show.def?.files[id]);
 export function toDefault(show, at = new Date().toISOString()) {
   if (!show.def) return; const { at: _, ...was } = structuredClone(show.def); openRun(was, runOf(show).id); // the event that is open stays open
   for (const [id, f] of Object.entries(was.files)) if (show.files[id]) was.files[id] = { ...show.files[id], key: f.key, category: f.category }; // what was found out about a file since then stays
-  for (const [id, f] of Object.entries(show.files)) if (!was.files[id]) markDeleted(show, f);
+  for (const [id, f] of Object.entries(show.files)) was.files[id] ??= f; // no file is deleted: the ones that came later stay in the lists
   Object.assign(show, was, { reset: at });
 }
+// Files that came after the default was made.
+export const laterFiles = show => Object.values(show.files).filter(f => show.def && !show.def.files[f.id]);
 // What a reset would do. Null when nothing is different.
 export function resetNews(show) {
   if (!show.def) return null; const after = structuredClone(show); toDefault(after, show.reset); const d = diffShow(show, after); if (noChange(d)) return null;
   const all = allParts(show), then = allParts(after), was = new Set(all.map(p => p.id)), names = ids => ids.map(id => (all.find(p => p.id === id) || then.find(p => p.id === id)).name), both = Object.keys(d.parts), back = both.filter(id => !was.has(id)), stay = s => text(RUNS.map(r => partsOf(s, r.id).map(p => p.id).filter(id => was.has(id) && then.some(p => p.id === id))));
-  return { files: d.noFiles.map(id => show.files[id]), again: Object.keys(d.files).filter(id => !show.files[id]).length, removed: names(d.gone), back: names(back), changed: names(both.filter(id => was.has(id))), order: stay(show) !== stay(after), beds: !!d.beds, settings: !!(Object.keys(d.top).length || Object.keys(d.marks).length) };
+  return { again: Object.keys(d.files).filter(id => !show.files[id]).length, removed: names(d.gone), back: names(back), changed: names(both.filter(id => was.has(id))), order: stay(show) !== stay(after), beds: !!d.beds, settings: !!(Object.keys(d.top).length || Object.keys(d.marks).length) };
 }
 
 export const tracksOf = part => part.kind === 'video' ? (part.video ? [part.video] : []) : part.songs;

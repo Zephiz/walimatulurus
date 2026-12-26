@@ -1,6 +1,6 @@
 // The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
 import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
-import { allParts, fileSize, isPlaceholder, partOf, resetNews } from './logic.js';
+import { allParts, fileSize, isPlaceholder, laterFiles, partOf, resetNews } from './logic.js';
 import { NAME_MOST, clean, me } from './me.js';
 import { PLAN } from './plan.js';
 import { onlinePart, thumbOf } from './store.js';
@@ -70,24 +70,23 @@ export function startDrawers(ctx, redraw) {
     const id = ids.find(x => state.show.files[x]?.type === 'photo'); if (id) state.edit(show => { show.display = id; }); else trouble = state.failures.at(-1)?.why || 'That isn’t a picture'; redraw();
   });
   function settings() {
-    const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show);
+    const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show), later = laterFiles(show).length;
     return `${mine()}<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out at Pause and when you play another item"${show.lock ? ' disabled' : ''}><output></output></div></section>
     ${pictures(show)}
     <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>${onlinePart ? `<section><div class="r"><h3>Sync files automatically</h3><span class="gap"></span>${lever('autoSync', '', state.autoSync, 'aria-label="Sync files automatically"')}</div></section>` : ''}
     ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy && !state.busy.quiet || !('showDirectoryPicker' in window) })}</div></section>`}
-    ${ctx.ears.settings()}<section><h3>Default</h3>${show.def ? `<p>${news ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>
+    ${ctx.ears.settings()}${phone ? '' : `<section><h3>Default</h3>${show.def ? `<p>${news || later ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news && !later || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>`}
     ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then right click this zip, choose Extract All and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}
     <section><h3>Version ${esc(version)}</h3><p>Don’t update on the wedding day</p>${note ? `<p><b>${esc(note)}</b></p>` : ''}<div class="pair">${key('update', 'Get the newest version', { off: updating })}</div></section>`}`;
   }
-  const waits = () => phone && !link.room.open ? 'No connection' : state.busy && !state.busy.quiet ? 'Files are still being copied' : '';
-  // What a reset deletes and puts back is told first, by name.
+  const waits = () => state.busy && !state.busy.quiet ? 'Files are still being copied' : '';
+  // On the laptop only. What a reset takes out and puts back is told first, by name. It deletes no file.
   async function reset() {
-    const news = resetNews(state.show); if (!news) return; const { files, removed, back, changed } = news, lines = [
-      files.length && warns(`Deletes ${count(files.length, 'file')} (${fileSize(files.reduce((a, f) => a + f.size, 0))}), here and online: ${some(files.map(f => f.name))}`),
+    const news = resetNews(state.show); if (!news) return; const { removed, back, changed } = news, lines = [
       removed.length && `<li>Removes ${count(removed.length, 'item')}: ${some(removed)}</li>`, back.length && `<li>Puts back ${count(back.length, 'item')}: ${some(back)}</li>`,
       changed.length && `<li>Undoes the changes in ${count(changed.length, 'item')}: ${some(changed)}</li>`, news.again && `<li>Puts back ${count(news.again, 'file')}</li>`, news.order && '<li>Puts back the order</li>', news.beds && '<li>Puts back the backgrounds</li>', news.settings && '<li>Puts back the settings</li>',
       says() && says().state !== 'waiting' && warns(ctx.own ? 'An item is on now' : 'Guests see or hear an item now')].filter(Boolean);
-    if (await askCode('Reset to default?', [['yes', files.length ? 'Delete and reset' : 'Reset', files.length ? 'bad' : 'go'], ['no', 'Cancel']], lines, waits, isCode) === 'yes') await state.reset();
+    if (await askCode('Reset to default?', [['yes', 'Reset', 'go'], ['no', 'Cancel']], lines, waits, isCode) === 'yes') await state.reset();
   }
   async function keep() {
     const { show } = state, held = Object.values(show.files).filter(isPlaceholder).length, stop = () => waits() || (state.notOnline ? `${count(state.notOnline, 'file isn’t', 'files aren’t')} online yet` : '');
