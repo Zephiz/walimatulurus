@@ -25,11 +25,13 @@ export class Room extends DurableObject {
     const out = message instanceof Uint8Array ? message : JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets(as)) if (!id || ws.deserializeAttachment()?.id === id) { try { ws.send(out); } catch { /* it is closing */ } }
   }
-  count(hello, except) { this.send('laptop', { type: 'phones', count: this.ctx.getWebSockets('phone').filter(ws => ws !== except).length, hello }); }
+  // ids: which phones are connected, so the laptop can show each of them.
+  count(hello, except) { const ids = this.ctx.getWebSockets('phone').filter(ws => ws !== except).map(ws => ws.deserializeAttachment()?.id); this.send('laptop', { type: 'phones', count: ids.length, ids, hello }); }
   // Every device sends only what it changed. The result goes to all of them.
   // n: the sender's own number for this change. It comes back with the result, so the sender knows that it arrived.
   async edit({ diff, id, n }, ws) {
     const kept = parse(await this.ctx.storage.get('show') || 'null'), was = kept && cleanShow(kept);
+    if (diff?.top && ws.deserializeAttachment()?.as !== 'laptop') delete diff.top.lock; // only a laptop locks and unlocks
     const show = applyDiff(was || cleanShow({ ...emptyShow(), id }), was ? underLock(was, diff) : diff);
     if (was && noChange(diffShow(was, show))) { if (n) ws.send(JSON.stringify({ type: 'show', show: was, n })); return; }
     for (const f of [...Object.values(show.files), ...Object.values(show.def?.files || {})]) f.thumb = null; // the small pictures are kept as files
