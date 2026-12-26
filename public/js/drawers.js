@@ -17,11 +17,18 @@ export function startDrawers(ctx, redraw) {
   caches?.open('wedding-show-version').then(c => c.match('/__now')).then(r => r?.text()).then(t => { version = t || ''; redraw(); }).catch(() => {});
 
   function open(what, at = null) {
-    if (which === what && !at) return close(); which = what; if (at) tab = at; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null;
+    if (which === what && !at) return close(); which = what; tab = at || 'checks'; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null;
     for (const [id, x] of [['#gear', 'gear'], ['#offlineKey', 'offline']]) $(id)?.setAttribute('aria-expanded', String(x === what)); if (what === 'gear') look(); redraw(); if (from && from !== document.body) $('[data-gear=close]', box).focus({ preventScroll: true }); // opened with the keyboard
   }
   function close() { if (!which) return; which = null; box.hidden = true; for (const id of ['#gear', '#offlineKey']) $(id)?.setAttribute('aria-expanded', 'false'); from?.focus?.({ preventScroll: true }); from?.blur?.(); }
-  const look = () => { if (onlinePart) askDoor(redraw); if (!phone || hasLaptop() && !state.checked) return state.checks(); };
+  // The checks are made again each time they are opened, and while they are looked at. So a phone never shows an old tick.
+  const look = () => { if (onlinePart) askDoor(redraw); if (phone && hasLaptop()) state.checked = null; return check(); };
+  const check = () => !phone ? state.checks() : hasLaptop() ? link.order('job', { job: 'checks' }) : null; setInterval(() => { if (which === 'gear' && tab === 'checks' && document.visibilityState === 'visible') check(); }, 8000);
+  // The keys of the show rest while a drawer lies over it. They turn its pages.
+  function turn(e) {
+    if (e.target.matches?.('button,a,summary') && ['Enter', ' '].includes(e.key)) return; const by = { PageDown: 0.85, ' ': 0.85, PageUp: -0.85, ArrowDown: 0.12, ArrowUp: -0.12, Home: -99, End: 99 }[e.key]; if (!by) return;
+    e.preventDefault(); inside.scrollBy({ top: inside.clientHeight * by });
+  }
   if (onlinePart) watchDoor(() => which === 'gear', redraw);
 
   function draw() {
@@ -32,7 +39,7 @@ export function startDrawers(ctx, redraw) {
   // ---- Checks ----
   function checks() {
     const list = state.checked || [], s = says(), bad = list.filter(x => !x.ok), playing = s && s.state !== 'waiting';
-    return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? 'The laptop' : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check ${phone && !list.length ? 'now' : 'again'}</button></div>
+    return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? list.length ? 'The laptop' : 'Checking the laptop…' : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check again</button></div>
       <ul class="checks">${[...bad, ...list.filter(x => x.ok)].map(x => `<li class="${x.ok ? '' : 'bad'}">${icon(x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul></section>`}
     <section><div class="pair">${key('sound', 'Play a test sound', { sign: 'volume', off: !ctx.can })}${key('clear', cleared ? 'Cleared' : 'Start from the top', { sign: cleared ? 'tick' : 'up', off: playing || !ctx.can })}</div></section>
     ${onlinePart && doorNews() ? `<section><h3>Signing in</h3><p>${wrongToday() ? `${count(wrongToday(), 'wrong password')} today` : 'They can try again now'}</p>${wrongToday() ? `<div class="pair">${key('door', 'Let them try again')}</div>` : ''}</section>` : ''}
@@ -48,7 +55,7 @@ export function startDrawers(ctx, redraw) {
     const { show } = state, s = says(), playing = s && s.state !== 'waiting', own = show.parts.filter(ownFade).length, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show);
     return `<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out"${show.lock ? ' disabled' : ''}><output></output></div>${own ? `<small>${count(own, 'item has its own time', 'items have their own time')}</small>` : ''}</section>
     ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy || !('showDirectoryPicker' in window) })}</div></section>`}
-    <section><h3>Default</h3>${show.def ? `<p>${news ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news || !show.parts.length })}</div></section>
+    <section><h3>Default</h3>${show.def ? `<p>${news ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>
     ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then unzip this and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}
     <section><h3>Version ${esc(version)}</h3><p>Don’t update on the wedding day</p>${note ? `<p><b>${esc(note)}</b></p>` : ''}<div class="pair">${key('update', 'Get the newest version', { off: playing || show.lock })}</div></section>`}`;
   }
@@ -85,7 +92,9 @@ export function startDrawers(ctx, redraw) {
   // ---- presses ----
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   const jobs = {
-    close, again: () => { askDoor(redraw); return state.checks(); }, sound: () => ctx.say('testSound'), clear: () => { ctx.say('startOver'); cleared = true; setTimeout(() => { cleared = false; redraw(); }, 3000); }, door: () => letThemIn(redraw), reset, default: keep, update,
+    close, again: look, sound: () => ctx.say('testSound'), clear: async () => {
+      const n = ctx.s?.doneIds?.length || 0; if (n && await ask('Start from the top?', [['yes', 'Start from the top', 'go'], ['no', 'Cancel']], [`<li>Takes away ${count(n, 'tick')} and goes back to item 01</li>`]) !== 'yes') return;
+      ctx.say('startOver'); cleared = true; setTimeout(() => { cleared = false; redraw(); }, 3000); }, door: () => letThemIn(redraw), reset, default: keep, update,
     usb: () => state.backup().catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The backup', why: error.message }]; } }), stop: () => state.stop(), seen: () => { state.failures = []; }, download: () => tried(state.download()), desk: () => state.job('download'),
     connect: () => tried(state.connectFolder().then(ok => ok && !state.locked && state.get())), get: () => tried(state.get()), send: () => tried(state.send()), toFolder: () => tried(state.needFolder().then(ok => ok && state.toFolder())),
   };
@@ -102,5 +111,5 @@ export function startDrawers(ctx, redraw) {
   box.addEventListener('input', e => { if (e.target.id === 'fadeFor') { const v = Number(e.target.value); state.edit(show => { show.fade = v; }); } });
   document.addEventListener('pointerdown', e => { if (which && !box.contains(e.target) && !e.target.closest('#gear,#offlineKey,dialog,.menu,#warn')) { close(); redraw(); } });
   addEventListener('keydown', e => { if (e.key === 'Escape' && which && !$('dialog[open]')) { e.stopImmediatePropagation(); close(); redraw(); } }, true);
-  return { open, close, draw, get on() { return which; } };
+  return { open, close, draw, key: turn, get on() { return which; } };
 }

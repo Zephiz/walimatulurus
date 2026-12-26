@@ -360,10 +360,10 @@ export class Player extends EventTarget {
   settle(part) { this.bedAt = this.background && part?.atEnd !== 'silence' ? performance.now() + 1000 : 0; }
   // pressed: somebody switched it on here, so it also begins when nothing has played yet.
   setBackground(on, pressed = false) { this.background = !!on; if (this.show) this.show.background = this.background; this.hold('background', this.background); if (!on) { this.bedAt = 0; this.bed.stop(1.5); } else if (this.state === 'waiting' && pressed) this.bed.start(1.5); else if (this.state === 'waiting' && this.endedItself) this.settle(); this.changed(); }
-  // The Background music button: now, also in the middle of a part. Pressed again it stops. A nervous double press is one press.
+  // The Background music button. Pressed again it stops. A nervous double press is one press. It never cuts off a part that plays well: for that there is Fade out.
   toBackground() {
     if (this.bed.on) { if (performance.now() - (this.bedPressed ?? -9999) > 1000) { this.bedPressed = performance.now(); this.bed.stop(1.5); this.changed(); } return; }
-    if (!this.bed.songs.length || performance.now() - (this.bedPressed ?? -9999) < 1000) return;
+    if (!this.bed.songs.length || performance.now() - (this.bedPressed ?? -9999) < 1000 || this.on && this.problem?.part !== this.on.part.id) return;
     if (this.on) this.fadeOut(2); this.bedAt = 0; this.bedPressed = performance.now(); this.bed.start(2);
   }
 

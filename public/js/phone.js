@@ -9,6 +9,7 @@ import { $, esc, icon, put, tile } from './ui.js';
 const link = new RemoteLink(), state = new RemoteState(link); let own = null, page = null, settled = 0;
 const ctx = {
   phone: true, state, link, get own() { return link.own; }, get show() { return link.own ? own.show : state.show; }, get s() { return link.status; }, position: () => link.position, say: (order, extra) => link.say(order, extra), opening: () => opening(), wait: () => Date.now() < settled,
+  place: () => link.own ? null : last, // what the laptop was doing when it was last heard
   get can() { return link.own ? !!link.status : !!link.box && link.room.open && link.allowed && !!link.status?.ready; },
 };
 let wake = null; // the phone stays on while someone is using it
@@ -71,27 +72,28 @@ function after(v) {
 }
 function drawWhere() {
   const mine = !!link.own, s = link.status, p = $('#projector'), wait = opening(); $('#where').hidden = !state.show; put($('#who'), `${icon(mine ? 'phone' : 'laptop')}<span>${mine ? 'This phone' : 'Laptop'}</span>${icon('down')}`); p.hidden = mine || wait; $('#offlineKey').hidden = !mine;
-  const on = !mine && link.laptopReady; p.className = `link${on ? '' : ' bad'}`; put(p, `<i class="dot"></i><span>${on ? 'Projector on' : link.box && link.room.open ? 'Projector off' : 'Not connected'}</span>`);
+  const on = !mine && link.laptopReady; p.className = `link${on ? '' : ' bad'}`; put(p, `<i class="dot"></i><span>${on ? 'Projector on' : !link.box || !link.room.open ? 'Not connected' : link.box.allowed ? 'Projector off' : 'Phone control is off'}</span>`);
 }
 // The buttons that matter come along at the bottom while the player is out of sight.
 const dock = document.createElement('div'); dock.id = 'dock'; dock.hidden = true; document.body.append(dock); let past = false;
 function drawDock(v) {
   const s = link.status, show = !!v && !!v.part && !!s?.ready && (past || document.body.dataset.mode === 'edit' && v.live); dock.hidden = !show; document.body.classList.toggle('docked', show); if (!show) return;
   const { part, live, fading, mode, files } = v, dis = ctx.can ? '' : ' disabled', [order, sign, extra] = { playing: ['pause', 'pause'], paused: ['resume', 'play'], fading: ['keepPlaying', 'play'] }[mode] || ['play', part.list === 'photos' ? 'photos' : 'play', { id: part.id }];
-  put(dock, `${tile(part, files)}<span class="words"><b>${esc(part.name)}</b><small>${live && !(part.list === 'photos') ? `${clock(s.endless ? s.played : link.position)} / ${s.endless ? icon('endless') : clock(s.length)}` : fading ? 'Fading out' : live ? 'On now' : 'Ready'}</small></span>
-    ${ctx.own?.fixed ? '' : `<button class="square bare${s.quiet ? ' lit' : ''}" ${act('quiet')} aria-label="Speech" aria-pressed="${!!s.quiet}"${ctx.can && (live || s.bed) ? '' : ' disabled'}>${icon('mic')}</button>`}<button class="play" ${act(order, extra)} aria-label="${{ pause: 'Pause', play: 'Play', photos: 'Show' }[sign]}"${dis}${mode === 'waiting' && s.justEnded ? ' disabled' : ''}>${icon(sign)}</button>`);
+  const up = v.chosen, go = up ? `<div class="up"><span class="link a">${icon('skip')}</span><b>${esc(up.name)}</b><button class="little" ${act('cancel')}${dis} aria-label="Cancel">${icon('close')}</button><button class="key go" ${act('next', { id: up.id, go: true })}${v.fresh ? ' disabled' : dis}>${icon(up.list === 'photos' ? 'photos' : 'play')}${up.list === 'photos' ? 'Show now' : 'Play now'}</button></div>` : '';
+  put(dock, `${go}${tile(part, files)}<span class="words"><b>${esc(part.name)}</b><small>${live && !(part.list === 'photos') ? `${clock(link.position)} / ${s.endless ? icon('endless') : clock(s.length)}` : fading ? 'Fading out' : live ? 'On now' : 'Ready'}</small></span>
+    ${ctx.own?.fixed ? '' : `<button class="square bare${s.quiet ? ' lit' : ''}" ${act('quiet', { on: !s.quiet })} aria-label="Speech" aria-pressed="${!!s.quiet}"${ctx.can && (live || s.bed) ? '' : ' disabled'}>${icon('mic')}</button>`}<button class="play" ${act(order, extra)} aria-label="${{ pause: 'Pause', play: 'Play', photos: 'Show' }[sign]}"${dis}${mode === 'waiting' && s.justEnded ? ' disabled' : ''}>${icon(sign)}</button>`);
 }
-dock.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled || ctx.wait()) return; keepOn(); link.say(b.dataset.say, b.dataset.extra ? JSON.parse(b.dataset.extra) : {}); });
+dock.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled || ctx.wait()) return; keepOn(); ctx.say(b.dataset.say, b.dataset.extra ? JSON.parse(b.dataset.extra) : {}); });
 
 const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop', true); }, phone: () => { closeMenu(); if (!link.own) change('phone', true); }, other: () => { closeMenu(); link.other(); }, files: () => { closeMenu(); page.drawers.open('offline'); }, who };
 page = start(ctx, { warns, after, jobs }); own = new Own($('#own'), state);
 for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => own.touch(), { passive: true }); document.addEventListener('click', keepOn);
 link.addEventListener('status', () => { whoPlays(); page.draw(); }); own.addEventListener('status', page.draw); state.addEventListener('change', () => { own.update(); page.draw(); }); state.addEventListener('change', () => { state.findLoops(); state.findShapes(); });
 const watch = () => { if (!link.own && document.visibilityState === 'visible' && link.status?.ready) link.order('watch'); }; setInterval(watch, 3000); setInterval(() => { if (state.show) { state.tidy(); state.findShapes(); } }, 20000);
-addEventListener('beforeunload', e => { if (state.busy || state.timer || page.editor.changed) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (state.busy || state.timer || page.editor.changed || link.own && link.status?.state === 'playing') e.preventDefault(); }); // the sound of a phone that plays by itself would stop
 new IntersectionObserver(([e]) => { past = !e.isIntersecting && e.boundingClientRect.top < 0; page.draw(); }).observe($('#controls'));
 page.draw(); document.body.dataset.app = 'phone';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data !== 'new-version') return; const go = () => state.busy || state.making || state.timer || own.on && own.busy || page.editor.mode || page.drawers.on || document.activeElement?.matches('input') ? setTimeout(go, 2000) : location.reload(); go(); });
+  navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data !== 'new-version') return; const go = () => state.busy || state.making || state.timer || own.on && own.busy || page.editor.mode || page.drawers.on || document.activeElement?.matches('input,textarea') ? setTimeout(go, 2000) : location.reload(); go(); });
 }

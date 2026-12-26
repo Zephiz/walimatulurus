@@ -63,8 +63,8 @@ test('Speech lowers the sound and the next item is normal again', async () => {
   await say('quiet', { on: true }); await play('Last song'); await until(s => !s.quiet && s.sound > 0.75, 'normal');
 });
 test('Background music starts at once and leaves the plan as it was', async () => {
-  await play('Our story'); await say('backup'); const s = await until(s => s.bed?.sound > 0.2 && !s.fading, 'background'); assert.equal(s.state, 'waiting');
-  assert.equal(s.nextId, ids.Cake); assert.equal(s.undo.name, 'Our story'); await say('goBack'); await until(s => s.currentId === ids['Our story'] && !s.bed, 'back again');
+  await play('Our story'); await say('backup'); await wait(700); let s = await status(); assert.equal(s.state, 'playing', 'it never cuts off an item'); assert.equal(s.bed, null); await say('fadeOut', { seconds: 0.2 }); await until(s => s.state === 'waiting' && !s.fading, 'the item is over');
+  if (!(await status()).bed) await say('backup'); s = await until(s => s.bed?.sound > 0.2, 'background'); assert.equal(s.state, 'waiting'); assert.equal(s.nextId, ids.Cake); assert.equal(s.undo.name, 'Our story'); await say('goBack'); await until(s => s.currentId === ids['Our story'] && !s.bed, 'back again');
 });
 test('an item with a missing file never reaches guests', async () => {
   await play('Our story');

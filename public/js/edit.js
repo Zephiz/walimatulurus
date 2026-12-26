@@ -1,7 +1,7 @@
 // Changing the show: the order of the run of show, one open item with its Save button, and files that come in.
 import { LoopMedia, decodeSong } from './loop-player.js';
 import { smooth } from './loop.js';
-import { BACKUP, KEYS_MOST, LONG_SONG, canLoop, clock, endless, fileSize, isPlaceholder, isSung, keyText, newPart, partLength, photoTime, picturesOf, putIn, readClock, shapeList, songsOf, tracksOf } from './logic.js';
+import { BACKUP, KEYS_MOST, LONG_SONG, canLoop, clock, dayTime, endless, fileSize, isPlaceholder, isSung, keyText, newPart, partLength, photoTime, picturesOf, putIn, readClock, shapeList, songsOf, tracksOf } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { Tuner, isLed } from './key.js';
 import { ahead } from './net.js';
@@ -18,11 +18,12 @@ export function startEditor(ctx, redraw) {
   const file = id => state.show.files[id], gone = id => !file(id) || state.missing.has(id), back = () => draft?.id === BACKUP, setMode = to => { mode = to; document.body.dataset.mode = to || 'show'; };
   const changed = () => !!draft && (JSON.stringify(draft) !== JSON.stringify(was) || Object.entries(keys).some(([id, k]) => file(id) && k !== (file(id).key || 0)));
   const at = () => state.show.parts.findIndex(p => p.id === draft?.id);
+  let hint = null; // { at, text }: one line inside the open item, at the place where it belongs
 
   // ---- going in and out ----
   async function open(id) {
     if (state.locked || !await leave()) return; const part = id === BACKUP ? state.show.backup : id ? state.part(id) : newPart('music', ''); if (!part) return;
-    was = structuredClone(part); draft = structuredClone(part); keys = {}; cut.last = ''; setMode('edit'); build(); redraw(); $('#runBox').scrollTop = 0; if (ctx.phone) scrollTo(0, 0); if (!id) $('#fName').focus();
+    if (mode !== 'edit') from = scrollY; was = structuredClone(part); draft = structuredClone(part); keys = {}; cut.last = ''; hint = null; setMode('edit'); build(); redraw(); $('#runBox').scrollTop = 0; if (ctx.phone) scrollTo(0, 0); if (!id) $('#fName').focus();
   }
   // False when somebody wants to stay. Nothing that was typed is ever lost without a question.
   async function leave(to = null) {
@@ -30,10 +31,14 @@ export function startEditor(ctx, redraw) {
     document.activeElement?.blur?.(); if (changed() && state.locked) { if (await ask('The show is locked, so this can’t be saved', [['no', 'Leave without saving'], ['stay', 'Keep it open']]) !== 'no') return false; } else if (changed()) { const said = await ask(`Save ${draft.name ? `“${draft.name}”` : 'this item'}?`, [['save', 'Save', 'go'], ['no', 'Don’t save'], ['stay', 'Keep editing']]); if (said === 'save') return save(to); if (said !== 'no') return false; }
     close(to); return true;
   }
-  function close(to) { stopListening(); closeMenu(); draft = was = null; form.innerHTML = ''; setMode(to); redraw(); }
+  let from = 0; // where the page of a phone was
+  function close(to) { stopListening(); closeMenu(); const id = draft?.id; draft = was = null; form.innerHTML = ''; setMode(to); redraw(); if (ctx.phone) scrollTo(0, from); if (to && id) show(id); }
   function save(to = 'arrange') {
-    if (state.locked) return false; draft.name = draft.name.trim() || autoName(draft); limit(draft); state.savePart(was, draft); for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
+    if (state.locked) return false; draft.name = draft.name.trim() || autoName(draft); limit(draft); const both = clash(state.part(draft.id)); state.savePart(was, draft); if (both) state.clash = `<b>${esc(draft.name)}</b>: someone else changed ${both} at the same time. Yours is saved.`; for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
   }
+  // What two people changed in the same item, each in another way.
+  const NAMES = { name: 'the name', note: 'the note', time: 'the planned time', songs: 'the songs', video: 'the video', photos: 'the photos', picture: 'the picture', start: 'the start', end: 'the end', volume: 'the volume', fadeIn: 'the fade in', fadeOut: 'the fade out', atEnd: 'the ending' };
+  const clash = now => { const s = JSON.stringify, list = now ? Object.keys(NAMES).filter(k => s(now[k]) !== s(was[k]) && s(draft[k]) !== s(was[k]) && s(now[k]) !== s(draft[k])).map(k => NAMES[k]) : []; return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]; };
   const autoName = p => { const f = file(tracksOf(p)[0]); return f ? fileWords(f).title : p.photos.length ? 'Photos' : 'New item'; };
   function show(id) { requestAnimationFrame(() => $('#list').querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })); }
   async function arrange() { if (await leave('arrange')) redraw(); }
@@ -42,7 +47,7 @@ export function startEditor(ctx, redraw) {
   function rows(v) {
     const { files, parts, bad, live } = v; drawAlways();
     return parts.map((p, i) => { const wrong = bad.get(p.id), on = live && ctx.s.currentId === p.id;
-      return `<li class="row${on ? ' live' : ''}" data-row="${p.id}"><span class="grip" title="Drag to move">${icon('grip')}</span><span class="no">${on ? icon('bars') : two(i + 1)}</span>${tile(p, files)}<span class="words"><button class="pick" data-open="${p.id}">${esc(p.name)}</button><small>${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : `${placed(p) ? '<span class="tag">Placeholder</span> · ' : ''}${esc(under(p, files))}`}</small></span><time>${timeOf(p.time)}</time><button class="square bare" data-open="${p.id}" aria-label="Edit ${esc(p.name)}">${icon('pencil')}</button><button class="square bare cut" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">${icon('bin')}</button></li>`; }).join('') || '<li class="empty"><b>No items yet</b></li>';
+      return `<li class="row${on ? ' live' : ''}" data-row="${p.id}"><span class="grip" title="Drag to move">${icon('grip')}</span><span class="no">${on ? icon('bars') : two(i + 1)}</span>${tile(p, files)}<span class="words"><button class="pick" data-open="${p.id}">${esc(p.name)}</button><small><b class="phoneOnly" style="display:inline">${two(i + 1)} · ${p.time ? `${dayTime(p.time)} · ` : ''}</b>${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : `${placed(p) ? '<span class="tag">Placeholder</span> · ' : ''}${esc(under(p, files))}`}</small></span><time>${timeOf(p.time)}</time><button class="square bare" data-open="${p.id}" aria-label="Edit ${esc(p.name)}">${icon('pencil')}</button><button class="square bare cut" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">${icon('bin')}</button></li>`; }).join('') || '<li class="empty"><b>No items yet</b></li>';
   }
   const used = p => [p.video, p.picture, ...p.songs, ...p.photos].filter(Boolean), placed = p => used(p).some(id => isPlaceholder(file(id)));
   function drawAlways() {
@@ -55,10 +60,10 @@ export function startEditor(ctx, redraw) {
   const field = (id, name, value, more = '') => `<label><span class="lab">${name}</span><input class="text" id="${id}" value="${esc(value)}" autocomplete="off" ${more}></label>`;
   function build() {
     const b = back(); form.innerHTML = `<div id="fNews"></div>${b ? '' : `<div class="two">${field('fName', 'Item name', draft.name, 'maxlength="80" spellcheck="false" enterkeyhint="done"')}${field('fTime', 'Planned time', draft.time || '', 'type="time"')}</div>`}
-      <div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
+      <div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><p class="hint" id="fSwap" hidden></p><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
         <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span><span class="gap"></span><span class="seg" role="radiogroup" aria-label="At its end" id="fEnd"></span></div><div class="across wrap" id="fLoop"></div></div>
-      <div class="two" id="fAdd"></div><div class="pics" id="fPics" data-sort="photos"></div>${b ? '' : `<div class="four" id="fCut"></div><div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this item"><output id="fLoud"></output></div>
-      ${lever('fWait', `${icon('hand')}<span>Always wait for me</span>`, draft.wait)}${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}${field('fNote', 'Note', draft.note, 'maxlength="200" enterkeyhint="done"')}`}`;
+      <div class="two" id="fAdd"></div><div class="pics" id="fPics" data-sort="photos"></div>${b ? '' : `<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p><div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this item"><output id="fLoud"></output></div>
+      ${lever('fWait', `${icon('hand')}<span>Always wait for me</span>`, draft.wait)}${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" enterkeyhint="done" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
     fill();
   }
   // Only the pieces that changed are written again, so nobody loses a field while typing, and a video keeps playing.
@@ -75,6 +80,7 @@ export function startEditor(ctx, redraw) {
     }
     const pics = video || b ? [] : p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : []; $('#fPics').hidden = !pics.length;
     put($('#fPics'), pics.map((id, k) => `<div class="photo" data-item="${k}">${gone(id) ? 'Missing' : `<img src="${esc(thumbOf(file(id)))}" alt="" draggable="false">`}${pics.length > 1 ? '<span class="grip" title="Drag to move"></span>' : ''}<button data-drop="${k}" aria-label="Remove this picture">${icon('close')}</button></div>`).join(''));
+    for (const el of $$('.hint', form)) { el.hidden = hint?.at !== el.id; if (el.hidden) continue; put(el, `${icon('warn')}<span>${esc(hint.text)}</span>`); if (!hint.seen) { hint.seen = true; requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); } }
     const none = !tracks.length && !pics.length; $('#fAdd').hidden = video; put($('#fAdd'), video ? '' : `<button class="key" data-add="songs">${icon('plus')}Song</button>${b ? '' : `${none ? `<button class="key" data-add="video">${icon('plus')}Video</button>` : ''}<button class="key" data-add="photos">${icon('photos')}Picture</button>`}`); $('#fAdd').className = none && !b ? 'three' : b ? 'one' : 'two'; drawNews();
   }
   // Start, End and the fades. A field that somebody is typing in stays as it is.
@@ -93,7 +99,7 @@ export function startEditor(ctx, redraw) {
     const list = tracksOf(p), a = file(list[0])?.duration || 0, b = file(list.at(-1))?.duration || 0, one = list.length === 1; p.start = Math.max(0, Math.min(p.start, Math.max(0, a - 1)));
     if (p.end !== null) { p.end = Math.max(one ? p.start + 1 : 1, Math.min(b, p.end)); if (p.end >= b - 0.05) p.end = null; } p.fadeIn = Math.max(0, Math.min(15, p.fadeIn)); p.fadeOut = Math.max(0, Math.min(15, p.fadeOut)); if (p.photoSeconds) p.photoSeconds = Math.max(2, Math.min(120, p.photoSeconds));
   }
-  const change = fn => { if (!draft) return; fn(draft); fill(); };
+  const change = fn => { if (!draft) return; hint = null; fn(draft); fill(); };
 
   // ---- the shape of the sound, with Start and End on it ----
   function lineOf(p) { let sum = 0; const spans = tracksOf(p).map(id => { const s = { id, at: sum, d: file(id)?.duration || 0 }; sum += s.d; return s; }); return { spans, total: sum || 1, last: spans.at(-1) }; }
@@ -110,25 +116,27 @@ export function startEditor(ctx, redraw) {
   // On a phone that plays by itself, the two would be heard at once.
   const hush = () => { const s = ctx.own && ctx.s; if (s?.state === 'playing') ctx.say('pause'); else if (s?.bed) ctx.say('fadeOut', { seconds: 1 }); };
   // While the projector is on, the speakers are the guests' speakers. Ask once.
+  // It asks again when something has played for the guests since then.
   async function allowed() { if (ctx.phone || !ctx.s?.ready || sure) return true; sure = await ask('Guests will hear this too', [['yes', 'Play it', 'go'], ['no', 'Cancel']]) === 'yes'; return sure; }
+  const loud = p => p.volume * (ctx.phone ? 1 : ctx.s?.master ?? 0.8); // on the laptop as loud as it will be in the hall
   function stopJoin() { if (!join) return; clearInterval(join.timer); const m = join.media; join = null; if (m) { m.volume = 0; setTimeout(() => m.close(), 120); } }
   function stopListening() { stopJoin(); if (ear) { ear.el.pause(); clearInterval(ear.timer); ear = null; } if (mode === 'edit') { drawListen(); drawWave(); } }
   async function hearLoop() {
     const p = draft, id = p.songs[0], mine = {}; stopListening(); hush(); join = mine; fill();
     try {
-      const sound = await decodeSong(await state.bytes(id)); if (join !== mine) return; const media = new LoopMedia(sound, file(id).loop, { from: p.start, to: p.end ?? sound.duration }), all = media.jumps, jump = all[joinTurn++ % all.length]; media.jumps = [jump]; media.volume = p.volume; media.currentTime = Math.max(p.start, jump[0] - 4); Object.assign(mine, { media, from: p.start, to: p.end });
+      const sound = await decodeSong(await state.bytes(id)); if (join !== mine) return; const media = new LoopMedia(sound, file(id).loop, { from: p.start, to: p.end ?? sound.duration }), all = media.jumps, jump = all[joinTurn++ % all.length]; media.jumps = [jump]; media.volume = loud(p); media.currentTime = Math.max(p.start, jump[0] - 4); Object.assign(mine, { media, from: p.start, to: p.end });
       await tune(media, id); await media.play(); if (join !== mine) return; media.jumps = all; // it starts just before a jump, and then goes on like in the show, until Stop
-      mine.timer = setInterval(() => { if (draft !== p || p.songs[0] !== id || !endless(p)) return stopListening(); if (media.volume !== p.volume) media.volume = p.volume; if (!held && (p.start !== mine.from || p.end !== mine.to)) { const now = media.currentTime; Object.assign(mine, { from: p.start, to: p.end }); media.from = p.start; media.to = p.end ?? sound.duration; media.setJumps(file(id).loop); media.currentTime = now >= media.from && now < media.to - 1 ? now : media.from; } drawWave(); drawListen(); }, 200);
+      mine.timer = setInterval(() => { if (draft !== p || p.songs[0] !== id || !endless(p)) return stopListening(); if (media.volume !== loud(p)) media.volume = loud(p); if (!held && (p.start !== mine.from || p.end !== mine.to)) { const now = media.currentTime; Object.assign(mine, { from: p.start, to: p.end }); media.from = p.start; media.to = p.end ?? sound.duration; media.setJumps(file(id).loop); media.currentTime = now >= media.from && now < media.to - 1 ? now : media.from; } drawWave(); drawListen(); }, 200);
     } catch { if (join === mine) stopJoin(); } if (mode === 'edit') fill();
   }
   async function listen(from = draft.start, nth = 0) {
     const p = draft; stopListening(); hush(); const el = p.kind === 'video' ? $('#fFilm video') : song; if (!el) return; const mine = ear = { el, index: nth, list: [...tracksOf(p)], busy: true };
     const start = async (index, sec) => {
       mine.index = index; mine.busy = true; const id = mine.list[index]; if (el === song || !el.src) { if (el.held !== id) { const at = await state.source(id); if (ear !== mine) return; if (!at) return stopListening(); if (el === song) { if (url) URL.revokeObjectURL(url); url = at; } el.src = at; el.held = id; } }
-      el.currentTime = sec; el.volume = p.volume; await tune(el, id); if (ear === mine) await el.play().catch(() => ear === mine && stopListening()); mine.busy = false;
+      el.currentTime = sec; el.volume = loud(p); await tune(el, id); if (ear === mine) await el.play().catch(() => ear === mine && stopListening()); mine.busy = false;
     };
     let begin = p.start; mine.timer = setInterval(() => {
-      if (ear !== mine) return; const list = tracksOf(p); if (draft !== p || list[mine.index] !== mine.list[mine.index]) return stopListening(); const lastOne = mine.index === list.length - 1, end = lastOne && p.end ? p.end : Infinity; el.volume = p.volume; if (!mine.index && !held && p.start !== begin) { begin = p.start; if (el.currentTime < begin) el.currentTime = begin; }
+      if (ear !== mine) return; const list = tracksOf(p); if (draft !== p || list[mine.index] !== mine.list[mine.index]) return stopListening(); const lastOne = mine.index === list.length - 1, end = lastOne && p.end ? p.end : Infinity; el.volume = loud(p); if (!mine.index && !held && p.start !== begin) { begin = p.start; if (el.currentTime < begin) el.currentTime = begin; }
       if (!mine.busy && (el.ended || el.currentTime >= end)) { if (!lastOne) { mine.list = [...list]; start(mine.index + 1, 0); } else if (['repeat', 'endless'].includes(p.atEnd)) start(0, p.start); else stopListening(); } drawWave(); drawListen();
     }, 200); drawListen(); await start(nth, from);
   }
@@ -155,13 +163,16 @@ export function startEditor(ctx, redraw) {
     use(ids, to);
   }
   // Files that are in the library already, or have just come in, go where they were put.
-  function use(ids, to) {
-    if (state.locked) return; if (to === 'rest') { const id = ids.find(x => file(x)?.type === 'photo'); if (id) state.edit(show => { show.restPicture = id; }); }
-    else if (to === 'draft') { stopListening(); let left; change(p => { left = putIn(p, state.show.files, ids, state.missing); }); if (left.length) { state.failures = left.map(id => ({ name: file(id).name, why: draft.kind === 'video' ? 'An item with a video has room for nothing else. It is in the library.' : 'It doesn’t fit in this item. It is in the library.' })); state.fire(); } }
+  async function use(ids, to) {
+    if (state.locked) return; if (to === 'rest') { const id = ids.find(x => file(x)?.type === 'photo'); if (!id || seenNow() && await ask('Guests will see this photo now', [['yes', 'Use it', 'go'], ['no', 'Cancel']], [`<li><img class="look" src="${esc(thumbOf(file(id)))}" alt=""></li>`]) !== 'yes') return; state.edit(show => { show.restPicture = id; }); }
+    else if (to === 'draft') { stopListening(); let left; const before = tracksOf(draft); change(p => { left = putIn(p, state.show.files, ids, state.missing); }); const out = before.find(id => !tracksOf(draft).includes(id) && isPlaceholder(file(id))), came = tracksOf(draft).find(id => ids.includes(id)); if (out && came) { hint = { at: 'fSwap', text: `It takes the place of the placeholder “${fileWords(file(out)).title}”` }; fill(); } if (left.length) { state.failures = left.map(id => ({ name: file(id).name, why: draft.kind === 'video' ? 'An item with a video has room for nothing else. It is in the library.' : 'It doesn’t fit in this item. It is in the library.' })); state.fire(); } }
     else if (to.replace !== undefined) { const id = ids.find(x => file(x)?.type === (draft.kind === 'video' ? 'video' : 'song')), other = ids.find(x => ['video', 'song'].includes(file(x)?.type)); stopListening(); change(p => { if (id && p.kind === 'video') Object.assign(p, { video: id, start: 0, end: null }); else if (id) { songsOf(p, list => { list[to.replace] = id; }); p.songs = [...new Set(p.songs)]; } else if (other && tracksOf(p).length === 1) Object.assign(p, file(other).type === 'video' ? { kind: 'video', video: other, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 } : { kind: 'music', video: null, songs: [other], start: 0, end: null }); }); }
     else if (to.row) state[state.part(to.row).photos.length || state.part(to.row).songs.length > 1 ? 'assign' : 'replace'](to.row, ids);
     else { const rest = to.found ? ids : state.fill(ids); if (rest.length) { const made = state.makeParts(rest, to.at); state.added = made.map(p => p.id); if (made.length) show(made[0].id); } redraw(); }
   }
+
+  // Is the picture between items on the projector at this moment?
+  const seenNow = () => { const s = ctx.s; return !!s?.ready && !ctx.own && !s.black && !s.still && (s.state === 'waiting' || s.shows?.kind === 'music' && !s.shows.picture); };
 
   // ---- what is going on, and what needs an answer ----
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -172,8 +183,9 @@ export function startEditor(ctx, redraw) {
     if (failures.length) says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p><button class="little" data-job="seen">OK</button></div>`);
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${count(theirs.parts.length ?? theirs.parts, 'item')})` : ''}</p><button class="little" data-job="theirs">Use that order</button><button class="little" data-job="mine">Keep mine and send it</button></div>`);
     if (state.filled?.length) says.push(`<div class="says"><p>Placeholders replaced: ${state.filled.map(x => `“${esc(x.name)}” in ${esc(x.names.join(' and '))}`).join(', ')}</p><button class="little" data-job="forgetFilled">OK</button></div>`);
-    const free = !show.lock && mode === 'arrange' ? state.unused.filter(f => f.type !== 'photo' || true) : [];
+    const free = !show.lock && mode === 'arrange' ? state.unused : [];
     if (free.length && !busy) says.push(`<div class="says"><p>${free.length === 1 ? `“${esc(free[0].name)}” isn’t in the run of show` : `${free.length} files aren’t in the run of show`}, ${fileSize(free.reduce((a, x) => a + x.size, 0))}</p><button class="little" data-job="deleteAll">${icon('bin')}Delete ${free.length === 1 ? 'it' : 'them'}</button></div>`);
+    if (state.clash) here.push(`<div class="says bad">${icon('warn')}<p>${state.clash}</p><button class="little" data-job="forgetClash">OK</button></div>`);
     if (state.added?.length) here.push(`<div class="says"><p>${count(state.added.length, 'item')} added</p><button class="little" data-job="unAdd">Undo</button><button class="little" data-job="forgetAdded">OK</button></div>`);
     if (state.removed) here.push(`<div class="says"><p>Removed “${esc(state.removed.part.name)}”</p><button class="little" data-job="undo">Put it back</button><button class="little" data-job="forgetRemoved">OK</button></div>`);
     put($('#news'), says.join('')); put($('#runNews'), mode === 'edit' || show.lock ? '' : here.join('')); const f = $('#fNews'); if (f) put(f, ctx.phone ? says.join('') : '');
@@ -181,9 +193,9 @@ export function startEditor(ctx, redraw) {
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   const jobs = {
     stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
-    undo: () => { const id = state.putBack(); if (id) show(id); }, forgetRemoved: () => { state.removed = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.added = null; },
+    undo: () => { const id = state.putBack(); if (id) show(id); }, forgetRemoved: () => { state.removed = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.added = null; },
     unAdd: () => { const on = ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null, out = new Set(state.added); state.added = null; state.edit(show => { show.parts = show.parts.filter(p => !out.has(p.id) || p.id === on); }); },
-    deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [`<li>${onlinePart ? 'Here, online and on every device' : `From this ${HERE}`}</li>`]) === 'yes') for (const f of list) await state.forget(f.id); },
+    deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [`<li class="warns">${icon('warn')}<span>${onlinePart ? 'Here, online and on every device' : `From this ${HERE}`}</span></li>`, ...(n > 1 ? list.slice(0, 12).map(f => `<li>${esc(f.name)}</li>`) : []), ...(n > 12 ? [`<li>and ${n - 12} more</li>`] : [])]) === 'yes') for (const f of list) await state.forget(f.id); },
   };
 
   // ---- the small menu of a song ----
@@ -191,7 +203,7 @@ export function startEditor(ctx, redraw) {
   function openMenu(b, k) {
     if (menu) return closeMenu(); const list = tracksOf(draft), id = list[k]; menu = document.createElement('div'); menu.className = 'menu'; menu.setAttribute('role', 'menu');
     const inside = () => { put(menu, `<button data-act="replace">${icon('repeat')}Replace</button>${!back() && !gone(id) && (draft.kind === 'music' || isSung(draft, file(id))) ? `<span class="tune"><span>Key</span><span><button data-act="lower" aria-label="Lower key"${keyFor(id) <= -KEYS_MOST ? ' disabled' : ''}>${icon('minus')}</button><output>${keyText(keyFor(id))}</output><button data-act="higher" aria-label="Higher key"${keyFor(id) >= KEYS_MOST ? ' disabled' : ''}>${icon('add')}</button></span></span>` : ''}${k > 0 ? `<button data-act="up">${icon('up')}Earlier</button>` : ''}${k < list.length - 1 ? `<button data-act="down">${icon('down')}Later</button>` : ''}<button data-act="out">${icon('bin')}Remove</button>`); };
-    inside(); b.parentElement.append(menu); menu.style.cssText = 'right:0;top:100%'; menu.addEventListener('click', e => {
+    inside(); b.parentElement.append(menu); menu.style.cssText = 'right:0;top:100%'; menu.scrollIntoView({ block: 'nearest' }); menu.addEventListener('click', e => {
       const a = e.target.closest('button')?.dataset.act; if (!a) return; if (['lower', 'higher'].includes(a)) { keys[id] = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, keyFor(id) + (a === 'lower' ? -1 : 1))); if (ear) tune(ear.el, id); else if (join?.media) tune(join.media, id); inside(); fill.late = true; return bar(); } closeMenu();
       if (a === 'replace') return pick(draft.kind === 'video' ? FILES.video : tracksOf(draft).length > 1 || back() ? FILES.songs : `${FILES.songs},${FILES.video}`, { replace: k }); stopListening(); const swap = to => change(p => songsOf(p, l => { [l[k], l[to]] = [l[to], l[k]]; }));
       if (a === 'up') swap(k - 1); if (a === 'down') swap(k + 1); if (a === 'out') change(p => { if (p.kind === 'video') Object.assign(p, { kind: 'music', video: null, start: 0, end: null, fadeIn: 1, fadeOut: 3 }); else { songsOf(p, l => l.splice(k, 1)); if (p.kind === 'photos' || p.picture) picturesOf(p, p.kind === 'photos' ? p.photos : [p.picture]); } });
@@ -202,7 +214,7 @@ export function startEditor(ctx, redraw) {
 
   // ---- presses ----
   const edits = {
-    arrange, done: () => { setMode(null); state.added = null; redraw(); }, add: () => open(null), back: () => leave('arrange').then(redraw), save: () => save(), remove: () => { const { id } = draft; close('arrange'); state.remove(id); },
+    arrange, done: () => { setMode(null); state.added = null; redraw(); }, add: () => open(null), back: () => leave('arrange').then(redraw), save: () => save(), remove: () => { const { id } = draft; close('arrange'); state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
     rest: () => pick(FILES.photos, 'rest'), noRest: () => state.edit(show => { show.restPicture = null; }), files: () => pick('', { at: 0 }),
   };
   $('#page').addEventListener('click', async e => {
@@ -217,10 +229,10 @@ export function startEditor(ctx, redraw) {
   async function hearAt(e) { if (slid) return; const r = $('#fWave').getBoundingClientRect(), { spans, total } = lineOf(draft), at = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total, t = e.target.closest('.handle') ? Math.max(draft.start, at) : at, nth = Math.max(0, spans.findLastIndex(s => s.at <= t)); if (await allowed()) listen(t - spans[nth].at, nth); }
   form.addEventListener('input', e => { const { id, value } = e.target; if (id === 'fName') draft.name = value; if (id === 'fNote') draft.note = value; if (id === 'fTime') draft.time = value || null; if (id === 'eVol') { draft.volume = value / 100; words($('#fLoud'), `${value}%`); } bar(); });
   form.addEventListener('change', e => { // typed times: 75, 1:15, 1:02:03 or 1.5 s
-    const k = e.target.dataset.cut; if (!k) return; const v = readClock(e.target.value.replace(',', '.').replace(/\s*(s|sec|seconds?)\s*$/i, '')); e.target.value = ''; if (v !== null) { draft[k] = v; limit(draft); } fill();
+    const k = e.target.dataset.cut; if (!k) return; const v = readClock(e.target.value.replace(',', '.').replace(/\s*(s|sec|seconds?)\s*$/i, '')); e.target.value = ''; hint = null; if (v !== null) { const one = tracksOf(draft).length === 1, last = file(tracksOf(draft).at(-1))?.duration || 0, wrong = one && (k === 'end' && v < draft.start + 1 ? `The end must come after the start, ${exact(draft.start)}` : k === 'start' && v > (draft.end ?? last) - 1 ? `The start must come before the end, ${exact(draft.end ?? last)}` : null); if (wrong) hint = { at: 'fOops', text: wrong }; else { draft[k] = v; limit(draft); } } fill();
   });
   form.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.matches('input')) return e.target.blur(); const k = e.target.dataset.handle || e.target.dataset.cut; if (!k) return; const by = { ArrowLeft: -1, ArrowRight: 1, ...(e.target.dataset.cut ? { ArrowLeft: 0, ArrowRight: 0, ArrowUp: 1, ArrowDown: -1 } : {}) }[e.key]; if (!by) return;
+    if (e.key === 'Enter' && e.target.matches('input,textarea')) { e.preventDefault(); return e.target.blur(); } const k = e.target.dataset.handle || e.target.dataset.cut; if (!k) return; const by = { ArrowLeft: -1, ArrowRight: 1, ...(e.target.dataset.cut ? { ArrowLeft: 0, ArrowRight: 0, ArrowUp: 1, ArrowDown: -1 } : {}) }[e.key]; if (!by) return;
     e.preventDefault(); const { last } = lineOf(draft); change(p => { p[k] = (p[k] ?? (k === 'photoSeconds' ? Math.round(photoTime(p, state.show.files)) : last.d)) + by * (e.shiftKey ? 5 : 0.5) * (k === 'photoSeconds' ? 2 : 1); limit(p); }); if (e.target.dataset.cut) e.target.value = k === 'start' ? exact(draft.start) : k === 'end' ? exact(draft.end ?? last.d) : `${draft[k]} s`;
   });
   // Start and End on the shape of the sound.
@@ -238,11 +250,11 @@ export function startEditor(ctx, redraw) {
   const waits = (x, y) => { const r = rowsNow().find(el => inside(el, x, y)); if (!r) return null; const b = r.getBoundingClientRect(), p = state.part(r.dataset.row); return p && y > b.top + b.height * 0.25 && y < b.bottom - b.height * 0.25 && (state.problem(p) || placed(p)) ? r : null; };
   function aim(x, y, skip, fits = true) {
     const r = fits && !skip && waits(x, y); if (over !== r) { over?.classList.remove('target'); over = r || null; over?.classList.add('target'); } if (over) { spot = null; line.remove(); return; }
-    if (!inside($('#runBox'), x, y)) { spot = null; line.remove(); return; } const all = rowsNow(skip), i = placeIn(all, x, y); if (spot !== i || !line.isConnected) { spot = i; const next = all[i]; if (next) next.before(line); else list.append(line); }
+    const b = $('#runBox').getBoundingClientRect(), near = skip ? 160 : 0; if (x < b.left - near / 4 || x > b.right + near / 4 || y < b.top - near || y > b.bottom + near) { spot = null; line.remove(); return; } y = Math.max(b.top + 1, Math.min(b.bottom - 1, y)); const all = rowsNow(skip), i = placeIn(all, x, y); if (spot !== i || !line.isConnected) { spot = i; const next = all[i]; if (next) next.before(line); else list.append(line); }
   }
   const clear = () => { over?.classList.remove('target'); box.classList.remove('over'); $('#library').classList.remove('over'); line.remove(); over = null; spot = null; lifting = false; };
   const dragging = drags((el, finger) => {
-    if (state.locked || el.closest('input,.handle')) return null; const grip = el.closest('.grip'), row = mode === 'arrange' && el.closest('#list .row'), item = mode === 'edit' && el.closest('[data-item]'), card = !finger && el.closest('[data-lift]');
+    if (state.locked || el.closest('input,textarea,.handle')) return null; const grip = el.closest('.grip'), row = mode === 'arrange' && el.closest('#list .row'), item = mode === 'edit' && el.closest('[data-item]'), card = !finger && el.closest('[data-lift]');
     if (row && (grip || !finger && !el.closest('.square'))) { const id = row.dataset.row; return { el: row, begin: () => { lifting = true; row.classList.add('lifted'); }, over: (x, y) => aim(x, y, id), drop: () => { if (spot !== null) { const to = spot; clear(); row.classList.remove('lifted'); state.move(id, to); } }, end: () => { row.classList.remove('lifted'); clear(); redraw(); } }; }
     if (item && grip) { const all = item.parentElement, k = Number(item.dataset.item), photos = all.dataset.sort === 'photos', mark = document.createElement('div'); mark.className = photos ? 'photo drop' : 'drop'; let to = null; return { el: item, begin: () => item.classList.add('lifted'), over: (x, y) => { const rest = $$('[data-item]', all).filter(i => i !== item); to = placeIn(rest, x, y, photos); if (rest[to]) rest[to].before(mark); else all.append(mark); }, drop: () => { mark.remove(); if (to === null) return; const move = l => { const [x] = l.splice(k, 1); l.splice(to, 0, x); }; stopListening(); change(p => photos ? move(p.photos) : songsOf(p, move)); }, end: () => { mark.remove(); item.classList.remove('lifted'); all.kept = null; fill(); } }; }
     if (card) { const id = card.dataset.file; return { el: card, near: true, begin: () => { lifting = true; }, over: (x, y) => { if (mode === 'edit') box.classList.toggle('over', inside(box, x, y)); else aim(x, y, null); }, drop: () => { const r = over, i = spot, put2 = box.classList.contains('over'); clear(); if (mode === 'edit') { if (put2) use([id], 'draft'); } else if (r) use([id], { row: r.dataset.row }); else if (i !== null) use([id], { at: i, found: true }); }, end: () => { clear(); redraw(); } }; }
@@ -256,9 +268,9 @@ export function startEditor(ctx, redraw) {
 
   let heard = null; // what guests hear, or what this phone plays by itself
   return {
-    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, rows, open, arrange, leave, take, stopListening,
+    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, has: id => mode === 'edit' && !!draft && used(draft).includes(id), rows, open, arrange, leave, take, stopListening,
     draw() {
-      const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard) stopListening(); heard = now; if (!ctx.s?.ready) sure = false; // the show starts, so listening here stops: both come out of the same speakers
+      const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard) { stopListening(); sure = false; } heard = now; if (!ctx.s?.ready) sure = false; // the show starts, so listening here stops: both come out of the same speakers
       if (state.locked && mode === 'arrange') { setMode(null); } if (mode === 'edit' && !menu && !held) fill(); else drawNews();
     },
   };

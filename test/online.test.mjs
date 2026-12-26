@@ -144,8 +144,8 @@ test('the phone shows a photo over the song that plays, and takes it away', asyn
   await shot(phone, 'phone-photo-over-song'); await phone.click('#under [data-say=photoAway]'); await until('the photo is away', async () => !(await status()).still);
 });
 test('Autoplay and Background music can be switched on the phone, and the laptop keeps it', async () => {
-  await phone.click('#auto'); await until('Autoplay is on', async () => (await status()).autoplay && (await saved()).autoplay); await phone.click('#bed'); await until('Background music is off', async () => !(await status()).background && !(await saved()).background);
-  await phone.click('#auto'); await phone.click('#bed'); await until('both as before', async () => { const s = await status(), k = await saved(); return !s.autoplay && s.background && !k.autoplay && k.background; }); await phone.click('#fade'); assert.deepEqual(errors, []);
+  await phone.click('#auto'); await until('Autoplay is on', async () => (await status()).autoplay && (await saved()).autoplay); await phone.click('#bed b'); await until('Background music is off', async () => !(await status()).background && !(await saved()).background);
+  await phone.click('#auto'); await phone.click('#bed b'); await until('both as before', async () => { const s = await status(), k = await saved(); return !s.autoplay && s.background && !k.autoplay && k.background; }); await phone.click('#fade'); assert.deepEqual(errors, []);
 });
 test('Speech and the settings on the phone are heard on the laptop, and both show the same', async () => {
   await until('all is still', async () => (await status()).state === 'waiting' && !(await status()).fading); await ready(phone, 'Song 1'); await phone.click('#play'); await until('it plays', async () => (await status()).state === 'playing'); await phone.waitForTimeout(2200); const loud = (await status()).sound;

@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { Net } from './net.js';
-import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, mergePart, needs, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, snapshot, swapFile, toDefault, toLoop, tracksOf } from './logic.js';
+import { BACKUP, applyDiff, cantPlay, diffShow, isPlaceholder, mergePart, needs, noChange, partProblem, partsFrom, placeholderFor, replaceIn, sameName, sings, snapshot, swapFile, toDefault, toLoop, tracksOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -88,7 +88,7 @@ export class State extends EventTarget {
           const record = await store.addFile(file, { id, was: this.show.files[id], using: this.using, onProgress: done => { this.busy = { text, done }; this.fire(); } });
           this.show.files[id] = store.joined(record, this.show.files[id]); this.missing.delete(id); this.away.delete(id); // the list may be a newer one by now
         }
-        if (into === 'karaoke' && this.show.files[id].type === 'video') this.show.files[id].karaoke = true;
+        if (into && this.show.files[id].type === 'video' && (into === 'karaoke' || sings(file.name))) this.show.files[id].karaoke = true;
         added.push(id);
       } catch (error) { this.failures.push({ name: file.name, why: error.message }); }
     }
@@ -99,10 +99,10 @@ export class State extends EventTarget {
   // Files added in one of the lists stay out of the day. A placeholder with the same name makes way for the real file.
   intoList(ids, which) {
     const rest = which === 'karaoke' ? ids : this.fill(ids, true);
-    this.edit(show => { for (const id of rest) if (show.files[id]?.type === 'video') show.files[id].karaoke = which === 'karaoke'; });
+    this.edit(show => { for (const id of rest) if (show.files[id]?.type === 'video') show.files[id].karaoke = which === 'karaoke' || sings(show.files[id].name); });
     // A placeholder that is only in a list has done its work too.
-    const files = this.show.files, used = store.usedFiles(this.show), part = this.removed?.part;
-    for (const id of ids) for (const old of Object.values(files).filter(f => files[id] && f.id !== id && isPlaceholder(f) && f.type === files[id].type && !used.has(f.id) && sameName(f, files[id]))) { if (part) swapFile({ parts: [part], backup: { songs: [], photos: [] } }, old.id, id); this.forget(old.id); }
+    const files = this.show.files, used = store.usedFiles(this.show), bin = this.bin?.map(r => r.part) || [];
+    for (const id of ids) for (const old of Object.values(files).filter(f => files[id] && f.id !== id && isPlaceholder(f) && f.type === files[id].type && !used.has(f.id) && sameName(f, files[id]))) { swapFile({ parts: bin, backup: { songs: [], photos: [] } }, old.id, id); this.forget(old.id); }
   }
   // at: the place in the run of show. Without it they go to the end.
   makeParts(ids, at = this.show.parts.length) {
@@ -156,12 +156,15 @@ export class State extends EventTarget {
     this.clearPlaceholders(held);
   }
   move(id, to) { this.edit(show => { const from = show.parts.findIndex(p => p.id === id); if (from < 0) return; const [part] = show.parts.splice(from, 1); show.parts.splice(Math.max(0, Math.min(show.parts.length, to)), 0, part); }); }
+  // What was removed can come back, the last one first.
+  get removed() { return this.bin?.at(-1) || null; }
+  set removed(r) { if (r) (this.bin ||= []).push(r); else this.bin = []; }
   remove(id) { const at = this.show.parts.findIndex(p => p.id === id); if (at < 0) return; this.removed = { part: this.show.parts[at], at }; this.edit(show => show.parts.splice(at, 1)); }
-  putBack() { const r = this.removed; if (!r) return; this.removed = null; this.edit(show => show.parts.splice(r.at, 0, r.part)); return r.part.id; }
+  putBack() { const r = this.bin?.pop(); if (!r) return; this.edit(show => show.parts.splice(r.at, 0, r.part)); return r.part.id; }
   // Takes a file out of the show. The file itself goes when the big screen has no more use for it.
   async forget(id) {
     if (this.locked) return;
-    const f = this.show.files[id]; if (!f) return; delete this.show.files[id]; this.missing.delete(id); const r = this.removed?.part; if (r && [r.video, r.picture, ...r.songs, ...r.photos].includes(id)) this.removed = null;
+    const f = this.show.files[id]; if (!f) return; delete this.show.files[id]; this.missing.delete(id); this.bin = this.bin?.filter(({ part: r }) => ![r.video, r.picture, ...r.songs, ...r.photos].includes(id));
     (this.leftover ||= []).push(f); await this.save(); this.tidy();
   }
   tidy() {

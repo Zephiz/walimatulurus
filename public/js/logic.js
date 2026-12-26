@@ -158,8 +158,9 @@ export function photoAt(part, files, seconds) {
 }
 
 // Why a part can't play, in words for the operator. null means it is ready.
+export const NOT_HERE = 'Not on this device, and there is no internet';
 export function partProblem(part, files, missing = new Set()) {
-  const gone = id => !files[id] || missing.has(id);
+  const gone = id => !files[id] || missing.has(id), lost = [...tracksOf(part), ...(part.kind === 'photos' ? part.photos : [])].filter(gone); if (lost.length && lost.every(id => files[id]?.online)) return NOT_HERE;
   if (part.kind === 'video') {
     if (!part.video) return 'No video added';
     if (gone(part.video)) return 'The video file is missing';
@@ -210,6 +211,8 @@ export const titleOf = f => niceName(f.name).replace(/^placeholder\b[\s:,-]*/i, 
 export function nameParts(title) { const m = title.match(/^(.+?)\s*[([]([^()[\]]+)[)\]]\s*$/); return m ? [m[1], m[2][0].toUpperCase() + m[2].slice(1)] : [title, '']; }
 // Is a song sung at the event? Then its key can be changed while it plays.
 export const isSung = (part, file) => !!file && (!!file.karaoke || !!file.key || !!part && /\b(nyanyi|nyanyian|sing|sings|singer|singing|sung|karaoke|duet)\b/i.test(`${part.name} ${part.note}`));
+// A video that is called karaoke goes into that list, whichever list was open when it was added.
+export const sings = name => /karaoke/i.test(name);
 export const partsWith = (show, id) => show.parts.filter(p => p.video === id || p.songs.includes(id) || p.photos.includes(id) || p.picture === id);
 const listOf = f => f.type === 'song' ? 'music' : f.type === 'photo' ? 'photos' : f.karaoke ? 'karaoke' : 'videos';
 // First the files that are used in the day, in that order. Then the others by name.

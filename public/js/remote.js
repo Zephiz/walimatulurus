@@ -1,6 +1,6 @@
 // The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
-import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, onlyFound, partProblem } from './logic.js';
+import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, onlyFound, partProblem, sings } from './logic.js';
 import { Room, Sent } from './room.js';
 import { State } from './state.js';
 import { makeSmall, worthIt } from './small.js';
@@ -106,7 +106,7 @@ export class RemoteState extends State {
       try {
         const { data, record } = await store.inspect(file, { strict: false }), was = this.show.files[record.id];
         if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
-        this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true, ...(into === 'karaoke' && record.type === 'video' ? { karaoke: true } : {}) }; this.away = this.notHere(); ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
+        this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true, ...(record.type === 'video' && into && (into === 'karaoke' || sings(file.name)) ? { karaoke: true } : {}) }; this.away = this.notHere(); ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
     }
     wake?.release().catch(() => {}); this.busy = null; await this.save(); this.fire(); this.smaller(big); return ids;
