@@ -1,4 +1,5 @@
 // Settings, at the top right on the laptop and on phones. They belong to the show, so a change counts on every device.
+import { isCode } from './code.js';
 import { fileSize, isPlaceholder, ownFade, resetNews } from './logic.js';
 import { $, $$, esc, icon, put, words } from './ui.js';
 
@@ -18,7 +19,7 @@ export function startSettings(state, link) {
   const place = $('.default', box), open = on => { box.hidden = !on; asks = null; button.setAttribute('aria-expanded', String(on)); draw(); };
   function draw() {
     const { show } = state; button.hidden = !show; if (box.hidden || !show) return;
-    for (const input of $$('input', box)) { const x = LIST[input.id.slice(4)], v = x.get(show); if (Number(input.value) !== v) input.value = v; words($('output', input.parentElement), x.says(v)); input.setAttribute('aria-valuetext', x.says(v)); }
+    for (const input of $$('input[type=range]', box)) { const x = LIST[input.id.slice(4)], v = x.get(show); if (Number(input.value) !== v) input.value = v; words($('output', input.parentElement), x.says(v)); input.setAttribute('aria-valuetext', x.says(v)); }
     const own = show.parts.filter(ownFade).length, note = $('small', $('#set-fade').parentElement); note.hidden = !own; words(note, `${own} part${own === 1 ? ' has its' : 's have their'} own time, set in Prepare`);
     drawDefault(show);
   }
@@ -35,7 +36,7 @@ export function startSettings(state, link) {
     }
     if (asks === 'default') {
       const held = Object.values(show.files).filter(isPlaceholder).length, stops = waits || (late ? `${count(late, 'file isn’t', 'files aren’t')} online yet` : '');
-      return put(place, `<h3>Make this the default?</h3><ul><li>A reset then goes back to these ${count(show.parts.length, 'part')} and ${count(Object.keys(show.files).length, 'file')}</li>${held ? warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`) : ''}</ul>${stops ? `<p class="note">${stops}</p>` : ''}<div class="pair"><button class="solid" data-yes${stops ? ' disabled' : ''}>Make this the default</button><button class="plain" data-no>Cancel</button></div>`);
+      return put(place, `<h3>Make this the default?</h3><ul><li>A reset then goes back to these ${count(show.parts.length, 'part')} and ${count(Object.keys(show.files).length, 'file')}</li>${held ? warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`) : ''}</ul><input class="text" id="setCode" inputmode="numeric" maxlength="20" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Password" placeholder="Password">${stops ? `<p class="note">${stops}</p>` : ''}<p class="note wrong" hidden>That password isn’t right</p><div class="pair"><button class="solid" data-yes${stops ? ' disabled' : ''}>Make this the default</button><button class="plain" data-no>Cancel</button></div>`);
     }
     asks = null; put(place, `<div class="pair"><button class="plain" data-ask="reset"${news ? '' : ' disabled'}>Reset to default</button><button class="plain" data-ask="default"${show.def && !news || !show.parts.length ? ' disabled' : ''}>Make this the default</button></div>${show.def ? `<small>${news ? `Default from ${day(show.def.at)}` : 'This is the default'}</small>` : ''}`);
   }
@@ -46,9 +47,11 @@ export function startSettings(state, link) {
     if (d.ask) { asks = d.ask; asked = performance.now(); draw(); return place.scrollIntoView({ block: 'nearest' }); }
     if (d.no !== undefined) { asks = null; return draw(); }
     if (d.yes === undefined || performance.now() - asked < 600) return; // a double press never says yes
+    if (asks === 'default' && !await isCode($('#setCode').value)) { $('.wrong', place).hidden = false; return $('#setCode').focus(); }
     const what = asks; asks = null; if (what === 'reset') await state.reset(); else await state.keepDefault(); draw();
   });
-  box.addEventListener('input', e => { const x = LIST[e.target.id?.slice(4)]; if (x) state.edit(show => x.set(show, Number(e.target.value))); });
+  box.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'setCode') $('[data-yes]', place)?.click(); });
+  box.addEventListener('input', e => { if (e.target.id === 'setCode') $('.wrong', place).hidden = true; const x = LIST[e.target.id?.slice(4)]; if (x) state.edit(show => x.set(show, Number(e.target.value))); });
   addEventListener('keydown', e => { if (e.key !== 'Escape' || box.hidden) return; e.stopImmediatePropagation(); if (asks) { asks = null; draw(); } else open(false); }, true);
   state.addEventListener('change', draw); link.room?.addEventListener('change', draw); draw();
 }
