@@ -37,7 +37,7 @@ export class State extends EventTarget {
     try { if (await store.sweep(this.show, this.using, this.taken.map(x => x.f.id)) && this.show.reset === at) localStorage.setItem('reset', at); } catch (error) { console.warn(error); } this.sweeping = false;
   }
   get toDownload() { return this.show ? Object.values(this.show.files).filter(f => this.away.has(f.id) && f.online) : []; }
-  // Auto sync in Settings, for this device only: new files are copied onto it by themselves.
+  // “Download new files automatically” in Settings, for this device only: new files are copied onto it by themselves.
   get autoSync() { return localStorage.getItem('autoSync') === 'on'; }
   set autoSync(on) { if (on) localStorage.setItem('autoSync', 'on'); else localStorage.removeItem('autoSync'); }
   // Is there room for a download that nobody asked for? Not while guests see a video that comes from the internet.
