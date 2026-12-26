@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { done, media, openItem, saved, seed, showKey, shots, start } from './help.mjs';
+import { done, media, openItem, pressFiles, saved, seed, shots, showKey, start } from './help.mjs';
 
 // ---- in front of the guests ----
 let app, page, big, ids, files, second;
@@ -72,7 +72,7 @@ test('no errors on the projector or the laptop', () => assert.deepEqual(app.erro
 // ---- while the files are put in ----
 const mime = { mp3: 'audio/mpeg', mp4: 'video/mp4', jpg: 'image/jpeg' };
 const made = list => list.map(([name, from]) => ({ name, mimeType: mime[name.split('.').pop()], buffer: Buffer.concat([readFileSync(join(media, from)), Buffer.from(name)]) }));
-const add = async (p, ...list) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), p.click('#addFiles')]); await c.setFiles(made(list)); await idle(p); }; // into the open list
+const add = async (p, ...list) => { await (await pressFiles(p)).setFiles(made(list)); await idle(p); }; // into the open list
 const first = async (p, ...list) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), p.click('#list [data-edit=files]')]); await c.setFiles(made(list)); await idle(p); }; // the first items of an empty show
 // Files from a folder of the computer, let go under the last item of the run of show.
 const drop = async (p, ...list) => { await tab(p, 'day'); await p.evaluate(list => { const d = new DataTransfer(), r = [...document.querySelectorAll('#list .row')].at(-1).getBoundingClientRect(), how = { bubbles: true, cancelable: true, dataTransfer: d, clientX: r.x + r.width / 2, clientY: r.bottom + 10 }; for (const [name, type, b] of list) d.items.add(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], name, { type })); const el = document.elementFromPoint(how.clientX, how.clientY); for (const t of ['dragover', 'drop']) el.dispatchEvent(new DragEvent(t, how)); }, made(list).map(f => [f.name, f.mimeType, f.buffer.toString('base64')])); await idle(p); };
@@ -84,23 +84,24 @@ const putIn = (p, dir, list) => p.evaluate(async ([d, list]) => { const r = awai
 const local = (req, res) => { if (req.url.split('?')[0] !== '/js/store.js') return false; const t = readFileSync(new URL('../public/js/store.js', import.meta.url), 'utf8'), n = t.replace("location.port !== '8722'", 'false'); assert.notEqual(n, t); res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }); res.end(n); return true; }; // the downloaded version, without the online part
 const laptop = async port => { const a = await start(port, { first: local }); await a.context.addInitScript(() => { window.showDirectoryPicker = async o => (await navigator.storage.getDirectory()).getDirectoryHandle(o?.id === 'wedding-usb' ? 'stick' : 'drive', { create: true }); }); await a.page.reload(); await a.page.waitForSelector('body[data-app]'); return a; };
 
-test('files: only a placeholder with the same name makes room, a karaoke video stays out of the run of show, and nothing is lost by a double press', async () => {
+test('files: only a placeholder with the same name makes room, and nothing is lost by a double press', async () => {
   second = await laptop(8763); const p = second.page;
   await first(p, ['Placeholder Dia.mp3', 'Music/Song 1.mp3'], ['Placeholder Walk in.mp3', 'Music/Song 2.mp3']); await tab(p, 'music'); await add(p, ['Dia Milikku.mp3', 'Music/Song 3.mp3']); assert.ok(await file(p, 'Placeholder Dia.mp3'), 'another song');
   await drop(p, ['Dia.mp3', 'Music/Song 4.mp3']); assert.equal(await file(p, 'Placeholder Dia.mp3'), undefined); assert.equal((await names(p)).length, 2);
   await openItem(p, 'Walk in'); await p.click('[data-edit=remove]'); await p.waitForTimeout(500); await tab(p, 'music'); await add(p, ['Walk in.mp3', 'Music/Song 2.mp3']); assert.equal(await file(p, 'Placeholder Walk in.mp3'), undefined, 'also when it was only in a list'); await p.click('[data-job=undo]'); await p.waitForTimeout(500); assert.deepEqual(await names(p), ['Placeholder Dia', 'Placeholder Walk in']); const s = await saved(p); assert.equal(s.files[s.parts[1].songs[0]].name, 'Walk in.mp3');
-  await tab(p, 'karaoke'); await add(p, ['Perfect.mp4', 'Videos/Thank you.mp4']); await drop(p, ['Perfect.mp4', 'Videos/Thank you.mp4']); assert.match(await news(p), /karaoke video, so it stays out of the run of show/); assert.equal((await names(p)).length, 2); await p.click('#news [data-job=seen]');
-  await tab(p, 'music'); await p.click('.card:has-text("Dia Milikku") [data-put]'); await p.waitForTimeout(400); assert.equal((await names(p)).length, 3); assert.match(await news(p), /“Dia Milikku” added/); await p.click('[data-job=unAdd]'); await p.waitForTimeout(400); assert.equal((await names(p)).length, 2, 'and taken out again');
+  await tab(p, 'videos'); await add(p, ['Perfect.mp4', 'Videos/Thank you.mp4']); assert.equal((await names(p)).length, 2, 'a file from the button is only in its list');
+  await tab(p, 'music'); await p.click('.card:has-text("Dia Milikku") [data-put]'); await p.waitForTimeout(400); assert.equal((await names(p)).length, 3); assert.match(await news(p), /“Dia Milikku” added/); await p.click('[data-job=unAdd]'); await p.waitForTimeout(800); assert.equal((await names(p)).length, 2, 'and taken out again');
+  await p.click('[data-job=list]'); assert.deepEqual(await p.locator('.spare b').allInnerTexts(), ['Dia Milikku', 'Perfect']); await p.click('[data-job=list]'); assert.equal(await p.locator('.spare').count(), 0); await p.waitForTimeout(800);
   await p.locator('[data-job=deleteAll]').dblclick(); await p.waitForTimeout(500); assert.ok(await file(p, 'Dia Milikku.mp3'), 'a double press deletes nothing'); await p.screenshot({ path: join(shots, 'delete-ask.png') }); await p.click('dialog.ask button:has-text("Delete")'); await p.waitForTimeout(600); assert.equal(await file(p, 'Dia Milikku.mp3'), undefined); await done(p);
 });
-test('files: a video that moves to Karaoke, a key that wins over the older one, and a backup that says what is not in it', async () => {
+test('files: a video that moves to another folder, a key that wins over the older one, and a backup that says what is not in it', async () => {
   const p = second.page, other = await laptop(8765), q = other.page;
   try {
-    await drop(p, ['Sing.mp4', 'Videos/Our story.mp4']); await tab(p, 'music'); await add(p, ['Extra.mp3', 'Music/Song 3.mp3']); await folder(p, 'connect'); await folder(p, 'send');
+    await drop(p, ['Sing.mp4', 'Videos/Our story.mp4']); await tab(p, 'music'); await add(p, ['Extra.mp3', 'Music/Song 3.mp3']); await tab(p, 'videos'); await add(p, ['Perfect.mp4', 'Videos/Thank you.mp4']); await folder(p, 'connect'); await folder(p, 'send');
     await putIn(q, 'drive', await takeOut(p, 'drive')); await folder(q, 'connect'); assert.equal((await names(q)).length, 3);
-    const [film] = await Promise.all([second.context.waitForEvent('page'), p.click('#play')]); await film.waitForLoadState(); await film.click('#setup'); await tab(p, 'karaoke'); await p.waitForTimeout(400); await p.click('.card:has-text("Perfect") .press:not(.hear)'); await p.waitForTimeout(500); assert.equal(await p.locator('[data-key]').count(), 0); await showKey(p); await p.click('#under [data-key="1"]'); await p.waitForTimeout(600); await film.close(); // the key of a karaoke video is changed while it is on. The warning about the projector has just gone, so the list has moved, and for a moment no press in it counts
+    const [film] = await Promise.all([second.context.waitForEvent('page'), p.click('#play')]); await film.waitForLoadState(); await film.click('#setup'); await tab(p, 'videos'); await p.waitForTimeout(400); await p.click('.card:has-text("Perfect") .press:not(.hear)'); await p.waitForTimeout(500); assert.equal(await p.locator('[data-key]').count(), 0); await showKey(p); await p.click('#under [data-key="1"]'); await p.waitForTimeout(600); await film.close(); // the key of a karaoke video is changed while it is on. The warning about the projector has just gone, so the list has moved, and for a moment no press in it counts
     await folder(p, 'send'); await putIn(q, 'drive', await takeOut(p, 'drive')); await folder(q, 'get'); await q.click('#news [data-job=theirs]'); await idle(q); assert.equal((await file(q, 'Perfect.mp4')).key, 1, 'the key of the newer order');
-    await putIn(p, 'drive', (await takeOut(p, 'drive')).map(([n, d]) => [n === 'Videos/Sing.mp4' ? 'Karaoke/Sing.mp4' : n, d])); await folder(p, 'get'); assert.equal((await file(p, 'Sing.mp4')).karaoke, true);
+    await putIn(p, 'drive', (await takeOut(p, 'drive')).map(([n, d]) => [n === 'Videos/Sing.mp4' ? 'Karaoke/Sing.mp4' : n, d])); await folder(p, 'get'); assert.equal((await file(p, 'Sing.mp4')).category, 'Karaoke');
     await p.evaluate(async () => { const S = await import('/js/store.js'); await S.dropFile(Object.values((await S.loadShow()).files).find(f => f.name === 'Extra.mp3')); }); await p.reload(); await p.waitForSelector('body[data-app]'); await p.click('#gear'); await p.click('[data-part=settings]'); await p.click('[data-gear=usb]'); await p.waitForTimeout(2000); await p.click('[data-gear=close]'); assert.match(await news(p), /saved, but without these.*Extra\.mp3/);
     assert.deepEqual([...second.errors, ...other.errors], []);
   } finally { await other.stop(); }

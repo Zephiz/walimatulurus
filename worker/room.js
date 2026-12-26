@@ -2,6 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { applyDiff, cleanShow, diffShow, emptyShow, needs, noChange, underLock } from '../public/js/logic.js';
 import { clear, leave } from './leaving.js';
+import { firstRoom } from './place.js';
 
 const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'pick', 'choose', 'next', 'hush', 'moveTo', 'speech', 'bedSpeech', 'bedVolume', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'setBed', 'bedMoveTo', 'key', 'photoAway', 'testSound', 'startOver', 'job']);
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
@@ -11,7 +12,22 @@ export class Room extends DurableObject {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
+  // The first time somebody comes, everything that the first room kept comes here too.
+  async ready() {
+    if (this.here ||= !!await this.ctx.storage.get('here')) return;
+    await this.ctx.blockConcurrencyWhile(async () => {
+      if (this.here) return; const first = firstRoom(this.env);
+      if (!first.equals(this.ctx.id)) { const { kept, alarm } = await this.env.ROOM.get(first).give(); if (Object.keys(kept).length) await this.ctx.storage.put(kept); if (alarm) await this.ctx.storage.setAlarm(alarm); }
+      await this.ctx.storage.put('here', true); this.here = true;
+    });
+  }
+  // The first room gives everything away. It keeps its copy, lets nobody in any more, and does nothing by itself. The phones and laptops in it come again, to the new one.
+  async give() {
+    const { here: _, moved: __, ...kept } = Object.fromEntries(await this.ctx.storage.list()), alarm = await this.ctx.storage.getAlarm();
+    await this.ctx.storage.put('moved', true); await this.ctx.storage.deleteAlarm(); for (const ws of this.ctx.getWebSockets()) try { ws.close(1012, 'Moved'); } catch { /* it is closing */ } return { kept, alarm };
+  }
   async fetch(request) {
+    if (await this.ctx.storage.get('moved')) return new Response('Moved', { status: 503 }); await this.ready();
     const as = new URL(request.url).searchParams.get('as') === 'laptop' ? 'laptop' : 'phone';
     if (this.ctx.getWebSockets(as).length >= (as === 'laptop' ? 6 : 12)) return new Response('Full', { status: 429 });
     const [client, server] = Object.values(new WebSocketPair());
@@ -30,6 +46,7 @@ export class Room extends DurableObject {
   // Every device sends only what it changed. The result goes to all of them.
   // n: the sender's own number for this change. It comes back with the result, so the sender knows that it arrived.
   async edit({ diff, id, n }, ws) {
+    if (await this.ctx.storage.get('moved')) return; // the sender doesn’t hear that it arrived, and sends it to the new room
     const kept = parse(await this.ctx.storage.get('show') || 'null'), was = kept && cleanShow(kept);
     if (diff?.top && ws.deserializeAttachment()?.as !== 'laptop') delete diff.top.lock; // only a laptop locks and unlocks
     const show = applyDiff(was || cleanShow({ ...emptyShow(), id }), was ? underLock(was, diff) : diff);
@@ -41,7 +58,7 @@ export class Room extends DurableObject {
     if (was) await leave(this.ctx.storage, was, show);
   }
   // A file that the show or its default uses stays online, whatever a device asks. When it is taken out a moment later, clear() removes it.
-  async keeps(id) { const show = parse(await this.ctx.storage.get('show') || 'null'); return !!show && needs(cleanShow(show), id); }
+  async keeps(id) { await this.ready(); const show = parse(await this.ctx.storage.get('show') || 'null'); return !!show && needs(cleanShow(show), id); }
   async alarm() { await clear(this.ctx.storage, this.env.MEDIA); }
   async webSocketMessage(ws, data) {
     const me = ws.deserializeAttachment() || {}, laptop = me.as === 'laptop';

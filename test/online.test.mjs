@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { done, makeMedia, media, openItem, saved as savedOn, saveItem, showKey, shots } from './help.mjs';
+import { done, makeMedia, media, openItem, pressFiles, saveItem, saved as savedOn, shots, showKey } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
@@ -21,7 +21,7 @@ const listen = () => desk.evaluate(() => { window.line = new BroadcastChannel('w
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 const shot = (page, name) => page.screenshot({ path: join(shots, `${name}.png`) });
 const saved = () => savedOn(desk), row = (page, name) => page.locator('#list .row', { hasText: name }).first(), card = (page, name) => page.locator('#cards .card', { hasText: name }).first(), rows = page => page.locator('#list .row').count();
-const choose = async (page, button, files) => { const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator(button).click()]); await chooser.setFiles(files); };
+const choose = async (page, button, files) => { const chooser = button === '#addFiles' ? await pressFiles(page) : (await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator(button).click()]))[0]; await chooser.setFiles(files); };
 // Chooses an item in the run of show, until the player has it ready.
 const ready = (page, name) => until(`${name} is ready`, async () => { if ((await page.textContent('#pName')).includes(name)) return true; await row(page, name).locator('.pick').click({ timeout: 2000 }); });
 // Opens the day, or one of the lists. Lets what is on play to its end: the line of the time goes to its last second.
@@ -132,11 +132,11 @@ test('a second song on the phone: the bar stays, and Start, End and Fade out wor
 });
 
 // ---- the library, the switches and the key, from the phone ----
-test('a karaoke video added on the phone comes under Karaoke on both, and not in the run of show', async () => {
-  await phone.click('#tabs [data-tab=karaoke]'); const items = (await saved()).parts.length, film = readFileSync(join(media, 'Videos/Thank you.mp4'));
+test('a karaoke video added on the phone comes under Videos on both, and not in the tentative', async () => {
+  await phone.click('#tabs [data-tab=music]'); const items = (await saved()).parts.length, film = readFileSync(join(media, 'Videos/Thank you.mp4'));
   await choose(phone, '#addFiles', [{ name: 'Dia karaoke.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([film, Buffer.from('words')]) }]);
-  await until('it is in the library on the phone', async () => await phone.locator('#cards .card').count() === 1); await until('the laptop has it as karaoke', async () => { const s = await saved(); return s.parts.length === items && Object.values(s.files).some(f => f.karaoke && f.name === 'Dia karaoke.mp4'); }, 30000);
-  await desk.click('#tabs [data-tab=karaoke]'); await until('the laptop shows it there', () => card(desk, 'Dia').isVisible()); await phone.waitForTimeout(1500); assert.equal(await phone.locator('#cards .card').count(), 1, 'it stays there'); assert.equal(await phone.getAttribute('#tabs [data-tab=karaoke]', 'aria-selected'), 'true');
+  await until('it is in the library on the phone', () => card(phone, 'Dia').isVisible()); await until('the laptop has it', async () => { const s = await saved(); return s.parts.length === items && Object.values(s.files).some(f => f.name === 'Dia karaoke.mp4'); }, 30000);
+  await desk.click('#tabs [data-tab=videos]'); await until('the laptop shows it there', () => card(desk, 'Dia').isVisible()); await phone.waitForTimeout(1500); assert.ok(await card(phone, 'Dia').isVisible(), 'it stays there'); assert.equal(await phone.getAttribute('#tabs [data-tab=videos]', 'aria-selected'), 'true');
 });
 test('the phone searches a song, plays it, and changes its key', async () => {
   await phone.click('#tabs [data-tab=music]'); await phone.fill('#search', 'song 4'); await until('one song is left', async () => await phone.locator('#cards .card').count() === 1); await phone.click('#cards .press:not(.hear)');
@@ -167,7 +167,7 @@ test('a switch or key that is quickly put back on the phone stays put back every
 });
 test('the lock for the event, pressed on the laptop, holds on every device, and the server refuses one that ignores it', async () => {
   const names = async () => (await saved()).parts.map(p => p.name), before = await names(), gone = (await saved()).parts.at(-1), file = Object.values((await saved()).files).find(f => f.online), change = '[data-edit=arrange],[data-edit=files],#addFiles', shown = p => p.locator(change).evaluateAll(all => all.filter(b => b.checkVisibility()).length);
-  await tab(phone, 'music'); for (const p of [phone, desk]) assert.equal(await shown(p), 2, 'the pencil and Add files'); assert.equal(await phone.isVisible('#lock'), false); await desk.click('#lock'); for (const [p, who] of [[phone, 'phone'], [desk, 'laptop']]) await until(`locked on the ${who}`, async () => (p === desk ? await p.getAttribute('#lock', 'aria-checked') === 'true' : await p.textContent('#lock') === 'Locked' && await p.isVisible('#lock')) && await shown(p) === 0); await shot(phone, 'phone-locked'); await shot(desk, 'laptop-locked');
+  await tab(phone, 'music'); for (const p of [phone, desk]) assert.equal(await shown(p), 1, 'the pencil'); assert.equal(await phone.isVisible('#lock'), false); await desk.click('#lock'); for (const [p, who] of [[phone, 'phone'], [desk, 'laptop']]) await until(`locked on the ${who}`, async () => (p === desk ? await p.getAttribute('#lock', 'aria-checked') === 'true' : await p.textContent('#lock') === 'Locked' && await p.isVisible('#lock')) && await shown(p) === 0); await shot(phone, 'phone-locked'); await shot(desk, 'laptop-locked');
   // An older version doesn't know the lock: it sends its change all the same, and asks to delete a file.
   await phone.evaluate(([id, name]) => new Promise(ok => { const ws = new WebSocket(`ws://${location.host}/room?as=phone`); ws.onopen = () => { ws.send(JSON.stringify({ order: 'edit', n: 'x1', diff: { top: { name: 'Another name' }, parts: {}, gone: [id], files: {}, noFiles: [], marks: {} } })); setTimeout(() => { ws.close(); ok(); }, 1500); }; }), [gone.id]);
   assert.equal(await phone.evaluate(async u => { await fetch(u, { method: 'DELETE' }); return (await fetch(u, { method: 'HEAD', cache: 'no-store' })).status; }, `/media/${file.id}.${file.ext}`), 200, 'the file is still there'); assert.deepEqual(await names(), before);

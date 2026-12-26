@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { done, media, openItem, saved, saveItem, seed, shots, start } from './help.mjs';
+import { done, letGo, media, openItem, saved, saveItem, seed, shots, start } from './help.mjs';
 
 let app, page, big, ids, photos; const wait = ms => page.waitForTimeout(ms), shot = (n, p = page) => p.screenshot({ path: join(shots, `display-${n}.png`) });
 const status = () => page.evaluate(() => st), say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
@@ -64,7 +64,7 @@ test('an item gets a category, also a new one, and a new item takes the one that
   await openItem(page, 'Cake'); assert.equal(await page.inputValue('#fCat'), 'Cake Cutting'); await page.selectOption('#fCat', '+'); await page.keyboard.type('speech  time'); await page.click('[data-edit=save]'); await page.waitForSelector('body[data-mode=arrange]'); await eventually('saved', async () => (await saved(page)).parts.find(p => p.name === 'Cake').category === 'speech time'); assert.ok((await page.locator('#cat option').allTextContents()).includes('speech time'));
   await openItem(page, 'Cake'); await page.selectOption('#fCat', '+'); await page.keyboard.type('JAMUAN'); await page.keyboard.press('Enter'); assert.equal(await page.inputValue('#fCat'), 'Jamuan', 'one that is there already'); await saveItem(page); await eventually('the other one has gone', async () => !(await page.locator('#cat option').allTextContents()).includes('speech time'));
   await openItem(page, 'Cake'); await page.selectOption('#fCat', '+'); await page.keyboard.press('Enter'); assert.equal(await page.inputValue('#fCat'), 'Jamuan', 'nothing typed changes nothing'); await page.click('[data-edit=back]'); await page.waitForSelector('body[data-mode=arrange]');
-  await page.selectOption('#cat', 'Jamuan'); const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click('#addFiles')]); await pick.setFiles({ name: 'Dinner song.mp3', mimeType: 'audio/mpeg', buffer: readFileSync(join(media, 'Music/Song 3.mp3')) });
+  await page.selectOption('#cat', 'Jamuan'); await letGo(page, { name: 'Dinner song.mp3', mimeType: 'audio/mpeg', buffer: readFileSync(join(media, 'Music/Song 3.mp3')) });
   await eventually('the new item', async () => (await saved(page)).parts.find(p => p.name === 'Dinner song')?.category === 'Jamuan'); assert.equal(await page.locator('#list .row').count(), 2); await page.selectOption('#cat', '');
   await page.click('#tabs [data-tab=music]'); await page.locator('.card', { hasText: 'Song 4' }).locator('select').selectOption('Playlist'); await eventually('a file', async () => Object.values((await saved(page)).files).find(f => f.name === 'Song 4.mp3').category === 'Playlist'); await done(page); await page.click('#tabs [data-tab=day]');
 });

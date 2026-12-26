@@ -220,7 +220,7 @@ body[data-list=files] #runBox,body[data-list=day] #lib{display:none}body[data-li
 .says.bad{background:var(--warn-bg);border-color:var(--warn-edge);--hole:var(--warn-bg)}.says.bad > svg.i{color:var(--warn)}
 .load{flex:1 1 6rem;height:.375rem;border-radius:.1875rem;background:#3b4f58;overflow:hidden}.load i{display:block;height:100%;background:var(--a)}
 #warn,#news{display:grid;gap:.5rem;grid-template-columns:minmax(0,1fr)}#news:empty,#warn:empty{display:none}
-#news .says{background:var(--field)}.says.adds{min-height:3.875rem}.says.adds span,.says.adds small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#news .says.bad{background:var(--warn-bg)}#news .says p{flex-basis:7rem}
+#news .says{background:var(--field)}.spare{flex:1 0 100%;display:grid;max-height:min(17rem,38vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;margin:0;padding:0;list-style:none;border-top:1px solid var(--thin)}.spare li{display:flex;align-items:center;gap:.75rem;min-height:3.125rem;padding:.25rem 0}.spare li + li{border-top:1px solid var(--thin)}.spare .words{flex:1;min-width:0}.spare .words b,.spare .words small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.says.adds{min-height:3.875rem}.says.adds span,.says.adds small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#news .says.bad{background:var(--warn-bg)}#news .says p{flex-basis:7rem}
 .files > li:first-child{border-top:0!important}
 
 /* ---- an open item ---- */
@@ -428,7 +428,7 @@ body[data-choose] .sRow{min-height:2.75rem;padding:0 .625rem}body[data-choose] .
 #bgMenu .msong{min-height:2.375rem;padding:0 .75rem 0 .5rem;gap:.5rem}.msong .no{width:1.375rem;display:grid;place-items:center;color:var(--a);flex:none}.msong .no svg.i{width:1rem;height:1rem}
 #bgMenu .foot{min-height:3rem;padding-inline:1.125rem;border-top:1px solid var(--border);border-radius:0}
 @media (hover:hover){#bgMenu button:hover:not([aria-checked=true],:disabled),button.sRow:hover{background:var(--hover)}}
-@media (max-width:47.99rem){.sWords{display:grid;gap:0;line-height:1.3}.sRow{min-height:3.125rem}body[data-choose] .sRow{min-height:3.25rem}#bgMenu .msong{min-height:3rem}body[data-choose] #addFiles{font-size:0;gap:0;width:2.875rem;padding:0;justify-content:center}}
+@media (max-width:47.99rem){.sWords{display:grid;gap:0;line-height:1.3}.sRow{min-height:3.125rem}body[data-choose] .sRow{min-height:3.25rem}#bgMenu .msong{min-height:3rem}body[data-mode=arrange] #runBar :is(h2,.gap){display:none}body[data-mode=arrange] #runBar .key:not(.go){flex:1 1 auto}}
 
 /* ---- the songs of one item, as pieces of one line ---- */
 .parts{display:grid;gap:.75rem;min-width:0}.part{min-width:0;display:grid;gap:.25rem;align-content:start;container-type:inline-size}

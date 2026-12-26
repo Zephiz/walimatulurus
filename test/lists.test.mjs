@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { media, saved, seed, start } from './help.mjs';
+import { media, pressFiles, saved, seed, start } from './help.mjs';
 
 let app, page, big, ids, files;
 const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
@@ -78,12 +78,12 @@ test('the key goes up and down, is heard, and the speed stays the same', async (
   for (let i = 0; i < 5; i++) await page.click('#under [data-key="-1"]'); await until(s => s.key === -3, 'three lower'); await wait(1500); assert.ok(Math.abs(await hz() - 349 * 2 ** (-3 / 12)) < 4, `down: ${await hz()}`);
   await wait(600); assert.equal((await saved(page)).files[files['Song 4']].key, -3, 'it is remembered'); await play(pick('Song 4')); assert.equal((await status()).key, -3, 'also when it is played from the library'); await play(ids['First dance']); assert.equal((await status()).key, -3, 'and in the other item that uses the song'); for (let i = 0; i < 3; i++) await page.click('#under [data-key="1"]'); await until(s => s.key === 0, 'its own key again');
 });
-test('Karaoke has its own list, stays out of the run of show, and nothing follows it by itself', async () => {
-  await reset(); await page.click('#tabs [data-tab=karaoke]'); const { length } = (await saved(page)).parts;
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#addFiles')]); await chooser.setFiles([karaoke('Dia'), karaoke('Endless Love')]); await page.waitForFunction(() => document.querySelectorAll('#cards .card').length === 2); assert.equal(await page.getAttribute('#tabs [data-tab=karaoke]', 'aria-selected'), 'true');
-  await page.click('[data-edit=arrange]'); await page.click('.card:has-text("Dia") [data-key="1"]'); await page.click('[data-edit=done]'); await page.click('#tabs [data-tab=videos]'); assert.equal(await page.locator('#cards .card').count(), 2, 'the two videos of the show'); await page.waitForFunction(n => import('/js/store.js').then(S => S.loadShow()).then(s => s.parts.length === n && Object.values(s.files).filter(f => f.karaoke).length === 2 && Object.values(s.files).some(f => f.karaoke && f.key === 1)), length);
+test('a karaoke video stands under Videos with a key of its own, and what is chosen waits for Play', async () => {
+  await reset(); await page.click('#tabs [data-tab=music]'); const { length } = (await saved(page)).parts;
+  await (await pressFiles(page)).setFiles([karaoke('Dia karaoke'), karaoke('Endless Love karaoke')]); await page.waitForSelector('#tabs [data-tab=videos][aria-selected=true]'); await page.waitForFunction(() => document.querySelectorAll('#cards .card').length === 4);
+  await page.click('[data-edit=arrange]'); assert.equal(await page.locator('.card:has-text("Our story") [data-key]').count(), 0); await page.click('.card:has-text("Dia") [data-key="1"]'); await page.click('[data-edit=done]'); await page.waitForFunction(n => import('/js/store.js').then(S => S.loadShow()).then(s => s.parts.length === n && Object.values(s.files).some(f => /^Dia/.test(f.name) && f.key === 1)), length);
   // It is chosen while another song plays. Then it waits, and the key can still be changed before it starts.
-  await auto(true); await play(pick('Song 3')); await page.click('#tabs [data-tab=karaoke]'); await page.click('.card:has-text("Dia") .press:not(.hear)'); let s = await until(s => s.chosen && s.nextId?.startsWith('file:') && s.currentId === pick('Song 3'), 'chosen'); const dia = s.nextId; await say('moveTo', { at: 2.4 }); await until(s => s.state === 'waiting' && !s.justEnded, 'the song ended, and the video waits for Play');
+  await auto(false); await play(pick('Song 3')); await page.click('.card:has-text("Dia") .press:not(.hear)'); let s = await until(s => s.chosen && s.nextId?.startsWith('file:') && s.currentId === pick('Song 3'), 'chosen'); const dia = s.nextId; await say('moveTo', { at: 2.4 }); await until(s => s.state === 'waiting' && !s.justEnded, 'the song ended, and the video waits for Play');
   await page.click('#under [data-key="1"]'); await page.waitForFunction(id => import('/js/store.js').then(S => S.loadShow()).then(s => s.files[id].key === 2), dia.slice(5)); await page.click('#play'); s = await until(s => s.state === 'playing' && s.currentId === dia, 'karaoke plays'); assert.equal(s.then, null); assert.equal(s.key, 2);
   await say('moveTo', { at: 5 }); s = await until(s => s.state === 'waiting', 'ended'); await until(s => s.bed, 'then soft music'); assert.equal(s.nextId, ids['Guests arrive']);
   await wait(1100); await page.click('.card:has-text("Endless Love") .press:not(.hear)'); s = await until(s => s.state === 'playing' && s.currentId?.startsWith('file:'), 'when nothing plays, a press starts it at once'); assert.notEqual(s.currentId, dia); assert.equal(s.then, null); assert.equal(s.key, 0, 'each video has its own key');

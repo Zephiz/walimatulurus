@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { done, makeMedia, media, openItem as openRow, saveItem, saved, seed, shots, slide } from './help.mjs';
+import { done, makeMedia, media, openItem as openRow, pressFiles, saveItem, saved, seed, shots, slide } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 9700 + Math.floor(Math.random() * 200), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
@@ -19,7 +19,7 @@ const tab = (page, which = 'day') => page.click(`#tabs [data-tab=${which}]`), op
 const play = async name => { await say('play', { id: ids[name] }); await until(`${name} plays`, async () => { const s = await status(); return s.currentId === ids[name] && s.state === 'playing' && !s.held && s.position > 0.05; }); await until('the phone knows it', async () => (await text(phone, '#pName')).endsWith(name) && await phone.isEnabled('#speech')); };
 const touch = async (x, y) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await wait(50); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
 const place = (page, s) => page.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y + scrollY), Math.round(r.width), Math.round(r.height)]; }, s);
-const files = async (page, button, ...names) => { const [c] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator(button).click()]); await c.setFiles(names); };
+const files = async (page, button, ...names) => { const c = button === '#addFiles' ? await pressFiles(page) : (await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator(button).click()]))[0]; await c.setFiles(names); };
 const openBig = async () => { [big] = await Promise.all([laptop.waitForEvent('page'), desk.click('#play')]); await big.waitForSelector('#setup'); await big.click('#setup'); await until('the projector is ready', async () => (await status()).ready); };
 
 before(async () => {
@@ -87,9 +87,9 @@ test('an endless song: the time and the line show the same place', async () => {
 test('the search looks in every list, and a press on a list opens that list', async () => {
   for (const p of [desk, phone]) { await p.click('[data-tab=music]'); await p.fill('#search', 'our st'); await until('the video is found', async () => (await text(p, '#cards')).includes('Our story')); assert.equal(await p.locator('#tabs [aria-selected=true]').count(), 0); await p.click('[data-tab=photos]'); assert.equal(await p.inputValue('#search'), ''); await until('all photos', async () => await p.locator('#cards .card').count() === 6); }
 });
-test('a karaoke video goes to Karaoke, whichever list is open', async () => {
-  for (const [p, name] of [[desk, 'Karaoke - Zapin.mp4']]) { await p.click('[data-tab=photos]'); await files(p, '#addFiles', join(extra, name)); await until('it is there', async () => { await p.click('[data-tab=karaoke]'); return (await text(p, '#cards')).includes('Zapin'); }); }
-  copyFileSync(join(media, 'Videos/Our story.mp4'), join(extra, 'Karaoke Joget.mp4')); await phone.click('[data-tab=music]'); await files(phone, '#addFiles', join(extra, 'Karaoke Joget.mp4')); await until('also from the phone', async () => { await phone.click('[data-tab=karaoke]'); return (await text(phone, '#cards')).includes('Joget'); }, 20000); await until('on the laptop too', async () => (await text(desk, '#cards')).includes('Joget'), 15000);
+test('a video goes to Videos, whichever list is open', async () => {
+  for (const [p, name] of [[desk, 'Karaoke - Zapin.mp4']]) { await p.click('[data-tab=photos]'); await files(p, '#addFiles', join(extra, name)); await until('it is there', async () => { await p.click('[data-tab=videos]'); return (await text(p, '#cards')).includes('Zapin'); }); }
+  copyFileSync(join(media, 'Videos/Our story.mp4'), join(extra, 'Karaoke Joget.mp4')); await phone.click('[data-tab=music]'); await files(phone, '#addFiles', join(extra, 'Karaoke Joget.mp4')); await until('also from the phone', async () => { await phone.click('[data-tab=videos]'); return (await text(phone, '#cards')).includes('Joget'); }, 20000); await until('on the laptop too', async () => (await text(desk, '#cards')).includes('Joget'), 15000);
 });
 test('several items that were removed come back one after the other, and the message stays in view', async () => {
   await desk.setViewportSize({ width: 1366, height: 600 }); await tab(desk); await desk.click('[data-edit=arrange]'); const names = () => desk.locator('#list .pick').allTextContents(), was = await names(); await row(desk, 'Last song').scrollIntoViewIfNeeded(); for (const n of ['Last song', 'Thank you']) { await row(desk, n).locator('.cut').click(); await wait(200); }
@@ -162,7 +162,7 @@ test('Put it back pressed twice quickly puts back one item', async () => {
   await desk.locator('#news [data-job=undo]').dblclick({ delay: 20 }); await wait(400); assert.equal(await n(), was - 1); await wait(500); await desk.click('#news [data-job=undo]'); await until('both are back', async () => await n() === was); await desk.click('[data-edit=save]').catch(() => {}); await done(desk).catch(() => {});
 });
 test('a karaoke video has a plus beside its key', async () => {
-  await desk.click('[data-tab=karaoke]'); await desk.click('[data-edit=arrange]'); const c = card(desk, 'Zapin'), n = await desk.locator('#list .row').count(); assert.equal(await c.locator('[data-key]').count(), 2); await shot(desk, 'karaoke-plus'); await c.locator('.add').click(); await until('it is in the list', async () => await desk.locator('#list .row').count() === n + 1); await phone.click('[data-tab=karaoke]'); await phone.click('[data-edit=arrange]'); await card(phone, 'Zapin').scrollIntoViewIfNeeded(); await shot(phone, 'karaoke-plus-phone'); await done(phone); await tab(desk); await desk.locator('#list .row').last().locator('.cut').click(); await done(desk);
+  await desk.click('[data-tab=videos]'); await desk.click('[data-edit=arrange]'); const c = card(desk, 'Zapin'), n = await desk.locator('#list .row').count(); assert.equal(await c.locator('[data-key]').count(), 2); await shot(desk, 'karaoke-plus'); await c.locator('.add').click(); await until('it is in the list', async () => await desk.locator('#list .row').count() === n + 1); await phone.click('[data-tab=videos]'); await phone.click('[data-edit=arrange]'); await card(phone, 'Zapin').scrollIntoViewIfNeeded(); await shot(phone, 'karaoke-plus-phone'); await done(phone); await tab(desk); await desk.locator('#list .row').last().locator('.cut').click(); await done(desk);
 });
 test('the checks on the phone keep their place in grey until the new ones come, and say when none can come', async () => {
   await phone.click('#gear'); await until('it has an answer', async () => await phone.locator('.checks:not(.old) li').count() > 3, 12000); const tall = (await phone.locator('.checks').boundingBox()).height; await phone.click('[data-gear=close]'); await wait(300); await phone.click('#gear'); assert.match(await text(phone, '.drawer'), /Checking the laptop…/); assert.ok(await phone.locator('.checks.old li').count() > 3); assert.ok(Math.abs((await phone.locator('.checks').boundingBox()).height - tall) < 3); await shot(phone, 'checks-grey');

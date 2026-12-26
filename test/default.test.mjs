@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { isCode } from '../public/js/code.js';
 import * as L from '../public/js/logic.js';
 import { clear, leave } from '../worker/leaving.js';
-import { done, makeMedia, media, openItem, saveItem, shots, slide } from './help.mjs';
+import { done, makeMedia, media, openItem, pressFiles, saveItem, shots, slide } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 9800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
@@ -22,7 +22,7 @@ const onDesk = () => desk.evaluate(async () => (await import('/js/store.js')).lo
 const names = s => s.parts.map(p => p.name), idOf = (s, name) => Object.values(s.files).find(f => f.name === name)?.id;
 const online = id => phone.evaluate(async id => { for (const ext of ['mp3', 'mp4', 'jpg']) if ((await fetch(`/media/${id}.${ext}`, { method: 'HEAD', cache: 'no-store' })).ok) return true; return false; }, id);
 const disk = page => page.evaluate(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show', { create: true })).getDirectoryHandle('files', { create: true }); return (await Array.fromAsync(d.keys())).map(n => n.split('.')[0]); });
-const choose = async (page, button, ...files) => { const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click(button)]); await pick.setFiles(files); await until('nothing is still sending', () => page.evaluate(() => !/Uploading|Copying/.test(document.querySelector('#news').textContent))); };
+const choose = async (page, button, ...files) => { const pick = button === '#addFiles' ? await pressFiles(page) : (await Promise.all([page.waitForEvent('filechooser'), page.click(button)]))[0]; await pick.setFiles(files); await until('nothing is still sending', () => page.evaluate(() => !/Uploading|Copying/.test(document.querySelector('#news').textContent))); };
 // Files become items: at once in an empty run of show, and later from the lists, with +.
 const add = async (page, ...files) => {
   if (await page.locator('[data-edit=files]').count()) return choose(page, '[data-edit=files]', ...files); await page.click('#tabs [data-tab=music]'); await choose(page, '#addFiles', ...files); await page.click('[data-edit=arrange]');

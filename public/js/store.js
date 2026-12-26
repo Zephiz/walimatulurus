@@ -246,7 +246,7 @@ export async function inspect(file, { path = null, strict = true, as = null, id 
   return { data, record: { id, type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, loop: null, turns: null, loud: null, ...info } };
 }
 // What this device knew about a file stays: that it is online, its smaller copy, its loops. A photo made smaller by another device keeps the size of the online copy.
-export const joined = (record, was) => was ? { ...record, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, turns: was.turns || null, loud: was.loud ?? null, key: was.key || 0, karaoke: !!was.karaoke, category: was.category || record.category || '', size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
+export const joined = (record, was) => was ? { ...record, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, turns: was.turns || null, loud: was.loud ?? null, key: was.key || 0, category: was.category || record.category || '', size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
 // Checks one file, then copies it into the app. Returns its record for show.files.
 export async function addFile(file, { path = null, onProgress = () => {}, signal, as = null, id = null, using = [], was = null } = {}) {
   const { data, record: made } = await inspect(file, { path, as, id }), record = joined(made, was);
@@ -287,32 +287,58 @@ async function openPart(f) {
   });
   try { const { size } = await ask({ open: partName(f), most: f.size }); return { size, write: (data, at) => ask({ data, at }, [data]), close: () => ask({ close: true }).catch(() => {}).finally(() => worker.terminate()) }; } catch (error) { worker.terminate(); throw error; }
 }
-const PIECE = 8 * 1024 * 1024, WRITE = 1024 * 1024;
+const PIECE = 4 * 1024 * 1024, WRITE = 1024 * 1024, MOST = 6;
+// All downloads of this page share this line. On fast internet up to six pieces come at once, because a single one mostly waits. On slow internet one or two, so that little is lost when it stops.
+const line = { on: 0, speed: 0, got: 0, since: 0, wake: [], owes: new Map() };
+const places = gentle => Math.min(gentle ? 2 : MOST, line.speed && performance.now() - line.since < 3000 ? Math.max(1, Math.round(line.speed * 8 / PIECE) + 1) : 2); // after a rest it is measured again
+const wake = () => { for (const go of line.wake.splice(0)) go(); }, turn = () => new Promise(ok => { line.wake.push(ok); setTimeout(ok, 200); });
+function measure(bytes) { // bytes a second, of all pieces together
+  const now = performance.now(), ms = now - line.since; if (ms > 3000) { line.since = now; line.got = bytes; line.speed = 0; return; }
+  line.got += bytes; if (ms >= 700) { line.speed = line.got / ms * 1000; line.since = now; line.got = 0; wake(); }
+}
+const offline = () => Object.assign(new Error('The internet stopped.'), { net: true });
 // Brings one file here, in pieces. When it stops in the middle, the next download goes on from there. net: only the internet was the reason, so it can be tried again.
-export async function download(f, { onProgress = () => {}, stopped = () => false, using = [], show = null } = {}) {
-  busyIds.add(f.id); const dir = await mediaDir(); let part = null;
+// gentle: whether something else needs the internet more. onAsked: every piece of this file is here or on its way, so the next file can begin.
+export async function download(f, { onProgress = () => {}, onAsked = () => {}, stopped = () => false, gentle = () => false, using = [], show = null } = {}) {
+  busyIds.add(f.id); const dir = await mediaDir(), halt = new AbortController(), asks = setInterval(() => stopped() && halt.abort(), 300); let part = null;
   try {
-    const before = (await begun([f])).get(f.id) || 0; await makeRoom(f.size - before, using, show); part = await withRoom(() => openPart(f), using, show);
-    let at = Math.max(0, part.size - WRITE), tries = 0; // the last piece may not have reached the disk
-    while (at < f.size) {
-      if (stopped()) throw new Error('stopped');
-      const from = at, stop = new AbortController(), asks = setInterval(() => stopped() && stop.abort(), 300); let timer = 0; const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 20000); };
-      try {
-        alive(); const got = await fetch(mediaUrl(f), { headers: { Range: `bytes=${at}-${Math.min(f.size, at + PIECE) - 1}` }, cache: 'no-store', signal: stop.signal }).catch(() => { throw Object.assign(new Error('The internet stopped.'), { net: true }); });
-        if (got.status === 401) throw Object.assign(new Error('Sign in again, then download.'), { signIn: true });
-        if (got.status === 404) throw new Error('It isn’t online any more.');
-        if (got.status > 401 && got.status < 500 && ![408, 429].includes(got.status) || got.status === 400) throw new Error('It can’t be downloaded.');
-        if (!got.ok || !got.body) throw Object.assign(new Error('The internet stopped.'), { net: true });
-        const reader = got.body.getReader(); let held = [], size = 0;
-        const save = async () => { if (!size) return; const piece = new Blob(held), n = size; held = []; size = 0; await withRoom(async () => part.write(await piece.arrayBuffer(), at), using, show); at += n; onProgress(at / f.size); };
-        try { for (;;) { const { done, value } = await reader.read().catch(() => { throw Object.assign(new Error('The internet stopped.'), { net: true }); }); if (done) break; alive(); held.push(value); size += value.length; if (stopped()) break; if (size >= WRITE) await save(); } } finally { await save(); reader.cancel().catch(() => {}); }
-        if (at === from && !stopped()) throw Object.assign(new Error('The internet stopped.'), { net: true }); tries = 0;
-      } catch (error) { if (stopped()) throw new Error('stopped'); if (at > from) tries = 0; if (!error.net || ++tries > 3) throw error; for (let ms = 500 * 2 ** tries; ms > 0 && !stopped(); ms -= 200) await pause(200); } finally { clearTimeout(timer); clearInterval(asks); }
+    const before = (await begun([f])).get(f.id) || 0, others = [...line.owes.values()].reduce((a, left) => a + left(), 0); let at = before; line.owes.set(f.id, () => f.size - at);
+    await makeRoom(f.size - before + others, using, show); part = await withRoom(() => openPart(f), using, show); at = Math.max(0, part.size - WRITE); // the last piece may not have reached the disk
+    // pieces: the ones that are on their way, in the order of the file. Only the first is written, so what is on the disk never has a hole. The others wait for it.
+    const pieces = [], going = new Set(); let next = at, came = at, failed = null, saving = null, all = false; const fail = error => { failed ||= error; halt.abort(); };
+    const write = async () => {
+      for (let p; (p = pieces[0]);) {
+        if (p.size >= WRITE || p.size && (p.done || all)) { const piece = new Blob(p.held), n = p.size; p.held = []; p.size = 0; await withRoom(async () => part.write(await piece.arrayBuffer(), at), using, show); at += n; }
+        else if (p.done) { pieces.shift(); wake(); } else break;
+      }
+    }, save = () => saving ||= write().catch(fail).finally(() => { saving = null; });
+    const bring = async p => {
+      for (let tries = 0, seen = came; p.got < p.long;) {
+        const stop = new AbortController(), end = () => stop.abort(); let timer = 0; const alive = () => { clearTimeout(timer); timer = setTimeout(end, 20000); }; halt.signal.addEventListener('abort', end);
+        try {
+          if (halt.signal.aborted) throw new Error('stopped'); alive(); const from = p.from + p.got, got = await fetch(mediaUrl(f), { headers: { Range: `bytes=${from}-${p.from + p.long - 1}` }, cache: 'no-store', signal: stop.signal }).catch(() => { throw offline(); });
+          if (got.status === 401) throw Object.assign(new Error('Sign in again, then download.'), { signIn: true });
+          if (got.status === 404) throw new Error('It isn’t online any more.');
+          if (got.status > 401 && got.status < 500 && ![408, 429].includes(got.status) || got.status === 400) throw new Error('It can’t be downloaded.');
+          if (!got.ok || !got.body || got.status !== 206 && (from || p.long < f.size)) throw offline(); // the whole file instead of the piece would land in the wrong place
+          const reader = got.body.getReader(), had = p.got;
+          try { while (p.got < p.long) { const { done, value } = await reader.read().catch(() => { throw offline(); }); if (done) break; alive(); const data = value.length > p.long - p.got ? value.slice(0, p.long - p.got) : value; p.held.push(data); p.size += data.length; p.got += data.length; came += data.length; measure(data.length); onProgress(came / f.size); if (p === pieces[0]) save(); } } finally { reader.cancel().catch(() => {}); }
+          if (p.got === had) throw offline();
+        } catch (error) {
+          if (halt.signal.aborted) throw new Error('stopped'); if (came > seen) tries = 0; seen = came; if (!error.net || ++tries > 3) throw error; for (let ms = 500 * 2 ** tries; ms > 0 && !halt.signal.aborted; ms -= 200) await pause(200);
+        } finally { clearTimeout(timer); halt.signal.removeEventListener('abort', end); }
+      }
+      p.done = true; save();
+    };
+    while (next < f.size && !halt.signal.aborted) {
+      if (pieces.length < MOST + 4 && line.on < places(gentle())) { const p = { from: next, long: Math.min(PIECE, f.size - next), got: 0, held: [], size: 0, done: false }; next += p.long; pieces.push(p); line.on++; const work = bring(p).catch(fail).finally(() => { line.on--; going.delete(work); wake(); }); going.add(work); }
+      else await turn();
     }
+    onAsked(); await Promise.all(going); all = true; while (saving) await saving; await save(); if (failed || at < f.size) throw failed || new Error('stopped');
     await part.close(); part = null; await finished(dir, f);
   } catch (error) { // half a file that can't be finished would take the room of the others
     if (error.full) { await part?.close(); part = null; await dir.removeEntry(partName(f)).catch(() => {}); } throw error;
-  } finally { await part?.close(); busyIds.delete(f.id); }
+  } finally { clearInterval(asks); line.owes.delete(f.id); await part?.close(); busyIds.delete(f.id); }
   const kept = await getFile(f); if (kept?.size !== f.size) { await dropFile(f); throw new Error('This file wasn’t saved completely. Press download again.'); }
   return f.type === 'photo' ? { thumb: (await inspectPhoto(kept)).info.thumb } : { thumb: await inspectMedia(kept, f.type, HERE === 'laptop').then(info => { played(f.id, true); return info.thumb; }, error => { if (!error.late) played(f.id, false); throw error; }) }; // also proves that this device can play it
 }
@@ -325,7 +351,7 @@ async function finished(dir, f) {
 
 // ---- The shared folder (Google Drive on this laptop, or a USB stick) ----
 const ORDER = 'Show order.json', BOX = 'Wedding show backup', PLAIN = 'Play these in order if the software fails';
-const homeOf = f => f.karaoke ? 'Karaoke' : { video: 'Videos', song: 'Music', photo: 'Photos' }[f.type];
+const homeOf = f => ({ video: 'Videos', song: 'Music', photo: 'Photos' }[f.type]);
 
 const db = () => new Promise((ok, fail) => {
   const open = indexedDB.open('wedding-show', 1);
@@ -400,10 +426,10 @@ export async function getFromFolder(show, dir, { onFile = () => {}, onProgress =
       const file = await item.handle.getFile(); key = keyOf(item.path, file); const here = () => Object.values(show().files).filter(f => !missing.has(f.id)), had = here().find(f => f.path === item.path && f.size === file.size), mine = had && await getFile(had);
       if (mine && (had.resized || await alike(mine, file).catch(() => true))) { result.same++; result.keys.push(key); continue; }
       const theirs = known.get(item.path), as = theirs?.size === file.size ? theirs : null, id = as?.id || await idOf(file);
-      const f = missing.has(id) ? null : show().files[id] || await twinOf(here(), file, paths); if (f) { if (!paths.has(f.path)) onRecord({ ...f, path: item.path, karaoke: f.karaoke || f.type === 'video' && /^karaoke\//i.test(item.path), category: moved(f, item.path) }); result.same++; result.keys.push(key); continue; } // a video that was moved to the folder Karaoke goes to that list
+      const f = missing.has(id) ? null : show().files[id] || await twinOf(here(), file, paths); if (f) { if (!paths.has(f.path)) onRecord({ ...f, path: item.path, category: moved(f, item.path) }); result.same++; result.keys.push(key); continue; }
       if (only && !show().files[id] && await wasDeleted(show().deleted || [], file)) { result.keys.push(key); continue; }
       const record = await addFile(file, { path: item.path, onProgress, signal, as, id, was: show().files[id], using });
-      if (!show().files[id]) { record.online = false; record.small = 0; record.key = as?.key || 0; record.karaoke = record.type === 'video' && (!!as?.karaoke || /^karaoke\//i.test(item.path)); record.category = as?.category || categoryNamed(show(), folderCategory(item.path)); } // the folder Karaoke has its own list
+      if (!show().files[id]) { record.online = false; record.small = 0; record.key = as?.key || 0; record.category = as?.category || categoryNamed(show(), folderCategory(item.path)); }
       onRecord(record); result.added.push(id); result.keys.push(key);
     } catch (error) {
       if (signal?.aborted) { result.left.add(item.path); continue; } const why = error?.name === 'NotFoundError' || error?.name === 'NotReadableError' ? NOT_READ : error.message;
@@ -453,7 +479,7 @@ export const writeOrder = (show, dir) => writeTo(dir, ORDER, JSON.stringify(show
 export async function saveBackup(show, folder, onProgress = () => {}, onStart = () => {}) {
   const used = usedFiles(show), copy = structuredClone(show), taken = new Map(), paths = {}, jobs = [], lines = [], skipped = [];
   for (const f of Object.values(copy.files)) {
-    const here = await getFile(f); if (!here && !used.has(f.id) && !f.karaoke) { delete copy.files[f.id]; skipped.push(f); continue; } // only in a list, and not on this laptop
+    const here = await getFile(f); if (!here && !used.has(f.id)) { delete copy.files[f.id]; skipped.push(f); continue; } // only in a list, and not on this laptop
     if (!here) throw new Error(`“${f.name}” isn’t on this laptop yet. ${f.online ? 'Press “Download all” in Offline files first.' : 'Add it again.'} The backup that was on the stick is still there.`);
     let n = 1, path; do path = `${homeOf(f)}/${folderName(f, n++)}`; while (taken.has(path.toLowerCase())); taken.set(path.toLowerCase(), f.id); paths[f.id] = path;
     jobs.push({ f, home: homeOf(f), name: path.split('/').pop() });

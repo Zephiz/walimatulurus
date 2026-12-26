@@ -13,15 +13,17 @@ function makeLong() {
   film('film.mp4', '1280x720', '2400k'); film('small.mp4', '640x360', '400k');
 }
 // One line of internet with a speed, in bytes a second. Everything shares it.
+// most: how many pieces of downloads came at the same time.
+// far: so many milliseconds until an answer begins. each: the most that one answer gets, in bytes a second. breaks: an answer stops after so many bytes (a function, asked for each answer).
 // cut: every answer stops there. down: nothing comes through. hang: this kind of file gets no answer any more, but no error either.
-export const net = { rate: Infinity, cut: 0, down: false, hang: null, gone: new Set(), files: {}, asked: [] }; let free = 0;
+export const net = { rate: Infinity, far: 0, each: Infinity, breaks: null, now: 0, most: 0, cut: 0, down: false, hang: null, gone: new Set(), files: {}, asked: [] }; let free = 0;
 const first = (req, res) => {
   const [, kind, file] = req.url.match(/^\/(media|small)\/(\w+)\./) || []; if (!file) return false; const data = net.files[`${kind}/${file}`];
   if (!data || net.gone.has(file)) { res.writeHead(404); res.end(); return true; } if (net.down) { req.socket.destroy(); return true; }
   const [, a, b] = /bytes=(\d+)-(\d*)/.exec(req.headers.range || 'bytes=0-'), from = Number(a), to = Math.min(data.length - 1, b ? Number(b) : Infinity); net.asked.push({ kind, file, from, to });
-  res.writeHead(206, { 'Content-Type': /[a-g]/.test(file) ? 'video/mp4' : 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Range': `bytes ${from}-${to}/${data.length}`, 'Content-Length': to - from + 1 }); let at = from;
-  const send = () => { if (res.destroyed) return; if (net.down || net.cut && at >= net.cut) return void res.destroy(); if (net.hang === kind) return void setTimeout(send, 200); const piece = data.subarray(at, Math.min(to + 1, at + 16000)); at += piece.length; const next = () => at > to ? res.end() : wait(); if (res.write(piece)) next(); else res.once('drain', next); };
-  const wait = () => { if (net.rate === Infinity) return setImmediate(send); const now = Date.now(); free = Math.max(free, now) + 16000 / net.rate * 1000; setTimeout(send, free - now); }; send(); return true;
+  res.writeHead(206, { 'Content-Type': /[a-g]/.test(file) ? 'video/mp4' : 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Range': `bytes ${from}-${to}/${data.length}`, 'Content-Length': to - from + 1 }); let at = from; const begun = Date.now(), last = net.breaks ? from + net.breaks() : Infinity; if (b) { net.most = Math.max(net.most, ++net.now); res.on('close', () => { net.now--; }); } // a download says where its piece ends, a player doesn’t
+  const send = () => { if (res.destroyed) return; if (net.down || at >= last || net.cut && at >= net.cut) return void res.destroy(); if (net.hang === kind) return void setTimeout(send, 200); const piece = data.subarray(at, Math.min(to + 1, at + 16000)); at += piece.length; const next = () => at > to ? res.end() : wait(); if (res.write(piece)) next(); else res.once('drain', next); };
+  const wait = () => { const early = net.each === Infinity ? 0 : (at - from) / net.each * 1000 - (Date.now() - begun - net.far); if (early > 1) return void setTimeout(send, early); if (net.rate === Infinity) return setImmediate(send); const now = Date.now(); free = Math.max(free, now) + 16000 / net.rate * 1000; setTimeout(send, free - now); }; net.far ? setTimeout(send, net.far) : send(); return true;
 };
 // more: four more films.
 export async function go(port, more = false) {

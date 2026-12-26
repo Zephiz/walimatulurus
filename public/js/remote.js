@@ -1,6 +1,6 @@
 // The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
-import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, onlyFound, partProblem, sings } from './logic.js';
+import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, onlyFound, partProblem } from './logic.js';
 import { me } from './me.js';
 import { Room, Sent } from './room.js';
 import { State } from './state.js';
@@ -109,7 +109,7 @@ export class RemoteState extends State {
   async toFolder() {}
 
   // Checks each file on the phone, then saves it online. The laptop isn't needed.
-  async addFiles(files, into) {
+  async addFiles(files) {
     const list = [...files], ids = [], big = []; if (!this.busy) this.failures = []; this.stopped = false; let wake = null;
     try { wake = await navigator.wakeLock.request('screen'); } catch { /* the phone may go dark, and then the sending waits */ }
     for (const [i, file] of list.entries()) {
@@ -119,7 +119,7 @@ export class RemoteState extends State {
         const { data, record } = await store.inspect(file, { strict: false }), was = this.show.files[record.id];
         if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
         if (this.locked) throw new Error('The show is locked, so it isn’t added.');
-        record.category ||= this.only; this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true, ...(record.type === 'video' && into && (into === 'karaoke' || sings(file.name)) ? { karaoke: true } : {}) }; this.away = this.notHere(); ids.push(record.id); if (record.type !== 'photo') (this.inHand ||= new Map()).set(record.id, file); if (worthIt(record) && !was?.small) big.push([record, file]);
+        record.category ||= this.only; this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true }; this.away = this.notHere(); ids.push(record.id); if (record.type !== 'photo') (this.inHand ||= new Map()).set(record.id, file); if (worthIt(record) && !was?.small) big.push([record, file]);
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
     }
     wake?.release().catch(() => {}); this.busy = null; await this.save(); this.fire(); this.smaller(big); return ids;

@@ -74,13 +74,13 @@ export function categoriesOf(show) {
 export function categoryNamed(show, text) { const c = cleanCategory(text); return categoriesOf(show).find(x => x.toLowerCase() === c.toLowerCase()) || c; }
 export const inCategory = (names, c) => !c || [names].flat().some(x => x?.toLowerCase() === c.toLowerCase());
 // A file without a category of its own has the one of the items that use it.
-export function fileCategories(show, f) { if (f.category) return [f.category]; const of = [...new Set(partsWith(show, f.id).map(p => p.category).filter(Boolean))]; return of.length ? of : f.type === 'video' && !f.karaoke && hasName(show, FILMS) ? [FILMS] : []; }
+export function fileCategories(show, f) { if (f.category) return [f.category]; const of = [...new Set(partsWith(show, f.id).map(p => p.category).filter(Boolean))]; return of.length ? of : f.type === 'video' && hasName(show, FILMS) ? [FILMS] : []; }
 // Takes a category off everything that has it. The items and files stay.
 export function dropCategory(show, c) { for (const x of everything(show)) if (x.category && inCategory(x.category, c)) x.category = ''; const first = CATEGORIES.find(x => inCategory(x, c)); if (first) show.noCats = [...new Set([...show.noCats || [], first])]; }
 // A new item has the category of its first file, and a video has its own one.
 export const categoryFor = f => f?.category || (f?.type === 'video' ? FILMS : '');
 // The folders that this software makes itself say nothing about a file.
-const OWN_FOLDERS = ['videos', 'songs', 'photos', 'karaoke', 'music'];
+const OWN_FOLDERS = ['videos', 'songs', 'photos', 'music'];
 export function folderCategory(path) { const at = path?.split('/').slice(0, -1).at(-1) || ''; return OWN_FOLDERS.includes(at.toLowerCase()) ? '' : cleanCategory(at.replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '')); }
 
 // display: the picture that guests see whenever there is nothing else to see.
@@ -121,7 +121,7 @@ export function cleanShow(raw) {
       mime: /^(video|audio|image)\/[\w.+-]+$/.test(f.mime) ? f.mime : '',
       path: typeof f.path === 'string' ? f.path.slice(0, 500) : null, resized: f.resized === true, online: f.online === true, small: num(f.small, 0, 1e12, 0),
       size: num(f.size, 0, 1e13, 0), duration: num(f.duration, 0, 1e6, 0),
-      key: Math.round(num(f.key, -KEYS_MOST, KEYS_MOST, 0)), karaoke: f.karaoke === true && f.type === 'video', category: cleanCategory(f.category),
+      key: Math.round(num(f.key, -KEYS_MOST, KEYS_MOST, 0)), category: cleanCategory(f.category),
       loop: cleanLoop(f.loop), turns: cleanLoop(f.turns), shape: SHAPE.test(f.shape) ? f.shape : null, loud: Number.isFinite(f.loud) ? Math.round(num(f.loud, -70, 10, 0) * 10) / 10 : null, width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
       thumb: typeof f.thumb === 'string' && f.thumb.startsWith('data:image/jpeg;base64,') ? f.thumb : null,
     };
@@ -185,7 +185,7 @@ export function snapshot(show, at = new Date().toISOString()) { const s = struct
 export const needs = (show, id) => !!(show.files[id] || show.def?.files[id]);
 export function toDefault(show, at = new Date().toISOString()) {
   if (!show.def) return; const { at: _, ...was } = structuredClone(show.def); openRun(was, runOf(show).id); // the event that is open stays open
-  for (const [id, f] of Object.entries(was.files)) if (show.files[id]) was.files[id] = { ...show.files[id], key: f.key, karaoke: f.karaoke, category: f.category }; // what was found out about a file since then stays
+  for (const [id, f] of Object.entries(was.files)) if (show.files[id]) was.files[id] = { ...show.files[id], key: f.key, category: f.category }; // what was found out about a file since then stays
   for (const [id, f] of Object.entries(show.files)) if (!was.files[id]) markDeleted(show, f);
   Object.assign(show, was, { reset: at });
 }
@@ -284,14 +284,12 @@ export const titleOf = f => niceName(f.name).replace(/^placeholder\b[\s:,-]*/i, 
 // "A Thousand Years (instrumental)" is "A Thousand Years", and under it "Instrumental".
 export function nameParts(title) { const m = title.match(/^(.+?)\s*[([]([^()[\]]+)[)\]]\s*$/); return m ? [m[1], m[2][0].toUpperCase() + m[2].slice(1)] : [title, '']; }
 // Is a song sung at the event? Then its key can be changed while it plays.
-export const isSung = (part, file) => !!file && (!!file.karaoke || !!file.key || !!part && /\b(nyanyi|nyanyian|sing|sings|singer|singing|sung|karaoke|duet)\b/i.test(`${part.name} ${part.note}`));
-// A video that is called karaoke goes into that list, whichever list was open when it was added.
-export const sings = name => /karaoke/i.test(name);
+export const isSung = (part, file) => !!file && (!!file.key || /\b(nyanyi|nyanyian|sing|sings|singer|singing|sung|karaoke|duet)\b/i.test(`${file.name} ${file.category || ''} ${part ? `${part.name} ${part.note}` : ''}`));
 export const partsWith = (show, id) => allParts(show).filter(p => p.video === id || p.songs.includes(id) || p.photos.includes(id) || p.picture === id);
-const listOf = f => f.type === 'song' ? 'music' : f.type === 'photo' ? 'photos' : f.karaoke ? 'karaoke' : 'videos';
+const listOf = f => f.type === 'song' ? 'music' : f.type === 'photo' ? 'photos' : 'videos';
 // First the files that are used in the day, in that order. Then the others by name.
 export function lists(show) {
-  const out = { music: [], videos: [], photos: [], karaoke: [] }, seen = new Set();
+  const out = { music: [], videos: [], photos: [] }, seen = new Set();
   const add = id => { const f = show.files[id]; if (f && !seen.has(id)) { seen.add(id); out[listOf(f)].push(f); } };
   for (const p of show.parts) for (const id of [p.video, ...p.songs, p.picture, ...p.photos]) if (id) add(id);
   Object.values(show.files).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })).forEach(f => add(f.id));
@@ -314,14 +312,14 @@ function pickPart(show, fileId) {
   const part = Object.assign(newPart({ video: 'video', song: 'music', photo: 'photos' }[f.type], titleOf(f)), { id: pickId(f.id), list: listOf(f) });
   if (f.type === 'photo') return Object.assign(part, { photos: [f.id], atEnd: 'silence' });
   if (f.type === 'video') part.video = f.id; else part.songs = [f.id];
-  const same = f.karaoke ? null : show.parts.find(p => tracksOf(p).length === 1 && tracksOf(p)[0] === f.id); if (same) for (const k of ['start', 'end', 'volume', 'fadeIn', 'fadeOut', 'picture']) part[k] = same[k];
+  const same = show.parts.find(p => tracksOf(p).length === 1 && tracksOf(p)[0] === f.id); if (same) for (const k of ['start', 'end', 'volume', 'fadeIn', 'fadeOut', 'picture']) part[k] = same[k];
   return part;
 }
 // A part of the day, the background music, or a file from a list.
 export const partOf = (show, id) => !show || !id ? null : id === BACKUP ? show.backup : isPick(id) ? pickPart(show, fileOf(id)) : show.parts.find(p => p.id === id) || null;
-// Autoplay never starts these: an item with the hand, and karaoke, because a singer has to be ready.
-export const waits = (show, part) => isPick(part.id) ? part.list === 'karaoke' || show.parts.some(p => p.wait && tracksOf(p).includes(fileOf(part.id))) : !!part.wait;
-// What Autoplay plays after this one: the next in the list it is in. Karaoke and photos have no next one.
+// Autoplay never starts an item with the hand.
+export const waits = (show, part) => isPick(part.id) ? show.parts.some(p => p.wait && tracksOf(p).includes(fileOf(part.id))) : !!part.wait;
+// What Autoplay plays after this one: the next in the list it is in. Photos have no next one.
 export function follower(show, id) {
   if (!isPick(id)) return after(show.parts, id);
   const f = show.files[fileOf(id)], which = f && listOf(f); if (!['music', 'videos'].includes(which)) return null;
@@ -377,7 +375,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'fade', 'showKey', 'noCats', 'lock', 'def', 'reset', 'display'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'fade', 'showKey', 'noCats', 'lock', 'def', 'reset', 'display'], MARKS = ['key', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};
@@ -452,8 +450,8 @@ export function applyDiff(show, d) {
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
   if (d?.beds) applyBeds(out, d.beds); else if (d?.top && (d.top.backup || 'restPicture' in d.top)) olderBed(out, d.top);
   if (older && d?.top?.reset && Array.isArray(out.def?.backgrounds)) out.backgrounds = structuredClone(out.def.backgrounds);
-  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, turns: f?.turns || out.files[id]?.turns || null, shape: f?.shape || out.files[id]?.shape || null, loud: hasLoud(f) ? f.loud : out.files[id]?.loud ?? null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke, category: out.files[id].category } : {}) };
-  for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : k === 'category' ? m[k] || '' : m[k]; // the key of a song, the karaoke mark and the category travel on their own, so a file that was saved somewhere else never brings an old key back
+  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, turns: f?.turns || out.files[id]?.turns || null, shape: f?.shape || out.files[id]?.shape || null, loud: hasLoud(f) ? f.loud : out.files[id]?.loud ?? null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, category: out.files[id].category } : {}) };
+  for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'category' ? m[k] || '' : m[k]; // the key of a song and the category travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) {
     if (older && out.backgrounds.some(b => filesOfBed(b).includes(id))) { const f = out.files[id], real = isPlaceholder(f) && Object.values(out.files).find(x => x.type === f.type && !isPlaceholder(x) && placeholderFor(x, { [id]: f })); if (!real) continue; swapFile({ parts: [], backgrounds: out.backgrounds }, id, real.id); }
     markDeleted(out, out.files[id]); takeOut(out, id); delete out.files[id];
@@ -569,11 +567,9 @@ export function picturesOf(part, list) {
 // ---- turning files into parts ----
 export const niceName = name => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, 80) || 'New item';
 // One part for each video and each song. All photos added together make one slideshow.
-// sung: also a karaoke video, because somebody pressed its plus.
-export function partsFrom(files, ids, sung = false) {
+export function partsFrom(files, ids) {
   const made = [];
   for (const id of ids) {
-    if (files[id]?.karaoke && !sung) continue; // it has its own list
     if (files[id]?.type === 'video') made.push(Object.assign(newPart('video', niceName(files[id].name)), { video: id, category: categoryFor(files[id]) }));
     if (files[id]?.type === 'song') made.push(Object.assign(newPart('music', niceName(files[id].name)), { songs: [id], category: categoryFor(files[id]) }));
   }

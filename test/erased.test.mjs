@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { done, makeMedia, media, saved, seed, shots } from './help.mjs';
+import { done, makeMedia, media, pressFiles, saved, seed, shots } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 9640 + Math.floor(Math.random() * 200), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
@@ -18,7 +18,7 @@ const row = (page, name) => page.locator('#list .row', { hasText: name }).first(
 const play = async name => { await say('play', { id: ids[name] }); await until(`${name} plays`, async () => { const s = await status(); return s.currentId === ids[name] && s.state === 'playing' && !s.held && s.position > 0.05; }); await until('the phone knows it', async () => (await text(phone, '#pName')).endsWith(name) && await phone.isEnabled('#speech')); };
 const touch = async (x, y) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await wait(50); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
 const place = (page, s) => page.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y + scrollY), Math.round(r.width), Math.round(r.height)]; }, s);
-const files = async (page, button, ...names) => { const [c] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator(button).click()]); await c.setFiles(names); };
+const files = async (page, button, ...names) => { const c = button === '#addFiles' ? await pressFiles(page) : (await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator(button).click()]))[0]; await c.setFiles(names); };
 const openBig = async () => { [big] = await Promise.all([laptop.waitForEvent('page'), desk.click('#play')]); await big.waitForSelector('#setup'); await big.click('#setup'); await until('the projector is ready', async () => (await status()).ready); };
 
 before(async () => {
@@ -58,7 +58,7 @@ test('the question says when guests hear it as background, and that a shared fol
 test('one press answers a question, and the next ones go nowhere', async () => {
   await tab(phone, 'music'); await phone.click('[data-edit=arrange]'); await phone.evaluate(() => { window.hits = []; document.addEventListener('click', e => { if (!e.target.closest('dialog')) window.hits.push(e.target.className); }, true); });
   for (const word of ['Cancel', 'Delete']) {
-    if (word === 'Delete') await add('music', 'Twice.mp3', 'Music/Song 3.mp3'), await until('the phone has it', () => card(phone, 'Twice').count(), 20000); await card(phone, word === 'Delete' ? 'Twice' : 'Song 4').locator('[data-erase]').click(); await news(phone); await wait(450); await phone.evaluate(() => { window.hits = []; });
+    if (word === 'Delete') await add('music', 'Twice.mp3', 'Music/Song 3.mp3'), await until('the phone has it', () => card(phone, 'Twice').count(), 20000); await wait(500); await card(phone, word === 'Delete' ? 'Twice' : 'Song 4').locator('[data-erase]').click(); await news(phone); await wait(450); await phone.evaluate(() => { window.hits = []; });
     const b = await phone.locator(`dialog.ask button:has-text("${word}")`).boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2; await touch(x, y); await wait(100); await touch(x, y); await wait(120); await touch(x, y); await wait(500); assert.deepEqual(await phone.evaluate(() => window.hits), [], word); assert.equal(await phone.locator('dialog.ask').count(), 0);
   }
   assert.equal(await idOf('Twice'), undefined); await done(phone);
@@ -66,8 +66,8 @@ test('one press answers a question, and the next ones go nowhere', async () => {
   assert.equal(await desk.evaluate(() => !!document.querySelector('dialog.ask') || document.activeElement !== document.body), true); if (await desk.locator('dialog.ask').count()) { await wait(450); await desk.keyboard.press('Escape'); await wait(200); } await done(desk);
 });
 test('the key of a song that is deleted while it is sung stays', async () => {
-  const id = await add('karaoke', 'Karaoke - Zapin.mp4', 'Videos/Our story.mp4'); await tab(desk, 'karaoke'); await wait(400); await card(desk, 'Zapin').locator('.press:not(.hear)').click(); await until('it plays', async () => { const s = await status(); return s.state === 'playing' && s.trackId === id; }); await desk.locator('#under [data-key="1"]').click(); await wait(200); await desk.locator('#under [data-key="1"]').click(); await until('two higher', async () => (await status()).key === 2); await wait(600);
-  await until('the phone has it', () => has(phone, 'karaoke', 'Zapin'), 20000); await gone(phone, 'karaoke', 'Zapin'); await done(phone); await wait(1500); const s = await status(); assert.deepEqual([s.state, s.key], ['playing', 2]); await silent();
+  const id = await add('videos', 'Karaoke - Zapin.mp4', 'Videos/Our story.mp4'); await tab(desk, 'videos'); await wait(400); await card(desk, 'Zapin').locator('.press:not(.hear)').click(); await until('it plays', async () => { const s = await status(); return s.state === 'playing' && s.trackId === id; }); await desk.locator('#under [data-key="1"]').click(); await wait(200); await desk.locator('#under [data-key="1"]').click(); await until('two higher', async () => (await status()).key === 2); await wait(600);
+  await until('the phone has it', () => has(phone, 'videos', 'Zapin'), 20000); await gone(phone, 'videos', 'Zapin'); await done(phone); await wait(1500); const s = await status(); assert.deepEqual([s.state, s.key], ['playing', 2]); await silent();
 });
 test('Autoplay goes on after a song that was deleted while it played', async () => {
   const id = await add('music', 'Aaa short.mp3', 'Music/Song 3.mp3'); await add('music', 'Aab after it.mp3', 'Music/Song 3.mp3'); await desk.click('#auto'); await until('Autoplay is on', async () => (await status()).auto); await wait(900); await say('pick', { id: `file:${id}` }); await until('it plays', async () => (await status()).trackId === id); const { then } = await status(); assert.ok(then?.startsWith('file:')); await gone(desk, 'music', 'Aaa short'); await done(desk); await wait(500); assert.equal((await status()).then, then); await until('the next one comes', async () => (await status()).currentId === then, 12000); await desk.click('#auto'); await silent();

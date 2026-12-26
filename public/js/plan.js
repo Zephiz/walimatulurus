@@ -6,10 +6,10 @@ export const PLAN = [
     { what: 'A speech runs long', do: 'Press the repeat sign (R) above the song, so the music doesn’t run out.', self: 'With Autoplay off, no new item starts by itself.' },
     { what: 'Someone speaks while music plays', do: 'Press Speech (Q). Press it again after the speech.', self: 'The music goes down to 20% or less. When you press Play, the next item starts at normal volume. With Autoplay it stays quiet until you press Speech again.' },
     { what: 'There is a gap, or someone is late', do: 'Nothing. The background comes in after an item. If it is silent, press ▶ beside Background (M).', self: 'It goes round until you press Play.' },
-    { what: 'Someone wants another song, video or photo', do: 'Open Music, Videos, Photos or Karaoke, and press ▶ beside it. If something is playing, press Play now.', self: 'The run of show stays as it was.' },
+    { what: 'Someone wants another song, video or photo', do: 'Open Music, Videos or Photos, and press ▶ beside it. If something is playing, press Play now.', self: 'The tentative stays as it was.' },
     { what: 'A song is too high or too low for the singer', do: 'Switch on “Show key for karaoke” in Settings. Then press − or + beside Key.', self: 'The speed stays the same. The key is remembered for that song.' },
     { what: 'The music must stop now', do: 'Press Pause (Space). If it must stay silent, turn Background off first.', self: 'The sound goes away softly. Play goes on from the same second.' },
-    { what: 'A new video or photo arrives today', do: 'Press Add files, on a phone or on the laptop. Turn the lock off first. Then press “Download all” in Offline files on the laptop.', self: 'It checks that the file can play. The show carries on.' },
+    { what: 'A new video or photo arrives today', do: 'Press the pencil and then + Files, on a phone or on the laptop. Turn the lock off first. Then press “Download all” in Offline files on the laptop.', self: 'It checks that the file can play. The show carries on.' },
   ] },
   { group: 'Faults and mistakes', rows: [
     { what: 'The wrong item was pressed', do: 'Press “Back to …”, on the picture.', self: 'The item before carries on from the same second.' },
@@ -24,7 +24,7 @@ export const PLAN = [
   ] },
   { group: 'The laptop is dead', rows: [
     { what: 'First: the second laptop', do: 'Move the screen cable and the sound cable to it. Press the item, then Play.', self: 'It has the same show. It doesn’t know where you were.' },
-    { what: 'Then: any computer or TV', do: 'Open the USB stick, folder “Play these in order if the software fails”.', self: 'The files are numbered in the order of the day.' },
+    { what: 'Then: any computer or TV', do: 'Open the USB stick, folder “Play these in order if the software fails”.', self: 'The files are numbered in the order of the tentative.' },
     { what: 'Last: a phone', do: 'Connect it to the speakers and open the show on it. Press Laptop at the top and choose “This phone”, then the item, then Play.', self: 'It plays every item by itself.' },
   ] },
 ];

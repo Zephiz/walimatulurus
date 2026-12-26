@@ -4,7 +4,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putIn, replaceIn, runOf, runWith, sameName, sings, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
+import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putIn, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -90,7 +90,7 @@ export class State extends EventTarget {
   // Heard at once on the big screen, and kept with the song for every device.
   setKey(id, value) { this.link.say('key', { id, value }); this.edit(show => { if (show.files[id]) show.files[id].key = value; }, true); }
 
-  async addFiles(files, into) {
+  async addFiles(files) {
     if (this.locked) return []; if (!this.busy || this.busy.quiet) this.failures = []; await this.makeWay(); const list = [...files], added = []; // what went wrong with files that came in at the same time stays
     for (const [i, file] of list.entries()) {
       const text = `Copying ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`;
@@ -101,7 +101,6 @@ export class State extends EventTarget {
           const record = await store.addFile(file, { id, was: this.show.files[id], using: this.using, onProgress: done => { this.busy = { text, done }; this.fire(); } });
           record.category ||= this.only; this.show.files[id] = store.joined(record, this.show.files[id]); this.missing.delete(id); this.away.delete(id); // the list may be a newer one by now
         }
-        if (into && this.show.files[id].type === 'video' && (into === 'karaoke' || sings(file.name))) this.show.files[id].karaoke = true;
         added.push(id);
       } catch (error) { this.failures.push({ name: file.name, why: error.message }); }
     }
@@ -110,17 +109,15 @@ export class State extends EventTarget {
     return added;
   }
   // Files added in one of the lists stay out of the day. A placeholder with the same name makes way for the real file.
-  intoList(ids, which) {
-    const rest = which === 'karaoke' ? ids : this.fill(ids, true);
-    this.edit(show => { for (const id of rest) if (show.files[id]?.type === 'video' && (which === 'karaoke' || sings(show.files[id].name))) show.files[id].karaoke = true; }); // one that is in that list already stays there
+  intoList(ids) {
+    this.fill(ids, true);
     // A placeholder that is only in a list has done its work too.
     const files = this.show.files, used = store.usedFiles(this.show), bin = this.bin?.flatMap(r => r.part || []) || [];
     for (const id of ids) for (const old of Object.values(files).filter(f => files[id] && f.id !== id && isPlaceholder(f) && f.type === files[id].type && !used.has(f.id) && sameName(f, files[id]))) { swapFile({ parts: bin }, old.id, id); this.forget(old.id); }
   }
   // at: the place in the run of show. Without it they go to the end.
-  makeParts(ids, at = this.show.parts.length, sung = false) {
-    for (const id of new Set(ids)) if (this.show.files[id]?.karaoke && !sung) this.failures.push({ name: this.show.files[id].name, why: 'It is a karaoke video, so it stays out of the run of show.' });
-    const made = partsFrom(this.show.files, ids, sung); for (const p of made) p.category ||= this.only; this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
+  makeParts(ids, at = this.show.parts.length) {
+    const made = partsFrom(this.show.files, ids); for (const p of made) p.category ||= this.only; this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
   // Files that didn't fit in an item stand right after it.
   beside(partId, ids) { const made = this.makeParts(ids, this.show.parts.findIndex(p => p.id === partId) + 1 || undefined); this.noteAdded(made); }
   // together: it belongs to the step before it, because the files were chosen at the same time.
@@ -216,7 +213,7 @@ export class State extends EventTarget {
 
   get unused() {
     const used = store.usedFiles(this.show);
-    return Object.values(this.show.files).filter(f => !used.has(f.id) && !f.karaoke);
+    return Object.values(this.show.files).filter(f => !used.has(f.id));
   }
 
   // ---- shared folder ----
@@ -247,7 +244,7 @@ export class State extends EventTarget {
   }
   fromFolder(only = null, signal = undefined) {
     let text = 'Reading the shared folder'; const { using } = this, say = done => { if (signal?.aborted) return; this.busy = { text, done, quiet: !!only }; this.fire(); }; say(0);
-    return store.getFromFolder(() => this.show, this.folder, { only, signal, onFile: f => { text = `Copying ${f.name}${f.count > 1 ? ` (${f.index} of ${f.count})` : ''}`; say(0); }, onProgress: say, onRecord: r => { using.push(r.id); this.show.files[r.id] = { ...store.joined(r, this.show.files[r.id]), ...(r.karaoke ? { karaoke: true } : {}), ...(r.category ? { category: r.category } : {}) }; }, using });
+    return store.getFromFolder(() => this.show, this.folder, { only, signal, onFile: f => { text = `Copying ${f.name}${f.count > 1 ? ` (${f.index} of ${f.count})` : ''}`; say(0); }, onProgress: say, onRecord: r => { using.push(r.id); this.show.files[r.id] = { ...store.joined(r, this.show.files[r.id]), ...(r.category ? { category: r.category } : {}) }; }, using });
   }
   // New files that somebody put in the folder come into the lists by themselves. A file that Google Drive is still bringing never holds up what somebody has pressed: then it goes on behind that.
   async takeNew(paths) {
@@ -259,7 +256,7 @@ export class State extends EventTarget {
   async useTheirs() {
     const theirs = this.theirs; if (!theirs || this.locked) return;
     const files = { ...theirs.files };
-    for (const [id, f] of Object.entries(this.show.files)) if (!files[id] || !this.missing.has(id)) files[id] = theirs.files[id] ? { ...f, key: theirs.files[id].key, karaoke: theirs.files[id].karaoke, category: theirs.files[id].category || f.category } : f; // the key and the karaoke mark belong to the order
+    for (const [id, f] of Object.entries(this.show.files)) if (!files[id] || !this.missing.has(id)) files[id] = theirs.files[id] ? { ...f, key: theirs.files[id].key, category: theirs.files[id].category || f.category } : f; // the key belongs to the order
     const { backgrounds } = this.show; for (const b of theirs.bare ? backgrounds : []) for (const id of filesOfBed(b)) if (this.show.files[id]) files[id] = this.show.files[id];
     if (this.show.display && !theirs.display) { theirs.display = this.show.display; files[theirs.display] ||= this.show.files[theirs.display]; }
     this.show = { ...theirs, files, unsent: false, ...(theirs.bare ? { backgrounds } : {}) }; delete this.show.bare; this.theirs = null; // an order that an older version wrote says nothing about them
@@ -287,25 +284,30 @@ export class State extends EventTarget {
     const list = (ids || this.toDownload.map(f => f.id)).filter(id => this.away.has(id) && this.show.files[id]?.online), all = !ids; if (all && !this.remote) this.keepsCopies = true;
     if (this.getting) { if (quiet) return null; if (this.getting.quiet) { this.getting.quiet = false; this.failures = []; if (all) localStorage.setItem('downloading', 'yes'); } for (const id of list) { this.getting.over.delete(id); if (!this.getting.list.includes(id)) this.getting.list.push(id); } return this.progress(); }
     if (!quiet) await this.makeWay(); if (this.busy || !list.length) return null;
-    const g = this.getting = { list, over: new Set(), now: list[0], waits: false, quiet }, out = { came: 0, net: false, signIn: false, failed: [] }, { signal } = this.soft = new AbortController(), halt = () => this.stopped || g.quiet && (signal.aborted || !this.calm); let later = [], since = Date.now(), wake = null; if (!quiet) this.failures = []; this.stopped = false; this.progress();
+    const g = this.getting = { list, over: new Set(), going: new Map(), waits: false, quiet }, out = { came: 0, net: false, signIn: false, failed: [] }, { signal } = this.soft = new AbortController(), halt = () => this.stopped || g.quiet && (signal.aborted || !this.calm); let later = [], since = Date.now(), wake = null, end = false; if (!quiet) this.failures = []; this.stopped = false; this.progress();
     if (all) localStorage.setItem('downloading', 'yes');
     if (all && !this.remote && navigator.userActivation?.isActive) { if (this.folder) { if (!this.folderReady) await this.needFolder().catch(() => {}); } else if (window.showDirectoryPicker) await this.connectFolder().catch(() => {}); } // no folder chosen: the files still go onto this laptop
     navigator.storage.persist?.().catch(() => {}); if (!quiet) try { wake = await navigator.wakeLock.request('screen'); } catch { /* the screen may go dark, and then it waits */ }
-    while (!halt()) {
-      const id = g.list.find(x => !g.over.has(x) && !later.includes(x));
-      if (!id) { // everything else is here. The rest waits for the internet, for ten minutes at most
-        if (!later.length || g.quiet || Date.now() - since > 600000) break; g.now = null; g.waits = true; this.progress();
-        for (let i = 0; i < 10 && !this.stopped; i++) await new Promise(ok => setTimeout(ok, 500)); g.waits = false; later = []; continue;
-      }
-      const f = this.show.files[id]; if (!f || !this.away.has(id)) { g.over.add(id); continue; } g.now = id; this.progress();
+    const one = async (id, f, asked) => {
       try {
-        const { thumb } = await store.download(f, { onProgress: done => { since = Date.now(); this.begun.set(id, done * f.size); this.progress(); }, stopped: halt, using: this.using, show: this.remote ? this.show : null });
+        const { thumb } = await store.download(f, { onProgress: done => { since = Date.now(); this.begun.set(id, done * f.size); this.progress(); }, onAsked: asked, stopped: () => halt() || end, gentle: () => g.quiet || !this.calm, using: this.using, show: this.remote ? this.show : null });
         if (thumb && !this.remote && this.show.files[id]) this.show.files[id].thumb = thumb; g.over.add(id); out.came++; this.full = false; this.arrived(id);
       } catch (error) {
-        if (error.message === 'stopped') break; if (error.net) { later.push(id); if (g.quiet) { out.net = true; break; } continue; }
-        if (error.full) this.full = true; if (g.quiet && error.signIn) { out.signIn = true; break; } g.over.add(id); (g.quiet ? out.failed : this.failures).push({ id, name: f.name, why: error.message, full: !!error.full, twice: !!error.twice }); if (error.signIn) { later = []; break; } if (g.quiet && error.full) break;
+        if (error.message === 'stopped') return; if (error.net) { later.push(id); if (g.quiet) out.net = end = true; return; }
+        if (error.full) this.full = true; if (g.quiet && error.signIn) { out.signIn = end = true; return; } g.over.add(id); (g.quiet ? out.failed : this.failures).push({ id, name: f.name, why: error.message, full: !!error.full, twice: !!error.twice }); if (error.signIn) { later = []; end = true; } if (g.quiet && error.full) end = true;
+      } finally { g.going.delete(id); asked(); this.progress(); }
+    };
+    while (!halt() && !end) { // the next file begins as soon as every piece of the last one is on its way
+      const id = g.list.find(x => !g.over.has(x) && !later.includes(x) && !g.going.has(x));
+      if (!id && g.going.size) { await Promise.race(g.going.values()); continue; }
+      if (!id) { // everything else is here. The rest waits for the internet, for ten minutes at most
+        if (!later.length || g.quiet || Date.now() - since > 600000) break; g.waits = true; this.progress();
+        for (let i = 0; i < 10 && !this.stopped; i++) await new Promise(ok => setTimeout(ok, 500)); g.waits = false; later = []; continue;
       }
+      const f = this.show.files[id]; if (!f || !this.away.has(id)) { g.over.add(id); continue; }
+      await new Promise(asked => { g.going.set(id, one(id, f, asked)); this.progress(); });
     }
+    await Promise.all(g.going.values());
     const left = g.list.filter(id => !g.over.has(id)).length; if (left && !this.stopped && later.length && !g.quiet) this.failures.push({ name: left === 1 ? '1 file' : `${left} files`, why: 'The internet stopped. Press Continue download when it is back.' });
     wake?.release().catch(() => {}); this.busy = this.getting = null; this.cant = new Set(store.cantPlay()); await this.look(); if (!this.toDownload.length) localStorage.removeItem('downloading'); if (!g.quiet || out.came) await this.save();
     if (!halt() && !g.quiet) await this.toFolder(); return out;
@@ -314,7 +316,7 @@ export class State extends EventTarget {
   arrived(id) { this.away.delete(id); this.begun.delete(id); this.link.say('reload'); }
   progress() {
     const g = this.getting; if (!g) return; const files = g.list.map(id => this.show.files[id]).filter(Boolean), all = files.reduce((a, f) => a + f.size, 0) || 1, here = files.reduce((a, f) => a + (this.away.has(f.id) ? this.begun.get(f.id) || 0 : f.size), 0), n = files.length;
-    this.busy = { text: g.waits ? 'Waiting for the internet' : `Downloading ${this.show.files[g.now]?.name || ''}${n > 1 ? ` (${Math.min(n, g.over.size + 1)} of ${n})` : ''}`, done: here / all, canStop: true, quiet: g.quiet }; this.fire();
+    this.busy = { text: g.waits ? 'Waiting for the internet' : `Downloading ${this.show.files[g.going.keys().next().value]?.name || ''}${n > 1 ? ` (${Math.min(n, g.over.size + 1)} of ${n})` : ''}`, done: here / all, canStop: true, quiet: g.quiet }; this.fire();
   }
   // The same original files, in the shared Google Drive folder.
   get notInFolder() { return this.show && this.folder && store.onlinePart ? Object.values(this.show.files).filter(f => !f.path && !this.away.has(f.id)) : []; }
