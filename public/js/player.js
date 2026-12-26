@@ -311,11 +311,11 @@ export class Player extends EventTarget {
   confirms(ms) { return !!this.chosen && this.endedItself && performance.now() - this.chosenAt >= ms; }
   enter() { if (this.leaving?.stopping) return; if (this.state === 'waiting') return this.startReady(this.confirms(300)); if (this.chosen && performance.now() - this.chosenAt >= 300) return this.play(this.nextId); }
 
-  play(id = this.nextId, at = 0) {
+  play(id = this.nextId, at = 0, back = false) {
     const now = this.starting; if (!at && this.state === 'waiting' && this.from?.id === id) at = this.from.at; // it was stopped there, with the window that was closed
     if (now?.id === id && now.at === at && now.ask === this.asked) return now.work; // pressed again while it loads
     if (!at && this.on?.part.id === id && this.state === 'playing') return;
-    const mine = this.starting = { id, at };
+    const mine = this.starting = { id, at, back };
     mine.work = this.start(mine).finally(() => { if (this.starting === mine) { this.starting = null; if (this.show) this.prepare(); } });
     mine.ask = this.asked; return mine.work;
   }
@@ -328,7 +328,7 @@ export class Player extends EventTarget {
     if (part.list === 'photos') return this.showStill(part, ask);
     const slot = this.idle || this.slots.find(s => s.hurried);
     let ok = true, token = -1;
-    const slow = setTimeout(() => { if (ask === this.asked) { this.problem = { part: id, text: `“${part.name}” is still loading${slot.tracks.some(t => this.away?.has(t.id)) ? '. The internet is slow' : ''}`, stuck: true }; this.changed(); const f = this.show.files[part.video]; if (f?.small && this.away?.has(f.id) && !slot.low) { this.net.slow(f); this.starting = null; mine.again = this.play(id, at); if (slot.token === token) slot.clear(); } } }, 3000); // too slow for the full video: the smaller copy instead
+    const slow = setTimeout(() => { if (ask === this.asked) { this.problem = { part: id, text: `“${part.name}” is still loading${slot.tracks.some(t => this.away?.has(t.id)) ? '. The internet is slow' : ''}`, stuck: true }; this.changed(); const f = this.show.files[part.video]; if (f?.small && this.away?.has(f.id) && !slot.low) { this.net.slow(f); this.starting = null; mine.again = this.play(id, at, mine.back); if (slot.token === token) slot.clear(); } } }, 3000); // too slow for the full video: the smaller copy instead
     try {
       if (!(slot.part?.id === id && slot.made === this.makeOf(part) && !slot.used && slot.begins === at)) { this.load(slot, part, at); slot.made = this.makeOf(part); slot.begins = at; }
       slot.used = true; slot.go?.(); token = slot.token;
@@ -350,7 +350,7 @@ export class Player extends EventTarget {
     const old = this.on, uncover = this.black;
     this.on = slot; slot.duck = 1; this.quiet = false;
     if (old) {
-      if (this.state !== 'waiting') this.undo = { id: old.part.id, at: this.position(old), name: old.part.name };
+      if (this.state !== 'waiting') this.undo = mine.back ? null : { id: old.part.id, at: this.position(old), name: old.part.name }; // Back goes back once, not to and fro
       if (old.part.id !== id && !old.held) this.done(old.part.id); old.held = false;
       // It goes away softly, whatever it is. After its own end only its picture is left.
       const seconds = this.fadeTime, sound = Math.min(seconds, this.leftOf(old)), stays = slot.held ? Infinity : Math.max(seconds, 0.4, Math.min(part.fadeIn, 2)), { token: was } = old, off = () => { if (this.leaving !== old) return; if (old.token === was) old.clear(); this.leaving = null; this.prepare(); };
@@ -495,7 +495,7 @@ export class Player extends EventTarget {
   done(id) { if (!this.doneIds.includes(id)) this.doneIds.push(id); }
   get back() { const u = this.undo, p = u && this.part(u.id); return p && !partProblem(p, this.show.files, this.missing) ? u : null; }
   // A nervous double press is one press. The second would bring back the wrong part again.
-  async goBack() { const u = this.undo; if (!u || performance.now() - (this.backAt ?? -9999) < 1000) return; this.undo = null; await this.play(u.id, u.at); this.backAt = performance.now(); }
+  async goBack() { const u = this.undo; if (!u || performance.now() - (this.backAt ?? -9999) < 1000) return; this.undo = null; await this.play(u.id, u.at, true); this.backAt = performance.now(); if (!this.undo && this.on?.part.id !== u.id && this.part(u.id)) { this.undo = u; this.changed(); } }
   setBlack(on) { this.black = !!on; this.curtain.classList.toggle('on', this.black); this.changed(); }
   // Repeat now, or not this time. The part itself stays as it is.
   setKeep(on) { if (!this.on) return; this.keep = !!on === repeats(this.on.part) ? null : !!on; this.changed(); }

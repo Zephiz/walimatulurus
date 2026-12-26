@@ -26,7 +26,7 @@ test('Next needs two presses, and a nervous double press only chooses', async ()
 test('Go back returns to the same second', async () => {
   await play('Our story'); await say('moveTo', { at: 9 }); await until(s => s.position > 9, 'moved');
   await play('First dance'); await say('goBack');
-  const s = await until(s => s.currentId === ids['Our story'], 'back'); assert.ok(Math.abs(s.position - 9.5) < 1.2, `at ${s.position}`);
+  const s = await until(s => s.currentId === ids['Our story'], 'back'); assert.ok(Math.abs(s.position - 9.5) < 1.2, `at ${s.position}`); assert.equal(s.undo, null, 'the button is gone, so it never goes to and fro');
 });
 test('Fade out: the sound falls, a second press is silent at once, and Go back still works', async () => {
   await play('Our story'); await say('fadeOut', { seconds: 3 }); await until(s => s.fading, 'fading'); await wait(300);

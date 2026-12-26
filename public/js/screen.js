@@ -102,7 +102,7 @@ function drawPlayer(ctx, v) {
     sung ? `<span class="chip tune"><span>Key</span><button data-key="-1" data-of="${song.id}" aria-label="Lower key"${off || k <= -KEYS_MOST ? ' disabled' : ''}>${icon('minus')}</button><output>${keyText(k)}</output><button data-key="1" data-of="${song.id}" aria-label="Higher key"${off || k >= KEYS_MOST ? ' disabled' : ''}>${icon('add')}</button></span>` : '',
     s.master ? '' : `<button class="chip off" id="soundOn"${dis}>${icon('muted')}<span>Muted</span></button>`,
     s.still ? `<button class="chip away" ${act('photoAway')}${dis}>${icon('close')}<span>Take the photo away</span></button>` : '',
-    undo && !(ctx.phone && last) ? `<button class="chip back" ${act('goBack')}${dis}>${icon('back')}<span>Back to ${esc(undo.name)}</span><span class="at">, ${clock(undo.at)}</span></button>` : ''].join('');
+    undo && !peek && !(ctx.phone && last) ? `<button class="chip back" ${act('goBack')}${dis}>${icon('back')}<span>Back to ${esc(undo.name)}</span><span class="at">, ${clock(undo.at)}</span></button>` : ''].join('');
   put($('#under'), over + (chips && `<div class="chips">${chips}</div>`));
 
   const total = live && endless ? icon('endless') : clock(length); put($('#pTime'), part && !photo ? `${peek && no ? `${no} · ` : ''}${clock(place)} <span>/ ${total}</span>` : ''); // the line is always of the item that plays
