@@ -1,8 +1,10 @@
-// The colours of this device: those of the wedding, or the original ones (Settings). They only change the pages of the technical team, never what guests see.
+// The look of this device (Settings, Theme). It only changes the pages of the technical team, never what guests see. The looks themselves are in css/theme.css.
 const page = document.documentElement;
+export const THEMES = { dewan: 'Dewan', mawar: 'Renjis mawar', original: 'Original' };
 export const theme = {
-  get original() { return localStorage.getItem('theme') === 'original'; },
-  set original(on) { if (on) localStorage.setItem('theme', 'original'); else localStorage.removeItem('theme'); this.show(); },
-  show() { page.dataset.theme = this.original ? 'original' : 'wedding'; },
+  get now() { const kept = localStorage.getItem('theme'); return Object.hasOwn(THEMES, kept) ? kept : 'dewan'; },
+  set now(name) { localStorage.setItem('theme', name); this.show(); },
+  // The bar of a phone's browser gets the colour behind the page.
+  show() { page.dataset.theme = this.now; const bar = document.querySelector('meta[name=theme-color]'); if (bar) bar.content = getComputedStyle(page).getPropertyValue('--bg').trim(); },
 };
 theme.show();
