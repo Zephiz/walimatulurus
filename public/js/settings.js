@@ -11,6 +11,7 @@ const LIST = {
 };
 const some = (list, n = 5) => `${list.slice(0, n).map(esc).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`, count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const day = at => `${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+const CODE = '<input class="text" id="setCode" inputmode="numeric" maxlength="20" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Password" placeholder="Password">', WRONG = '<p class="note wrong" hidden>That password isn’t right</p>';
 const warns = text => `<li class="warns">${icon('warn')}<span>${text}</span></li>`;
 
 export function startSettings(state, link) {
@@ -32,11 +33,11 @@ export function startSettings(state, link) {
         removed.length && `<li>Removes ${count(removed.length, 'part')}: ${some(removed)}</li>`, back.length && `<li>Puts back ${count(back.length, 'part')}: ${some(back)}</li>`,
         changed.length && `<li>Undoes the changes in ${count(changed.length, 'part')}: ${some(changed)}</li>`, news.again && `<li>Puts back ${count(news.again, 'file')}</li>`, news.order && '<li>Puts back the order</li>', news.settings && '<li>Puts back the settings</li>',
         link.on && link.status.state !== 'waiting' && warns(link.own ? 'A part is on now' : 'Guests see or hear a part now')].filter(Boolean);
-      return put(place, `<h3>Reset to default?</h3><ul>${lines.join('')}</ul>${waits ? `<p class="note">${waits}</p>` : ''}<div class="pair"><button class="solid" data-yes${waits ? ' disabled' : ''}>${files.length ? 'Delete and reset' : 'Reset'}</button><button class="plain" data-no>Cancel</button></div>`);
+      return put(place, `<h3>Reset to default?</h3><ul>${lines.join('')}</ul>${CODE}${waits ? `<p class="note">${waits}</p>` : ''}${WRONG}<div class="pair"><button class="solid" data-yes${waits ? ' disabled' : ''}>${files.length ? 'Delete and reset' : 'Reset'}</button><button class="plain" data-no>Cancel</button></div>`);
     }
     if (asks === 'default') {
       const held = Object.values(show.files).filter(isPlaceholder).length, stops = waits || (late ? `${count(late, 'file isn’t', 'files aren’t')} online yet` : '');
-      return put(place, `<h3>Make this the default?</h3><ul><li>A reset then goes back to these ${count(show.parts.length, 'part')} and ${count(Object.keys(show.files).length, 'file')}</li>${held ? warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`) : ''}</ul><input class="text" id="setCode" inputmode="numeric" maxlength="20" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Password" placeholder="Password">${stops ? `<p class="note">${stops}</p>` : ''}<p class="note wrong" hidden>That password isn’t right</p><div class="pair"><button class="solid" data-yes${stops ? ' disabled' : ''}>Make this the default</button><button class="plain" data-no>Cancel</button></div>`);
+      return put(place, `<h3>Make this the default?</h3><ul><li>A reset then goes back to these ${count(show.parts.length, 'part')} and ${count(Object.keys(show.files).length, 'file')}</li>${held ? warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`) : ''}</ul>${CODE}${stops ? `<p class="note">${stops}</p>` : ''}${WRONG}<div class="pair"><button class="solid" data-yes${stops ? ' disabled' : ''}>Make this the default</button><button class="plain" data-no>Cancel</button></div>`);
     }
     asks = null; put(place, `<div class="pair"><button class="plain" data-ask="reset"${news ? '' : ' disabled'}>Reset to default</button><button class="plain" data-ask="default"${show.def && !news || !show.parts.length ? ' disabled' : ''}>Make this the default</button></div>${show.def ? `<small>${news ? `Default from ${day(show.def.at)}` : 'This is the default'}</small>` : ''}`);
   }
@@ -47,7 +48,7 @@ export function startSettings(state, link) {
     if (d.ask) { asks = d.ask; asked = performance.now(); draw(); return place.scrollIntoView({ block: 'nearest' }); }
     if (d.no !== undefined) { asks = null; return draw(); }
     if (d.yes === undefined || performance.now() - asked < 600) return; // a double press never says yes
-    if (asks === 'default' && !await isCode($('#setCode').value)) { $('.wrong', place).hidden = false; return $('#setCode').focus(); }
+    if (!await isCode($('#setCode').value)) { $('.wrong', place).hidden = false; return $('#setCode').focus(); }
     const what = asks; asks = null; if (what === 'reset') await state.reset(); else await state.keepDefault(); draw();
   });
   box.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'setCode') $('[data-yes]', place)?.click(); });
