@@ -40,7 +40,7 @@ test('a second press on Muted never lands on “Back to”', async () => {
 });
 test('a press isn’t taken by another file when a new one has just moved the list', async () => {
   await page.click('[data-tab=music]'); await wait(3500); const box = await page.locator('.card:has-text("Song 2") .press:not(.hear)').boundingBox();
-  const moved = page.evaluate(() => new Promise(ok => new MutationObserver((_, o) => { o.disconnect(); ok(); }).observe(document.querySelector('#cards'), { childList: true, subtree: true }))); await change(show => { const f = Object.values(show.files).find(f => f.name.startsWith('Song 1')); show.files.aaaaaaaaaaaaaaaa = { ...f, id: 'aaaaaaaaaaaaaaaa', name: 'A new song.mp3', path: null }; });
+  const moved = page.evaluate(() => new Promise(ok => new MutationObserver((_, o) => { o.disconnect(); ok(); }).observe(document.querySelector('#cards'), { childList: true, subtree: true }))); await change(show => { const f = Object.values(show.files).find(f => f.name.startsWith('Song 1')); show.files.aaaaaaaaaaaaaaaa = { ...f, id: 'aaaaaaaaaaaaaaaa', name: 'A new song.mp3', path: null }; show.parts[0].songs.unshift('aaaaaaaaaaaaaaaa'); });
   await moved; await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); await wait(600); assert.equal((await status()).state, 'waiting');
 });
 test('no errors on the pages', () => assert.deepEqual(app.errors.filter(e => !/net::ERR/.test(e)), []));
