@@ -6,9 +6,9 @@ import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
 import { ready, through } from './out.js';
-import { DROP, catTag, choices, library } from './screen.js';
-import { HERE, onlinePart, thumbOf, usedFiles } from './store.js';
-import { $, $$, ask, bedLine, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, tile, timeOf, two, under, wave, words } from './ui.js';
+import { MORE, catTag, choices, library } from './screen.js';
+import { HERE, onlinePart, thumbOf } from './store.js';
+import { $, $$, ask, askText, bedLine, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, tile, timeOf, two, under, wave, words } from './ui.js';
 
 const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*' };
 const exact = v => { const t = Math.round(Math.max(0, v) * 10), m = Math.floor(t / 600), s = t % 600; return `${m}:${String(Math.floor(s / 10)).padStart(2, '0')}.${s % 10}`; }; // 4:42.0
@@ -131,7 +131,7 @@ export function startEditor(ctx, redraw) {
   // The category, and a field for the name of a new one.
   function sorts(p) {
     const box = $('#fCatBox'); if (naming !== null) { if (!$('#fNew')) { box.kept = null; box.innerHTML = '<span class="lab">Category</span><input class="text" id="fNew" maxlength="40" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="New category">'; $('#fNew').focus(); } return; }
-    if ($('#fCat') === document.activeElement) return; const all = categoriesOf(state.show); if (p.category && !all.includes(p.category)) all.push(p.category); put(box, `<span class="lab">Category</span><select class="text" id="fCat">${choices(all, 'None')}<option value="+">New category…</option>${all.length ? DROP : ''}</select>`); $('#fCat').value = p.category;
+    if ($('#fCat') === document.activeElement) return; const all = categoriesOf(state.show); if (p.category && !all.includes(p.category)) all.push(p.category); put(box, `<span class="lab">Category</span><select class="text" id="fCat">${choices(all, 'None')}${MORE(all)}</select>`); $('#fCat').value = p.category;
   }
   // Start, End and the fades. A field that somebody is typing in stays as it is.
   function cut(p, tracks, ready) {
@@ -271,6 +271,11 @@ export function startEditor(ctx, redraw) {
     if (many(c) && await ask(`Delete “${c}”?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [`<li>Takes it off ${many(c)}. Nothing else is deleted</li>`]) !== 'yes') return;
     if (state.locked) return; state.edit(s => dropCategory(s, c)); if (mode === 'edit' && draft && inCategory(draft.category || null, c)) change(p => { p.category = ''; }); redraw();
   }
+  // The menu of a song, video or photo in its list.
+  async function sortFile(id, v) {
+    if (v === '-') return dropped(); if (v === '+') { v = await askText('New category', ''); if (!v?.trim()) return; v = categoryNamed(state.show, v); }
+    if (!state.locked) state.edit(show => { if (show.files[id]) show.files[id].category = v; }); redraw();
+  }
   async function erase(id) {
     const f = file(id), { s } = ctx, b = bedOf(state.show, s?.bg?.id); if (!f || state.locked) return; const used = usedIn(state.show, id), on = s && (s.state !== 'waiting' && s.trackId === id || s.still?.id === pickId(id) || s.bed?.id === id || s.bg?.seen && [b?.video, ...b?.photos || []].includes(id)), n = binAt(id);
     if (await ask(`Delete “${f.name}”?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...(on ? [warns('It is on now')] : []), ...(used.length ? [warns(`Still used in ${used.slice(0, 6).map(n => `“${n}”`).join(', ')}${used.length > 6 ? ` and ${used.length - 6} more` : ''}`)] : []), ...where([f])]) === 'yes') { await state.erase(id); refocus(n); }
@@ -390,7 +395,7 @@ export function startEditor(ctx, redraw) {
 
   let heard = null; // what guests hear, or what this phone plays by itself
   return {
-    dropCategory: dropped,
+    sortFile,
     get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, has: id => mode === 'edit' && !!draft && used(draft).includes(id), rows, open, arrange, leave, escape, take, stopListening,
     draw() {
       const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard && !ears.alone) stopListening(); heard = now; // the show starts, so listening here stops: both come out of the same speakers. In headphones it goes on

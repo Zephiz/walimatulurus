@@ -126,9 +126,9 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
 
   // ---- the search. The keys of the show belong to the show, so on a laptop the search lets go of them by itself ----
   // Only one category in the day and in the lists. Nothing else changes by it.
-  $('#cat').addEventListener('change', e => { if (e.target.value === '-') { e.target.value = library.cat; e.target.blur(); return void editor.dropCategory(); } library.cat = e.target.value; e.target.blur(); if (!ctx.phone) $('#runBox').scrollTop = $('#lib').scrollTop = 0; draw(); });
+  $('#cat').addEventListener('change', e => { library.cat = e.target.value; e.target.blur(); if (!ctx.phone) $('#runBox').scrollTop = $('#lib').scrollTop = 0; draw(); });
   let choosing = 0; $('#cat').addEventListener('focus', e => { clearTimeout(choosing); if (!ctx.phone) choosing = setTimeout(() => e.target.blur(), 15000); });
-  $('#cards').addEventListener('change', e => { const id = e.target.dataset.sortFile, v = e.target.value; if (!id) return; e.target.blur(); state.edit(show => { if (show.files[id]) show.files[id].category = v; }); });
+  $('#cards').addEventListener('change', e => { const id = e.target.dataset.sortFile, v = e.target.value; if (!id) return; e.target.value = e.target.querySelector('[selected]')?.value ?? ''; e.target.blur(); editor.sortFile(id, v); });
   jobs.inFiles = () => { const q = library.query; openTab(library.which, q); };
   let away = false, timer = 0; const letGo = () => { clearTimeout(timer); if (!ctx.phone) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; timer = setTimeout(() => { away = false; }, 5000); } }, 6000); };
   field.addEventListener('input', () => { library.query = field.value; $('#noSearch').hidden = !field.value; letGo(); draw(); }); field.addEventListener('focus', () => { away = false; letGo(); if (ctx.phone) requestAnimationFrame(() => { const top = run.getBoundingClientRect().top; if (top > 0) scrollTo(0, scrollY + top); }); }); // on a phone the keyboard takes the lower half, so what is found goes above it
