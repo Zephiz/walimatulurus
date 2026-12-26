@@ -158,7 +158,7 @@ test('Start here and End there at the same moment: it says what of the other one
   await phone.fill('[data-cut=end]', '0:12'); await phone.press('[data-cut=end]', 'Enter'); await wait(900); await phone.click('[data-edit=save]'); await until('it says so', async () => /someone else changed the start/.test(await text(phone, 'body'))); await shot(phone, 'clash-cut'); await done(phone);
 });
 test('Put it back pressed twice quickly puts back one item', async () => {
-  await tab(desk); await desk.click('[data-edit=arrange]'); const n = () => desk.locator('#list .row').count(), was = await n(); for (const name of ['Last song', 'Thank you']) { await row(desk, name).scrollIntoViewIfNeeded(); await row(desk, name).locator('.cut').click(); await wait(350); } assert.equal(await n(), was - 2);
+  await wait(900); await tab(desk); await desk.click('[data-edit=arrange]'); const n = () => desk.locator('#list .row').count(), was = await n(); for (const name of ['Last song', 'Thank you']) { await row(desk, name).scrollIntoViewIfNeeded(); await row(desk, name).locator('.cut').click(); await wait(350); } assert.equal(await n(), was - 2);
   await desk.locator('#news [data-job=undo]').dblclick({ delay: 20 }); await wait(400); assert.equal(await n(), was - 1); await wait(500); await desk.click('#news [data-job=undo]'); await until('both are back', async () => await n() === was); await desk.click('[data-edit=save]').catch(() => {}); await done(desk).catch(() => {});
 });
 test('a karaoke video has a plus beside its key', async () => {
