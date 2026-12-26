@@ -30,9 +30,9 @@ export class Own extends EventTarget {
   get busy() { const s = this.status; if (s && (s.state !== 'waiting' || s.bed || s.still || s.fading || s.starting)) this.usedAt = Date.now(); return this.used && Date.now() - this.usedAt < 60000; }
   // The show, with what was pressed on this phone.
   get show() {
-    const { show } = this.state, { autoplay = show.autoplay, background = show.background, beds = {}, speech, keys } = this.mine, files = { ...show.files };
+    const { show } = this.state, { autoplay = show.autoplay, background = show.background, beds = {}, speech, bedSpeech, keys } = this.mine, files = { ...show.files };
     for (const [id, key] of Object.entries(keys)) if (files[id]) files[id] = { ...files[id], key };
-    return { ...show, autoplay, background, files, ...(speech ? { quietTo: speech.value } : {}), backgrounds: show.backgrounds.map(b => beds[b.id] && b.volume === beds[b.id].was ? { ...b, volume: beds[b.id].value } : b) }; // when the show itself gets another volume, that one counts
+    return { ...show, autoplay, background, files, ...(speech ? { quietTo: speech.value } : {}), ...(bedSpeech ? { bedQuiet: bedSpeech.value } : {}), backgrounds: show.backgrounds.map(b => beds[b.id] && b.volume === beds[b.id].was ? { ...b, volume: beds[b.id].value } : b) }; // when the show itself gets another volume, that one counts
   }
   // The order, or what is on this phone, may have changed.
   async update() {
@@ -45,7 +45,7 @@ export class Own extends EventTarget {
   get position() { return this.player.position(); }
   say(order, extra = {}) {
     if (!this.ready || !Object.hasOwn(this.orders, order)) return; navigator.vibrate?.(15); this.unlock(); this.touch(); if (STARTS.includes(order)) this.used = true;
-    if (order === 'bedVolume') { const { id, volume } = bedOf(this.state.show, this.player.bed.bg?.id) || {}; if (id) (this.mine.beds ||= {})[id] = { value: extra.value, was: volume }; } if (order === 'speech') this.mine.speech = { value: extra.value };
+    if (order === 'bedVolume') { const { id, volume } = bedOf(this.state.show, this.player.bed.bg?.id) || {}; if (id) (this.mine.beds ||= {})[id] = { value: extra.value, was: volume }; } if (['speech', 'bedSpeech'].includes(order)) this.mine[order] = { value: extra.value };
     if (order === 'auto') this.mine.autoplay = extra.on; if (order === 'background') this.mine.background = extra.on; if (order === 'key') this.mine.keys[extra.id] = extra.value;
     Promise.resolve(this.orders[order](extra)).catch(error => console.error(error));
   }

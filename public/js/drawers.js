@@ -1,6 +1,6 @@
 // The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
 import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
-import { fileSize, isPlaceholder, resetNews } from './logic.js';
+import { fileSize, isPlaceholder, partOf, resetNews } from './logic.js';
 import { PLAN } from './plan.js';
 import { onlinePart, thumbOf } from './store.js';
 import { $, $$, ask, esc, fileWords, icon, lever, put, setSlide, words } from './ui.js';
@@ -40,10 +40,10 @@ export function startDrawers(ctx, redraw) {
 
   // ---- Checks ----
   function checks() {
-    const now = fresh(), off = phone && link.box?.allowed === false, list = (now ? state.checked : off ? null : old) || [], s = says(), bad = list.filter(x => !x.ok), playing = s && s.state !== 'waiting';
+    const now = fresh(), off = phone && link.box?.allowed === false, list = (now ? state.checked : off ? null : old) || [], s = says(), bad = list.filter(x => !x.ok);
     return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? now ? 'The laptop' : off ? 'Phone control is turned off on the laptop' : Date.now() - askedAt > 6000 ? 'The laptop didn’t answer' : 'Checking the laptop…' : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check again</button></div>
       <ul class="checks${now || off ? '' : ' old'}">${[...bad, ...list.filter(x => x.ok)].map(x => `<li class="${x.ok || !now ? '' : 'bad'}">${icon(!now ? 'clock' : x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul></section>`}
-    <section><div class="pair">${key('sound', 'Play a test sound', { sign: 'volume', off: !ctx.can })}${key('clear', cleared ? 'Cleared' : 'Start from the top', { sign: cleared ? 'tick' : 'up', off: playing || !ctx.can })}</div></section>
+    <section><div class="pair">${key('sound', 'Play a test sound', { sign: 'volume', off: !ctx.can })}${key('clear', cleared ? 'Cleared' : 'Start from the top', { sign: cleared ? 'tick' : 'up', off: !ctx.can })}</div></section>
     ${onlinePart && doorNews() ? `<section><h3>Signing in</h3><p>${wrongToday() ? `${count(wrongToday(), 'wrong password')} today` : 'They can try again now'}</p>${wrongToday() ? `<div class="pair">${key('door', 'Let them try again')}</div>` : ''}</section>` : ''}
     <section><h3>If the laptop fails</h3><div class="pair"><a class="key" href="/backup-plan.html" target="_blank">${icon('note')}<span>Open and print the backup plan</span></a></div></section>`;
   }
@@ -107,7 +107,7 @@ export function startDrawers(ctx, redraw) {
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   const jobs = {
     close, picture: () => file.click(), again: look, sound: () => ctx.say('testSound'), clear: async () => {
-      const n = ctx.s?.doneIds?.length || 0; if (n && await ask('Start from the top?', [['yes', 'Start from the top', 'go'], ['no', 'Cancel']], [`<li>Takes away ${count(n, 'tick')} and goes back to item 01</li>`]) !== 'yes') return;
+      const { s } = ctx, n = s?.doneIds?.length || 0, on = s && s.state !== 'waiting' && (partOf(ctx.show, s.currentId)?.name || 'The item'); if ((n || on) && await ask('Start from the top?', [['yes', 'Start from the top', 'go'], ['no', 'Cancel']], [...(on ? [warns(`“${esc(on)}” stops`)] : []), `<li>${n ? `Takes away ${count(n, 'tick')} and goes` : 'Goes'} back to item 01</li>`]) !== 'yes') return;
       ctx.say('startOver'); cleared = true; setTimeout(() => { cleared = false; redraw(); }, 3000); }, door: () => letThemIn(redraw), reset, default: keep, update, ears: () => ctx.ears.choose(), noEars: () => ctx.ears.forget(),
     usb: () => state.backup().catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The backup', why: error.message }]; } }), stop: () => state.stop(), seen: () => { state.failures = []; }, download: () => tried(state.download()), desk: () => state.job('download'),
     connect: () => tried(state.connectFolder().then(ok => ok && !state.locked && state.get())), get: () => tried(state.get()), send: () => tried(state.send()), toFolder: () => tried(state.needFolder().then(ok => ok && state.toFolder())),

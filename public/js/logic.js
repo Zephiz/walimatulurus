@@ -43,6 +43,8 @@ export const keyText = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0';
 // Music under a speech is never louder than this. Quieter is remembered.
 export const SPEECH_MOST = 0.2;
 export const speechOf = show => Math.min(SPEECH_MOST, show?.quietTo ?? SPEECH_MOST);
+// The background has a level of its own.
+export const bedSpeechOf = show => Math.min(SPEECH_MOST, show?.bedQuiet ?? speechOf(show));
 
 // ---- categories: an item or a file can belong to one ----
 // The names to begin with are the folders of the team, and one for the videos. Any other name that is used in the show is one too, and it goes when nothing uses it any more.
@@ -69,7 +71,7 @@ export function folderCategory(path) { const at = path?.split('/').slice(0, -1).
 
 // display: the picture that guests see whenever there is nothing else to see.
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, display: null, quietTo: SPEECH_MOST, fade: 3, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, display: null, quietTo: SPEECH_MOST, bedQuiet: SPEECH_MOST, fade: 3, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -92,7 +94,7 @@ export function cleanShow(raw) {
   if (typeof raw.id === 'string' && /^[a-z0-9]{6,40}$/.test(raw.id)) show.id = raw.id;
   if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.autoplay = raw.autoplay === true; show.background = raw.background !== false;
-  show.quietTo = num(raw.quietTo, 0, 0.9, 0.2); show.fade = num(raw.fade, 1, 15, 3); // how loud music stays during a speech, and the seconds that sound takes to go away at Pause and when another item starts
+  show.quietTo = num(raw.quietTo, 0, 0.9, 0.2); show.bedQuiet = num(raw.bedQuiet, 0, 0.9, show.quietTo); show.fade = num(raw.fade, 1, 15, 3); // how loud music stays during a speech, and the seconds that sound takes to go away at Pause and when another item starts
   show.noCats = CATEGORIES.filter(c => Array.isArray(raw.noCats) && raw.noCats.includes(c));
   show.showKey = raw.showKey === true; // the buttons that make a karaoke song higher or lower
   show.lock = raw.lock === true; // locked for the event: files and items stay as they are
@@ -162,7 +164,7 @@ function mirror(show) { const [first] = show.backgrounds; show.backup.songs = [.
 export function markDeleted(show, f) { if (f) show.deleted = [...(show.deleted || []).filter(x => x.id !== f.id), { id: f.id, name: f.path?.split('/').pop() || f.name, first: f.name, size: f.size }]; }
 
 // ---- the default: how the show was when somebody pressed "Make this the default" ----
-const KEEPS = ['parts', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'display', 'quietTo', 'fade'];
+const KEEPS = ['parts', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'display', 'quietTo', 'bedQuiet', 'fade'];
 export function snapshot(show, at = new Date().toISOString()) { const s = structuredClone(Object.fromEntries(KEEPS.map(k => [k, show[k]]))); for (const f of Object.values(s.files)) f.thumb = null; mirror(s); return { at, ...s }; }
 // Needed by the show or by its default, so it is never deleted.
 export const needs = (show, id) => !!(show.files[id] || show.def?.files[id]);
@@ -360,7 +362,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'fade', 'showKey', 'noCats', 'lock', 'def', 'reset', 'display'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'fade', 'showKey', 'noCats', 'lock', 'def', 'reset', 'display'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};
@@ -417,7 +419,7 @@ function blend(old, { of, ...p }, files) {
 }
 // While the show is locked for the event only this still counts: the lock itself, the switches, the volumes and the key for a singer. And facts that a device found out about a file that is already here.
 export function underLock(show, d) {
-  if (!show.lock || d?.top?.lock === false) return d; const top = {}, { backup } = d?.top || {}; for (const k of ['lock', 'autoplay', 'background', 'quietTo', 'showKey']) if (d?.top && k in d.top) top[k] = d.top[k];
+  if (!show.lock || d?.top?.lock === false) return d; const top = {}, { backup } = d?.top || {}; for (const k of ['lock', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'showKey']) if (d?.top && k in d.top) top[k] = d.top[k];
   if (backup) top.backup = { ...show.backup, volume: backup.volume }; const set = Object.fromEntries(Object.entries(d?.beds?.set || {}).filter(([id, b]) => bedOf(show, id) && b && 'volume' in b).map(([id, b]) => [id, { id, volume: b.volume }]));
   return { v: d?.v, top, ...(Object.keys(set).length ? { beds: { set, gone: [], order: show.backgrounds.map(b => b.id) } } : {}), parts: {}, gone: [], files: Object.fromEntries(Object.entries(d?.files || {}).filter(([id]) => show.files[id])), noFiles: [], marks: Object.fromEntries(Object.entries(d?.marks || {}).filter(([id, m]) => show.files[id] && m && 'key' in m).map(([id, m]) => [id, { key: m.key }])) };
 }

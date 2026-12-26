@@ -126,7 +126,7 @@ input[type=range]:disabled{--slide:#5b727b;cursor:default}
 /* ---- the bar with what is on, Play and Next ---- */
 #dock{flex:none;border-top:1px solid var(--thin);background:var(--field);padding:.625rem .875rem .875rem}
 #dock .now{display:flex;align-items:center;gap:.75rem;padding:0 .25rem .5rem;white-space:nowrap;min-height:2.25rem}
-#dName{font-weight:600;font-size:1.0625rem;overflow:hidden;text-overflow:ellipsis;min-width:0}#dLeft{margin-left:auto;color:var(--a);font-size:1.375rem;line-height:1.1}#dLeft svg.i{width:1.375rem;height:1.375rem}
+#dName{display:flex;align-items:center;gap:.5rem;padding:0;border:0;background:none;color:inherit;font-weight:600;font-size:1.0625rem;min-width:0;min-height:2rem;text-align:left}#dName:disabled{opacity:1;cursor:default}#dName b{font-weight:600;overflow:hidden;text-overflow:ellipsis}#dName svg.i{flex:none;width:1.125rem;height:1.125rem;color:var(--a)}#dLeft{margin-left:auto;color:var(--a);font-size:1.375rem;line-height:1.1}#dLeft svg.i{width:1.375rem;height:1.375rem}
 #dCancel{min-height:2rem;margin:-.125rem 0 -.125rem auto}#dCancel:not([hidden]) + #dLeft{margin-left:0}#dFrom{min-width:0;flex:0 1 auto}#dFrom span{overflow:hidden;text-overflow:ellipsis}
 .presses{display:grid;gap:.5rem;grid-template-columns:1.25fr 1fr}
 .presses button{height:auto;min-height:3.625rem;border-radius:.8125rem;min-width:0}

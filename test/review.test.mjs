@@ -54,8 +54,8 @@ test('keys turn the pages of the drawer and never run the show behind it', async
 test('Speech or Black pressed on two devices at the same moment stays on', async () => {
   await play('Our story'); for (const [id, field] of [['#speech', 'quiet'], ['#black', 'black']]) { await Promise.all([desk.click(id), phone.click(id)]); await wait(1500); assert.equal((await status())[field], true, `${id} is on`); await desk.click(id); await until('it is off', async () => !(await status())[field]); await until('the phone knows it', async () => await phone.getAttribute(id, 'aria-pressed') === 'false'); }
 });
-test('during Speech the slider stops at 20%', async () => {
-  await desk.click('#speech'); await until('it shows 20', async () => Number(await desk.inputValue('#bedVol')) <= 20); assert.equal(await desk.isVisible('#bedMic'), true); await slide(desk, '#bedVol', 1); await until('never above 20', async () => (await status()).speech <= 0.2 && Number(await desk.inputValue('#bedVol')) === 20); await shot(desk, 'speech'); await slide(desk, '#bedVol', 0.5); await until('10 is remembered', async () => Math.abs((await status()).speech - 0.1) < 0.02); await desk.click('#speech');
+test('during Speech the slider keeps its scale and stops at 20%', async () => {
+  await desk.click('#speech'); await until('it shows 20', async () => Number(await desk.inputValue('#bedVol')) <= 20); assert.equal(await desk.isVisible('#bedMic'), true); await slide(desk, '#bedVol', 0.9); await until('never above 20', async () => (await status()).bedSpeech <= 0.2 && Number(await desk.inputValue('#bedVol')) === 20); await shot(desk, 'speech'); await slide(desk, '#bedVol', 0.1); await until('10 is remembered', async () => Math.abs((await status()).bedSpeech - 0.1) < 0.02); await desk.click('#speech');
   await until('its own value is back', async () => Number(await desk.inputValue('#bedVol')) > 20);
 });
 test('when somebody else presses Next, Play now waits a moment under a thumb that is on its way', async () => {

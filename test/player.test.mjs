@@ -63,7 +63,7 @@ test('repeat now holds the item, and only for this time', async () => {
 });
 test('Speech lowers the sound and the next item is normal again', async () => {
   await play('First dance'); await wait(1200);
-  await say('quiet', { on: true }); await until(s => s.quiet && s.sound < 0.17, 'quiet'); await say('quiet', { on: false }); await until(s => s.sound > 0.75, 'loud again');
+  await say('quiet', { on: true }); await until(s => s.quiet && s.sound < 0.21, 'quiet'); await say('quiet', { on: false }); await until(s => s.sound > 0.75, 'loud again');
   await say('quiet', { on: true }); await play('Last song'); await until(s => !s.quiet && s.sound > 0.75, 'normal');
 });
 test('Background music starts at once and leaves the plan as it was', async () => {

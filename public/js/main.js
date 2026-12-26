@@ -11,7 +11,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   build(ctx.phone); const { state, link } = ctx, say = ctx.say; let editor = null, drawers = null, v = null;
   ctx.say = (order, extra) => {
     const theirs = turned[order]; if (theirs && Date.now() - theirs.at < 1200 && theirs.by) return; // two people press Speech or Display at the same moment: both want it, so the second press doesn't take it back
-    if (theirs) theirs.mine = Date.now(); if (['next', 'enter', 'choose', 'pick', 'play'].includes(order)) ctx.choseAt = Date.now(); if (['next', 'enter', 'pick', 'play', 'space', 'resume', 'goBack'].includes(order)) ctx.startedAt = Date.now(); if (order !== 'phones') ctx.saidAt = Date.now(); return say(order, extra); // so that this device knows its own presses from those of others
+    if (theirs) theirs.mine = Date.now(); if (['next', 'enter', 'choose', 'pick', 'play'].includes(order)) ctx.choseAt = Date.now(); if (['next', 'choose', 'pick'].includes(order) && extra?.id) ctx.looked = extra.id; if (['next', 'enter', 'pick', 'play', 'space', 'resume', 'goBack'].includes(order)) ctx.startedAt = Date.now(); if (order !== 'phones') ctx.saidAt = Date.now(); return say(order, extra); // so that this device knows its own presses from those of others
   };
   const turned = { quiet: { at: 0 }, black: { at: 0 } }, notice = s => { for (const [k, x] of Object.entries(turned)) { const on = s ? !!s[k] : undefined; if (x.on !== undefined && on !== undefined && on !== x.on) { x.at = Date.now(); x.by = Date.now() - Math.max(x.mine || 0, ctx.startedAt || 0) > 1500; } x.on = on; } };
   // While somebody looks for something in the list, it doesn't follow the show.
@@ -46,13 +46,16 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   let stood = null; const loudest = s => { if (s.master !== stood?.v) stood = { v: s.master, at: Date.now(), was: stood && Date.now() - stood.at > 1000 && stood.v || stood?.was }; };
   function turnSound(on) { const { s } = ctx; if (!ctx.can || on === !!s.master) return; clearTimeout(sent.get('master')?.timer); const to = on ? { value: s.muted ?? s.loud ?? stood?.was ?? 0.8 } : { value: 0, mute: true }; Object.assign(s, { muted: on ? null : s.master, master: to.value }); ctx.say('master', to); draw(); }
   let seeking = 0, bedSeeking = 0; const seekDone = () => { clearInterval(seeking); seeking = 0; slideTo(null); draw(); };
-  const under = () => Number($('#bedVol').max) < 100; // its line is the one for a speech, also when that ends while a finger is on it
+  // During a speech the two volume sliders set how loud the item and the background are then, never above 20%. What a slider was for when the finger came down stays, also when the speech ends meanwhile.
+  const held = {}, under = id => held[id] ??= !!ctx.s?.quiet && (id !== 'master' || !!ctx.s.master), most = (id, v) => { const el = $(`#${id}`); if (v > SPEECH_MOST * 100) { v = el.value = SPEECH_MOST * 100; fill(el); } return v / 100; };
+  const talk = (id, order, v) => { const value = most(id, v); if (ctx.s) ctx.s[order] = value; soon(order, { value }); draw(); }, keepTalk = (k, v) => ctx.own || state.edit(show => { show[k] = Math.min(SPEECH_MOST, v / 100); }, true);
+  const louder = value => { ctx.say('speech', { value }); keepTalk('quietTo', value * 100); }; // the keys + and -
   const slides = {
     seek: { input: v => { clearInterval(seeking); slideTo(v); draw(); }, change: v => { ctx.say('moveTo', { at: v }); const from = Date.now(); clearInterval(seeking); seeking = setInterval(() => { if (Math.abs(ctx.position() - v) < 1.5 || Date.now() - from > 2500) seekDone(); }, 100); } }, // the line stays under the finger until the player is there
-    master: { input: v => { if (ctx.s) Object.assign(ctx.s, { master: v / 100, muted: null }); soon('master', { value: v / 100 }); draw(); } },
+    master: { input: v => { if (under('master')) return talk('master', 'speech', v); if (ctx.s) Object.assign(ctx.s, { master: v / 100, muted: null }); soon('master', { value: v / 100 }); draw(); }, change: v => { const speech = under('master'); delete held.master; if (speech) keepTalk('quietTo', v); } },
     bedSeek: { input: v => { clearInterval(bedSeeking); bedSlideTo(v); draw(); }, change: v => { ctx.say('bedMoveTo', { at: v, song: ctx.s?.bg?.song }); const from = Date.now(); clearInterval(bedSeeking); bedSeeking = setInterval(() => { if (Math.abs(ctx.bedAt() - v) < 1.5 || Date.now() - from > 2500) { clearInterval(bedSeeking); bedSlideTo(null); draw(); } }, 100); } },
     earSeek: { input: v => ears.seek(v), change: v => ears.seek(v, true) },
-    bedVol: { input: v => { const s = ctx.s, speech = under(); if (s) { s[speech ? 'speech' : 'bedVolume'] = v / 100; soon(speech ? 'speech' : 'bedVolume', { value: v / 100 }); } draw(); }, change: v => { if (ctx.own) return; const speech = under(); state.edit(show => { if (speech) show.quietTo = Math.min(SPEECH_MOST, v / 100); else { const b = bedNow(show); if (b) b.volume = v / 100; } }, true); } },
+    bedVol: { input: v => { if (under('bedVol')) return talk('bedVol', 'bedSpeech', v); if (ctx.s) { ctx.s.bedVolume = v / 100; soon('bedVolume', { value: v / 100 }); } draw(); }, change: v => { const speech = under('bedVol'); delete held.bedVol; if (speech) return keepTalk('bedQuiet', v); if (!ctx.own) state.edit(show => { const b = bedNow(show); if (b) b.volume = v / 100; }, true); } },
   };
   for (const type of ['input', 'change']) $('#page').addEventListener(type, e => slides[e.target.id]?.[type]?.(Number(e.target.value)));
 
@@ -102,7 +105,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   $('#page').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.say === 'goBack' && performance.now() < slid) return; if (b.id === 'soundOn' || d.say === 'photoAway') slid = performance.now() + (d.say ? 600 : 1500); // Space must never press the button that was clicked last
     if (ctx.wait?.() && (d.say || d.key || ['mute', 'soundOn', 'loud'].includes(b.id))) return;
-    if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
+    if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.bg) { closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b, e);
   });
@@ -136,7 +139,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   if (ctx.phone) { addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
 
   state.addEventListener('change', draw); link.addEventListener('status', draw); link.addEventListener('picture', draw); addEventListener('again', draw); tick(); setInterval(tick, 1000);
-  return { draw, editor, drawers, ears, typed, turnSound, escape, key, get v() { return v; } };
+  return { draw, editor, drawers, ears, typed, turnSound, talk: louder, escape, key, get v() { return v; } };
 }
 export const line = (text, { bad = true, more = '', sign = 'warn' } = {}) => `<div class="says${bad ? ' bad' : ''}">${icon(sign)}<p>${text}</p>${more}</div>`;
 export { $, $$, partOf };

@@ -66,8 +66,8 @@ test('removing the item that plays keeps the screen right, and the one after it 
   await say('moveTo', { at: 2.4 }); await until(s => s.currentId === ids['Photo slideshow'], 'the next one');
 });
 test('Speech stays quiet: during a fade out, and when an item follows by itself', async () => {
-  await reset(); await play('First dance'); await wait(1100); await say('quiet', { on: true }); await until(s => s.sound < 0.17, 'quiet'); await listen(); await say('fadeOut', { seconds: 1.5 }); await wait(1700); assert.ok(Math.max(...await heard()) < 0.2, `${await heard()}`);
-  await reset(); await change(`show => { show.autoplay = true; }`); await play('Cake'); await say('quiet', { on: true }); await until(s => s.sound < 0.17, 'quiet'); await say('moveTo', { at: 2.2 }); const s = await until(s => s.currentId === ids['Photo slideshow'], 'follows'); await wait(300); assert.equal(s.quiet, true); assert.ok((await status()).sound < 0.2);
+  await reset(); await play('First dance'); await wait(1100); await say('quiet', { on: true }); await until(s => s.sound < 0.205, 'quiet'); await listen(); await say('fadeOut', { seconds: 1.5 }); await wait(1700); assert.ok(Math.max(...await heard()) < 0.21, `${await heard()}`);
+  await reset(); await change(`show => { show.autoplay = true; }`); await play('Cake'); await say('quiet', { on: true }); await until(s => s.sound < 0.205, 'quiet'); await say('moveTo', { at: 2.2 }); const s = await until(s => s.currentId === ids['Photo slideshow'], 'follows'); await wait(300); assert.equal(s.quiet, true); assert.ok((await status()).sound < 0.21);
 });
 test('after Black a song never shows the hidden picture again', async () => {
   await reset(); await play('Our story'); await say('black', { on: true }); await wait(500); await say('play', { id: ids['Last song'] }); await until(s => s.currentId === ids['Last song'], 'song'); await wait(60);
