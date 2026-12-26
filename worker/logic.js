@@ -46,7 +46,7 @@ export const SPEECH_MOST = 0.2;
 export const speechOf = show => Math.min(SPEECH_MOST, show?.quietTo ?? SPEECH_MOST);
 
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, lock: false, def: null, reset: null, deleted: [], changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, showKey: false, lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -70,6 +70,7 @@ export function cleanShow(raw) {
   if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.autoplay = raw.autoplay === true; show.background = raw.background !== false;
   show.quietTo = num(raw.quietTo, 0, 0.9, 0.2); show.fade = num(raw.fade, 1, 15, 3); // how loud music stays during a speech, and the seconds that sound takes to go away at Pause and when another item starts
+  show.showKey = raw.showKey === true; // the buttons that make a karaoke song higher or lower
   show.lock = raw.lock === true; // locked for the event: files and items stay as they are
   show.unsent = raw.unsent === true;
   show.changed = typeof raw.changed === 'string' ? raw.changed : null;
@@ -253,9 +254,15 @@ export function lists(show) {
   return out;
 }
 // Every word that was typed must be somewhere in the name of the file, or in a part that uses it.
+const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), typedWords = query => plain(query).split(/\s+/).filter(Boolean);
 export function search(show, list, query) {
-  const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), need = plain(query).split(/\s+/).filter(Boolean); if (!need.length) return list;
+  const need = typedWords(query); if (!need.length) return list;
   return list.filter(f => { const all = plain([niceName(f.name), ...partsWith(show, f.id).map(p => `${p.name} ${p.note}`)].join(' ')); return need.every(w => all.includes(w)); });
+}
+// The same for the day: the number, the name, the note, the video and the songs of an item. Null when nothing is typed.
+export function searchDay(show, query) {
+  const need = typedWords(query); if (!need.length) return null;
+  return new Set(show.parts.filter((p, i) => { const all = plain([p.name, p.note, ...[p.video, ...p.songs].map(id => show.files[id]).filter(Boolean).map(f => niceName(f.name))].join(' ')); return need.length === 1 && Number(need[0]) === i + 1 || need.every(w => all.includes(w)); }).map(p => p.id));
 }
 // One file from a list, as something to play. It gets the volume and the cut of the part that uses it.
 function pickPart(show, fileId) {
@@ -325,7 +332,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'fade', 'lock', 'def', 'reset'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'fade', 'showKey', 'lock', 'def', 'reset'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};
@@ -382,7 +389,7 @@ function blend(old, { of, ...p }, files) {
 }
 // While the show is locked for the event only this still counts: the lock itself, the switches, the volumes and the key for a singer. And facts that a device found out about a file that is already here.
 export function underLock(show, d) {
-  if (!show.lock || d?.top?.lock === false) return d; const top = {}, { backup } = d?.top || {}; for (const k of ['lock', 'autoplay', 'background', 'quietTo']) if (d?.top && k in d.top) top[k] = d.top[k];
+  if (!show.lock || d?.top?.lock === false) return d; const top = {}, { backup } = d?.top || {}; for (const k of ['lock', 'autoplay', 'background', 'quietTo', 'showKey']) if (d?.top && k in d.top) top[k] = d.top[k];
   if (backup) top.backup = { ...show.backup, volume: backup.volume }; const set = Object.fromEntries(Object.entries(d?.beds?.set || {}).filter(([id, b]) => bedOf(show, id) && b && 'volume' in b).map(([id, b]) => [id, { id, volume: b.volume }]));
   return { v: d?.v, top, ...(Object.keys(set).length ? { beds: { set, gone: [], order: show.backgrounds.map(b => b.id) } } : {}), parts: {}, gone: [], files: Object.fromEntries(Object.entries(d?.files || {}).filter(([id]) => show.files[id])), noFiles: [], marks: Object.fromEntries(Object.entries(d?.marks || {}).filter(([id, m]) => show.files[id] && m && 'key' in m).map(([id, m]) => [id, { key: m.key }])) };
 }
