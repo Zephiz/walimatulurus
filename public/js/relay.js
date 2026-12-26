@@ -7,7 +7,7 @@ import { Room, Sent } from './room.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
 
-const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Chosen in a list', choose: 'Next item chosen', next: 'Next pressed', hush: 'Stopped at once', moveTo: 'Moved to another second', speech: 'Speech volume changed', bedVolume: 'Background volume changed', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Display pressed', quiet: 'Speech pressed', backup: 'Background pressed', background: 'Background changed', setBed: 'Background chosen', key: 'Key changed', photoAway: 'Photo taken away', keep: 'Repeat changed', master: 'Volume changed', auto: 'Autoplay changed', testSound: 'Test sound played', startOver: 'Started from the top' };
+const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Chosen in a list', choose: 'Next item chosen', next: 'Next pressed', hush: 'Stopped at once', moveTo: 'Moved to another second', speech: 'Speech volume changed', bedVolume: 'Background volume changed', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Display pressed', quiet: 'Speech pressed', backup: 'Background pressed', background: 'Background changed', setBed: 'Background chosen', bedMoveTo: 'Background moved to another second', key: 'Key changed', photoAway: 'Photo taken away', keep: 'Repeat changed', master: 'Volume changed', auto: 'Autoplay changed', testSound: 'Test sound played', startOver: 'Started from the top' };
 
 class Relay {
   constructor() {
@@ -36,8 +36,8 @@ class Relay {
   // ---- to the phones ----
   state(phone) {
     if (!this.phones || !this.room.open) return;
-    const s = this.allowed && this.status && Date.now() - this.heard < 3000 ? this.status : null, { position, level, sound, ...rest } = s || {};
-    const key = JSON.stringify([rest, this.allowed, Math.round(position / 1000)]);
+    const s = this.allowed && this.status && Date.now() - this.heard < 3000 ? this.status : null, { position, level, sound, bg, ...rest } = s || {};
+    const key = JSON.stringify([rest, this.allowed, Math.round(position / 1000), { ...bg, at: 0 }]);
     if (!phone && key === this.key && Date.now() - this.at < 2000) return;
     this.key = key; this.at = Date.now(); this.room.send({ type: 'state', status: s, allowed: this.allowed, phone });
   }

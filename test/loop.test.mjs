@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { findLoops, smooth } from '../public/js/loop.js';
 import { done, openItem, saveItem, seed, start } from './help.mjs';
 
-// A small made-up song: plucked notes, a bass and a soft drum. "plan" says which 6-second section comes when.
-function song(plan, rate = 22050) {
-  const secs = plan.length * 6 + 2, x = new Float32Array(secs * rate); let r = 7; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647;
+// A small made-up song: plucked notes, a bass and a soft drum. "plan" says which 6-second section comes when. speed: how much longer or shorter each half second is, as when people play it.
+function song(plan, rate = 22050, speed = () => 1) {
+  const secs = plan.length * 6 + 2, x = new Float32Array(secs * rate); let r = 7, when = 0; x.hits = []; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647;
   const tunes = {}; for (const s of new Set(plan)) tunes[s] = Array.from({ length: 12 }, () => [Math.floor(rnd() * 15), Math.floor(rnd() * 5)]);
   plan.split('').forEach((s, n) => tunes[s].forEach(([note, bass], k) => {
-    const at = Math.round((n * 6 + k * 0.5) * rate), f = 262 * 2 ** (note / 12), b = 65 * 2 ** (bass / 12);
+    x.hits.push(when); const at = Math.round(when * rate); when += 0.5 * speed(n * 12 + k); const f = 262 * 2 ** (note / 12), b = 65 * 2 ** (bass / 12);
     for (let i = 0; i < rate * 1.2 && at + i < x.length; i++) { const t = i / rate; x[at + i] += (Math.sin(6.2832 * f * t) + 0.4 * Math.sin(12.566 * f * t)) * Math.exp(-3 * t) * 0.22 + Math.sin(6.2832 * b * t) * Math.exp(-2 * t) * 0.2 + (i < 900 ? Math.sin(i * i * 0.37) * (1 - i / 900) * 0.05 : 0); }
   }));
   return x;
@@ -19,12 +19,18 @@ function wav(x, rate) { const b = Buffer.alloc(44 + x.length * 2); b.write('RIFF
 test('it finds the parts of a song that are the same, to less than a millisecond', () => {
   const loops = findLoops(song('ABACABAC', 11025), 11025); assert.ok(smooth(loops) >= 1, JSON.stringify(loops));
   for (const [from, to, , match] of loops.filter(j => j[3])) { const off = (from - to) / 6; assert.ok(Math.abs(off - Math.round(off)) * 6 < 0.001 || match < 0.9, `${from} to ${to}`); assert.ok(from > 20 && from - to >= 6); }
-  assert.ok(loops[0][3] > 0.95); assert.equal(loops.at(-1)[3], 0);
+  assert.ok(loops[0][3] > 0.95);
 });
-test('a song that never repeats gets only a soft blend, after the sound begins and before it fades', () => {
+test('a song played by people, a little faster here and slower there, goes back on the beat too', () => {
+  for (const plan of ['ABAB', 'ABCAB']) {
+    const x = song(plan, 11025, k => 1 + 0.06 * Math.sin(k / 6)), [from, to, fade] = findLoops(x, 11025)[0], next = q => { const n = x.hits.findIndex(v => v > q + fade / 2 - 0.02); return { section: plan[Math.floor(n / 12)], beat: n % 12, wait: x.hits[n] - q }; }, a = next(from), b = next(to);
+    assert.deepEqual([a.section, a.beat], [b.section, b.beat], `${plan}: ${from} to ${to}`); assert.ok(Math.abs(a.wait - b.wait) < 0.025, `the next note comes in time: ${a.wait} and ${b.wait}`);
+  }
+});
+test('a song that never repeats goes back on the beat as well, after the sound begins and before it fades', () => {
   const x = song('ABCDEFG', 11025), all = x.length; for (let i = 0; i < all; i++) x[i] *= i < 11025 * 2 ? 0 : i > all - 11025 * 8 ? (all - i) / (11025 * 8) : 1;
-  const loops = findLoops(x, 11025), [from, to, fade] = loops.at(-1); assert.ok(to > 1.5 && to < 3, `starts at ${to}`); assert.ok(from + fade < all / 11025 - 2, `ends at ${from + fade}`); assert.equal(smooth(loops), 0, JSON.stringify(loops));
-  assert.deepEqual(findLoops(new Float32Array(11025 * 5), 11025), []); assert.doesNotThrow(() => findLoops(new Float32Array(11025 * 40), 11025));
+  const loops = findLoops(x, 11025); assert.ok(loops.length); for (const [from, to, fade] of loops) { assert.ok(to > 1.9, `goes to ${to}`); assert.ok(from + fade < all / 11025 - 2, `leaves at ${from}`); assert.ok(from - to >= 8); const off = (from - to) / 0.5; assert.ok(Math.abs(off - Math.round(off)) * 0.5 < 0.03, `${from - to} is a whole number of beats`); }
+  assert.deepEqual(findLoops(new Float32Array(11025 * 5), 11025), []); assert.deepEqual(findLoops(new Float32Array(11025 * 40), 11025), []);
 });
 
 let app, page, big, id;
@@ -76,6 +82,12 @@ test('it can pause, go on, and stop at the end when Endless is turned off', asyn
   await say('pause'); const a = await until(s => s.state === 'paused' && s.level === 0, 'paused'); await page.waitForTimeout(400); const b = await until(() => true); assert.ok(Math.abs(b.position - a.position) < 0.3);
   await say('resume'); await until(s => s.state === 'playing' && s.position > b.position + 0.2 || s.position < b.position - 3, 'goes on');
   await openItem(page, 'Last song'); await page.click('[data-end=once]'); await saveItem(page); await until(s => s.endless === false, 'no longer endless'); await say('moveTo', { at: 24.8 }); await until(s => s.state === 'waiting', 'it ends');
+});
+test('the whole song is heard first, and then each place in its turn, never two right after each other', async () => {
+  const went = await page.evaluate(async () => {
+    const { LoopMedia, sound } = await import('/js/loop-player.js'), ctx = sound(), media = new LoopMedia(ctx.createBuffer(1, ctx.sampleRate * 60, ctx.sampleRate), [[30, 5, 0.04, 0.9], [50, 10, 0.04, 0.8], [31, 20, 0.04, 0.7], [55, 40, 0.04, 0.6]]), out = []; let at = 0; for (let i = 0; i < 9; i++) { const j = media.choose(at, 0.04); out.push(j[0]); at = j[1]; } return out;
+  });
+  assert.equal(went[0], 55); assert.deepEqual([...new Set(went)].sort(), [30, 31, 50, 55]); let at = 0; for (const from of went) { assert.ok(from - at > 8, `${went}`); at = { 30: 5, 50: 10, 31: 20, 55: 40 }[from]; }
 });
 test('what comes out of the speakers at the jump is the song itself, without a gap or a click', async () => {
   const x = song('ABAB'), loops = findLoops(song('ABAB', 11025), 11025), out = await page.evaluate(async ([bytes, loops]) => {

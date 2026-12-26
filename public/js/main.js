@@ -3,10 +3,10 @@ import { KEYS_MOST, SPEECH_MOST, bedAt, bedOf, bedsInOrder, partOf, pickId } fro
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
-import { build, dayHits, draw as paint, found, library, slideTo, tick } from './screen.js';
+import { build, dayHits, draw as paint, found, library, bedSlideTo, slideTo, tick } from './screen.js';
 import { $, $$, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
-// ctx: { phone, state, link, show, s, can, own, position(), say() }. warns: lines above the player. after: what else a page draws.
+// ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
 export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   build(ctx.phone); const { state, link } = ctx, say = ctx.say; let editor = null, drawers = null, v = null;
   ctx.say = (order, extra) => {
@@ -45,12 +45,14 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // When the slider was pulled down to nothing, it is the level that it stood at before that. An older laptop doesn't tell it, so this page remembers it too.
   let stood = null; const loudest = s => { if (s.master !== stood?.v) stood = { v: s.master, at: Date.now(), was: stood && Date.now() - stood.at > 1000 && stood.v || stood?.was }; };
   function turnSound(on) { const { s } = ctx; if (!ctx.can || on === !!s.master) return; clearTimeout(sent.get('master')?.timer); const to = on ? { value: s.muted ?? s.loud ?? stood?.was ?? 0.8 } : { value: 0, mute: true }; Object.assign(s, { muted: on ? null : s.master, master: to.value }); ctx.say('master', to); draw(); }
-  let seeking = 0; const seekDone = () => { clearInterval(seeking); seeking = 0; slideTo(null); draw(); };
+  let seeking = 0, bedSeeking = 0; const seekDone = () => { clearInterval(seeking); seeking = 0; slideTo(null); draw(); };
+  const under = () => Number($('#bedVol').max) < 100; // its line is the one for a speech, also when that ends while a finger is on it
   const slides = {
     seek: { input: v => { clearInterval(seeking); slideTo(v); draw(); }, change: v => { ctx.say('moveTo', { at: v }); const from = Date.now(); clearInterval(seeking); seeking = setInterval(() => { if (Math.abs(ctx.position() - v) < 1.5 || Date.now() - from > 2500) seekDone(); }, 100); } }, // the line stays under the finger until the player is there
     master: { input: v => { if (ctx.s) Object.assign(ctx.s, { master: v / 100, muted: null }); soon('master', { value: v / 100 }); draw(); } },
+    bedSeek: { input: v => { clearInterval(bedSeeking); bedSlideTo(v); draw(); }, change: v => { ctx.say('bedMoveTo', { at: v, song: ctx.s?.bg?.song }); const from = Date.now(); clearInterval(bedSeeking); bedSeeking = setInterval(() => { if (Math.abs(ctx.bedAt() - v) < 1.5 || Date.now() - from > 2500) { clearInterval(bedSeeking); bedSlideTo(null); draw(); } }, 100); } },
     earSeek: { input: v => ears.seek(v), change: v => ears.seek(v, true) },
-    bedVol: { input: v => { const s = ctx.s, speech = !!s?.quiet, el = $('#bedVol'); if (speech && v > SPEECH_MOST * 100) { v = el.value = SPEECH_MOST * 100; fill(el); } if (s) { s[speech ? 'speech' : 'bedVolume'] = v / 100; soon(speech ? 'speech' : 'bedVolume', { value: v / 100 }); } draw(); }, change: v => { if (ctx.own) return; const speech = !!ctx.s?.quiet; state.edit(show => { if (speech) show.quietTo = Math.min(SPEECH_MOST, v / 100); else { const b = bedNow(show); if (b) b.volume = v / 100; } }, true); } },
+    bedVol: { input: v => { const s = ctx.s, speech = under(); if (s) { s[speech ? 'speech' : 'bedVolume'] = v / 100; soon(speech ? 'speech' : 'bedVolume', { value: v / 100 }); } draw(); }, change: v => { if (ctx.own) return; const speech = under(); state.edit(show => { if (speech) show.quietTo = Math.min(SPEECH_MOST, v / 100); else { const b = bedNow(show); if (b) b.volume = v / 100; } }, true); } },
   };
   for (const type of ['input', 'change']) $('#page').addEventListener(type, e => slides[e.target.id]?.[type]?.(Number(e.target.value)));
 

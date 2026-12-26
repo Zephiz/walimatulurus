@@ -27,6 +27,7 @@ export class RemoteLink extends EventTarget {
   get relay() { return null; }
   // Seconds into the part now, between two messages from the laptop.
   get position() { if (this.own) return this.own.position; const s = this.status; return !s ? 0 : s.state === 'playing' ? Math.min(s.length, s.position + (Date.now() - this.box.heard) / 1000) : s.position; }
+  get bedAt() { const s = this.status, bg = s?.bg; return !(bg?.at >= 0) ? 0 : s.bed && !this.own ? Math.min(bg.long, bg.at + (Date.now() - this.box.heard) / 1000) : bg.at; }
   take(m) {
     if (m.type === 'gone') { this.laptops.delete(m.laptop); this.pick(); return this.fire('status'); }
     if (m.type === 'state') { this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, heard: Date.now() }); if (this.sent && !this.sent.failed) this.sent = null; this.pick(); return this.fire('status'); }

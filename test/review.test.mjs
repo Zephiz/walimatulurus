@@ -37,6 +37,11 @@ test('the background music never cuts off an item that plays: no button for it, 
   const s = await status(); assert.equal(s.currentId, ids['First dance']); assert.equal(s.state, 'playing'); assert.ok(!s.bed);
   await say('fadeOut', { seconds: 0.2 }); await until('it ended', async () => (await status()).state === 'waiting'); for (const p of [desk, phone]) await until('the button is back', () => p.isVisible('#bedNow'));
 });
+test('the line of the background on the phone moves the song on the laptop, and goes on there', async () => {
+  await phone.click('#bedNow'); await until('it is heard', async () => (await status()).bed?.sound > 0.1); assert.equal((await status()).bg.long, 12);
+  await phone.locator('#bedSeek').evaluate(e => { e.value = 6; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }); await until('the laptop is there', async () => { const { at } = (await status()).bg; return at >= 5.8 && at < 8; }, 2500); await wait(1500);
+  const { at } = (await status()).bg; for (const p of [desk, phone]) assert.ok(Math.abs(Number(await p.inputValue('#bedSeek')) - at) < 1.8, `${await p.inputValue('#bedSeek')}, it is at ${at}`); assert.ok(at > 7, 'it goes on'); await say('backup'); await until('it is off again', async () => !(await status()).bed); await wait(1600);
+});
 test('a double click in the list chooses the row that was clicked', async () => {
   await desk.setViewportSize({ width: 1366, height: 600 }); await play('Guests arrive'); await wait(1600); const r = await row(desk, 'Photo slideshow').boundingBox(); await desk.mouse.dblclick(r.x + 300, r.y + r.height / 2, { delay: 30 }); await wait(700); assert.equal((await status()).nextId, ids['Photo slideshow']);
   await say('cancel'); await wait(1700); const q = await row(desk, 'Cake').boundingBox(); await desk.mouse.click(q.x + 300, q.y + q.height / 2); await wait(350); await desk.mouse.click(q.x + 300, q.y + q.height / 2); await wait(500); assert.equal((await status()).nextId, ids.Cake); await say('cancel'); await desk.setViewportSize({ width: 1366, height: 768 });
@@ -49,8 +54,8 @@ test('keys turn the pages of the drawer and never run the show behind it', async
 test('Speech or Black pressed on two devices at the same moment stays on', async () => {
   await play('Our story'); for (const [id, field] of [['#speech', 'quiet'], ['#black', 'black']]) { await Promise.all([desk.click(id), phone.click(id)]); await wait(1500); assert.equal((await status())[field], true, `${id} is on`); await desk.click(id); await until('it is off', async () => !(await status())[field]); await until('the phone knows it', async () => await phone.getAttribute(id, 'aria-pressed') === 'false'); }
 });
-test('during Speech the slider keeps its scale and stops at 20%', async () => {
-  await desk.click('#speech'); await until('it shows 20', async () => Number(await desk.inputValue('#bedVol')) <= 20); assert.equal(await desk.isVisible('#bedMic'), true); await slide(desk, '#bedVol', 0.9); await until('never above 20', async () => (await status()).speech <= 0.2 && Number(await desk.inputValue('#bedVol')) === 20); await shot(desk, 'speech'); await slide(desk, '#bedVol', 0.1); await until('10 is remembered', async () => Math.abs((await status()).speech - 0.1) < 0.02); await desk.click('#speech');
+test('during Speech the slider stops at 20%', async () => {
+  await desk.click('#speech'); await until('it shows 20', async () => Number(await desk.inputValue('#bedVol')) <= 20); assert.equal(await desk.isVisible('#bedMic'), true); await slide(desk, '#bedVol', 1); await until('never above 20', async () => (await status()).speech <= 0.2 && Number(await desk.inputValue('#bedVol')) === 20); await shot(desk, 'speech'); await slide(desk, '#bedVol', 0.5); await until('10 is remembered', async () => Math.abs((await status()).speech - 0.1) < 0.02); await desk.click('#speech');
   await until('its own value is back', async () => Number(await desk.inputValue('#bedVol')) > 20);
 });
 test('when somebody else presses Next, Play now waits a moment under a thumb that is on its way', async () => {

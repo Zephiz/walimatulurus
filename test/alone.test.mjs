@@ -57,7 +57,7 @@ test('Autoplay, Background, Volume and the key work, and stay on this phone', as
   assert.equal(await kept(), before); assert.equal(await phone.locator('#warn .says.bad').count(), 1); assert.match(await text('#warn'), /No connection\. Trying again\.$/);
 });
 test('how loud the background is, also stays on this phone', async () => {
-  const before = await kept(), that = () => phone.evaluate(id => songs.some(a => !a.paused && a.src.includes(id) && Math.abs(a.volume - 0.3 * 0.95) < 0.02), song(2)); await middle('#bedVol'); await slide(phone, '#bedVol', 0.3); await until('quieter', async () => /^(29|30|31)%$/.test(await text('#bedSays'))); await phone.waitForTimeout(700); assert.doesNotMatch(await text('#warn'), /isn’t saved yet/, 'nothing waits to be sent to the show');
+  const before = await kept(), that = () => phone.evaluate(id => songs.some(a => !a.paused && a.src.includes(id) && Math.abs(a.volume - 0.3 * 0.95) < 0.02), song(2)); await middle('#bedVol'); await slide(phone, '#bedVol', 0.3); await until('quieter', async () => Math.abs(Number(await phone.inputValue('#bedVol')) - 30) <= 1); await phone.waitForTimeout(700); assert.doesNotMatch(await text('#warn'), /isn’t saved yet/, 'nothing waits to be sent to the show');
   await until('heard that loud', that); await press('#bed b'); await until('silent', silent); await press('#bed b'); await until('that loud again', that); assert.equal(await kept(), before);
 });
 test('after opening the page again it knows where it was', async () => {

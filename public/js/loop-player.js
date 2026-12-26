@@ -31,7 +31,7 @@ const lead = () => 0.08 + 3 * (ctx.baseLatency || 0.03);
 export class LoopMedia {
   constructor(buffer, jumps, { from = 0, to = buffer.duration } = {}) {
     this.buffer = buffer; this.from = from; this.to = Math.min(to || buffer.duration, buffer.duration); this.ctx = sound(); this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination);
-    this.at = from; this.loud = 1; this.pieces = []; this.stopped = true; this.turn = 0; this.on = true; this.count = 0; this.setJumps(jumps);
+    this.at = from; this.loud = 1; this.pieces = []; this.stopped = true; this.used = new Map(); this.on = true; this.count = 0; this.setJumps(jumps);
   }
   // Only the jumps inside the chosen start and end. Without any, the end blends softly into the start.
   setJumps(jumps) {
@@ -58,21 +58,28 @@ export class LoopMedia {
   pause() { if (this.stopped) return; this.at = this.currentTime; this.stopped = true; this.quiet(); }
   close() { this.pause(); this.out.disconnect(); this.buffer = null; }
 
+  // Where it goes back this time. Never soon after a jump, if that can be, and each place in its turn, the latest one first. So the whole song is heard, and then it goes on differently each time.
+  choose(offset, fade) {
+    const ahead = this.jumps.filter(j => j[0] > offset + fade + 0.1), later = ahead.filter(j => j[0] > offset + 8), often = j => this.used.get(String(j)) || 0, jump = (later.length ? later : ahead).sort((a, b) => often(a) - often(b) || b[0] - a[0])[0];
+    if (jump) this.used.set(String(jump), often(jump) + 1); return jump;
+  }
+
   begin() { this.pieces = []; this.add(this.at, this.ctx.currentTime + lead(), 0.02, true); this.plan(); }
   // The next two jumps are always planned, so nothing depends on how quickly this window reacts.
   plan() { const now = this.ctx.currentTime; while (this.pieces.length > 1 && this.pieces[1].when <= now - 1) this.pieces.shift(); for (let last = this.pieces.at(-1); last?.jump && this.pieces.length < 3; last = this.pieces.at(-1)) this.add(last.jump[1], last.leave, last.jump[2], last.jump[3] > 0.6); }
   add(offset, when, fade, level) {
-    const src = this.ctx.createBufferSource(), gain = this.ctx.createGain(); src.buffer = this.buffer; src.connect(gain).connect(this.out);
-    gain.gain.setValueCurveAtTime(curve(true, level), when, fade); src.start(when, offset);
+    when = Math.max(when, this.ctx.currentTime + 0.01); const src = this.ctx.createBufferSource(), gain = this.ctx.createGain(); src.buffer = this.buffer; src.connect(gain).connect(this.out);
+    gain.gain.setValueCurveAtTime(curve(true, level), when, fade);
     const piece = { src, gain, offset, when, jump: null, leave: Infinity };
     if (this.on) {
-      const ahead = this.jumps.filter(j => j[0] > offset + fade + 0.1), jump = ahead.length ? ahead[this.turn++ % ahead.length] : [Math.max(offset + fade + 0.2, Math.min(this.to, this.buffer.duration) - 0.6), this.from, 0.5, 0];
-      piece.jump = jump; piece.leave = when + jump[0] - offset; gain.gain.setValueCurveAtTime(curve(false, jump[3] > 0.6), piece.leave, jump[2]); src.stop(piece.leave + jump[2] + 0.02);
+      const jump = this.choose(offset, fade) || [Math.max(offset + fade + 0.2, Math.min(this.to, this.buffer.duration) - 0.6), this.from, 0.5, 0];
+      piece.jump = jump; piece.leave = when + jump[0] - offset; gain.gain.setValueCurveAtTime(curve(false, jump[3] > 0.6), piece.leave, jump[2]);
       this.count++;
     }
+    src.start(when, offset); if (piece.jump) src.stop(piece.leave + piece.jump[2] + 0.02);
     src.onended = () => { src.disconnect(); gain.disconnect(); if (!this.stopped && this.pieces.includes(piece)) this.plan(); };
     this.pieces.push(piece);
   }
-  // Takes the sound away in a moment too short to click.
-  quiet() { const now = this.ctx.currentTime; for (const { src, gain } of this.pieces) { src.onended = () => { src.disconnect(); gain.disconnect(); }; try { gain.gain.cancelAndHoldAtTime(now); gain.gain.linearRampToValueAtTime(0, now + 0.02); src.stop(now + 0.03); } catch { try { src.stop(); } catch { /* it wasn't playing */ } } } this.pieces = []; }
+  // Takes the sound away in a moment too short to click. The jumps that were only planned don't count.
+  quiet() { const now = this.ctx.currentTime; for (const { src, gain, jump, leave } of this.pieces) { const k = String(jump); if (leave > now && this.used.get(k)) this.used.set(k, this.used.get(k) - 1); src.onended = () => { src.disconnect(); gain.disconnect(); }; try { gain.gain.cancelAndHoldAtTime(now); gain.gain.linearRampToValueAtTime(0, now + 0.02); src.stop(now + 0.03); } catch { try { src.stop(); } catch { /* it wasn't playing */ } } } this.pieces = []; }
 }

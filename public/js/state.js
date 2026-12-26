@@ -337,7 +337,7 @@ export class State extends EventTarget {
   async findLoops() {
     if (this.looping || !this.show) return; const id = toLoop(this.show).find(x => !this.deaf.has(x) && (this.remote ? this.show.files[x].online : !this.missing.has(x))); if (!id) return;
     this.looping = id; this.fire();
-    try { const loops = await analyse(await this.bytes(id)); this.edit(show => { if (show.files[id]) show.files[id].loop = loops; }, true); }
+    try { const loops = await analyse(await this.bytes(id)); this.edit(show => { if (show.files[id]) show.files[id].turns = loops; }, true); }
     catch (error) { console.warn(error); this.deaf.add(id); if (error.message === 'away') setTimeout(() => { this.deaf.delete(id); this.fire(); }, 30000); }
     this.looping = null; this.fire();
   }

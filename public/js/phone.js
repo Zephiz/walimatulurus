@@ -7,7 +7,7 @@ import { $, esc, icon, onlyCloses, put } from './ui.js';
 
 const link = new RemoteLink(), state = new RemoteState(link); let own = null, page = null, settled = 0;
 const ctx = {
-  phone: true, state, link, get own() { return link.own; }, get show() { return link.own ? own.show : state.show; }, get s() { return link.status; }, position: () => link.position, say: (order, extra) => link.say(order, extra), opening: () => opening(), wait: () => Date.now() < settled,
+  phone: true, state, link, get own() { return link.own; }, get show() { return link.own ? own.show : state.show; }, get s() { return link.status; }, position: () => link.position, bedAt: () => link.bedAt, say: (order, extra) => link.say(order, extra), opening: () => opening(), wait: () => Date.now() < settled,
   place: () => link.own ? null : last, // what the laptop was doing when it was last heard
   get can() { return link.own ? !!link.status : !!link.box && link.room.open && link.allowed && !!link.status?.ready; },
 };

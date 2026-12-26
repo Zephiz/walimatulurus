@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { saved, seed, shots, start } from './help.mjs';
+import { saved, seed, shots, slide, start } from './help.mjs';
 const { devices } = createRequire(import.meta.url)('playwright');
 
 let app, page, big, ids, song; const wait = ms => page.waitForTimeout(ms), shot = n => page.screenshot({ path: join(shots, `playlist-${n}.png`) });
@@ -44,6 +44,15 @@ test('while an item plays, a song and Next song only say what comes when the bac
 test('stopped in the middle of a change, and started again: the song that was chosen comes', async () => {
   await say('fadeOut', { seconds: 0.4 }); await until(s => s.state === 'waiting', 'stopped'); await wait(1100); await say('backup'); await until(s => s.bed, 'on'); await wait(1100); await say('setBed', { song: song[3] }); await wait(80); await say('backup'); await until(s => !s.bed, 'off'); await wait(1700); assert.equal(await sounds(), 0); assert.equal((await status()).bg.song, song[3]); await say('backup'); await heard(3);
 });
+test('the line of the background song: its time, and another second of it, also before it is heard', async () => {
+  const text = id => page.textContent(id), grey = () => page.evaluate(() => document.querySelector('#bedSeek').classList.contains('grey')), from = (a, b) => s => s.bg.at >= a && s.bg.at <= b, back = async () => { await say('fadeOut', { seconds: 0.2 }); await until(s => s.state === 'waiting', 'stopped'); await wait(1100); await say('backup'); };
+  await pick(1); await heard(1); assert.equal(await text('#bedLong'), '0:12'); await until(from(1, 5), 'it goes on'); assert.match(await text('#bedAt'), /^0:0[0-5]$/); assert.equal(await grey(), false);
+  await slide(page, '#bedSeek', 0.6); let s = await until(from(6.5, 9), 'another second'); assert.equal(s.bed.id, song[1]); assert.equal(await sounds(), 1); await wait(900); assert.ok(Math.abs(Number(await page.inputValue('#bedSeek')) - (await status()).bg.at) < 1.6, 'the line goes on from there'); await shot('line');
+  await play('Our story'); await until(s => !s.bed, 'the background is gone'); await wait(1800); const stands = (await status()).bg.at; await wait(600); s = await status(); assert.equal(s.bg.at, stands, 'it stands still'); assert.equal(await grey(), true);
+  await slide(page, '#bedSeek', 0.25); await until(from(2.4, 3.6), 'moved while an item plays'); const now = await status(); assert.equal(now.bed, null); assert.equal(now.currentId, ids['Our story']); assert.ok(now.sound > 0.2 && now.position > s.position, 'the item goes on'); await back(); await until(s => s.bed && from(2.4, 6)(s), 'it is heard from there');
+  await play('Our story'); await until(s => !s.bed, 'gone again'); await pick(2); await until(s => s.bg.song === song[2] && s.bg.at === 0, 'one that was never heard'); assert.equal(await text('#bedLong'), '0:08'); await slide(page, '#bedSeek', 0.5); await until(from(3.4, 4.6), 'where it begins'); await back(); await until(s => s.bed?.id === song[2] && from(3.4, 7)(s), 'it begins there');
+  await play('Our story'); await until(s => !s.bed, 'gone'); await pick(1); await slide(page, '#bedSeek', 0.5); await until(from(5, 7), 'song 1 in the middle'); await pick(3); await until(s => s.bg.song === song[3] && s.bg.at === 0, 'another one begins at its beginning'); await back(); await heard(3);
+});
 test('a song of the list that goes on is changed in the edit screen: what is on plays to its end', async () => {
   await page.evaluate(async id => { const S = await import('/js/store.js'); await navigator.locks.request('wedding-save', async () => { const show = await S.loadShow(); show.backgrounds[0].songs = show.backgrounds[0].songs.filter(x => x !== id); await S.saveShow(show); }); }, song[1]); assert.ok((await status()).bed);
   await page.click('#bgSkip'); await until(s => s.bed && s.bg.song !== song[3], 'the next one'); assert.ok(await sounds() <= 1);
@@ -52,6 +61,6 @@ test('a phone does the same, and so does a phone by itself', async () => {
   const c = await page.context().browser().newContext({ ...devices['Pixel 7'] }), p = await c.newPage(); p.on('pageerror', e => app.errors.push(e.message)); await p.goto(app.at); await p.fill('input[name=password]', 'try it here'); await p.click('button'); await p.waitForSelector('body[data-app=phone]'); const by = await seed(p); assert.ok(by);
   const own = await p.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), by = {}; for (const f of Object.values(show.files)) { f.online = true; const n = f.name.match(/^Song (\d)/)?.[1]; if (n) by[n] = f.id; } show.backgrounds[0].songs = [by[1], by[2], by[4]]; await S.saveCopy(show); return by; });
   await p.reload(); await p.waitForSelector('#bgSkip:not([hidden]):not(:disabled)'); const says = async (n, on) => { await p.waitForFunction(([t, on]) => { const e = document.querySelector('#bgNow'); return e.textContent.includes(t) && e.classList.contains('on') === on; }, [`Song ${n}`, on], { timeout: 8000 }); };
-  await says(1, false); await p.tap('#bgSkip'); await says(2, false); await p.tap('#bgNow'); await p.tap(`[data-bgsong="${own[4]}"]`); await says(4, true); await p.tap('#bgSkip'); await says(1, true); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing is wider than the screen'); await p.screenshot({ path: join(shots, 'playlist-phone.png') }); await c.close();
+  await says(1, false); await p.tap('#bgSkip'); await says(2, false); await p.tap('#bgNow'); await p.tap(`[data-bgsong="${own[4]}"]`); await says(4, true); assert.equal(await p.textContent('#bedLong'), '0:30'); await p.locator('#bedSeek').evaluate(e => { e.value = 20; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }); await p.waitForTimeout(3200); const line = Number(await p.inputValue('#bedSeek')); assert.ok(line >= 21 && line <= 26, `the line goes on from 20: ${line}`); await p.tap('#bgSkip'); await says(1, true); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing is wider than the screen'); await p.screenshot({ path: join(shots, 'playlist-phone.png') }); await c.close();
 });
 test('nothing went wrong on the way', () => assert.deepEqual(app.errors.filter(e => !/404/.test(e)), []));

@@ -122,8 +122,9 @@ test('planned times say how late it is, and are only a guide', () => {
 test('Endless needs one song, and the loops that were found travel with the song', () => {
   const s = base(); s.parts[0].atEnd = 'endless'; s.parts[2].atEnd = 'endless'; s.parts[2].songs = ['aaaaaaaa', 'cccccccc'];
   assert.equal(L.endless(s.parts[0]), true); assert.equal(L.endless(s.parts[2]), false); assert.equal(L.endAction(s.parts[2], { auto: false }), 'repeat'); assert.deepEqual(L.toLoop(s), ['aaaaaaaa']);
-  const found = structuredClone(s); found.files.aaaaaaaa.loop = [[40, 10, 0.04, 0.9], [50, 0, 4, 0]]; const got = L.applyDiff(s, L.diffShow(s, found)); assert.deepEqual(got.files.aaaaaaaa.loop, found.files.aaaaaaaa.loop); assert.deepEqual(L.toLoop(got), []);
-  const bad = structuredClone(found); bad.files.aaaaaaaa.loop.push([5, 9, 1, 1], ['x'], null, [9, 1, 99, 1]); assert.equal(L.cleanShow(bad).files.aaaaaaaa.loop.length, 2);
+  const found = structuredClone(s); found.files.aaaaaaaa.turns = [[40, 10, 0.04, 0.9], [50, 0, 4, 0]]; const got = L.applyDiff(s, L.diffShow(s, found)); assert.deepEqual(got.files.aaaaaaaa.turns, found.files.aaaaaaaa.turns); assert.deepEqual(L.toLoop(got), []);
+  const bad = structuredClone(found); bad.files.aaaaaaaa.turns.push([5, 9, 1, 1], ['x'], null, [9, 1, 99, 1]); assert.equal(L.cleanShow(bad).files.aaaaaaaa.turns.length, 2);
+  const old = structuredClone(s); old.files.aaaaaaaa.loop = [[40, 10, 0.04, 0.9]]; assert.deepEqual(L.toLoop(L.cleanShow(old)), ['aaaaaaaa'], 'what the old version found is looked for again'); assert.equal(L.cleanShow(old).files.aaaaaaaa.loop.length, 1, 'and stays for a device that still has it');
 });
 
 test('a new note on one device never undoes a new file from the other', () => {

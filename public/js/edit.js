@@ -1,7 +1,7 @@
 // Changing the show: the order of the run of show, one open item or background with its Save button, and files that come in.
 import { LoopMedia, decodeSong, sound } from './loop-player.js';
 import { smooth } from './loop.js';
-import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, categoriesOf, categoryNamed, clock, dayTime, dropCategory, endless, fileCategories, fileSize, filesOfBed, inCategory, isPlaceholder, isSung, keyText, lists as listsOf, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, shapeList, songsOf, startOf, tracksOf, usedIn } from './logic.js';
+import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, categoriesOf, categoryNamed, clock, dayTime, dropCategory, endless, fileCategories, fileSize, filesOfBed, inCategory, isPlaceholder, isSung, jumpsOf, keyText, lists as listsOf, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, shapeList, songsOf, startOf, tracksOf, usedIn } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
@@ -140,7 +140,7 @@ export function startEditor(ctx, redraw) {
   const keyFor = id => keys[id] ?? (file(id)?.key || 0);
   // What was found in an endless song, in words, and a button to hear it.
   function loopLine(p) {
-    const id = p.songs[0], loop = file(id).loop, n = smooth(loop?.filter(j => j[1] >= p.start && j[0] + j[2] <= (p.end ?? Infinity)));
+    const id = p.songs[0], loop = file(id).turns, n = smooth(loop?.filter(j => j[1] >= p.start && j[0] + j[2] <= (p.end ?? Infinity)));
     if (file(id).duration > LONG_SONG) return '<span class="loop">Longer than 15 minutes, so it starts again at its end</span>'; if (!loop) return `<span class="loop">${state.deaf.has(id) ? 'It can’t loop without a gap, so it repeats' : changed() && !state.show.parts.some(x => x.id === p.id && endless(x) && x.songs[0] === id) ? 'Save it, then the places to loop are found' : 'Looking for places to loop…'}</span>`;
     return `<span class="loop">${n ? `${n === 1 ? '1 place' : `${n} places`} found to loop` : 'Its end blends into its start'}</span><button class="little" id="join">${join ? `${icon('stop')}Stop` : `${icon('endless')}Hear the loop`}</button>`;
   }
@@ -170,9 +170,9 @@ export function startEditor(ctx, redraw) {
   async function hearLoop() {
     const p = draft, id = p.songs[0], mine = {}; stopListening(); ears.stop(); hush(); join = mine; fill();
     try {
-      const heard = await decodeSong(await state.bytes(id)); if (join !== mine) return; const media = new LoopMedia(heard, file(id).loop, { from: p.start, to: p.end ?? heard.duration }), all = media.jumps, jump = all[joinTurn++ % all.length]; media.jumps = [jump]; media.volume = loud(p); media.currentTime = Math.max(p.start, jump[0] - 4); Object.assign(mine, { media, from: p.start, to: p.end });
+      const heard = await decodeSong(await state.bytes(id)); if (join !== mine) return; const media = new LoopMedia(heard, jumpsOf(file(id)), { from: p.start, to: p.end ?? heard.duration }), all = media.jumps, jump = all[joinTurn++ % all.length]; media.jumps = [jump]; media.volume = loud(p); media.currentTime = Math.max(p.start, jump[0] - 4); Object.assign(mine, { media, from: p.start, to: p.end });
       if (!await tune(media, id) || !await ready(sound())) throw new Error('No sound output'); await media.play(); if (join !== mine) return; media.jumps = all; // it starts just before a jump, and then goes on like in the show, until Stop
-      mine.timer = setInterval(() => { if (draft !== p || p.songs[0] !== id || !endless(p)) return stopListening(); if (media.volume !== loud(p)) media.volume = loud(p); if (!held && (p.start !== mine.from || p.end !== mine.to)) { const now = media.currentTime; Object.assign(mine, { from: p.start, to: p.end }); media.from = p.start; media.to = p.end ?? heard.duration; media.setJumps(file(id).loop); media.currentTime = now >= media.from && now < media.to - 1 ? now : media.from; } drawWave(); drawListen(); }, 200);
+      mine.timer = setInterval(() => { if (draft !== p || p.songs[0] !== id || !endless(p)) return stopListening(); if (media.volume !== loud(p)) media.volume = loud(p); if (!held && (p.start !== mine.from || p.end !== mine.to)) { const now = media.currentTime; Object.assign(mine, { from: p.start, to: p.end }); media.from = p.start; media.to = p.end ?? heard.duration; media.setJumps(jumpsOf(file(id))); media.currentTime = now >= media.from && now < media.to - 1 ? now : media.from; } drawWave(); drawListen(); }, 200);
     } catch (error) { console.warn(error); if (join === mine) stopJoin(); } if (mode === 'edit') fill();
   }
   async function listen(from = draft.start, nth = 0) {

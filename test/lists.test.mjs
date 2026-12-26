@@ -49,6 +49,14 @@ test('Autoplay goes from item to item, and stops at one that waits', async () =>
   await play(ids.Cake); await say('moveTo', { at: 2.4 }); await until(s => s.currentId === ids['Photo slideshow'], 'follows by itself'); const s = await until(s => s.bed, 'the background music while it waits', 8000); assert.equal(s.state, 'waiting'); assert.equal(s.nextId, ids['First dance']);
   await wait(800); await say('space'); await until(s => s.currentId === ids['First dance'], 'a press starts it');
 });
+test('Autoplay: Endless is switched off for this time, somebody moves to the end, and the next item starts, unless it has the hand', async () => {
+  await reset(); await change(`(show, part) => { part('Cake').atEnd = 'endless'; part('Cake').start = part('Cake').end = null; part('Photo slideshow').wait = false; part('First dance').wait = false; }`); await auto(true);
+  const skip = async () => { await play(ids.Cake); await until(s => s.endless, 'endless'); await wait(1200); await say('keep', { on: false }); await until(s => !s.endless && !s.goes, 'not endless this time'); await say('moveTo', { at: (await status()).length - 1.5 }); };
+  await skip(); await until(s => s.currentId === ids['Photo slideshow'], 'the next one starts'); await change(`(show, part) => { part('Photo slideshow').wait = true; }`);
+  await skip(); let s = await until(s => s.state === 'waiting', 'it waits at the hand'); assert.equal(s.nextId, ids['Photo slideshow']); await wait(1100);
+  await play(ids.Cake); await wait(2200); await say('next', { id: ids['Photo slideshow'], go: false }); await until(s => s.chosen, 'Next gets an item with the hand ready'); assert.equal((await status()).currentId, ids.Cake);
+  await change(`(show, part) => { part('Cake').atEnd = 'stop'; part('Photo slideshow').wait = false; part('First dance').wait = true; }`); await auto(false);
+});
 test('a song from the library leaves the order as it was, and Autoplay plays the next song in the library', async () => {
   await reset(); await play(ids['Our story']); await play(pick('Song 3')); let s = await status(); assert.equal(s.nextId, ids.Cake); assert.equal(s.undo.name, 'Our story'); await auto(true); assert.equal((await status()).then, null);
   await say('moveTo', { at: 2.4 }); s = await until(s => s.currentId === pick('Song 4') || s.state === 'waiting', 'ended', 5000);
