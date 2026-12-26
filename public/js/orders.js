@@ -24,7 +24,7 @@ export const ordersOf = player => ({
   backup: () => player.toBackground(),
   auto: ({ on }) => player.setAuto(on),
   background: ({ on }) => player.setBackground(on, true),
-  setBed: ({ id }) => player.setBed(id),
+  setBed: ({ id, song, next }) => song || next ? player.setBedSong(song) : player.setBed(id),
   key: ({ id, value }) => player.setKey(id, value),
   photoAway: () => player.dropStill(),
   master: ({ value, mute }) => player.setMaster(value, mute),

@@ -4,7 +4,7 @@ import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
 import { build, dayHits, draw as paint, found, library, slideTo, tick } from './screen.js';
-import { $, $$, ask, bedLine, bedTile, esc, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
+import { $, $$, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), say() }. warns: lines above the player. after: what else a page draws.
 export function start(ctx, { warns, after = () => {}, jobs = {} }) {
@@ -69,13 +69,20 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   ctx.openTab = openTab; ctx.noSearch = () => { if (library.query || library.cat) { library.query = field.value = library.cat = ''; $('#noSearch').hidden = true; draw(); } };
 
   // ---- another background, by hand ----
+  // The backgrounds, and under them the songs of the one that belongs to this moment.
+  function inMenu(show, now) {
+    const no = ctx.can ? '' : ' disabled', songs = (now?.songs || []).filter(id => show.files[id]), at = ctx.s?.bg?.id === now?.id ? ctx.s?.bg?.song : null; menu.song = `${now?.id} ${at} ${!!ctx.s?.bed} ${songs} ${ctx.can}`;
+    put(menu, `<div class="top">${bedsInOrder(show).map(({ bed: b }) => `<button role="menuitemradio" aria-checked="${b.id === now?.id}" data-bg="${b.id}"${no}>${bedTile(b, show.files)}<span class="words"><b>${esc(b.name)}</b><small>${bedLine(b) || 'Empty'}</small></span></button>`).join('')}${songs.length > 1 ? `<h4>Songs of ${esc(now.name)}</h4>${songs.map(id => { const w = fileWords(show.files[id]), here = id === at; return `<button class="msong" role="menuitemradio" aria-checked="${here}" data-bgsong="${id}"${no}><span class="no">${here ? icon(ctx.s.bed ? 'bars' : 'play') : ''}</span><span class="sWords"><b>${esc(w.title)}</b><small>${esc(w.more)}</small></span><span class="n">${w.length}</span></button>`; }).join('')}` : ''}</div>${state.locked ? '' : `<button class="foot" data-edit="beds">${icon('pencil')}Edit backgrounds</button>`}`);
+  }
+  // The song that is on can change while the menu is open.
+  function sameMenu() { if (!menu) return; const { show } = ctx, now = bedNow(show), was = menu.song, top = menu.firstChild?.scrollTop; inMenu(show, now); if (menu.song !== was && menu.firstChild) menu.firstChild.scrollTop = top; }
   let menu = null; const closeMenu = back => { menu?.remove(); menu = null; $('#bgNow').setAttribute('aria-expanded', 'false'); if (back === true) $('#bgNow').focus({ preventScroll: true }); };
   function backgrounds(b, e) {
     if (menu) return closeMenu(); const { show } = ctx, now = bedNow(show); menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'bgMenu'; menu.setAttribute('role', 'menu');
-    menu.innerHTML = bedsInOrder(show).map(({ bed: b }) => `<button role="menuitemradio" aria-checked="${b === now}" data-bg="${b.id}"${ctx.can ? '' : ' disabled'}>${bedTile(b, show.files)}<span class="words"><b>${esc(b.name)}</b><small>${bedLine(b) || 'Empty'}</small></span></button>`).join('') + (state.locked ? '' : `<hr><button data-edit="beds">${icon('pencil')}Edit backgrounds</button>`);
+    inMenu(show, now);
     // It opens where there is the most room, above or below its button, and is never higher than that room.
     $('#page').append(menu); $('#bgNow').setAttribute('aria-expanded', 'true'); const r = $('#bgNow').getBoundingClientRect(), dock = $('#dock').getBoundingClientRect(), up = r.top - 14, down = (ctx.phone ? dock.top : innerHeight) - r.bottom - 14, h = menu.offsetHeight, w = menu.offsetWidth, above = up >= h || up >= down, high = Math.min(h, Math.max(96, above ? up : down));
-    menu.style.cssText = `max-height:${high}px;left:${Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + scrollX}px;top:${(above ? r.top - 6 - high : r.bottom + 6) + scrollY}px`; const now2 = menu.querySelector('[aria-checked=true]'); now2?.scrollIntoView({ block: 'nearest' }); if (!e?.detail) (now2 || menu.querySelector('button'))?.focus({ preventScroll: true });
+    menu.style.cssText = `max-height:${high}px;left:${Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + scrollX}px;top:${(above ? r.top - 6 - high : r.bottom + 6) + scrollY}px`; const now2 = menu.querySelector('.msong[aria-checked=true]') || menu.querySelector('[aria-checked=true]'); now2?.scrollIntoView({ block: 'nearest' }); if (!e?.detail) (now2 || menu.querySelector('button'))?.focus({ preventScroll: true });
   }
   addEventListener('resize', () => closeMenu());
   document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('#bgNow')) { closeMenu(); onlyCloses(e); } }, true); addEventListener('closemenus', () => menu && closeMenu());
@@ -94,7 +101,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.say === 'goBack' && performance.now() < slid) return; if (b.id === 'soundOn' || d.say === 'photoAway') slid = performance.now() + (d.say ? 600 : 1500); // Space must never press the button that was clicked last
     if (ctx.wait?.() && (d.say || d.key || ['mute', 'soundOn', 'loud'].includes(b.id))) return;
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
-    if (d.bg) { closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (menu && d.edit) closeMenu();
+    if (d.bg) { closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b, e);
   });
 
@@ -122,7 +129,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   const layer = () => $('dialog[open]') || $('.menu') || stage.classList.contains('whole') || drawers.on || editor.mode;
   function guard() { if (!spare && layer()) { spare = true; history.pushState({ spare: true }, ''); } }
   async function goBack() {
-    spare = false; const box = $('dialog[open]'); if (box) box.close(); else if ($('.menu')) dispatchEvent(new Event('closemenus')); else if (stage.classList.contains('whole')) whole(false); else if (drawers.on) drawers.close(); else if (editor.mode === 'edit') await editor.leave('arrange'); else if (editor.mode) await editor.leave(null); draw();
+    spare = false; const box = $('dialog[open]'); if (box) box.close(); else if ($('.menu')) dispatchEvent(new Event('closemenus')); else if (stage.classList.contains('whole')) whole(false); else if (drawers.on) drawers.close(); else if (library.choose) { editor.escape(); guard(); } else if (editor.mode === 'edit') await editor.leave('arrange'); else if (editor.mode) await editor.leave(null); draw();
   }
   if (ctx.phone) { addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
 
