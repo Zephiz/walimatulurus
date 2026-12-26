@@ -10,7 +10,7 @@ const until = async (good, what, ms = 7000) => { const end = Date.now() + ms; le
 const eventually = async (what, fn, ms = 6000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { last = await fn().catch(e => e.message); if (last === true) return; await wait(50); } assert.fail(`Never happened: ${what} (${last})`); };
 // What the projector shows behind the items, and whether an item lies over it.
 const behind = () => big.evaluate(() => { const b = [...document.querySelectorAll('.behind.on')], v = b.at(-1)?.querySelector('video'), film = !!v?.getAttribute('src'); return { count: b.length, film, moves: film && !v.paused, silent: !v || v.muted || v.volume === 0, photo: !!b.at(-1)?.querySelector('img.on'), over: [...document.querySelectorAll('.slot.on.has-picture')].some(e => getComputedStyle(e).opacity > 0) }; });
-const play = async name => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && s.position > 0.2, `${name} plays`); };
+const play = async name => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && !s.held && s.position > 0.2, `${name} plays`); };
 
 before(async () => {
   app = await start(8757); page = app.page; ids = await seed(page);

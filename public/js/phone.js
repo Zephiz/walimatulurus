@@ -7,7 +7,7 @@ import { $, esc, icon, onlyCloses, put } from './ui.js';
 
 const link = new RemoteLink(), state = new RemoteState(link); let own = null, page = null, settled = 0;
 const ctx = {
-  phone: true, state, link, get own() { return link.own; }, get show() { return link.own ? own.show : state.show; }, get s() { return link.status; }, position: () => link.position, bedAt: () => link.bedAt, say: (order, extra) => link.say(order, extra), opening: () => opening(), wait: () => Date.now() < settled,
+  phone: true, state, link, get own() { return link.own; }, get show() { return !link.own && link.barred && state.show ? Object.create(state.show, { lock: { value: true, enumerable: true } }) : link.own ? own.show : state.show; }, get s() { return link.status; }, position: () => link.position, bedAt: () => link.bedAt, say: (order, extra) => link.say(order, extra), opening: () => opening(), wait: () => Date.now() < settled,
   place: () => link.own ? null : last, // what the laptop was doing when it was last heard
   get can() { return link.own ? !!link.status : !!link.box && link.room.open && link.allowed && !!link.status?.ready; },
 };
@@ -21,7 +21,7 @@ const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null,
 try { const was = JSON.parse(localStorage.getItem('followed')); if (opened - was.at < KEEP) { followed = true; last = was.last; } } catch { /* it never followed one */ }
 function follow() {
   followed = true; const s = link.box?.status; if (!s?.ready || !state.show) return; const on = s.state !== 'waiting' && partOf(state.show, s.currentId);
-  last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : null, undo: s.undo, nextId: s.nextId, plan: s.plan ?? null, lastId: on && !isPick(on.id) ? on.id : s.lastId ?? s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, master: s.muted ?? s.master, when: Date.now(), show: state.show.id };
+  last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : null, undo: s.undo, nextId: s.nextId, plan: s.plan ?? null, run: s.run, lasts: s.lasts, lastId: on && !isPick(on.id) ? on.id : s.lastId ?? s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, master: s.muted ?? s.master, when: Date.now(), show: state.show.id };
   if (Date.now() - noted > 1000) { noted = Date.now(); try { localStorage.setItem('followed', JSON.stringify({ at: noted, last })); } catch { /* the phone is full */ } }
 }
 function change(to, asked = false) {
@@ -48,6 +48,7 @@ function warns() {
   else if (mine) { if (link.laptopReady) list.push(line('The laptop is on', { bad: false, sign: 'laptop', more: side('laptop', 'Control the laptop') })); }
   else if (!box) list.push(line('The laptop isn’t connected', { more: here }));
   else if (!box.allowed) list.push(line('Phone control is turned off on the laptop', { more: here }));
+  else if (link.barred) list.push(line('This phone is switched off on the laptop', { more: here }));
   else if (lost) list.push(line('The laptop didn’t answer. Press it on the laptop.'));
   else if (s && !('speech' in s)) list.push(line('The laptop has an older version. In its settings, press “Get the newest version”.'));
   else if (!s) list.push(line('On the laptop, press “Open the projector”', { more: here }));
@@ -62,7 +63,7 @@ function warns() {
 // ---- Laptop or This phone ----
 let menu = null; const closeMenu = () => { menu?.remove(); menu = null; $('#who').setAttribute('aria-expanded', 'false'); };
 function who() {
-  if (menu) return closeMenu(); const mine = !!link.own, { box } = link, there = link.laptopReady, small = there ? 'Projector on' : box ? box.allowed ? 'Projector off' : 'Phone control is off' : 'Not connected'; menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'whoMenu'; menu.setAttribute('role', 'menu');
+  if (menu) return closeMenu(); const mine = !!link.own, { box } = link, there = link.laptopReady, small = there ? 'Projector on' : box ? link.allowed ? 'Projector off' : box.allowed ? 'Switched off' : 'Phone control is off' : 'Not connected'; menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'whoMenu'; menu.setAttribute('role', 'menu');
   menu.innerHTML = `<button role="menuitemradio" aria-checked="${!mine}" data-do="laptop"${!there && mine ? ' disabled' : ''}>${icon('laptop')}<span>Laptop<small>${small}</small></span></button><button role="menuitemradio" aria-checked="${mine}" data-do="phone">${icon('phone')}<span>This phone</span></button>${!mine && link.others.length ? `<hr><button data-do="other">${icon('repeat')}Use the other laptop</button>` : ''}<hr><button data-do="files">${icon('download')}Offline files</button>`;
   $('#where').append(menu); $('#who').setAttribute('aria-expanded', 'true');
 }
@@ -73,7 +74,7 @@ function after() {
 }
 function drawWhere() {
   const mine = !!link.own, s = link.status, p = $('#projector'), wait = opening(); $('#where').hidden = !state.show; put($('#who'), `${icon(mine ? 'phone' : 'laptop')}<span>${mine ? 'This phone' : 'Laptop'}</span>${icon('down')}`); p.hidden = mine || wait; $('#offlineKey').hidden = !mine;
-  const on = !mine && link.laptopReady; p.className = `link${on ? '' : ' bad'}`; put(p, `<i class="dot"></i><span>${on ? 'Projector on' : !link.box || !link.room.open ? 'Not connected' : link.box.allowed ? 'Projector off' : 'Phone control is off'}</span>`);
+  const on = !mine && link.laptopReady && link.allowed; p.className = `link${on ? '' : ' bad'}`; put(p, `<i class="dot"></i><span>${on ? 'Projector on' : !link.box || !link.room.open ? 'Not connected' : link.allowed ? 'Projector off' : link.box.allowed ? 'Switched off' : 'Phone control is off'}</span>`);
 }
 const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop', true); }, phone: () => { closeMenu(); if (!link.own) change('phone', true); }, other: () => { closeMenu(); link.other(); }, files: () => { closeMenu(); page.drawers.open('offline'); }, who };
 page = start(ctx, { warns, after, jobs }); own = new Own($('#own'), state);

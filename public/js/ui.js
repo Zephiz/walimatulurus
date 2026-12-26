@@ -19,7 +19,7 @@ export function onlyCloses(e) { if (!e.target.closest('#list,#cards,#beds')) ret
 // detail: the second press of a double click or a double tap. A switch, the speaker sign, Speech and Display would go on and off again.
 let pressed = ''; addEventListener('click', e => {
   const b = e.target.closest?.('button,a,summary'); if (!e.detail || !b) return; const name = nameOf(b);
-  if (e.detail > 1 && (name !== pressed || b.matches('#speech,#black,#keep,#mute,[role=switch]'))) { e.preventDefault(); return e.stopImmediatePropagation(); } pressed = name;
+  if (e.detail > 1 && (name !== pressed || b.matches('#speech,#black,#keep,#mute,#bedMute,[role=switch]'))) { e.preventDefault(); return e.stopImmediatePropagation(); } pressed = name;
 }, true);
 function release() { clearTimeout(letGo); held = null; if (late.size || waiting.size) setTimeout(() => { if (held) return; for (const [el, html] of [...late]) put(el, html); const all = [...waiting]; waiting.clear(); for (const fn of all) fn(); }); }
 addEventListener('pointerdown', e => { release(); held = e.target; letGo = setTimeout(release, 1500); }, true); // never longer than this, so the page can't stand still
@@ -92,6 +92,13 @@ export function ask(title, keys, list = [], stop = null) {
   const look = () => { const why = stop(), li = box.querySelector('.stop'), b = box.querySelector('.answers button'); li.hidden = !why; if (why) put(li, `${icon('warn')}<span>${why}</span>`); b.disabled = !!why; }, timer = stop && setInterval(look, 250); if (stop) look();
   document.body.append(box); const at = performance.now(); box.showModal();
   return new Promise(ok => { let said = null; box.addEventListener('close', () => { clearInterval(timer); box.remove(); ok(said); }); const answer = v => { if (box.classList.contains('gone')) return; said = v; box.classList.add('gone'); setTimeout(() => box.close(), 450); ok(said); }; box.addEventListener('click', e => { const b = e.target.closest('button'); if (performance.now() - at < 400) return; if (b && !b.disabled) answer(b.value); else if (e.target === box) answer(null); }); });
+}
+
+// One line of text in the middle of the screen. Answers with the text, or null when nothing should change.
+export async function askText(title, value, { most = 40, more = '' } = {}) {
+  const said = ask(title, [['yes', 'Save', 'go'], ['no', 'Cancel']], [`<li><input class="text" id="askText" maxlength="${most}" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="${esc(title)}" value="${esc(value)}" ${more}></li>`]), box = document.querySelector('dialog.ask:last-of-type'), field = box.querySelector('#askText'), at = performance.now();
+  field.focus(); field.select(); field.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); setTimeout(() => box.querySelector('[value=yes]').click(), Math.max(0, 420 - (performance.now() - at))); });
+  return await said === 'yes' ? field.value : null;
 }
 
 const sheet = document.createElement('div');

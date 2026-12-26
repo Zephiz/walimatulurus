@@ -125,7 +125,7 @@ export class Bed {
   }
   // How much softer this song has to be, so that all are equally loud. It stays the same while guests hear it.
   evened() { const { id } = this; if (this.even?.id !== id || this.level < 0.03) this.even = { id, by: evenOf(this.files[id]) }; return this.even.by; }
-  volumes(master = this.master ?? 1) { this.master = master; const { media } = this, v = Math.min(1, Math.max(0, this.volume * master * this.level * this.duck * this.evened())); if (media.volume !== v) media.volume = v; }
+  volumes(master = this.master ?? 1) { this.master = master; const { media } = this, v = this.mute ? 0 : Math.min(1, Math.max(0, this.volume * master * this.level * this.duck * this.evened())); if (media.volume !== v) media.volume = v; }
   // loud: 1, or something else while somebody speaks. open: guests can see it now.
   tick(now, step, master, loud, open) {
     const r = this.ramp, wanted = this.on ? loud : this.duck; if (r) { const t = Math.min(1, (now - r.start) / r.ms); this.level = r.from + (r.to - r.from) * t; if (t === 1) { this.ramp = null; r.done?.(); } }

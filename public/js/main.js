@@ -1,5 +1,5 @@
 // What the laptop page and the phone page share: they draw the same screen, and the same presses do the same things.
-import { KEYS_MOST, SPEECH_MOST, bedAt, bedOf, bedsInOrder, partOf, pickId } from './logic.js';
+import { KEYS_MOST, RUNS, SPEECH_MOST, bedAt, bedOf, bedsInOrder, dayTime, openRun, partOf, partsOf, pickId, runOf } from './logic.js';
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
@@ -22,8 +22,8 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // The same when a file comes or goes by itself, or the line above them does: only the places where another file stands now, not one that comes at the end. After a press on another tab the person looks again.
   let cards = [], high = 0, opened = ''; const lined = () => { const now = $$('#cards .card').map(x => x.dataset.file), news = $('#news').offsetHeight, list = `${library.day}|${library.which}|${library.query}|${editor.mode}`; if (list !== opened) { moved = -9999; shifted = []; } else now.forEach((id, i) => { if (i < cards.length && cards[i] !== id || news !== high) shifted[i] = performance.now(); }); cards = now; high = news; opened = list; };
   function draw() {
-    const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#lock').hidden = $('#gear').hidden = !there; warned(); if (!there) return after(null);
-    notice(ctx.s); if (ctx.s) loudest(ctx.s); v = paint(ctx, editor); editor.draw(); lined(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
+    const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#gear').hidden = !there; if (!ctx.phone) $('#lock').hidden = !there; warned(); if (!there) return after(null);
+    notice(ctx.s); if (ctx.s) loudest(ctx.s); v = paint(ctx, editor); sameMenu(); editor.draw(); lined(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
   }
   const ears = ctx.ears = startEars(ctx, () => draw()); editor = ctx.editor = startEditor(ctx, () => draw()); drawers = startDrawers(ctx, () => draw());
 
@@ -45,17 +45,19 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // When the slider was pulled down to nothing, it is the level that it stood at before that. An older laptop doesn't tell it, so this page remembers it too.
   let stood = null; const loudest = s => { if (s.master !== stood?.v) stood = { v: s.master, at: Date.now(), was: stood && Date.now() - stood.at > 1000 && stood.v || stood?.was }; };
   function turnSound(on) { const { s } = ctx; if (!ctx.can || on === !!s.master) return; clearTimeout(sent.get('master')?.timer); const to = on ? { value: s.muted ?? s.loud ?? stood?.was ?? 0.8 } : { value: 0, mute: true }; Object.assign(s, { muted: on ? null : s.master, master: to.value }); ctx.say('master', to); draw(); }
+  // The same for the background alone. Its volume goes along, for a projector window that doesn't know this yet.
+  function muteBed() { const { s } = ctx; if (!ctx.can) return; clearTimeout(sent.get('bedVolume')?.timer); s.bedMuted = !s.bedMuted; ctx.say('bedVolume', { value: s.bedVolume, mute: s.bedMuted }); draw(); }
   let seeking = 0, bedSeeking = 0; const seekDone = () => { clearInterval(seeking); seeking = 0; slideTo(null); draw(); };
   // During a speech the two volume sliders set how loud the item and the background are then, never above 20%. What a slider was for when the finger came down stays, also when the speech ends meanwhile.
   const held = {}, under = id => held[id] ??= !!ctx.s?.quiet && (id !== 'master' || !!ctx.s.master), most = (id, v) => { const el = $(`#${id}`); if (v > SPEECH_MOST * 100) { v = el.value = SPEECH_MOST * 100; fill(el); } return v / 100; };
-  const talk = (id, order, v) => { const value = most(id, v); if (ctx.s) ctx.s[order] = value; soon(order, { value }); draw(); }, keepTalk = (k, v) => ctx.own || state.edit(show => { show[k] = Math.min(SPEECH_MOST, v / 100); }, true);
+  const talk = (id, order, v) => { const value = most(id, v); if (ctx.s) { ctx.s[order] = value; if (id === 'bedVol') ctx.s.bedMuted = false; } soon(order, { value }); draw(); }, keepTalk = (k, v) => ctx.own || state.edit(show => { show[k] = Math.min(SPEECH_MOST, v / 100); }, true);
   const louder = value => { ctx.say('speech', { value }); keepTalk('quietTo', value * 100); }; // the keys + and -
   const slides = {
     seek: { input: v => { clearInterval(seeking); slideTo(v); draw(); }, change: v => { ctx.say('moveTo', { at: v }); const from = Date.now(); clearInterval(seeking); seeking = setInterval(() => { if (Math.abs(ctx.position() - v) < 1.5 || Date.now() - from > 2500) seekDone(); }, 100); } }, // the line stays under the finger until the player is there
     master: { input: v => { if (under('master')) return talk('master', 'speech', v); if (ctx.s) Object.assign(ctx.s, { master: v / 100, muted: null }); soon('master', { value: v / 100 }); draw(); }, change: v => { const speech = under('master'); delete held.master; if (speech) keepTalk('quietTo', v); } },
     bedSeek: { input: v => { clearInterval(bedSeeking); bedSlideTo(v); draw(); }, change: v => { ctx.say('bedMoveTo', { at: v, song: ctx.s?.bg?.song }); const from = Date.now(); clearInterval(bedSeeking); bedSeeking = setInterval(() => { if (Math.abs(ctx.bedAt() - v) < 1.5 || Date.now() - from > 2500) { clearInterval(bedSeeking); bedSlideTo(null); draw(); } }, 100); } },
     earSeek: { input: v => ears.seek(v), change: v => ears.seek(v, true) },
-    bedVol: { input: v => { if (under('bedVol')) return talk('bedVol', 'bedSpeech', v); if (ctx.s) { ctx.s.bedVolume = v / 100; soon('bedVolume', { value: v / 100 }); } draw(); }, change: v => { const speech = under('bedVol'); delete held.bedVol; if (speech) return keepTalk('bedQuiet', v); if (!ctx.own) state.edit(show => { const b = bedNow(show); if (b) b.volume = v / 100; }, true); } },
+    bedVol: { input: v => { if (under('bedVol')) return talk('bedVol', 'bedSpeech', v); if (ctx.s) { Object.assign(ctx.s, { bedVolume: v / 100, bedMuted: false }); soon('bedVolume', { value: v / 100 }); } draw(); }, change: v => { const speech = under('bedVol'); delete held.bedVol; if (speech) return keepTalk('bedQuiet', v); if (!ctx.own) state.edit(show => { const b = bedNow(show); if (b) b.volume = v / 100; }, true); } },
   };
   for (const type of ['input', 'change']) $('#page').addEventListener(type, e => slides[e.target.id]?.[type]?.(Number(e.target.value)));
 
@@ -76,21 +78,33 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // ---- another background, by hand ----
   // The backgrounds, and under them the songs of the one that belongs to this moment.
   function inMenu(show, now) {
-    const no = ctx.can ? '' : ' disabled', songs = (now?.songs || []).filter(id => show.files[id]), at = ctx.s?.bg?.id === now?.id ? ctx.s?.bg?.song : null; menu.song = `${now?.id} ${at} ${!!ctx.s?.bed} ${songs} ${ctx.can}`;
-    put(menu, `<div class="top">${bedsInOrder(show).map(({ bed: b }) => `<button role="menuitemradio" aria-checked="${b.id === now?.id}" data-bg="${b.id}"${no}>${bedTile(b, show.files)}<span class="words"><b>${esc(b.name)}</b><small>${bedLine(b) || 'Empty'}</small></span></button>`).join('')}${songs.length > 1 ? `<h4>Songs of ${esc(now.name)}</h4>${songs.map(id => { const w = fileWords(show.files[id]), here = id === at; return `<button class="msong" role="menuitemradio" aria-checked="${here}" data-bgsong="${id}"${no}><span class="no">${here ? icon(ctx.s.bed ? 'bars' : 'play') : ''}</span><span class="sWords"><b>${esc(w.title)}</b><small>${esc(w.more)}</small></span><span class="n">${w.length}</span></button>`; }).join('')}` : ''}</div>${state.locked ? '' : `<button class="foot" data-edit="beds">${icon('pencil')}Edit backgrounds</button>`}`);
+    const no = ctx.can ? '' : ' disabled', songs = (now?.songs || []).filter(id => show.files[id]), at = ctx.s?.bg?.id === now?.id ? ctx.s?.bg?.song : null; 
+    const rows = songs.map(id => { const w = fileWords(show.files[id]), here = id === at; return `<button class="msong" role="menuitemradio" aria-checked="${here}" data-bgsong="${id}"${no}><span class="no">${here ? icon(ctx.s.bed ? 'bars' : 'play') : ''}</span><span class="sWords"><b>${esc(w.title)}</b><small>${esc(w.more)}</small></span><span class="n">${w.length}</span></button>`; }).join('');
+    if (ctx.phone) return put($('#bedList'), `<div class="beds">${bedsInOrder(show).map(({ bed: b }) => `<button class="key${b.id === now?.id ? ' on' : ''}" aria-pressed="${b.id === now?.id}" data-bg="${b.id}"${no}>${esc(b.name)}</button>`).join('')}<span class="gap"></span>${state.locked ? '' : `<button class="square" data-edit="beds" aria-label="Edit backgrounds">${icon('pencil')}</button>`}</div><div class="songs">${rows}</div>`);
+    put(menu, `<div class="top">${bedsInOrder(show).map(({ bed: b }) => `<button role="menuitemradio" aria-checked="${b.id === now?.id}" data-bg="${b.id}"${no}>${bedTile(b, show.files)}<span class="words"><b>${esc(b.name)}</b><small>${bedLine(b) || 'Empty'}</small></span></button>`).join('')}${songs.length > 1 ? `<h4>Songs of ${esc(now.name)}</h4>${rows}` : ''}</div>${state.locked ? '' : `<button class="foot" data-edit="beds">${icon('pencil')}Edit backgrounds</button>`}`);
   }
   // The song that is on can change while the menu is open.
-  function sameMenu() { if (!menu) return; const { show } = ctx, now = bedNow(show), was = menu.song, top = menu.firstChild?.scrollTop; inMenu(show, now); if (menu.song !== was && menu.firstChild) menu.firstChild.scrollTop = top; }
-  let menu = null; const closeMenu = back => { menu?.remove(); menu = null; $('#bgNow').setAttribute('aria-expanded', 'false'); if (back === true) $('#bgNow').focus({ preventScroll: true }); };
+  function sameMenu() { const list = menu?.id === 'bedSheet' ? $('.songs', menu) : menu?.firstChild; if (!['bgMenu', 'bedSheet'].includes(menu?.id)) return; const { show } = ctx, now = bedNow(show), top = list?.scrollTop; inMenu(show, now); const fresh = menu.id === 'bedSheet' ? $('.songs', menu) : menu.firstChild; if (fresh && fresh !== list) fresh.scrollTop = top; }
+  let menu = null; const opener = () => $(menu?.id === 'eventMenu' ? '#event' : '#bgNow'), closeMenu = back => { const b = opener(); if (menu?.id === 'bedSheet') { menu.hidden = true; menu.classList.remove('menu'); } else menu?.remove(); menu = null; b.setAttribute('aria-expanded', 'false'); if (back === true) b.focus({ preventScroll: true }); };
   function backgrounds(b, e) {
-    if (menu) return closeMenu(); const { show } = ctx, now = bedNow(show); menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'bgMenu'; menu.setAttribute('role', 'menu');
+    if (menu) { const mine = menu.id !== 'eventMenu'; closeMenu(); if (mine) return; } const { show } = ctx, now = bedNow(show);
+    if (ctx.phone) { menu = $('#bedSheet'); inMenu(show, now); menu.hidden = false; menu.classList.add('menu'); $('#bgNow').setAttribute('aria-expanded', 'true'); $('.msong[aria-checked=true]', menu)?.scrollIntoView({ block: 'center' }); return; }
+    menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'bgMenu'; menu.setAttribute('role', 'menu');
     inMenu(show, now);
     // It opens where there is the most room, above or below its button, and is never higher than that room.
     $('#page').append(menu); $('#bgNow').setAttribute('aria-expanded', 'true'); const r = $('#bgNow').getBoundingClientRect(), dock = $('#dock').getBoundingClientRect(), up = r.top - 14, down = (ctx.phone ? dock.top : innerHeight) - r.bottom - 14, h = menu.offsetHeight, w = menu.offsetWidth, above = up >= h || up >= down, high = Math.min(h, Math.max(96, above ? up : down));
     menu.style.cssText = `max-height:${high}px;left:${Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + scrollX}px;top:${(above ? r.top - 6 - high : r.bottom + 6) + scrollY}px`; const now2 = menu.querySelector('.msong[aria-checked=true]') || menu.querySelector('[aria-checked=true]'); now2?.scrollIntoView({ block: 'nearest' }); if (!e?.detail) (now2 || menu.querySelector('button'))?.focus({ preventScroll: true });
   }
-  addEventListener('resize', () => closeMenu());
-  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('#bgNow')) { closeMenu(); onlyCloses(e); } }, true); addEventListener('closemenus', () => menu && closeMenu());
+  addEventListener('resize', () => menu?.id === 'bedSheet' || closeMenu());
+
+  // ---- the event: each has its own run of show, and the files are the same ----
+  function events(b, e) {
+    if (menu) return closeMenu(); const { show } = state, now = runOf(show).id; menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'eventMenu'; menu.setAttribute('role', 'menu');
+    menu.innerHTML = RUNS.map(r => { const parts = partsOf(show, r.id), from = parts.find(p => p.time)?.time; return `<button role="menuitemradio" aria-checked="${r.id === now}" data-event="${r.id}">${icon(r.id === now ? 'tick' : 'clock')}<span>${r.name}<small>${parts.length ? `${parts.length} item${parts.length === 1 ? '' : 's'}${from ? `, from ${dayTime(from)}` : ''}` : 'No items yet'}</small></span></button>`; }).join('');
+    $('#top .name').append(menu); b.setAttribute('aria-expanded', 'true'); if (!e?.detail) menu.querySelector('[aria-checked=true]')?.focus({ preventScroll: true });
+  }
+  async function toEvent(id) { if (id === runOf(state.show).id || !await editor.leave(editor.mode ? 'arrange' : null)) return; ctx.looked = null; ctx.noSearch(); state.edit(show => openRun(show, id)); $('#runBox').scrollTop = 0; }
+  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && e.target.closest('button') !== opener() && !(menu.id === 'bedSheet' && e.target.closest('#dock'))) { closeMenu(); onlyCloses(e); } }, true); addEventListener('closemenus', () => menu && closeMenu());
   document.addEventListener('keydown', e => {
     if (!menu) return; if (e.key === 'Escape') { e.stopImmediatePropagation(); return closeMenu(true); }
     const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!by) return; e.preventDefault(); e.stopImmediatePropagation(); const all = $$('button:not(:disabled)', menu), n = all.indexOf(document.activeElement); all[(n < 0 ? by > 0 ? 0 : all.length - 1 : n + by + all.length) % all.length]?.focus();
@@ -98,15 +112,15 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
 
   // ---- presses ----
   const presses = {
-    lock, keep: () => ctx.say('keep', { on: !ctx.s?.goes }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
-    bgNow: backgrounds, auto: () => flip('auto', 'autoplay'), bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
+    lock, keep: () => ctx.say('keep', { on: !ctx.s?.goes }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
+    bgNow: backgrounds, event: events, auto: () => flip('auto', 'autoplay'), bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
   };
   let slid = 0; // a sign over the picture went away, and “Back to” moved into its place. A second press was meant for the first one
   $('#page').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.say === 'goBack' && performance.now() < slid) return; if (b.id === 'soundOn' || d.say === 'photoAway') slid = performance.now() + (d.say ? 600 : 1500); // Space must never press the button that was clicked last
-    if (ctx.wait?.() && (d.say || d.key || ['mute', 'soundOn', 'loud'].includes(b.id))) return;
+    if (ctx.wait?.() && (d.say || d.key || ['mute', 'soundOn', 'loud', 'bedMute'].includes(b.id))) return;
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
-    if (d.bg) { closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (menu && d.edit) closeMenu();
+    if (d.bg) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (d.event) { closeMenu(!e.detail); return toEvent(d.event); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b, e);
   });
 

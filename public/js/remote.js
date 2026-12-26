@@ -1,6 +1,7 @@
 // The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
 import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, onlyFound, partProblem, sings } from './logic.js';
+import { me } from './me.js';
 import { Room, Sent } from './room.js';
 import { State } from './state.js';
 import { makeSmall, worthIt } from './small.js';
@@ -20,7 +21,9 @@ export class RemoteLink extends EventTarget {
   }
   fire(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
   get box() { return this.laptops.get(this.mine) || null; }
-  get allowed() { return this.box?.allowed !== false; }
+  // barred: this phone was switched off on the laptop. It still sees the show, and changes nothing.
+  get barred() { return !!this.box?.off?.includes(me.id); }
+  get allowed() { return this.box?.allowed !== false && !this.barred; }
   get status() { return this.own ? this.own.status : this.box?.status || null; }
   get laptopReady() { return this.room.open && !!this.box?.status?.ready; }
   get on() { return !!this.status; }
@@ -30,7 +33,8 @@ export class RemoteLink extends EventTarget {
   get bedAt() { const s = this.status, bg = s?.bg; return !(bg?.at >= 0) ? 0 : s.bed && !this.own ? Math.min(bg.long, bg.at + (Date.now() - this.box.heard) / 1000) : bg.at; }
   take(m) {
     if (m.type === 'gone') { this.laptops.delete(m.laptop); this.pick(); return this.fire('status'); }
-    if (m.type === 'state') { this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, heard: Date.now() }); if (this.sent && !this.sent.failed) this.sent = null; this.pick(); return this.fire('status'); }
+    if (m.type === 'state') { this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, off: m.off, heard: Date.now() }); if (this.sent && !this.sent.failed) this.sent = null; this.pick(); return this.fire('status'); }
+    if (m.type === 'name') return this.rename(m.name);
     if (m.type === 'show') return this.fire('message', m);
     if (!this.mine) this.mine = m.laptop;
     if (m.laptop === this.mine) this.fire('message', m);
@@ -45,7 +49,8 @@ export class RemoteLink extends EventTarget {
   // The other laptop, when two have the big screen open.
   get others() { return [...this.laptops].filter(([id, x]) => id !== this.mine && x.status?.ready).map(([id]) => id); }
   other() { const [id] = this.others; if (!id) return; this.mine = id; this.pressedAt = Date.now(); this.order('hello'); this.fire('status'); }
-  order(order, extra = {}) { return this.room.send({ order, laptop: this.mine || undefined, ...extra }); }
+  rename(name) { me.name = name; this.order('hello'); this.fire('status'); }
+  order(order, extra = {}) { if (order === 'hello') extra = { who: { id: me.id, name: me.name, kind: me.kind }, ...extra }; return this.room.send({ order, laptop: this.mine || undefined, ...extra }); }
   say(order, extra = {}) { if (order === 'reload') return true; if (this.own && order !== 'job') { this.own.say(order, extra); return this.fire('status'); } navigator.vibrate?.(15); this.pressedAt = Date.now(); this.sent = { at: Date.now(), failed: !this.mine || !this.order(order, extra) }; this.fire('status'); }
   // Lost internet and a lost sign-in look the same from here, so ask the front door which one it is.
   async why() { try { this.signedOut = (await fetch('/files.json', { cache: 'no-store' })).status === 401; } catch { this.signedOut = false; } }
@@ -60,6 +65,8 @@ export class RemoteState extends State {
     });
     link.room.addEventListener('change', () => { this.sent.clear(); if (link.room.open && this.show && this.base) this.save(); });
   }
+  get locked() { return !!this.link.barred || !!this.show?.lock; }
+  edit(change, locked) { if (!this.link.barred) super.edit(change, locked); }
   // The newest online copy. Changes made here that it doesn't have yet stay on top of it.
   arrive(theirs, n) {
     const first = !this.show; theirs = theirs ? cleanShow(theirs) : first ? emptyShow() : this.base;

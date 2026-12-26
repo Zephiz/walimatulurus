@@ -1,9 +1,10 @@
 // The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
 import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
-import { fileSize, isPlaceholder, partOf, resetNews } from './logic.js';
+import { allParts, fileSize, isPlaceholder, partOf, resetNews } from './logic.js';
+import { NAME_MOST, clean, me } from './me.js';
 import { PLAN } from './plan.js';
 import { onlinePart, thumbOf } from './store.js';
-import { $, $$, ask, esc, fileWords, icon, lever, put, setSlide, words } from './ui.js';
+import { $, $$, ask, askText, esc, fileWords, icon, lever, put, setSlide, words } from './ui.js';
 
 const offlineVersion = location.port === '8722', count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, some = (list, n = 5) => `${list.slice(0, n).map(esc).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`;
 const day = at => `${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`, warns = text => `<li class="warns">${icon('warn')}<span>${text}</span></li>`;
@@ -40,8 +41,8 @@ export function startDrawers(ctx, redraw) {
 
   // ---- Checks ----
   function checks() {
-    const now = fresh(), off = phone && link.box?.allowed === false, list = (now ? state.checked : off ? null : old) || [], s = says(), bad = list.filter(x => !x.ok);
-    return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? now ? 'The laptop' : off ? 'Phone control is turned off on the laptop' : Date.now() - askedAt > 6000 ? 'The laptop didn’t answer' : 'Checking the laptop…' : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check again</button></div>
+    const now = fresh(), off = phone && !link.allowed, list = (now ? state.checked : off ? null : old) || [], s = says(), bad = list.filter(x => !x.ok);
+    return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? now ? 'The laptop' : off ? link.barred ? 'This phone is switched off on the laptop' : 'Phone control is turned off on the laptop' : Date.now() - askedAt > 6000 ? 'The laptop didn’t answer' : 'Checking the laptop…' : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check again</button></div>
       <ul class="checks${now || off ? '' : ' old'}">${[...bad, ...list.filter(x => x.ok)].map(x => `<li class="${x.ok || !now ? '' : 'bad'}">${icon(!now ? 'clock' : x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul></section>`}
     <section><div class="pair">${key('sound', 'Play a test sound', { sign: 'volume', off: !ctx.can })}${key('clear', cleared ? 'Cleared' : 'Start from the top', { sign: cleared ? 'tick' : 'up', off: !ctx.can })}</div></section>
     ${onlinePart && doorNews() ? `<section><h3>Signing in</h3><p>${wrongToday() ? `${count(wrongToday(), 'wrong password')} today` : 'They can try again now'}</p>${wrongToday() ? `<div class="pair">${key('door', 'Let them try again')}</div>` : ''}</section>` : ''}
@@ -49,7 +50,9 @@ export function startDrawers(ctx, redraw) {
   }
 
   // ---- Something wrong? ----
-  const phones = () => { const r = link.relay, on = r?.allowed !== false; return phone || offlineVersion ? '' : `<section><div class="r"><h3>Phone control</h3><small>${r?.phones ? `${count(r.phones, 'phone')} connected` : r?.online ? 'No phone connected' : 'No internet'}</small><span class="gap"></span>${lever('phonesOn', '', on, 'aria-label="Phone control"')}</div></section>`; };
+  const phones = () => { const r = link.relay, on = r?.allowed !== false; return phone || offlineVersion ? '' : `<section><div class="r"><h3>Phone control</h3><small>${r?.phones ? `${count(r.list?.length + r.late || r.phones, 'phone')} connected` : r?.online ? 'No phone connected' : 'No internet'}</small><span class="gap"></span>${lever('phonesOn', '', on, 'aria-label="Phone control"')}</div>${r?.list?.length && on ? `<ul class="files phones">${r.list.map(x => `<li>${icon('phone')}<span class="words"><b>${esc(x.name || x.kind)}</b>${x.name ? `<small>${esc(x.kind)}</small>` : ''}</span><button class="square bare" data-called="${esc(x.id)}" aria-label="Change the name of ${esc(x.name || x.kind)}">${icon('pencil')}</button>${lever('', '', x.on, `data-one="${esc(x.id)}" aria-label="${esc(x.name || x.kind)}"`)}</li>`).join('')}</ul>` : ''}${r?.late && on ? `<p class="tag">${icon('warn')} ${r.late === 1 ? 'One phone has' : `${r.late} phones have`} an older version. Open the page there again</p>` : ''}</section>`; };
+  // On a phone: its own name, the way the laptop shows it.
+  const mine = () => phone && !offlineVersion ? `<section><div class="r"><h3>Name of this phone</h3><small>${esc(me.name || 'None')}</small><span class="gap"></span><button class="little" data-gear="mine">${me.name ? 'Change' : 'Add'}</button></div></section>` : '';
   const help = () => `${phones()}<section>${[PLAN[1], PLAN[0], PLAN[2]].map(g => `<h3>${g.group}</h3><div>${g.rows.map(r => `<details><summary>${r.what}</summary><p><b>${r.do}</b> ${r.self}</p></details>`).join('')}</div>`).join('')}</section>`;
 
   // ---- Settings ----
@@ -65,7 +68,7 @@ export function startDrawers(ctx, redraw) {
   });
   function settings() {
     const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show);
-    return `<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out at Pause and when you play another item"${show.lock ? ' disabled' : ''}><output></output></div></section>
+    return `${mine()}<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out at Pause and when you play another item"${show.lock ? ' disabled' : ''}><output></output></div></section>
     ${pictures(show)}
     <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>
     ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy && !state.busy.quiet || !('showDirectoryPicker' in window) })}</div></section>`}
@@ -85,7 +88,7 @@ export function startDrawers(ctx, redraw) {
   }
   async function keep() {
     const { show } = state, held = Object.values(show.files).filter(isPlaceholder).length, stop = () => waits() || (state.notOnline ? `${count(state.notOnline, 'file isn’t', 'files aren’t')} online yet` : '');
-    if (await ask('Make this the default?', [['yes', 'Make this the default', 'go'], ['no', 'Cancel']], [`<li>A reset then goes back to these ${count(show.parts.length, 'item')} and ${count(Object.keys(show.files).length, 'file')}</li>`, ...(held ? [warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`)] : [])], stop) === 'yes') await state.keepDefault();
+    if (await ask('Make this the default?', [['yes', 'Make this the default', 'go'], ['no', 'Cancel']], [`<li>A reset then goes back to these ${count(allParts(show).length, 'item')} and ${count(Object.keys(show.files).length, 'file')}</li>`, ...(held ? [warns(`${count(held, 'placeholder is', 'placeholders are')} still in it`)] : [])], stop) === 'yes') await state.keepDefault();
   }
 
   // ---- Offline files ----
@@ -106,8 +109,8 @@ export function startDrawers(ctx, redraw) {
   // ---- presses ----
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   const jobs = {
-    close, picture: () => file.click(), again: look, sound: () => ctx.say('testSound'), clear: async () => {
-      const { s } = ctx, n = s?.doneIds?.length || 0, on = s && s.state !== 'waiting' && (partOf(ctx.show, s.currentId)?.name || 'The item'); if ((n || on) && await ask('Start from the top?', [['yes', 'Start from the top', 'go'], ['no', 'Cancel']], [...(on ? [warns(`“${esc(on)}” stops`)] : []), `<li>${n ? `Takes away ${count(n, 'tick')} and goes` : 'Goes'} back to item 01</li>`]) !== 'yes') return;
+    close, mine: async () => { const to = await askText('Name of this phone', me.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (to !== null) link.rename(to); }, picture: () => file.click(), again: look, sound: () => ctx.say('testSound'), clear: async () => {
+      const { s } = ctx, n = s?.doneIds?.filter(id => partOf(ctx.show, id)).length || 0, on = s && s.state !== 'waiting' && (partOf(ctx.show, s.currentId)?.name || s.gone?.name || 'The item'); if ((n || on) && await ask('Start from the top?', [['yes', 'Start from the top', 'go'], ['no', 'Cancel']], [...(on ? [warns(`“${esc(on)}” stops`)] : []), `<li>${n ? `Takes away ${count(n, 'tick')} and goes` : 'Goes'} back to item 01</li>`]) !== 'yes') return;
       ctx.say('startOver'); cleared = true; setTimeout(() => { cleared = false; redraw(); }, 3000); }, door: () => letThemIn(redraw), reset, default: keep, update, ears: () => ctx.ears.choose(), noEars: () => ctx.ears.forget(),
     usb: () => state.backup().catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The backup', why: error.message }]; } }), stop: () => state.stop(), seen: () => { state.failures = []; }, download: () => tried(state.download()), desk: () => state.job('download'),
     connect: () => tried(state.connectFolder().then(ok => ok && !state.locked && state.get())), get: () => tried(state.get()), send: () => tried(state.send()), toFolder: () => tried(state.needFolder().then(ok => ok && state.toFolder())),
@@ -128,7 +131,10 @@ export function startDrawers(ctx, redraw) {
   box.addEventListener('click', async e => {
     e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.part) { tab = d.part; inside.scrollTop = 0; return redraw(); }
     if (d.display) { state.edit(show => { if (show.files[d.display]) show.display = d.display; }); return redraw(); }
-    if (d.get) { tried(state.download([d.get])); return redraw(); } if (b.id === 'phonesOn') { const on = b.getAttribute('aria-checked') !== 'true'; ctx.say('phones', { on }); if (link.relay) link.relay.allowed = on; return redraw(); } if (b.id === 'keyOn') { state.edit(show => { show.showKey = !show.showKey; }, true); return redraw(); } if (d.gear) { await jobs[d.gear](); redraw(); }
+    if (d.get) { tried(state.download([d.get])); return redraw(); }
+    if (d.one) { const on = b.getAttribute('aria-checked') !== 'true', x = link.relay?.list?.find(x => x.id === d.one); ctx.say('phones', { id: d.one, on }); if (x) x.on = on; return redraw(); }
+    if (d.called) { const x = link.relay?.list?.find(x => x.id === d.called), to = x && await askText('Name of this phone', x.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (typeof to === 'string') { ctx.say('phones', { id: d.called, name: clean(to) }); const now = link.relay?.list?.find(x => x.id === d.called); if (now) now.name = clean(to); } return redraw(); }
+    if (b.id === 'phonesOn') { const on = b.getAttribute('aria-checked') !== 'true'; ctx.say('phones', { on }); if (link.relay) link.relay.allowed = on; return redraw(); } if (b.id === 'keyOn') { state.edit(show => { show.showKey = !show.showKey; }, true); return redraw(); } if (d.gear) { await jobs[d.gear](); redraw(); }
   });
   box.addEventListener('input', e => { if (e.target.id === 'fadeFor') { const v = Number(e.target.value); state.edit(show => { show.fade = v; }); } });
   document.addEventListener('pointerdown', e => { if (which && !box.contains(e.target) && !e.target.closest('#gear,#offlineKey,dialog,.menu,#warn')) { close(); redraw(); } });

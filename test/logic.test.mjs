@@ -231,8 +231,8 @@ test('a new item with a time goes to its place in the day', () => {
 });
 test('a file says where it is used', () => {
   const s = two(), names = id => L.placesOf(s, id), numbers = s.parts.map((p, i) => `${String(i + 1).padStart(2, '0')} ${p.name}`);
-  assert.deepEqual(names('nowhere1'), { short: '', all: [] }); s.backgrounds.forEach(b => Object.assign(b, { songs: [], photos: [], video: null })); for (const p of s.parts) Object.assign(p, { songs: [], photos: [], picture: null, video: null });
-  s.parts[2].songs = ['song0001']; assert.deepEqual(names('song0001'), { short: numbers[2], all: [numbers[2]] }); s.parts[0].songs = ['song0001', 'song0001']; assert.deepEqual(names('song0001'), { short: '01, 03', all: [numbers[0], numbers[2]] }, 'one item counts once');
+  assert.deepEqual(names('nowhere1'), { short: '', all: [], other: [] }); s.backgrounds.forEach(b => Object.assign(b, { songs: [], photos: [], video: null })); for (const p of s.parts) Object.assign(p, { songs: [], photos: [], picture: null, video: null });
+  s.parts[2].songs = ['song0001']; assert.deepEqual(names('song0001'), { short: numbers[2], all: [numbers[2]], other: [] }); s.parts[0].songs = ['song0001', 'song0001']; assert.deepEqual(names('song0001'), { short: '01, 03', all: [numbers[0], numbers[2]], other: [] }, 'one item counts once');
   s.backgrounds[0].songs = ['song0001']; assert.equal(names('song0001').short, `01, 03 · Background ${s.backgrounds[0].name}`); s.parts[1].picture = 'phot0001'; assert.equal(names('phot0001').short, numbers[1], 'the picture of a song too');
 });
 test('Show key is off at first, counts for every device, and can also be switched while the show is locked', () => {
@@ -258,4 +258,43 @@ test('a category and the Display travel on their own between two devices, and go
   assert.deepEqual([now.parts[0].category, now.parts[0].note, now.files.song0001.category, now.files.song0001.key, now.display], ['Entrance', 'Wait', 'Playlist', 2, 'pict0001']); assert.deepEqual(L.usedIn(now, 'pict0001'), ['Display']);
   const gone = structuredClone(now); L.takeOut(gone, 'pict0001'); delete gone.files.pict0001; assert.equal(L.applyDiff(now, L.diffShow(now, gone)).display, null); const locked = { ...now, lock: true }, d = L.diffShow(now, { ...now, display: 'pict0002' }); assert.equal(L.applyDiff(locked, L.underLock(locked, d)).display, 'pict0001');
   now.def = L.snapshot(now); const later = structuredClone(now); later.display = 'pict0002'; later.files.song0001.category = ''; L.toDefault(later); assert.deepEqual([later.display, later.files.song0001.category], ['pict0001', 'Playlist']);
+});
+
+// ---- the two events ----
+const events = () => { const s = two(), akad = L.newPart('music', 'Salam'); Object.assign(akad, { id: 'akad0001', songs: ['song0001'], category: 'Salam Restu' }); s.others = { akad: [akad] }; return L.cleanShow(s); };
+const order = (s, run) => L.partsOf(s, run).map(p => p.name).join();
+test('two events: each has its own items, the files are the same, and a show from before is the reception', () => {
+  const old = two(); delete old.run; delete old.others; const was = L.cleanShow(old); assert.equal(L.runOf(was).name, 'Wedding reception'); assert.equal(order(was, 'akad'), ''); assert.equal(order(was, 'reception'), old.parts.map(p => p.name).join());
+  const s = events(), day = order(s, 'reception'); L.openRun(s, 'akad'); assert.equal(s.run, 'akad'); assert.equal(s.parts.map(p => p.name).join(), 'Salam'); assert.equal(order(s, 'reception'), day); L.openRun(s, 'nowhere'); assert.equal(s.run, 'akad'); L.openRun(s, 'reception'); assert.equal(order(s, 'reception'), day); assert.equal(order(s, 'akad'), 'Salam');
+  const bad = L.cleanShow({ ...structuredClone(s), run: 'party', others: { akad: [null, { kind: 'music', name: 'Twice', id: s.parts[0].id }, { kind: 'x' }], party: s.parts } }); assert.equal(bad.run, 'reception'); assert.equal(order(bad, 'akad'), '', 'an item is only in one of them'); assert.deepEqual(Object.keys(bad.others), ['akad']);
+});
+test('another event is opened on one device while somebody changes both on another, and nothing is lost', () => {
+  const s = events(), mine = structuredClone(s), theirs = structuredClone(s), first = s.parts[0].id; L.openRun(mine, 'akad'); mine.parts[0].note = 'slow'; mine.parts.push(Object.assign(L.newPart('music', 'Renjis'), { id: 'akad0002' }));
+  theirs.parts[0].note = 'loud'; theirs.parts.push(Object.assign(L.newPart('music', 'Late'), { id: 'late0001' })); theirs.parts.reverse(); theirs.others.akad[0].time = '15:30';
+  const a = L.diffShow(s, mine), b = L.diffShow(s, theirs); assert.equal(a.run, 'akad'); assert.equal(L.noChange(a), false); assert.equal(b.run, undefined);
+  for (const now of [L.applyDiff(L.applyDiff(s, a), b), L.applyDiff(L.applyDiff(s, b), a)]) { assert.equal(now.run, 'akad'); assert.equal(now.parts.map(p => p.name).join(), 'Salam,Renjis'); assert.equal(now.parts[0].note, 'slow'); assert.equal(now.parts[0].time, '15:30'); const day = L.partsOf(now, 'reception'); assert.equal(day[0].name, 'Late'); assert.equal(day.find(p => p.id === first).note, 'loud'); assert.ok(L.noChange(L.diffShow(now, L.cleanShow(now)))); }
+  const only = structuredClone(s); L.openRun(only, 'akad'); assert.equal(L.noChange(L.diffShow(s, only)), false); assert.equal(L.onlyFound(L.diffShow(s, only), s), false); assert.deepEqual(L.diffShow(s, only).gone, []); assert.deepEqual(L.diffShow(s, only).parts, {});
+});
+test('a page that knows one event changes only that one', () => {
+  const s = events(), page = () => { const p = structuredClone(s); delete p.run; delete p.others; return p; }, send = change => { const was = page(), now = page(); change(now); const d = L.diffShow(was, now); delete d.in; delete d.run; return d; };
+  const later = structuredClone(s); L.openRun(later, 'akad'); const gone = s.parts[0].id, d = send(p => { p.parts.shift(); p.parts.reverse(); p.parts[0].note = 'x'; }), names = s.parts.slice(1).reverse().map(p => p.name).join();
+  for (const at of [s, later]) { const now = L.applyDiff(at, d); assert.equal(now.run, at.run); assert.equal(order(now, 'akad'), 'Salam'); assert.equal(order(now, 'reception'), names); assert.ok(!L.allParts(now).some(p => p.id === gone)); }
+  const kept = L.applyDiff(s, send(p => { p.def = L.snapshot(p); delete p.def.run; delete p.def.others; })); assert.equal(kept.def.others.akad[0].name, 'Salam', 'its default has the other event too');
+});
+test('while the show is locked nobody opens another event', () => {
+  const s = events(); s.lock = true; const now = structuredClone(s); L.openRun(now, 'akad'); now.parts[0].name = 'New'; const d = L.underLock(s, L.diffShow(s, now)); assert.ok(L.noChange(L.diffShow(s, L.applyDiff(s, d))));
+});
+test('files count for both events: where they are used, replaced, deleted, searched and looped', () => {
+  const s = events(); s.parts.forEach(p => { p.songs = p.songs.filter(x => x !== 'song0001'); }); s.backgrounds.forEach(b => { b.songs = []; }); assert.deepEqual(L.placesOf(s, 'song0001'), { short: '', all: [], other: ['Akad nikah'] }); assert.deepEqual(L.usedIn(s, 'song0001'), ['Salam (Akad nikah)']); assert.ok(L.categoriesOf(s).includes('Salam Restu')); assert.deepEqual(L.fileCategories(s, s.files.song0001), ['Salam Restu']);
+  s.others.akad[0].atEnd = 'endless'; s.files.song0001.turns = null; s.files.song0001.duration = 100; assert.ok(L.toLoop(s).includes('song0001'));
+  const a = structuredClone(s); delete a.files.song0001; const now = L.applyDiff(s, L.diffShow(s, a)); assert.deepEqual(L.partsOf(now, 'akad')[0].songs, []); assert.equal(order(now, 'akad'), 'Salam');
+  const b = structuredClone(s); b.files.song0009 = { ...b.files.song0001, id: 'song0009' }; assert.deepEqual(L.swapFile(b, 'song0001', 'song0009'), ['Salam (Akad nikah)']); assert.deepEqual(b.others.akad[0].songs, ['song0009']);
+});
+test('the default holds both events, and a reset leaves the one open that is open', () => {
+  const s = events(); s.def = L.snapshot(s); const day = order(s, 'reception'); L.openRun(s, 'akad'); s.parts[0].name = 'Other'; s.parts.push(Object.assign(L.newPart('music', 'More'), { id: 'akad0002' })); s.others.reception.shift(); const news = L.resetNews(s); assert.deepEqual(news.removed, ['More']); assert.equal(news.back.length, 1); assert.deepEqual(news.changed, ['Other']);
+  L.toDefault(s); assert.equal(s.run, 'akad'); assert.equal(s.parts.map(p => p.name).join(), 'Salam'); assert.equal(order(s, 'reception'), day); assert.equal(L.resetNews(L.cleanShow(s)), null);
+});
+test('a background that starts at an item of one event has no place in the other', () => {
+  const s = events(), last = s.parts.at(-1).id; s.backgrounds = [L.newBed('All', 'bed00001'), { ...L.newBed('Late', 'bed00002'), from: last }]; const c = L.cleanShow(s); assert.equal(c.backgrounds[1].from, last); assert.equal(L.bedsInOrder(c).length, 2); L.openRun(c, 'akad'); assert.equal(L.cleanShow(c).backgrounds[1].from, last); assert.deepEqual(L.bedsInOrder(c).map(x => x.bed.name), ['All']); assert.equal(L.bedAt(c, 0).name, 'All');
+  const now = structuredClone(c); now.others.reception.pop(); const out = L.applyDiff(c, L.diffShow(c, now)); assert.ok(out.backgrounds[1].from !== last && out.others.reception.some(p => p.id === out.backgrounds[1].from), 'the item before it in the same event');
 });

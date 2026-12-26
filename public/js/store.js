@@ -1,5 +1,5 @@
 // Keeps the show and its files on this laptop, in the browser's own storage, so the show runs without internet.
-import { applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, needs, soundsOf, tracksOf } from './logic.js';
+import { RUNS, allParts, applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, needs, partsOf, runOf, soundsOf, tracksOf } from './logic.js';
 
 const FOLDER = 'wedding-show';
 const MAX_PHOTO = 2560;
@@ -90,7 +90,7 @@ export async function addressOf(f, low = false) { const blob = await getFile(f);
 export async function contentOf(f) { const blob = await getFile(f); if (blob) return blob.arrayBuffer(); const r = await fetch(mediaUrl(f)).catch(() => null); if (!r?.ok) throw new Error('away'); return r.arrayBuffer(); }
 
 // The order as a phone saw it last, so that it can also be opened without internet.
-export const loadCopy = async () => { const raw = await readJson(await root(), 'phone-show.json'); return raw?.parts?.length ? cleanShow(raw) : null; };
+export const loadCopy = async () => { const raw = await readJson(await root(), 'phone-show.json'); const show = raw?.parts ? cleanShow(raw) : null; return show && allParts(show).length ? show : null; };
 export const saveCopy = async show => writeTo(await root(), 'phone-show.json', JSON.stringify(show));
 
 // Files the show needs that aren't on this device, or are cut short.
@@ -106,12 +106,12 @@ export async function missingFiles(show) {
   return missing;
 }
 
-export const usedFiles = show => new Set([show.display, ...show.backgrounds.flatMap(filesOfBed), ...show.parts.flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
+export const usedFiles = show => new Set([show.display, ...show.backgrounds.flatMap(filesOfBed), ...allParts(show).flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
 
 export const dropFile = async f => { const dir = await mediaDir(); for (const name of [diskName(f), partName(f)]) await dir.removeEntry(name).catch(() => {}); };
 // Removes files that the show doesn't know any more. Never one that is needed or on now. True when there was one.
 async function clean(using, known) {
-  const show = known || await loadShow(), dir = await mediaDir(); let any = false; if (!show.parts.length) return any;
+  const show = known || await loadShow(), dir = await mediaDir(); let any = false; if (!allParts(show).length) return any;
   for (const name of await Array.fromAsync(dir.keys())) { const id = name.split('.')[0]; if (!needs(show, id) && !busyIds.has(id) && !using.includes(id)) await dir.removeEntry(name).then(() => { any = true; }, () => {}); } return any;
 }
 // After a reset. False while a file that was deleted is still on for the guests: then it goes later.
@@ -458,9 +458,12 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
     let n = 1, path; do path = `${homeOf(f)}/${folderName(f, n++)}`; while (taken.has(path.toLowerCase())); taken.set(path.toLowerCase(), f.id); paths[f.id] = path;
     jobs.push({ f, home: homeOf(f), name: path.split('/').pop() });
   }
-  for (const [i, part] of [...show.parts, ...show.backgrounds.map(b => ({ name: bedName(b), sounds: soundsOf(b) }))].entries()) {
+  // With more than one event, the name of the event stands first, and each begins at 01.
+  const runs = RUNS.filter(r => partsOf(show, r.id).length), named = runs.length > 1 ? r => `${r.name} ` : () => '', beds = show.backgrounds.map((b, n) => ({ name: bedName(b), sounds: soundsOf(b), i: runs.length > 1 ? n : show.parts.length + n, event: runs.length > 1 ? 'Background ' : '' }));
+  for (const { part, i, event, head } of [...(runs.length ? runs : [runOf(show)]).flatMap(r => partsOf(show, r.id).map((part, i) => ({ part, i, event: named(r), head: !i && runs.length > 1 ? r.name : null }))), ...beds.map(b => ({ part: b, i: b.i, event: b.event, head: b === beds[0] && runs.length > 1 ? 'Background' : null }))]) {
+    if (head) lines.push(...(lines.length ? [''] : []), head);
     const ids = (part.sounds || tracksOf(part)).filter(id => show.files[id]);
-    ids.forEach((id, n) => jobs.push({ f: show.files[id], plain: true, name: copyName(i + 1, part, show.files[id], n, ids.length) }));
+    ids.forEach((id, n) => jobs.push({ f: show.files[id], plain: true, name: event + copyName(i + 1, part, show.files[id], n, ids.length) }));
     if (!part.sounds || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note.replace(/\s*\n\s*/g, ' / ')})` : ''}`);
   }
   onStart();

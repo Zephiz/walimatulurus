@@ -20,7 +20,7 @@ const first = (req, res) => {
 const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
 const status = () => page.evaluate(() => st), wait = ms => page.waitForTimeout(ms);
 const until = async (good, what, ms = 5000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(40); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s)}`); };
-const play = async (name, ms) => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && s.position > 0.05, `${name} plays`, ms); };
+const play = async (name, ms) => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && !s.held && s.position > 0.05, `${name} plays`, ms); };
 const change = async fn => { await page.evaluate(`(async () => { const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow(), part = name => show.parts.find(p => p.name === name); await (${fn})(show, part, L); await S.saveShow(show); line.postMessage({ to: 'guest', order: 'reload' }); line.postMessage({ to: 'control', type: 'changed' }); window.wants = show.changed; })()`); await page.waitForFunction(() => window.st?.changedShow === window.wants); };
 // Every change of the sound in the projector window, from the press on.
 const listen = () => big.evaluate(() => { window.loud = []; clearInterval(window.ear); window.ear = setInterval(() => loud.push([...document.querySelectorAll('video'), ...(window.songs || [])].filter(m => !m.paused).reduce((a, m) => a + m.volume, 0)), 40); });

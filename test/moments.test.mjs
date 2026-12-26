@@ -7,7 +7,7 @@ let app, page, big, ids, beds; const wait = ms => page.waitForTimeout(ms);
 const status = () => page.evaluate(() => st), say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
 const until = async (good, what, ms = 7000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(40); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s && { state: s.state, bed: s.bed, bg: s.bg, position: s.position, currentId: s.currentId, nextId: s.nextId, problem: s.problem })}`); };
 const eventually = async (what, fn, ms = 6000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn().catch(() => false)) return; await wait(40); } assert.fail(`Never happened: ${what}`); };
-const play = async name => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && s.position > 0.2, `${name} plays`); }, auto = on => say('auto', { on }).then(() => until(s => s.autoplay === on, 'Autoplay'));
+const play = async name => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && !s.held && s.position > 0.2, `${name} plays`); }, auto = on => say('auto', { on }).then(() => until(s => s.autoplay === on, 'Autoplay'));
 // Every sound and film of the projector window, and how strongly each item is seen. slow: how long an item needs before it can begin.
 const open = async () => {
   [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForLoadState();

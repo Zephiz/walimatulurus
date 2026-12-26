@@ -1,7 +1,7 @@
 // The front door. Nothing of the app is sent before the password is right.
 // Videos, music and photos are kept in the private storage of this account, and only someone with the password can reach them.
 import { waitText } from './door-rules.js';
-const COOKIE = 'wedding_show', DEVICE = 'wedding_device', DAYS = 30;
+const COOKIE = 'wedding_show', DEVICE = 'wedding_device', NAME = 'wedding_name', DAYS = 30;
 const enc = new TextEncoder();
 const hex = buffer => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, '0')).join('');
 
@@ -74,10 +74,12 @@ async function media(request, env, url) {
   return say('', 405);
 }
 
-const page = message => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#0b1419"><title>Sign in</title>
-<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:18px;background:#0b1419;color:#ebf5f9;font:16px/1.5 "Segoe UI",system-ui,sans-serif}form{width:min(100%,429px);border:1px solid #2b3f47;background:#152228;border-radius:20px;padding:clamp(22px,6.5vw,36px)}header{display:flex;align-items:center;gap:9px;color:#91eed9;font-size:18px;font-weight:650;letter-spacing:-.03em}svg{flex:none;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}h1{font-size:clamp(26px,6.5vw,32px);font-weight:650;letter-spacing:-.04em;line-height:1.22;margin:27px 0 20px}p{margin:7px 0 24px;color:#a8bdc6;font-size:15px}label{display:block;font-weight:600;font-size:14px;margin:0 0 8px}input,button{font:inherit;min-height:50px;width:100%;border-radius:10px;border:1px solid #45606b;background:#09151b;color:inherit;padding:0 14px}button{margin-top:17px;border:0;background:#91eed9;color:#062b2b;font-weight:650;cursor:pointer}button:hover{background:#c1f9ed}:focus-visible{outline:2px solid #ffd083;outline-offset:2px}.wrong{margin:10px 0 0;color:#ffbdb4;font-size:14px}</style></head>
-<body><form method="post" action="/login"><header><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="17" rx="3"/><path d="M11 27.500h10M13.500 10v7l6-3.500z"/></svg>Wedding show</header><h1>Team sign-in</h1><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" autofocus required${message ? ' aria-describedby="m"' : ''}>${message ? `<p class="wrong" id="m" role="alert">${message}</p>` : ''}<button>Open the show</button></form></body></html>`;
-const login = (status, message = '') => withSafe(new Response(page(message), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }));
+// The name is optional. It says who a phone belongs to, and opens nothing.
+const tidy = name => String(name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30), named = request => { try { return tidy(decodeURIComponent(cookie(request, NAME) || '')); } catch { return ''; } }, safe = text => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const page = (message, name) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#0b1419"><title>Sign in</title>
+<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:18px;background:#0b1419;color:#ebf5f9;font:16px/1.5 "Segoe UI",system-ui,sans-serif}form{width:min(100%,429px);border:1px solid #2b3f47;background:#152228;border-radius:20px;padding:clamp(22px,6.5vw,36px)}header{display:flex;align-items:center;gap:9px;color:#91eed9;font-size:18px;font-weight:650;letter-spacing:-.03em}svg{flex:none;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}h1{font-size:clamp(26px,6.5vw,32px);font-weight:650;letter-spacing:-.04em;line-height:1.22;margin:27px 0 20px}p{margin:7px 0 24px;color:#a8bdc6;font-size:15px}label{display:block;font-weight:600;font-size:14px;margin:0 0 8px}input,button{font:inherit;min-height:50px;width:100%;border-radius:10px;border:1px solid #45606b;background:#09151b;color:inherit;padding:0 14px}button{margin-top:17px;border:0;background:#91eed9;color:#062b2b;font-weight:650;cursor:pointer}button:hover{background:#c1f9ed}:focus-visible{outline:2px solid #ffd083;outline-offset:2px}.wrong{margin:10px 0 0;color:#ffbdb4;font-size:14px}label span{font-weight:400;color:#a8bdc6}label:nth-of-type(2){margin-top:18px}</style></head>
+<body><form method="post" action="/login"><header><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="17" rx="3"/><path d="M11 27.500h10M13.500 10v7l6-3.500z"/></svg>Wedding show</header><h1>Team sign-in</h1><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" autofocus required${message ? ' aria-describedby="m"' : ''}>${message ? `<p class="wrong" id="m" role="alert">${message}</p>` : ''}<label for="n">Your name <span>(optional)</span></label><input id="n" name="name" maxlength="30" autocomplete="given-name" autocapitalize="words" spellcheck="false" enterkeyhint="go" value="${safe(name)}"><button>Open the show</button></form></body></html>`;
+const loginFor = first => (status, message = '', name = first) => withSafe(new Response(page(message, name), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }));
 
 // The sender may leave out the length, so stop reading as soon as it is too much.
 async function shortText(request, most) {
@@ -88,7 +90,7 @@ async function shortText(request, most) {
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
+    const url = new URL(request.url), login = loginFor(named(request));
     if (!env.PASSWORD || !env.SESSION_KEY || !env.DOOR) return withSafe(new Response('Not set up yet.', { status: 503 }));
     if (url.pathname === '/login') {
       if (request.method !== 'POST') return await signedIn(request, env) ? withSafe(new Response(null, { status: 303, headers: { Location: '/' } })) : login(200);
@@ -97,14 +99,16 @@ export default {
       const who = await whoTries(request, env), door = env.DOOR.get(env.DOOR.idFromName('the-door'));
       if (env.LIMIT && !(await env.LIMIT.limit({ key: who.key })).success) return login(429, 'Too many tries. Wait one minute, then try again.');
       const form = await shortText(request, 2000); if (form === null) return login(413, 'That password is too long.');
-      const given = (new URLSearchParams(form).get('password') || '').trim();
+      const typed = new URLSearchParams(form), given = (typed.get('password') || '').trim(), name = tidy(typed.get('name'));
       let wait; try { wait = await door.knock(who.key, who.known); } catch (error) { console.error(error); return login(503, 'Something went wrong here. Try again in a moment.'); }
-      if (wait) return login(429, `Too many wrong passwords. Wait ${waitText(wait)}, or ask someone who is signed in to press “Let them try again” in the checks.`);
-      if (!await same(given, env.PASSWORD)) return login(401, 'That password isn’t right. Try again.');
+      if (wait) return login(429, `Too many wrong passwords. Wait ${waitText(wait)}, or ask someone who is signed in to press “Let them try again” in the checks.`, name);
+      if (!await same(given, env.PASSWORD)) return login(401, 'That password isn’t right. Try again.', name);
       await door.welcome(who.key, who.known).catch(error => console.error(error));
       const until = String(Date.now() + DAYS * 864e5);
       const id = who.id || crypto.randomUUID().replaceAll('-', ''), answer = withSafe(new Response(null, { status: 303, headers: { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': `${COOKIE}=${until}.${await sign(`v1.${until}.${env.PASSWORD}`, env)}; Path=/; Max-Age=${DAYS * 86400}; HttpOnly; Secure; SameSite=Lax` } }));
-      answer.headers.append('Set-Cookie', `${DEVICE}=${id}.${await sign(`device.${id}`, env)}; Path=/login; Max-Age=${400 * 86400}; HttpOnly; Secure; SameSite=Lax`); return answer;
+      answer.headers.append('Set-Cookie', `${DEVICE}=${id}.${await sign(`device.${id}`, env)}; Path=/login; Max-Age=${400 * 86400}; HttpOnly; Secure; SameSite=Lax`);
+      if (typed.has('name')) answer.headers.append('Set-Cookie', `${NAME}=${encodeURIComponent(name)}; Path=/; Max-Age=${name ? 400 * 86400 : 0}; Secure; SameSite=Lax`); // the app reads it, so it isn't HttpOnly
+      return answer;
     }
     if (!await signedIn(request, env)) return request.headers.get('Sec-Fetch-Dest') === 'document' || url.pathname === '/' ? login(401) : withSafe(new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } }));
     if (/^\/(media|small|thumb)\//.test(url.pathname)) return withSafe(await media(request, env, url).catch(error => { console.error(error); return say('', 502); }));

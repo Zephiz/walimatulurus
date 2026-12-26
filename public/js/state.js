@@ -4,7 +4,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { applyDiff, bedOf, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, mergePart, needs, noChange, partProblem, partsFrom, placeByTime, placeholderFor, putIn, replaceIn, sameName, sings, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
+import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putIn, replaceIn, runOf, runWith, sameName, sings, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -68,7 +68,7 @@ export class State extends EventTarget {
   get locked() { return !!this.show?.lock; }
   edit(change, locked = false) {
     if (this.locked && !locked) return;
-    const was = this.show.parts.map(p => ({ id: p.id })); change(this.show); keepStarts(this.show, was); this.show.unsent = true; this.fire();
+    const was = RUNS.map(r => partsOf(this.show, r.id).map(p => ({ id: p.id }))); change(this.show); keepStarts(this.show, ...was); this.show.unsent = true; this.fire();
     clearTimeout(this.timer); this.timer = setTimeout(() => this.save(), 250);
   }
   async save() {
@@ -150,10 +150,11 @@ export class State extends EventTarget {
   clearPlaceholders(held) { const now = store.usedFiles(this.show); for (const id of held) if (!now.has(id) && isPlaceholder(this.show.files[id])) this.forget(id); }
   // Save was pressed for an open item. was: how it looked when it was opened. Only what is different goes on top of it as it is now.
   // A real file that took the place of a placeholder takes it everywhere, because the same song can be used twice.
-  savePart(was, mine) {
+  // home: the event in which it was opened. It may not be the one that is open now.
+  savePart(was, mine, home = runOf(this.show).id) {
     const files = this.show.files, held = new Set(store.usedFiles(this.show)), old = tracksOf(was), now = tracksOf(mine), swap = old.length === 1 && now.length === 1 && old[0] !== now[0] && isPlaceholder(files[old[0]]) && files[now[0]] && files[old[0]].type === files[now[0]].type;
     this.edit(show => {
-      const i = show.parts.findIndex(p => p.id === mine.id), next = structuredClone(mergePart(was, mine, show.parts[i], show.files)); if (i < 0) show.parts.splice(next.time ? placeByTime(show.parts, next.time) : show.parts.length, 0, next); else show.parts[i] = next;
+      const run = runWith(show, mine.id) || home; if (run !== runOf(show).id) (show.others ||= {})[run] ||= []; const parts = partsOf(show, run), i = parts.findIndex(p => p.id === mine.id), next = structuredClone(mergePart(was, mine, parts[i], show.files)); if (i < 0) parts.splice(next.time ? placeByTime(parts, next.time) : parts.length, 0, next); else parts[i] = next;
       if (swap) swapFile(show, old[0], now[0]);
     });
     this.clearPlaceholders(held);
@@ -177,11 +178,13 @@ export class State extends EventTarget {
   }
   move(id, to) { this.edit(show => { const from = show.parts.findIndex(p => p.id === id); if (from < 0) return; const [part] = show.parts.splice(from, 1); show.parts.splice(Math.max(0, Math.min(show.parts.length, to)), 0, part); }); }
   // What was removed can come back, the last one first.
-  get removed() { return this.bin?.at(-1) || null; }
+  // An item comes back into its own event, so it is only offered there.
+  get back() { return (this.bin || []).filter(r => !r.run || r.run === runOf(this.show).id); }
+  get removed() { return this.back.at(-1) || null; }
   set removed(r) { if (r) (this.bin ||= []).push(r); else this.bin = []; }
-  remove(id) { const at = this.show.parts.findIndex(p => p.id === id); if (at < 0) return; this.removed = { part: this.show.parts[at], at, beds: this.show.backgrounds.filter(b => b.from === id).map(b => b.id) }; this.edit(show => show.parts.splice(at, 1)); }
+  remove(id) { const at = this.show.parts.findIndex(p => p.id === id); if (at < 0) return; this.removed = { part: this.show.parts[at], run: runOf(this.show).id, at, beds: this.show.backgrounds.filter(b => b.from === id).map(b => b.id) }; this.edit(show => show.parts.splice(at, 1)); }
   putBack() {
-    const r = this.bin?.pop(); if (!r) return; if (r.bed) { this.edit(show => show.backgrounds.splice(r.at, 0, { ...r.bed, from: show.parts.some(p => p.id === r.bed.from) ? r.bed.from : null })); return r.bed.id; }
+    const r = this.removed; if (!r) return; this.bin = this.bin.filter(x => x !== r); if (r.bed) { this.edit(show => show.backgrounds.splice(r.at, 0, { ...r.bed, from: runWith(show, r.bed.from) ? r.bed.from : null })); return r.bed.id; }
     this.edit(show => { show.parts.splice(r.at, 0, r.part); for (const b of show.backgrounds) if (r.beds.includes(b.id)) b.from = r.part.id; }); return r.part.id;
   }
   // Takes a file out of the show. The file itself goes when the big screen has no more use for it.
@@ -232,9 +235,9 @@ export class State extends EventTarget {
       const result = await this.fromFolder(); this.folderGone = false; this.dispatchEvent(new CustomEvent('folder', { detail: result.keys }));
       this.failures = result.failed; await this.look();
       const order = await store.folderOrder(this.folder), shared = await store.lastShared();
-      this.theirs = order?.parts.length && order.changed !== shared && !(store.onlinePart && this.show.parts.length) ? order : null; // online, everyone already has the newest order
+      this.theirs = order && allParts(order).length && order.changed !== shared && !(store.onlinePart && allParts(this.show).length) ? order : null; // online, everyone already has the newest order
       this.busy = null;
-      if (this.theirs && !this.show.parts.length) await this.useTheirs(); else await this.save();
+      if (this.theirs && !allParts(this.show).length) await this.useTheirs(); else await this.save();
       return { ...result, order: !!this.theirs };
     } catch (error) {
       this.busy = null; this.failures = [{ name: 'The shared folder', why: error.name === 'NotFoundError' ? 'It can’t be found. Start Google Drive, or choose another folder.' : error.message }];
@@ -342,10 +345,10 @@ export class State extends EventTarget {
     this.looping = null; this.fire();
   }
 
-  // The shape of each song, drawn on the screens. It is found once, on a device that has the file, and kept with the song for all of them.
+  // The shape of each song, drawn on the screens. It is found once, also for songs that are only online, and kept with the song for all of them.
   async findShapes(first = null) {
     if (this.shaping || !this.show || this.link.on && this.link.status.state === 'playing' && !first) return; const all = Object.values(this.show.files).filter(f => f.type !== 'photo' && !f.shape && f.duration < 2400 && !this.shapeless?.has(f.id));
-    const f = first ? all.find(x => x.id === first) : all.find(x => !this.away.has(x.id) && x.size < 6e7); if (!f || this.missing.has(f.id) || this.away.has(f.id) && f.size > 15e6) return;
+    const f = first ? all.find(x => x.id === first) : all.find(x => !this.away.has(x.id) && x.size < 6e7) || all.find(x => x.type === 'song' && x.online && x.size < 15e6 && !this.missing.has(x.id)); if (!f || this.missing.has(f.id) || this.away.has(f.id) && f.size > 15e6) return;
     this.shaping = f.id; try { const shape = await shapeOf(await this.bytes(f.id)); this.edit(show => { if (show.files[f.id]) show.files[f.id].shape = shape; }, true); } catch { (this.shapeless ||= new Set()).add(f.id); } this.shaping = null; this.fire();
   }
 
@@ -375,12 +378,12 @@ export class State extends EventTarget {
     const s = this.link.on ? this.link.status : null, list = [];
     const add = (ok, good, bad) => list.push({ ok, text: ok ? good : bad });
     await this.look();
-    const bad = this.problems, far = this.toDownload, late = Object.values(this.show.files).filter(f => !f.online && this.away.has(f.id)), { backgrounds: beds } = this.show, parts = b => [...soundsOf(b), b.video, ...b.photos].filter(Boolean), broken = beds.filter(b => parts(b).some(id => this.lost(id))), full = beds.some(b => parts(b).length);
-    add(!!this.show.parts.length && !bad.length, 'Every item has its files', this.show.parts.length ? `${bad.map(b => b.part.name).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No items added yet');
+    const all = allParts(this.show), bad = all.map(p => ({ part: p, text: this.problem(p) })).filter(x => x.text), far = this.toDownload, late = Object.values(this.show.files).filter(f => !f.online && this.away.has(f.id)), { backgrounds: beds } = this.show, parts = b => [...soundsOf(b), b.video, ...b.photos].filter(Boolean), broken = beds.filter(b => parts(b).some(id => this.lost(id))), full = beds.some(b => parts(b).length);
+    add(!!all.length && !bad.length, 'Every item has its files', all.length ? `${bad.map(b => calledIn(this.show, b.part)).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No items added yet');
     if (this.show.background || full) add(full && !broken.length, `The background${beds.length > 1 ? 's are' : ' is'} ready`, !full ? 'The background is still empty. Press the pencil and open it at the end of the list' : `${broken.map(b => b.name).join(', ')}: a file of the background is missing or can’t play. Press the pencil and open it at the end of the list`);
     if (store.onlinePart) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Offline files, press “Download all”`);
     if (store.onlinePart && this.folder && !this.locked) if (this.folderReady && this.folderGone) add(false, '', `The folder “${this.folder.name}” can’t be found. Start Google Drive`); else if (!this.folderReady) add(false, '', `New files in “${this.folder.name}” don’t come in yet. In Offline files, press “Get new files”`);
-    const bare = this.show.parts.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => p.name).join(', ')}: the picture is missing. The song plays without it`);
+    const bare = all.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => calledIn(this.show, p)).join(', ')}: the picture is missing. The song plays without it`);
     if (this.show.display && this.missing.has(this.show.display)) add(false, '', 'The picture for Display is missing. Choose it again in Settings');
     const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. Open the item, then replace it`);
     add(!!s?.ready, 'The projector window is open', 'The projector window isn’t open yet');

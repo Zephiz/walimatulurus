@@ -9,7 +9,7 @@ let app, page, big, ids, files;
 const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
 const status = () => page.evaluate(() => st), wait = ms => page.waitForTimeout(ms), pick = name => `file:${files[name]}`;
 const until = async (good, what, ms = 6000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(40); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s)}`); };
-const play = async id => { await say('play', { id }); return until(s => s.currentId === id && s.state === 'playing' && s.position > 0.05, `${id} plays`); };
+const play = async id => { await say('play', { id }); return until(s => s.currentId === id && s.state === 'playing' && !s.held && s.position > 0.05, `${id} plays`); };
 const change = async fn => { await page.evaluate(`(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), part = name => show.parts.find(p => p.name === name); await (${fn})(show, part); await S.saveShow(show); line.postMessage({ to: 'guest', order: 'reload' }); line.postMessage({ to: 'control', type: 'changed' }); window.wants = show.changed; })()`); await page.waitForFunction(() => window.st?.changedShow === window.wants); };
 const auto = on => change(`show => { show.autoplay = ${on}; show.background = true; }`);
 const reset = async () => { await auto(false); await say('fadeOut', { seconds: 1 }); await say('photoAway'); await until(s => s.state === 'waiting' && !s.fading && !s.bed, 'quiet'); await say('startOver'); await wait(1100); };

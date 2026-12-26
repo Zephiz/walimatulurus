@@ -9,7 +9,7 @@ const { devices } = createRequire(import.meta.url)('playwright');
 let app, page, big, ids, song; const wait = ms => page.waitForTimeout(ms), shot = n => page.screenshot({ path: join(shots, `playlist-${n}.png`) });
 const status = () => page.evaluate(() => st), say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
 const until = async (good, what, ms = 8000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(50); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s && { state: s.state, bed: s.bed, bg: s.bg, currentId: s.currentId, background: s.background })}`); };
-const play = async name => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && s.position > 0.2, `${name} plays`); };
+const play = async name => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && !s.held && s.position > 0.2, `${name} plays`); };
 const heard = n => until(s => s.bed?.id === song[n] && s.bed.sound > 0.2 && s.bg.song === song[n], `song ${n} is heard`), chip = () => page.textContent('#bgNow'), pick = async n => { await page.click('#bgNow'); await page.click(`[data-bgsong="${song[n]}"]`); };
 // Every sound of the projector window that is on now. There must never be two songs of a background at the same time.
 const sounds = () => big.evaluate(() => window.all.filter(a => !a.paused && a.volume > 0.01).length);
