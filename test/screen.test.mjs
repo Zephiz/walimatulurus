@@ -2,7 +2,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { done, media, openItem, saveItem, saved, seed, shots, slide, start } from './help.mjs';
+import { done, media, openItem, playFile, saveItem, saved, seed, shots, slide, start } from './help.mjs';
 
 let app, page, big, ids; const wait = ms => page.waitForTimeout(ms), status = () => page.evaluate(() => st), near = (a, b, by = 0.02) => Math.abs(a - b) < by;
 const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
@@ -59,7 +59,7 @@ test('what isn’t heard is grey, the item or the background, and the background
   await page.click('#bedMute'); await until(s => s.bed?.sound > 0.02 && near(s.bedVolume, bedVolume), 'as before'); await wait(600); await page.click('#bedMute'); await until(s => s.bedMuted, 'muted'); await slide(page, '#bedVol', 0.4); await until(s => !s.bedMuted && near(s.bedVolume, 0.4, 0.021), 'moving the line brings it back');
 });
 test('the lists: a press starts at once when nothing plays, and goes to Up next when something does', async () => {
-  await quiet(); await page.click('#tabs [data-tab=music]'); await page.click('.card:has-text("Song 3") .press:not(.hear)'); await until(s => s.currentId?.startsWith('file:') && s.state === 'playing', 'at once'); await play(ids['First dance']); await wait(300); await page.click('.card:has-text("Song 2") .press:not(.hear)'); const s = await until(s => s.chosen && s.nextId?.startsWith('file:'), 'up next'); assert.equal(s.currentId, ids['First dance']); await eventually(async () => /^Play now\s*Song 2$/.test(await page.textContent('#nextKey')), 'on the button'); assert.match(await page.textContent('.card.chosen'), /Song 2.*Next/); await page.keyboard.press('Escape'); await until(s => !s.chosen, 'taken back');
+  await quiet(); await page.click('#tabs [data-tab=music]'); await playFile(page, 'Song 3'); await until(s => s.currentId?.startsWith('file:') && s.state === 'playing', 'the second press'); await play(ids['First dance']); await wait(300); await page.click('.card:has-text("Song 2") .press:not(.hear)'); const s = await until(s => s.chosen && s.nextId?.startsWith('file:'), 'up next'); assert.equal(s.currentId, ids['First dance']); await eventually(async () => /^Play now\s*Song 2$/.test(await page.textContent('#nextKey')), 'on the button'); assert.match(await page.textContent('.card.chosen'), /Song 2/); await page.keyboard.press('Escape'); await until(s => !s.chosen, 'taken back');
   await page.fill('#search', 'song 4'); await eventually(async () => await page.locator('#cards .card').count() === 1, 'found'); await page.keyboard.press('b'); await wait(300); assert.equal((await status()).black, false, 'a letter in the search is only a letter'); await page.click('#noSearch'); await eventually(async () => await page.locator('#cards .card').count() === 4, 'all again'); await page.locator('#search').blur();
 });
 test('Start from the top also works while an item plays: it says what stops, and then nothing is on and no tick is left', async () => {

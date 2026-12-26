@@ -2,7 +2,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { done, openItem, saveItem, saved, seed, shots, start } from './help.mjs';
+import { done, openItem, playFile, saveItem, saved, seed, shots, start } from './help.mjs';
 
 let app, page, big, ids; const wait = ms => page.waitForTimeout(ms), status = () => page.evaluate(() => window.st || {}), say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
 const until = async (what, fn, ms = 6000) => { const end = Date.now() + ms; let last; do { last = await fn(); if (last) return last; await wait(50); } while (Date.now() < end); await page.screenshot({ path: join(shots, 'shown-fault.png') }); assert.fail(`${what}: ${JSON.stringify(last)}`); };
@@ -28,7 +28,7 @@ test('an item that was passed over says so, and a played one has its tick', asyn
   assert.equal(await page.locator('text=Not played').count(), 0); await say('play', { id: ids['Guests arrive'] }); await plays(ids['Guests arrive']); assert.equal(await page.locator('text=Not played').count(), 0); await say('play', { id: ids['Photo slideshow'] }); await plays(ids['Photo slideshow']);
   await until('both are marked', async () => await end('Our story') === 'Not played' && await end('Cake') === 'Not played'); assert.match(await row('Guests arrive').locator('.end').getAttribute('title'), /Played/); assert.equal(await page.locator('text=Not played').count(), 2, 'nothing after it'); await page.screenshot({ path: join(shots, 'shown-day.png') });
   await say('play', { id: ids.Cake }); await plays(ids.Cake); await until('one is made up for', async () => await page.locator('text=Not played').count() === 1); assert.equal(await end('Our story'), 'Not played');
-  await until('Cake is over', async () => (await status()).state === 'waiting'); await tab('music'); await page.click('.card:has-text("Song 4") .press:not(.hear)'); await until('a song of the list plays', async () => (await status()).currentId?.startsWith('file:')); await tab('day'); assert.equal(await page.locator('text=Not played').count(), 1, 'a song of the lists changes nothing'); await say('fadeOut', { seconds: 0.3 }); await until('nothing plays', async () => (await status()).state === 'waiting');
+  await until('Cake is over', async () => (await status()).state === 'waiting'); await tab('music'); await playFile(page, 'Song 4'); await until('a song of the list plays', async () => (await status()).currentId?.startsWith('file:')); await tab('day'); assert.equal(await page.locator('text=Not played').count(), 1, 'a song of the lists changes nothing'); await say('fadeOut', { seconds: 0.3 }); await until('nothing plays', async () => (await status()).state === 'waiting');
 });
 test('a new item with a time goes to its place in the day, and without one to the end', async () => {
   const add = async (name, time) => { if (await page.locator('[data-edit=arrange]').count()) await page.click('[data-edit=arrange]'); await page.click('[data-edit=add]'); await page.waitForSelector('#fName'); await page.fill('#fName', name); if (time) await page.fill('#fTime', time); await saveItem(page); await until(`${name} is saved`, async () => (await names()).includes(name)); };

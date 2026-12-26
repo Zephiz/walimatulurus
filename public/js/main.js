@@ -1,5 +1,5 @@
 // What the laptop page and the phone page share: they draw the same screen, and the same presses do the same things.
-import { KEYS_MOST, RUNS, SPEECH_MOST, bedAt, bedOf, bedsInOrder, dayTime, openRun, partOf, partsOf, pickId, runOf } from './logic.js';
+import { KEYS_MOST, RUNS, SPEECH_MOST, bedAt, bedOf, bedsInOrder, dayTime, isPick, openRun, partOf, partsOf, pickId, runOf } from './logic.js';
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
@@ -113,12 +113,17 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // ---- presses ----
   const presses = {
     lock, keep: () => ctx.say('keep', { on: !ctx.s?.goes }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
+    // The arrow of the preview. A file that was only looked at isn't next any more. An item of the tentative stays next until Cancel.
+    pBack: () => { if (isPick(ctx.s?.nextId)) return ctx.say('cancel'); ctx.looked = null; draw(); },
     bgNow: backgrounds, event: events, auto: () => flip('auto', 'autoplay'), bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
   };
+  let picked = -9999; // when a file was chosen in its list
   let slid = 0; // a sign over the picture went away, and “Back to” moved into its place. A second press was meant for the first one
   $('#page').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.say === 'goBack' && performance.now() < slid) return; if (b.id === 'soundOn' || d.say === 'photoAway') slid = performance.now() + (d.say ? 600 : 1500); // Space must never press the button that was clicked last
     if (ctx.wait?.() && (d.say || d.key || ['mute', 'soundOn', 'loud', 'bedMute'].includes(b.id))) return;
+    // A file: the first press chooses it, and the second one in the same place plays it. A double click is one press.
+    if (d.say && b.closest('.card')) { if (d.say === 'choose') picked = performance.now(); else if (e.detail && performance.now() - picked < 400) return; }
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.bg) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (d.event) { closeMenu(!e.detail); return toEvent(d.event); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b, e);

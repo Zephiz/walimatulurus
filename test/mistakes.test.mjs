@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { done, media, openItem, pressFiles, saved, seed, shots, showKey, start } from './help.mjs';
+import { done, media, openItem, playFile, pressFiles, saved, seed, shots, showKey, start } from './help.mjs';
 
 // ---- in front of the guests ----
 let app, page, big, ids, files, second;
@@ -99,7 +99,7 @@ test('files: a video that moves to another folder, a key that wins over the olde
   try {
     await drop(p, ['Sing.mp4', 'Videos/Our story.mp4']); await tab(p, 'music'); await add(p, ['Extra.mp3', 'Music/Song 3.mp3']); await tab(p, 'videos'); await add(p, ['Perfect.mp4', 'Videos/Thank you.mp4']); await folder(p, 'connect'); await folder(p, 'send');
     await putIn(q, 'drive', await takeOut(p, 'drive')); await folder(q, 'connect'); assert.equal((await names(q)).length, 3);
-    const [film] = await Promise.all([second.context.waitForEvent('page'), p.click('#play')]); await film.waitForLoadState(); await film.click('#setup'); await tab(p, 'videos'); await p.waitForTimeout(400); await p.click('.card:has-text("Perfect") .press:not(.hear)'); await p.waitForTimeout(500); assert.equal(await p.locator('[data-key]').count(), 0); await showKey(p); await p.click('#under [data-key="1"]'); await p.waitForTimeout(600); await film.close(); // the key of a karaoke video is changed while it is on. The warning about the projector has just gone, so the list has moved, and for a moment no press in it counts
+    const [film] = await Promise.all([second.context.waitForEvent('page'), p.click('#play')]); await film.waitForLoadState(); await film.click('#setup'); await tab(p, 'videos'); await p.waitForTimeout(400); await playFile(p, 'Perfect'); await p.waitForTimeout(500); assert.equal(await p.locator('[data-key]').count(), 0); await showKey(p); await p.click('#under [data-key="1"]'); await p.waitForTimeout(600); await film.close(); // the key of a karaoke video is changed while it is on. The warning about the projector has just gone, so the list has moved, and for a moment no press in it counts
     await folder(p, 'send'); await putIn(q, 'drive', await takeOut(p, 'drive')); await folder(q, 'get'); await q.click('#news [data-job=theirs]'); await idle(q); assert.equal((await file(q, 'Perfect.mp4')).key, 1, 'the key of the newer order');
     await putIn(p, 'drive', (await takeOut(p, 'drive')).map(([n, d]) => [n === 'Videos/Sing.mp4' ? 'Karaoke/Sing.mp4' : n, d])); await folder(p, 'get'); assert.equal((await file(p, 'Sing.mp4')).category, 'Karaoke');
     await p.evaluate(async () => { const S = await import('/js/store.js'); await S.dropFile(Object.values((await S.loadShow()).files).find(f => f.name === 'Extra.mp3')); }); await p.reload(); await p.waitForSelector('body[data-app]'); await p.click('#gear'); await p.click('[data-part=settings]'); await p.click('[data-gear=usb]'); await p.waitForTimeout(2000); await p.click('[data-gear=close]'); assert.match(await news(p), /saved, but without these.*Extra\.mp3/);

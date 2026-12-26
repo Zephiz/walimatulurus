@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { media, pressFiles, saved, seed, start } from './help.mjs';
+import { media, playFile, pressFiles, saved, seed, start } from './help.mjs';
 
 let app, page, big, ids, files;
 const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
@@ -86,7 +86,7 @@ test('a karaoke video stands under Videos with a key of its own, and what is cho
   await auto(false); await play(pick('Song 3')); await page.click('.card:has-text("Dia") .press:not(.hear)'); let s = await until(s => s.chosen && s.nextId?.startsWith('file:') && s.currentId === pick('Song 3'), 'chosen'); const dia = s.nextId; await say('moveTo', { at: 2.4 }); await until(s => s.state === 'waiting' && !s.justEnded, 'the song ended, and the video waits for Play');
   await page.click('#under [data-key="1"]'); await page.waitForFunction(id => import('/js/store.js').then(S => S.loadShow()).then(s => s.files[id].key === 2), dia.slice(5)); await page.click('#play'); s = await until(s => s.state === 'playing' && s.currentId === dia, 'karaoke plays'); assert.equal(s.then, null); assert.equal(s.key, 2);
   await say('moveTo', { at: 5 }); s = await until(s => s.state === 'waiting', 'ended'); await until(s => s.bed, 'then soft music'); assert.equal(s.nextId, ids['Guests arrive']);
-  await wait(1100); await page.click('.card:has-text("Endless Love") .press:not(.hear)'); s = await until(s => s.state === 'playing' && s.currentId?.startsWith('file:'), 'when nothing plays, a press starts it at once'); assert.notEqual(s.currentId, dia); assert.equal(s.then, null); assert.equal(s.key, 0, 'each video has its own key');
+  await wait(1100); await playFile(page, 'Endless Love'); s = await until(s => s.state === 'playing' && s.currentId?.startsWith('file:'), 'when nothing plays, the second press starts it'); assert.notEqual(s.currentId, dia); assert.equal(s.then, null); assert.equal(s.key, 0, 'each video has its own key');
 });
 test('search on the laptop: type, Enter chooses, and the show’s keys work again after it', async () => {
   const one = () => page.waitForFunction(() => document.querySelectorAll('#cards .card').length === 1);

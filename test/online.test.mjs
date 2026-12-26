@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { done, makeMedia, media, openItem, pressFiles, saveItem, saved as savedOn, shots, showKey } from './help.mjs';
+import { done, makeMedia, media, openItem, playFile, pressFiles, saveItem, saved as savedOn, shots, showKey } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
@@ -139,8 +139,8 @@ test('a karaoke video added on the phone comes under Videos on both, and not in 
   await desk.click('#tabs [data-tab=videos]'); await until('the laptop shows it there', () => card(desk, 'Dia').isVisible()); await phone.waitForTimeout(1500); assert.ok(await card(phone, 'Dia').isVisible(), 'it stays there'); assert.equal(await phone.getAttribute('#tabs [data-tab=videos]', 'aria-selected'), 'true');
 });
 test('the phone searches a song, plays it, and changes its key', async () => {
-  await phone.click('#tabs [data-tab=music]'); await phone.fill('#search', 'song 4'); await until('one song is left', async () => await phone.locator('#cards .card').count() === 1); await phone.click('#cards .press:not(.hear)');
-  await until('it plays at once', async () => { const s = await status(); return s.state === 'playing' && s.currentId.startsWith('file:') && s.position > 0.2; }); const song = (await status()).currentId;
+  await phone.click('#tabs [data-tab=music]'); await phone.fill('#search', 'song 4'); await until('one song is left', async () => await phone.locator('#cards .card').count() === 1); await playFile(phone, 'Song 4');
+  await until('the second press plays it', async () => { const s = await status(); return s.state === 'playing' && s.currentId.startsWith('file:') && s.position > 0.2; }); const song = (await status()).currentId;
   assert.equal(await phone.locator('#under [data-key]').count(), 0, 'no key before the switch'); await showKey(phone); await until('the laptop knows the switch', async () => (await saved()).showKey === true); await phone.waitForTimeout(400); await until('the key of the song that plays can be changed', async () => await phone.locator('#under [data-key]').count() === 2, 4000); await phone.click('#under [data-key="1"]'); await phone.click('#under [data-key="1"]'); await until('two higher', async () => (await status()).key === 2); await until('and remembered', async () => (await saved()).files[song.slice(5)].key === 2);
 });
 test('the phone shows a photo over the song that plays, and takes it away', async () => {
