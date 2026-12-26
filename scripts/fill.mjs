@@ -16,7 +16,7 @@ try {
     if (state.show.parts.length) return { error: `there are ${state.show.parts.length} parts already, so nothing was changed` };
     const ids = await state.addFiles(document.querySelector('#fill').files), by = Object.fromEntries(ids.map(id => [L.niceName(state.show.files[id].name).replace(/^Placeholder /, ''), id]));
     const lost = [], find = n => by[n] || (lost.push(n), null);
-    state.edit(show => { show.parts = order.parts.map(p => Object.assign(L.newPart(p.kind, p.name), p, { video: p.video ? find(p.video) : null, songs: (p.songs || []).map(find).filter(Boolean), photos: (p.photos || []).map(find).filter(Boolean) })); show.backup.songs = (order.backup || []).map(find).filter(Boolean); });
+    state.edit(show => { show.parts = order.parts.map(p => Object.assign(L.newPart(p.kind, p.name), p, { video: p.video ? find(p.video) : null, songs: (p.songs || []).map(find).filter(Boolean), photos: (p.photos || []).map(find).filter(Boolean) })); show.backgrounds[0].songs = (order.backup || []).map(find).filter(Boolean); });
     await state.save(); while (state.making) await new Promise(r => setTimeout(r, 300)); await new Promise(r => setTimeout(r, 1500));
     return { parts: state.show.parts.length, files: Object.keys(state.show.files).length, lost, failures: state.failures };
   }, order);

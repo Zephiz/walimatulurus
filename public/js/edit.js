@@ -302,7 +302,7 @@ export function startEditor(ctx, redraw) {
     // A file from a list goes into the day, or into the open item, over the first tab. Let go anywhere else, the list comes back.
     if (card) { const id = card.dataset.file, was = library.which, { query } = library, y0 = lists.scrollTop; let last = null, done = false; return { el: card, near: true, begin: () => { lifting = true; },
       over: (x, y) => { last = [x, y]; if (overTab(x, y, 500, 'day')) { target(null); spot = null; line.remove(); } else if (library.day && mode !== 'edit') aim(x, y, null); box.classList.toggle('over', library.day && mode === 'edit' && !tab && inside(box, x, y)); },
-      drop: () => { const to = placeNow(...last); clear(); if (!to || to === 'list' || to.at === undefined && !to.row && to !== 'draft') return; done = true; if (!library.day) ctx.openTab('day'); use([id], to.at !== undefined ? { at: to.at, found: true } : to); },
+      drop: () => { const to = placeNow(...last); clear(); if (!to || to === 'list') return; done = true; if (!library.day) ctx.openTab('day'); use([id], to !== 'draft' && 'at' in to ? { at: to.at, found: true } : to); },
       end: () => { clear(); if (!done && library.day) { ctx.openTab(was); library.query = $('#search').value = query; $('#noSearch').hidden = !query; redraw(); lists.scrollTop = y0; } redraw(); } }; }
     return null;
   });

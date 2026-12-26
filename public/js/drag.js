@@ -7,13 +7,13 @@ export function drags(find) {
   const stop = () => { if (on) { got.end?.(); ghost.remove(); document.body.classList.remove('dragging'); clearInterval(timer); } got = ghost = last = null; on = false; removeEventListener('pointermove', move, true); };
   // At the edge of the list, or of the page, it scrolls by itself.
   function roll() {
-    const { x, y } = last, box = $('#runBox'), r = box.getBoundingClientRect(), inside = box.scrollHeight > box.clientHeight + 2 && x > r.left && x < r.right && y > r.top - 20 && y < r.bottom + 20, near = 56;
-    if (inside && y < r.top + near) box.scrollTop -= 14; else if (inside && y > r.bottom - near) box.scrollTop += 14; else if (y < near) scrollBy(0, -16); else if (y > innerHeight - near) scrollBy(0, 16); else return; got.over(x, y);
+    const { x, y } = last, box = $('#runBox'), r = box.getBoundingClientRect(), inside = box.scrollHeight > box.clientHeight + 2 && x > r.left && x < r.right && y > r.top - 20 && y < r.bottom + 20, near = 56, fixed = document.body.classList.contains('phone'), top = fixed ? Math.max(0, $('#head').getBoundingClientRect().bottom) : 0, low = fixed ? $('#dock').getBoundingClientRect().top : innerHeight; // on the phone the tabs and the bar with Play lie over the list
+    if (inside && y < r.top + near) box.scrollTop -= 14; else if (inside && y > r.bottom - near) box.scrollTop += 14; else if (y < top + near / (fixed ? 2 : 1)) scrollBy(0, -16); else if (y > low - near) scrollBy(0, 16); else return; got.over(x, y);
   }
   function move(e) {
     if (e.pointerId !== from.id) return; const x = e.clientX, y = e.clientY;
     if (!on) {
-      if (Math.hypot(x - from.x, y - from.y) < 6) return; on = true; const r = got.el.getBoundingClientRect(); ghost = got.el.cloneNode(true); ghost.classList.remove('lifted'); ghost.classList.add('ghost'); ghost.removeAttribute('data-row'); ghost.removeAttribute('data-file'); ghost.style.width = `${r.width}px`; ghost.style.height = `${r.height}px`; from.dx = from.x - r.left; from.dy = from.y - r.top;
+      if (Math.hypot(x - from.x, y - from.y) < 6) return; on = true; const r = got.el.getBoundingClientRect(); ghost = got.el.cloneNode(true); ghost.classList.remove('lifted'); ghost.classList.add('ghost'); ghost.removeAttribute('data-row'); ghost.removeAttribute('data-file'); ghost.style.width = `${got.near ? Math.min(r.width, 340) : r.width}px`; ghost.style.height = `${r.height}px`; from.dx = from.x - r.left; from.dy = from.y - r.top;
       if (got.near) { from.dx = Math.min(from.dx, 150); } (got.el.closest('ol') ? wrap(ghost, got.el) : document.body).append(ghost); document.body.classList.add('dragging'); getSelection()?.removeAllRanges(); got.begin?.(); timer = setInterval(roll, 30);
     }
     e.preventDefault(); last = { x, y }; ghost.style.left = `${x - from.dx}px`; ghost.style.top = `${y - from.dy}px`; got.over(x, y);
