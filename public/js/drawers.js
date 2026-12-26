@@ -1,5 +1,6 @@
 // The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
 import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
+import { theme } from './theme.js';
 import { allParts, fileSize, isPlaceholder, laterFiles, partOf, resetNews } from './logic.js';
 import { NAME_MOST, clean, me } from './me.js';
 import { PLAN } from './plan.js';
@@ -74,6 +75,7 @@ export function startDrawers(ctx, redraw) {
     return `${mine()}<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out at Pause and when you play another item"${show.lock ? ' disabled' : ''}><output></output></div></section>
     ${pictures(show)}
     <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>${onlinePart ? `<section><div class="r"><h3>Sync files automatically</h3><span class="gap"></span>${lever('autoSync', '', state.autoSync, 'aria-label="Sync files automatically"')}</div></section>` : ''}
+    <section><div class="r"><h3>Original theme</h3><span class="gap"></span>${lever('oldTheme', '', theme.original, 'aria-label="Original theme"')}</div></section>
     ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy && !state.busy.quiet || !('showDirectoryPicker' in window) })}</div></section>`}
     ${ctx.ears.settings()}${phone ? '' : `<section><h3>Default</h3>${show.def ? `<p>${news || later ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news && !later || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>`}
     ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then right click this zip, choose Extract All and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}
@@ -138,6 +140,7 @@ export function startDrawers(ctx, redraw) {
     if (d.called) { const x = link.relay?.list?.find(x => x.id === d.called), to = x && await askText('Name of this phone', x.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (typeof to === 'string') { ctx.say('phones', { id: d.called, name: clean(to) }); const now = link.relay?.list?.find(x => x.id === d.called); if (now) now.name = clean(to); } return redraw(); }
     if (d.forget) { ctx.say('phones', { id: d.forget, forget: true }); if (link.relay) link.relay.list = link.relay.list.filter(x => x.id !== d.forget); return redraw(); }
     if (b.id === 'phonesNew') { const fresh = b.getAttribute('aria-checked') !== 'true'; ctx.say('phones', { fresh }); if (link.relay) link.relay.fresh = fresh; return redraw(); }
+    if (b.id === 'oldTheme') { theme.original = !theme.original; return redraw(); }
     if (b.id === 'autoSync') { state.autoSync = !state.autoSync; return redraw(); }
     if (b.id === 'keyOn') { state.edit(show => { show.showKey = !show.showKey; }, true); return redraw(); } if (d.gear) { await jobs[d.gear](); redraw(); }
   });
