@@ -42,7 +42,6 @@ async function stayAwake() {
 
 // What guests really see now, drawn small for the control window.
 const W = 640, H = 360, canvas = new OffscreenCanvas(W, H), ctx = canvas.getContext('2d');
-const restPicture = new Image();
 const fit = (el, w, h) => {
   if (!w || !h) return;
   const s = Math.min(W / w, H / h);
@@ -55,12 +54,15 @@ async function drawPreview() {
   drawing = true;
   try {
     ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-    if (player.restUrl) { if (restPicture.src !== player.restUrl) restPicture.src = player.restUrl; if (restPicture.complete) fit(restPicture, restPicture.naturalWidth, restPicture.naturalHeight); }
+    for (const { box, video, images } of [...player.beds].sort((a, b) => a.box.style.zIndex - b.box.style.zIndex)) {
+      const a = seen(box); if (!a) continue; if (video.readyState >= 2) { ctx.globalAlpha = a; fit(video, video.videoWidth, video.videoHeight); }
+      for (const img of images) { const b = img.complete && img.naturalWidth ? seen(img) : 0; if (b) { ctx.globalAlpha = a * b; fit(img, img.naturalWidth, img.naturalHeight); } }
+    }
     for (const img of [...player.stills].sort((a, b) => a.style.zIndex - b.style.zIndex)) { const a = img.getAttribute('src') ? seen(img) : 0; if (a) { ctx.globalAlpha = a; ctx.fillRect(0, 0, W, H); if (img.complete) fit(img, img.naturalWidth, img.naturalHeight); } }
     const slots = player.slots.map(s => ({ s, a: seen(s.box), z: Number(s.box.style.zIndex) || 0 })).filter(x => x.a > 0).sort((a, b) => a.z - b.z);
     for (const { s, a } of slots) {
       ctx.globalAlpha = a; ctx.fillRect(0, 0, W, H);
-      if (s.video.readyState >= 2) fit(s.video, s.video.videoWidth, s.video.videoHeight);
+      if (!s.frozen.hidden) fit(s.frozen, s.frozen.width, s.frozen.height); else if (s.video.readyState >= 2) fit(s.video, s.video.videoWidth, s.video.videoHeight);
       for (const img of s.images) { const b = img.complete && img.naturalWidth ? seen(img) : 0; if (b) { ctx.globalAlpha = a * b; fit(img, img.naturalWidth, img.naturalHeight); } }
     }
     ctx.globalAlpha = seen(player.curtain); if (ctx.globalAlpha) ctx.fillRect(0, 0, W, H);

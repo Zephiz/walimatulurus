@@ -149,17 +149,17 @@ test('a file that is deleted goes out of every item, and the items stay', () => 
   const f = (id, type) => ({ id, type, name: `${id}.x`, ext: 'x' }), s = L.cleanShow({ files: Object.fromEntries([f('song0001', 'song'), f('song0002', 'song'), f('film0001', 'video'), f('phot0001', 'photo'), f('phot0002', 'photo')].map(x => [x.id, x])), backup: { songs: ['song0001', 'song0002'] }, restPicture: 'phot0001', parts: [
     { id: 'aaaa0001', kind: 'music', name: 'Two', songs: ['song0001', 'song0002'], start: 5, end: 9 }, { id: 'aaaa0002', kind: 'video', name: 'Film', video: 'film0001', start: 3, note: 'Lights down', time: '20:15' },
     { id: 'aaaa0003', kind: 'photos', name: 'Slides', photos: ['phot0001', 'phot0002'], songs: ['song0001'] }, { id: 'aaaa0004', kind: 'music', name: 'One', songs: ['song0001'], picture: 'phot0001' }] });
-  assert.deepEqual(L.usedIn(s, 'song0001'), ['Two', 'Slides', 'One', 'Background music']); assert.deepEqual(L.usedIn(s, 'phot0001'), ['Slides', 'One', 'Between items']); assert.deepEqual(L.usedIn(s, 'film0001'), ['Film']);
+  assert.deepEqual(L.usedIn(s, 'song0001'), ['Two', 'Slides', 'One', 'Background 1']); assert.deepEqual(L.usedIn(s, 'phot0001'), ['Slides', 'One', 'Background 1']); assert.deepEqual(L.usedIn(s, 'film0001'), ['Film']);
   const now = structuredClone(s); for (const id of ['song0001', 'film0001', 'phot0001']) { L.takeOut(now, id); delete now.files[id]; assert.deepEqual(L.usedIn(now, id), []); } const [two, film, slides, one] = now.parts;
-  assert.deepEqual([two.songs, two.start, two.end], [['song0002'], 0, 9]); assert.deepEqual([film.kind, film.video, film.note, film.time, film.start], ['music', null, 'Lights down', '20:15', 0]); assert.deepEqual([slides.kind, slides.photos, slides.picture, slides.songs], ['photos', ['phot0002'], null, []]); assert.deepEqual([one.songs, one.picture], [[], null]); assert.equal(now.restPicture, null); assert.deepEqual(now.backup.songs, ['song0002']);
+  assert.deepEqual([two.songs, two.start, two.end], [['song0002'], 0, 9]); assert.deepEqual([film.kind, film.video, film.note, film.time, film.start], ['music', null, 'Lights down', '20:15', 0]); assert.deepEqual([slides.kind, slides.photos, slides.picture, slides.songs], ['photos', ['phot0002'], null, []]); assert.deepEqual([one.songs, one.picture], [[], null]); assert.deepEqual([now.backgrounds[0].photos, now.backgrounds[0].songs], [[], ['song0002']]);
   assert.deepEqual(L.cleanShow(now).parts, now.parts, 'nothing is left that points at it'); const merged = L.applyDiff(s, L.diffShow(s, now)); assert.deepEqual(merged.parts, now.parts); assert.deepEqual(Object.keys(merged.files).sort(), ['phot0002', 'song0002']);
 });
 test('deleting a file on one device leaves what was changed in the same items on another', () => {
   const f = (id, type) => ({ id, type, name: `${id}.x`, ext: 'x' }), s = L.cleanShow({ files: Object.fromEntries([f('song0001', 'song'), f('film0001', 'video'), f('film0002', 'video'), f('phot0001', 'photo'), f('phot0002', 'photo'), f('phot0003', 'photo'), f('song0002', 'song')].map(x => [x.id, x])), backup: { songs: ['song0001'] }, restPicture: 'phot0001', parts: [
     { id: 'aaaa0001', kind: 'video', name: 'Film', video: 'film0001' }, { id: 'aaaa0002', kind: 'photos', name: 'Slides', photos: ['phot0001', 'phot0002'], songs: ['song0001'] }, { id: 'aaaa0003', kind: 'music', name: 'One', songs: ['song0002'] }] });
   const here = structuredClone(s); for (const id of ['song0001', 'film0001', 'phot0001']) { L.takeOut(here, id); delete here.files[id]; } const d = L.diffShow(s, here); assert.deepEqual([d.parts, d.top, d.noFiles], [{}, {}, ['song0001', 'film0001', 'phot0001']], 'only the files are sent');
-  const there = structuredClone(s); there.parts[0].video = 'film0002'; there.parts[1].photos.push('phot0003'); there.parts[2].songs.push('song0001'); there.backup.songs.push('song0002'); there.restPicture = 'phot0002';
-  const now = L.applyDiff(there, d); assert.equal(now.parts[0].video, 'film0002'); assert.equal(now.parts[0].kind, 'video'); assert.deepEqual([now.parts[1].photos, now.parts[1].songs], [['phot0002', 'phot0003'], []]); assert.deepEqual(now.parts[2].songs, ['song0002']); assert.deepEqual(now.backup.songs, ['song0002']); assert.equal(now.restPicture, 'phot0002');
+  const there = structuredClone(s); there.parts[0].video = 'film0002'; there.parts[1].photos.push('phot0003'); there.parts[2].songs.push('song0001'); there.backgrounds[0].songs.push('song0002'); there.backgrounds[0].photos.push('phot0002');
+  const now = L.applyDiff(there, d); assert.equal(now.parts[0].video, 'film0002'); assert.equal(now.parts[0].kind, 'video'); assert.deepEqual([now.parts[1].photos, now.parts[1].songs], [['phot0002', 'phot0003'], []]); assert.deepEqual(now.parts[2].songs, ['song0002']); assert.deepEqual([now.backgrounds[0].songs, now.backgrounds[0].photos], [['song0002'], ['phot0002']]);
   const swap = structuredClone(s); L.swapFile(swap, 'film0001', 'film0002'); delete swap.files.film0001; assert.equal(L.applyDiff(s, L.diffShow(s, swap)).parts[0].video, 'film0002', 'a file that took the place of another arrives');
   const both = structuredClone(here); both.parts[1].photos = ['phot0003']; assert.deepEqual(L.applyDiff(there, L.diffShow(s, both)).parts[1].photos, ['phot0003'], 'what was changed by hand as well still counts');
 });
@@ -167,4 +167,50 @@ test('a picture that loses its song stays and says so, and Autoplay knows what f
   const f = (id, type, name = id) => ({ id, type, name: `${name}.x`, ext: 'x' }), s = L.cleanShow({ files: Object.fromEntries([f('song0001', 'song', 'A'), f('song0002', 'song', 'B'), f('song0003', 'song', 'C'), f('phot0001', 'photo')].map(x => [x.id, x])), parts: [{ id: 'aaaa0001', kind: 'music', name: 'Dance', songs: ['song0001'], picture: 'phot0001' }] });
   const now = structuredClone(s); L.takeOut(now, 'song0001'); delete now.files.song0001; assert.deepEqual([now.parts[0].kind, now.parts[0].picture, L.partProblem(now.parts[0], now.files)], ['music', 'phot0001', 'No song added']);
   assert.equal(L.heir(s, now, L.pickId('song0001')), L.pickId('song0002')); const less = structuredClone(now); delete less.files.song0002; assert.equal(L.heir(s, less, L.pickId('song0001')), L.pickId('song0003')); delete less.files.song0003; assert.equal(L.heir(s, less, L.pickId('song0001')), null);
+});
+// ---- backgrounds ----
+const bedShow = (more = {}) => { const f = (id, type) => [id, { id, type, name: `${id}.x`, ext: 'x' }]; return L.cleanShow({ files: Object.fromEntries([f('song0001', 'song'), f('song0002', 'song'), f('song0003', 'song'), f('film0001', 'video'), f('phot0001', 'photo'), f('phot0002', 'photo')]), parts: [1, 2, 3, 4].map(n => ({ id: `aaaa000${n}`, kind: 'music', name: `Item ${n}`, songs: ['song0001'] })), ...more }); };
+const two = () => bedShow({ backgrounds: [{ id: 'backup', name: 'Arrival', songs: ['song0001', 'song0002'], volume: 0.5 }, { id: 'bed00002', name: 'Dinner', from: 'aaaa0003', songs: ['song0003'], photos: ['phot0001', 'phot0002'] }] });
+test('the music and the picture of the older version are the first background, and it can still read them', () => {
+  const old = bedShow({ backup: { songs: ['song0001'], volume: 0.4 }, restPicture: 'phot0001' }); assert.equal(old.backgrounds.length, 1); const [b] = old.backgrounds; assert.deepEqual([b.name, b.from, b.songs, b.photos, b.volume], ['Background 1', null, ['song0001'], ['phot0001'], 0.4]);
+  const s = two(); assert.deepEqual([s.backup.songs, s.backup.volume, s.restPicture], [['song0001', 'song0002'], 0.5, null]); assert.deepEqual(L.cleanShow(s).backgrounds, s.backgrounds);
+  // What the older version sends: only the music, or only the picture.
+  const { top } = { top: { backup: { ...s.backup, songs: ['song0002'], volume: 0.3 }, restPicture: 'phot0002' } }, now = L.applyDiff(s, { top, parts: {}, gone: [], order: null, files: {}, noFiles: [] });
+  assert.deepEqual([now.backgrounds[0].songs, now.backgrounds[0].volume, now.backgrounds[0].photos, now.backgrounds[0].name], [['song0002'], 0.3, ['phot0002'], 'Arrival']); assert.deepEqual(now.backgrounds[1], s.backgrounds[1], 'the other one stays'); assert.deepEqual([now.backup.songs, now.restPicture], [['song0002'], 'phot0002']);
+});
+test('a damaged background can’t break the show', () => {
+  const s = bedShow({ backgrounds: [null, 5, { id: '<b>' }, { id: 'bed00001', name: '  ', from: 'nothere1', songs: ['film0001', 'song0001', 'song0001'], photos: 'x', video: 'song0001', volume: 9 }, { id: 'bed00001' }, { id: 'bed00002', name: 'x'.repeat(90), video: 'film0001', photos: ['phot0001'] }] });
+  assert.deepEqual(s.backgrounds, [{ id: 'bed00001', name: 'Background', from: null, songs: ['song0001'], photos: [], video: null, volume: 1 }, { id: 'bed00002', name: 'x'.repeat(40), from: null, songs: [], photos: [], video: 'film0001', volume: 0.6 }]);
+  const none = bedShow({ backgrounds: [] }); assert.deepEqual([none.backgrounds, L.bedAt(none, 2), none.restPicture], [[], null, null]); assert.equal(L.cleanShow({}).backgrounds.length, 1);
+});
+test('the background that started last belongs to a place in the day', () => {
+  const s = two(); assert.deepEqual([-1, 0, 1, 2, 3].map(i => L.bedAt(s, i).name), ['Arrival', 'Arrival', 'Arrival', 'Dinner', 'Dinner']); assert.deepEqual(L.bedsInOrder(s).map(x => [x.bed.name, x.at]), [['Arrival', 0], ['Dinner', 2]]);
+  s.backgrounds.reverse(); assert.deepEqual([0, 2].map(i => L.bedAt(s, i).name), ['Arrival', 'Dinner']); s.parts.reverse(); assert.deepEqual([0, 1, 2].map(i => L.bedAt(s, i).name), ['Arrival', 'Dinner', 'Dinner'], 'it goes along with its item');
+});
+test('two devices change backgrounds at once, and both changes stay', () => {
+  const s = two(), a = structuredClone(s), b = structuredClone(s); a.backgrounds[0].songs.push('song0003'); a.backgrounds.push({ id: 'bed00003', name: 'Dance', from: 'aaaa0004', songs: ['song0002'], photos: [], video: null, volume: 0.6 }); b.backgrounds[0].volume = 0.2; b.backgrounds[1].from = 'aaaa0002'; b.backgrounds.push({ id: 'bed00004', name: 'Goodbye', from: null, songs: [], photos: ['phot0001'], video: null, volume: 0.6 });
+  const da = L.diffShow(s, a), db = L.diffShow(s, b); assert.deepEqual([da.top, da.beds.set.backup], [{}, { songs: ['song0001', 'song0002', 'song0003'], id: 'backup' }]);
+  for (const now of [L.applyDiff(L.applyDiff(s, da), db), L.applyDiff(L.applyDiff(s, db), da)]) { const by = Object.fromEntries(now.backgrounds.map(x => [x.name, x])); assert.deepEqual(Object.keys(by).sort(), ['Arrival', 'Dance', 'Dinner', 'Goodbye']); assert.deepEqual([by.Arrival.songs.length, by.Arrival.volume, by.Dinner.from], [3, 0.2, 'aaaa0002']); }
+  const less = structuredClone(s); less.backgrounds.splice(1, 1); const quiet = structuredClone(s); quiet.backgrounds[1].volume = 0.1; assert.equal(L.applyDiff(L.applyDiff(s, L.diffShow(s, less)), L.diffShow(s, quiet)).backgrounds.length, 1, 'a small change doesn’t bring back one that was removed');
+  assert.ok(L.noChange(L.diffShow(s, structuredClone(s)))); assert.ok(!L.noChange(da)); assert.ok(!L.onlyFound(da, s));
+});
+test('while Changes is off only the volume of a background goes through', () => {
+  const s = two(); s.lock = true; const a = structuredClone(s); a.backgrounds[0].volume = 0.25; a.backgrounds[0].songs = []; a.backgrounds[1].name = 'Other'; a.backgrounds.push({ id: 'bed00003', name: 'New', from: null, songs: [], photos: [], video: null, volume: 0.6 });
+  const now = L.applyDiff(s, L.underLock(s, L.diffShow(s, a))); assert.deepEqual(now.backgrounds, [{ ...s.backgrounds[0], volume: 0.25 }, s.backgrounds[1]]);
+  assert.deepEqual(L.applyDiff(s, L.underLock(s, { top: { backup: { songs: [], volume: 0.7 }, restPicture: 'phot0001' }, parts: {}, gone: [], files: {}, noFiles: [] })).backgrounds[0], { ...s.backgrounds[0], volume: 0.7 });
+});
+test('a background keeps its place in the day when its first item is removed', () => {
+  const s = two(), cut = (...ids) => { const now = structuredClone(s); now.parts = now.parts.filter(p => !ids.includes(p.id)); return L.applyDiff(s, L.diffShow(s, now)).backgrounds[1].from; };
+  assert.equal(cut('aaaa0003'), 'aaaa0004'); assert.equal(cut('aaaa0003', 'aaaa0004'), 'aaaa0002'); assert.equal(cut('aaaa0001', 'aaaa0002', 'aaaa0003'), null, 'the first item left is the beginning of the day');
+});
+test('files go into a background by their kind, and it shows photos or one video', () => {
+  const s = two(), [a, d] = s.backgrounds, none = new Set(); assert.equal(L.putInBed(a, s.files, ['song0003', 'phot0001', 'song0003'], none), null); assert.deepEqual([a.songs, a.photos], [['song0001', 'song0002', 'song0003'], ['phot0001']]);
+  assert.equal(L.putInBed(a, s.files, ['film0001'], none), 'photos'); assert.deepEqual([a.video, a.photos, L.soundsOf(a)], ['film0001', [], ['song0001', 'song0002', 'song0003']]); assert.equal(L.putInBed(a, s.files, ['phot0002'], none), 'video'); assert.deepEqual([a.video, a.photos], [null, ['phot0002']]);
+  assert.deepEqual(L.soundsOf({ ...d, songs: [], video: 'film0001' }), ['film0001']); L.swapFile(s, 'phot0002', 'phot0001'); assert.deepEqual([a.photos, d.photos], [['phot0001'], ['phot0001']]);
+});
+const toDef = show => { const s = L.cleanShow(show); L.toDefault(s); return s; };
+test('a reset puts the backgrounds back too', () => {
+  const s = two(); s.def = L.snapshot(s); const now = structuredClone(s); now.backgrounds[1].name = 'Changed'; now.backgrounds.splice(0, 1); const back = toDef(now); assert.deepEqual(back.backgrounds, s.backgrounds); assert.equal(L.resetNews(now).beds, true); assert.equal(L.resetNews(s), null);
+  // A default that the older version made knows the first one only.
+  const old = structuredClone(s); delete old.def.backgrounds; assert.equal(toDef(old).backgrounds.length, 1);
 });

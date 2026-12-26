@@ -1,5 +1,5 @@
 // Keeps the show and its files on this laptop, in the browser's own storage, so the show runs without internet.
-import { applyDiff, cleanShow, copyName, diffShow, emptyShow, folderName, needs, tracksOf } from './logic.js';
+import { applyDiff, bedName, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderName, needs, soundsOf, tracksOf } from './logic.js';
 
 const FOLDER = 'wedding-show';
 const MAX_PHOTO = 2560;
@@ -106,7 +106,7 @@ export async function missingFiles(show) {
   return missing;
 }
 
-export const usedFiles = show => new Set([show.restPicture, ...show.backup.songs, ...show.parts.flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
+export const usedFiles = show => new Set([...show.backgrounds.flatMap(filesOfBed), ...show.parts.flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
 
 export const dropFile = async f => { const dir = await mediaDir(); for (const name of [diskName(f), partName(f)]) await dir.removeEntry(name).catch(() => {}); };
 // Removes files that the show doesn't know any more. Never one that is needed or on now. True when there was one.
@@ -432,10 +432,10 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
     let n = 1, path; do path = `${homeOf(f)}/${folderName(f, n++)}`; while (taken.has(path.toLowerCase())); taken.set(path.toLowerCase(), f.id); paths[f.id] = path;
     jobs.push({ f, home: homeOf(f), name: path.split('/').pop() });
   }
-  for (const [i, part] of [...show.parts, show.backup].entries()) {
-    const ids = tracksOf(part).filter(id => show.files[id]);
+  for (const [i, part] of [...show.parts, ...show.backgrounds.map(b => ({ name: bedName(b), sounds: soundsOf(b) }))].entries()) {
+    const ids = (part.sounds || tracksOf(part)).filter(id => show.files[id]);
     ids.forEach((id, n) => jobs.push({ f: show.files[id], plain: true, name: copyName(i + 1, part, show.files[id], n, ids.length) }));
-    if (part !== show.backup || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note.replace(/\s*\n\s*/g, ' / ')})` : ''}`);
+    if (!part.sounds || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note.replace(/\s*\n\s*/g, ' / ')})` : ''}`);
   }
   onStart();
   const dir = await folder.getDirectoryHandle(BOX, { create: true }), plain = await dir.getDirectoryHandle(PLAIN, { create: true });

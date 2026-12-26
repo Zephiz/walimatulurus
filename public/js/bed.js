@@ -1,45 +1,102 @@
-// The background music: soft songs that go round until the next part is played. It has its own sound, so it is never in the way of the parts.
+// One background: what guests hear and see while no item is on, and after Pause. It goes round until something is played.
+// Its songs have their own sound, so they are never in the way of the items. Its photos change slowly. A video is silent when there are songs, and without songs its own sound is heard.
+const EACH = 8000; // how long one of several photos stays
+const wait = ms => new Promise(ok => setTimeout(ok, ms));
+
 export class Bed {
-  // source: the address of a file. say: something changed.
-  constructor({ source, say, allow = 'Click once on the projector window to allow sound', fixed = false }) {
-    this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.audio = new Audio(); this.audio.preload = 'auto';
-    this.on = false; this.songs = []; this.files = {}; this.volume = 0.6; this.level = 0; this.ramp = null; this.duck = 1; this.id = null; this.url = null; this.turn = 0; this.bad = new Map(); this.problem = null;
-    this.audio.addEventListener('ended', () => this.on && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && this.failed());
+  // box: its picture, behind everything else. source: the address of a file. say: something changed. places: where each background was, so it goes on from there.
+  constructor({ box, source, say, places = new Map(), allow = 'Click once on the projector window to allow sound', fixed = false }) {
+    this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = new Audio(); this.audio.preload = 'auto';
+    this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.video = box.querySelector('video'); this.images = [...box.querySelectorAll('img')]; this.video.muted = true;
+    this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.still();
+    this.audio.addEventListener('ended', () => this.on && !this.own && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && !this.own && this.failed());
+    this.video.addEventListener('error', () => { if (!this.video.getAttribute('src')) return; this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); this.video.addEventListener('loadeddata', () => this.say());
   }
-  // The songs can change while one plays. That one is played to its end.
-  set({ songs, volume }, files, missing) { this.songs = songs.filter(id => files[id] && !missing.has(id)); this.files = files; this.volume = volume; if (!this.songs.length) this.problem = null; if (this.id && !songs.includes(this.id) && !this.on) this.empty(); }
+  still() { this.on = false; this.level = 0; this.ramp = null; this.duck = 1; this.problem = null; }
+  get media() { return this.own ? this.video : this.audio; }
+  // Is there something to hear, or to see?
+  get sounds() { return this.own ? !!this.film : this.songs.length > 0; }
+  get pictured() { return this.film ? this.video.readyState > 1 : !!this.photo; }
+  get id() { return this.own ? this.film : this.song; }
   get name() { return this.on && this.id && this.files[this.id]?.name || null; }
-  empty() { this.turn++; this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); } if (this.url) URL.revokeObjectURL(this.url); this.url = null; this.id = null; }
-  fade(to, seconds, done) { if (this.fixed) this.audio.muted = !to; this.ramp = { from: this.level, to, start: performance.now(), ms: Math.max(1, seconds * 1000), done }; }
-  // It goes on where it was the last time, so guests don't hear the same beginning after each part.
+  get using() { return [this.song, this.film, this.photo].filter(Boolean); }
+
+  // Another background comes in here. The one that was here is remembered.
+  take(bg, files, missing) {
+    if (bg?.id !== this.bg?.id) { if (this.bg && this.song) this.places.set(this.bg.id, { id: this.song, at: this.audio.currentTime }); this.empty(); this.clear(); this.still(); this.box.classList.remove('on'); this.shown = false; this.bg = null; }
+    this.set(bg, files, missing);
+  }
+  // What is in it can change while it plays. The song that is on is played to its end.
+  set(bg, files, missing) {
+    const own = !!bg?.video && !bg.songs.length, again = !!this.bg && own !== this.own && this.on; if (own !== this.own && this.bg) { if (own) this.empty(); this.still(); this.turn++; }
+    this.bg = bg; this.own = own; this.files = files; this.gone = id => !files[id] || missing.has(id); this.volume = bg?.volume ?? 0.6; this.songs = (bg?.songs || []).filter(id => !this.gone(id));
+    if (!bg || !this.songs.length && !own) this.problem = null; if (this.song && !bg?.songs.includes(this.song) && !this.on) this.empty();
+    this.picture(); if (again) this.start(1.5);
+  }
+
+  // ---- what guests see ----
+  // It is here, but only its own window decides whether it is seen: an item with a picture lies over it.
+  show(on) { this.shown = !!on; this.box.classList.toggle('on', this.shown && this.pictured); }
+  clear() { this.look++; this.film = this.photo = null; this.video.pause(); if (this.video.getAttribute('src')) { this.video.removeAttribute('src'); this.video.load(); } for (const img of this.images) { img.removeAttribute('src'); img.classList.remove('on'); } for (const url of this.urls.values()) URL.revokeObjectURL(url); this.urls.clear(); }
+  usable(id) { return !!id && !this.gone(id) && !(performance.now() - this.bad.get(id) < 60000); }
+  get photos() { return (this.bg?.photos || []).filter(id => this.usable(id)); }
+  async picture() {
+    const film = this.usable(this.bg?.video) ? this.bg.video : null, turn = this.look;
+    if (film !== this.film) {
+      this.clear(); if (film) { this.film = film; const now = this.look, url = await this.source(this.files[film]).catch(() => null); if (now !== this.look) { if (url) URL.revokeObjectURL(url); return; } if (url) { this.urls.set(film, url); this.video.src = url; } else { this.bad.set(film, performance.now()); this.film = null; } }
+    }
+    if (!film) { const list = this.photos; if (!list.length) { if (this.photo && turn === this.look) this.clear(); } else if (!list.includes(this.photo)) await this.turnTo(list[0]); }
+    this.show(this.shown); this.say();
+  }
+  async turnTo(id) {
+    const now = ++this.look; this.loading = id; const url = this.urls.get(id) || await this.source(this.files[id]).catch(() => null); if (now !== this.look) { if (url && this.urls.get(id) !== url) URL.revokeObjectURL(url); return; }
+    const img = this.images[this.photo ? 1 - this.face : this.face]; let ok = !!url; if (url) { this.urls.set(id, url); img.src = url; await img.decode().catch(() => { ok = false; }); } if (now !== this.look) return;
+    this.loading = null; if (!ok) { this.bad.set(id, performance.now()); return this.photo ? undefined : this.picture(); }
+    if (this.photo) this.face = 1 - this.face; this.photo = id; this.photoAt = performance.now(); this.images.forEach((el, i) => el.classList.toggle('on', i === this.face)); this.show(this.shown); this.say();
+    for (const [old, u] of this.urls) if (![id, this.last].includes(old)) { URL.revokeObjectURL(u); this.urls.delete(old); } this.last = id;
+  }
+
+  // ---- what guests hear ----
+  empty() { this.turn++; this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); } if (this.url) URL.revokeObjectURL(this.url); this.url = null; this.song = null; }
+  fade(to, seconds, done) { if (this.fixed) this.media.muted = !to; this.ramp = { from: this.level, to, start: performance.now(), ms: Math.max(1, seconds * 1000), done }; }
+  // It goes on where it was the last time, so guests don't hear the same beginning after each item.
   async start(seconds = 3) {
-    if (this.on || !this.songs.length) return; this.on = true; this.problem = null; const turn = ++this.turn; this.say();
-    if (this.id && this.audio.getAttribute('src') && !this.audio.ended && !this.audio.error) { if (await this.play(turn)) this.fade(1, seconds); return; }
-    this.level = 0; if (await this.load(this.pick(this.id), turn)) this.fade(1, seconds);
+    if (this.on || !this.sounds) return; this.on = true; this.problem = null; const turn = ++this.turn; this.say();
+    if (this.own) { if (!this.ramp) this.level = 0; this.volumes(); for (let i = 0; i < 100 && turn === this.turn && !this.video.getAttribute('src'); i++) await wait(50); if (turn === this.turn && await this.play(turn)) this.fade(1, seconds); return; }
+    if (this.song && this.audio.getAttribute('src') && !this.audio.ended && !this.audio.error) { if (await this.play(turn)) this.fade(1, seconds); return; }
+    this.level = 0; const was = this.places.get(this.bg?.id), back = was && this.songs.includes(was.id) && !this.song; if (await this.load(back ? was.id : this.pick(this.song), turn, back ? was.at : 0)) this.fade(1, seconds);
   }
   stop(seconds = 1.5) {
-    if (!this.on) return; this.on = false; const turn = ++this.turn;
-    this.fade(0, seconds, () => { if (turn === this.turn) this.audio.pause(); }); this.say();
+    if (!this.on) return; this.on = false; const turn = ++this.turn, { own } = this;
+    this.fade(0, seconds, () => { if (turn === this.turn && !own) this.audio.pause(); }); this.say();
   }
   // The song after this one that can play. One that failed is passed over for a minute.
-  pick(after) { const n = this.songs.length, at = this.songs.indexOf(after); for (let i = 1; i <= n; i++) { const id = this.songs[(at + i + n) % n]; if (!(performance.now() - this.bad.get(id) < 60000)) return id; } return null; }
-  async load(id, turn) {
-    if (!id) { this.on = false; this.empty(); this.problem = this.songs.length ? 'The background music can’t play' : null; this.say(); return false; }
+  pick(after) { const n = this.songs.length, at = this.songs.indexOf(after); for (let i = 1; i <= n; i++) { const id = this.songs[(at + i + n) % n]; if (this.usable(id)) return id; } return null; }
+  async load(id, turn, at = 0) {
+    if (!id) { this.on = false; this.empty(); this.problem = this.songs.length ? 'The background can’t play' : null; this.say(); return false; }
     const url = await this.source(this.files[id]).catch(() => null); if (turn !== this.turn) { if (url) URL.revokeObjectURL(url); return false; }
-    if (this.url) URL.revokeObjectURL(this.url); this.url = url; this.id = id;
+    if (this.url) URL.revokeObjectURL(this.url); this.url = url; this.song = id;
     if (!url) { this.failed(); return false; }
-    this.audio.src = url; return this.play(turn);
+    this.audio.src = url; if (at) this.audio.currentTime = at; return this.play(turn);
   }
   async play(turn) {
-    try { await this.audio.play(); if (turn !== this.turn) { if (!this.on) this.audio.pause(); return false; } this.say(); return true; } // it was stopped while it began
-    catch (error) { if (turn !== this.turn || error?.name === 'AbortError') return false; if (error?.name === 'NotAllowedError') { this.on = false; this.problem = this.allow; this.say(); return false; } this.failed(); return false; }
+    const { media, own } = this; if (own) media.muted = false;
+    try { await media.play(); if (turn !== this.turn) { if (!this.on && !own) media.pause(); return false; } this.say(); return true; } // it was stopped while it began
+    catch (error) { if (turn !== this.turn || error?.name === 'AbortError') return false; if (own) media.muted = true; if (error?.name === 'NotAllowedError') { this.on = false; this.problem = this.allow; this.say(); return false; } this.failed(); return false; }
   }
-  next() { const id = this.pick(this.id); if (id === this.id) { this.audio.currentTime = 0; this.play(this.turn); return; } this.load(id, ++this.turn); }
-  failed() { if (!this.on || this.failing) return; this.failing = true; this.bad.set(this.id, performance.now()); setTimeout(() => { this.failing = false; if (this.on) { const turn = ++this.turn; this.load(this.pick(this.id), turn).then(ok => ok && this.level < 1 && this.fade(1, 2)); } }, 500); }
-  // loud: 1, or something else while somebody speaks.
-  tick(now, step, master, loud) {
+  next() { const id = this.pick(this.song); if (id === this.song) { this.audio.currentTime = 0; this.play(this.turn); return; } this.load(id, ++this.turn); }
+  failed() {
+    if (!this.on || this.failing) return; this.bad.set(this.id, performance.now()); if (this.own) { this.still(); this.problem = 'The background can’t play'; return this.say(); }
+    this.failing = true; setTimeout(() => { this.failing = false; if (this.on) { const turn = ++this.turn; this.load(this.pick(this.song), turn).then(ok => ok && this.level < 1 && this.fade(1, 2)); } }, 500);
+  }
+  volumes(master = this.master ?? 1) { this.master = master; const { media } = this, v = Math.min(1, Math.max(0, this.volume * master * this.level * this.duck)); if (media.volume !== v) media.volume = v; }
+  // loud: 1, or something else while somebody speaks. open: guests can see it now.
+  tick(now, step, master, loud, open) {
     const r = this.ramp, wanted = this.on ? loud : this.duck; if (r) { const t = Math.min(1, (now - r.start) / r.ms); this.level = r.from + (r.to - r.from) * t; if (t === 1) { this.ramp = null; r.done?.(); } }
     if (this.duck !== wanted) this.duck = wanted > this.duck ? Math.min(wanted, this.duck + step * 1.3) : Math.max(wanted, this.duck - step * 1.3);
-    const v = Math.min(1, Math.max(0, this.volume * master * this.level * this.duck)); if (this.audio.volume !== v) this.audio.volume = v;
+    this.volumes(master); const heard = this.own && (this.on || this.level > 0 && !!this.ramp), run = heard || open && this.shown; // starting it also makes a browser that saves data fetch it
+    if (this.film && this.video.getAttribute('src')) { if (!heard && !this.video.muted) this.video.muted = true; if (run && this.video.paused && !this.trying) { this.trying = true; this.video.play().catch(() => {}).finally(() => setTimeout(() => { this.trying = false; }, 500)); } else if (!run && !this.video.paused) this.video.pause(); }
+    if (this.shown && this.film && this.pictured && !this.box.classList.contains('on')) this.box.classList.add('on');
+    const list = open && this.shown && !this.film && !this.loading && this.photo && now - this.photoAt > EACH ? this.photos : []; if (list.length > 1) this.turnTo(list[(list.indexOf(this.photo) + 1) % list.length]);
   }
 }

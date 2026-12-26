@@ -6,6 +6,7 @@ export const ordersOf = player => ({
   space: () => player.space(),
   next: ({ id, go }) => player.next(id, go),
   hush: () => player.hush(),
+  halt: () => player.pause(),
   enter: () => player.enter(),
   cancel: () => player.unchoose(),
   keepPlaying: () => player.keepPlaying(),
@@ -21,6 +22,7 @@ export const ordersOf = player => ({
   backup: () => player.toBackground(),
   auto: ({ on }) => player.setAuto(on),
   background: ({ on }) => player.setBackground(on, true),
+  setBed: ({ id }) => player.setBed(id),
   key: ({ id, value }) => player.setKey(id, value),
   photoAway: () => player.dropStill(),
   master: ({ value }) => player.setMaster(value),
@@ -31,6 +33,6 @@ export const ordersOf = player => ({
 });
 // Media keys on a keyboard, and the buttons in a phone's messages, go through the same orders instead of stopping the music on their own.
 export function mediaKeys(orders) {
-  if (navigator.mediaSession) for (const [key, order] of [['play', 'space'], ['pause', 'space'], ['nexttrack', 'next'], ['stop', 'fadeOut'], ['previoustrack', null], ['seekbackward', null], ['seekforward', null], ['seekto', null]])
+  if (navigator.mediaSession) for (const [key, order] of [['play', 'space'], ['pause', 'space'], ['nexttrack', 'next'], ['stop', 'halt'], ['previoustrack', null], ['seekbackward', null], ['seekforward', null], ['seekto', null]])
     try { navigator.mediaSession.setActionHandler(key, orders && (() => order && orders[order]({}))); } catch { /* not supported */ }
 }

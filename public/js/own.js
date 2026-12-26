@@ -1,5 +1,6 @@
 // The phone plays the show itself while no laptop does. It is the same player as on the big screen.
 // What is pressed here stays on this phone: the show itself never changes by it.
+import { bedOf } from './logic.js';
 import { wakeSound } from './loop-player.js';
 import { mediaKeys, ordersOf } from './orders.js';
 import { Player } from './player.js';
@@ -31,7 +32,7 @@ export class Own extends EventTarget {
   get show() {
     const { show } = this.state, { autoplay = show.autoplay, background = show.background, bed, speech, keys } = this.mine, files = { ...show.files };
     for (const [id, key] of Object.entries(keys)) if (files[id]) files[id] = { ...files[id], key };
-    return { ...show, autoplay, background, files, ...(speech ? { quietTo: speech.value } : {}), ...(bed?.was === show.backup.volume ? { backup: { ...show.backup, volume: bed.value } } : {}) }; // when the show itself gets another volume, that one counts
+    return { ...show, autoplay, background, files, ...(speech ? { quietTo: speech.value } : {}), ...(bed ? { backgrounds: show.backgrounds.map(b => b.id === bed.id && b.volume === bed.was ? { ...b, volume: bed.value } : b) } : {}) }; // when the show itself gets another volume, that one counts
   }
   // The order, or what is on this phone, may have changed.
   async update() {
@@ -44,13 +45,13 @@ export class Own extends EventTarget {
   get position() { return this.player.position(); }
   say(order, extra = {}) {
     if (!this.ready || !Object.hasOwn(this.orders, order)) return; navigator.vibrate?.(15); this.unlock(); this.touch(); if (STARTS.includes(order)) this.used = true;
-    if (order === 'bedVolume') this.mine.bed = { value: extra.value, was: this.state.show.backup.volume }; if (order === 'speech') this.mine.speech = { value: extra.value };
+    if (order === 'bedVolume') { const { id, volume } = bedOf(this.state.show, this.player.bed.bg?.id) || {}; this.mine.bed = { id, value: extra.value, was: volume }; } if (order === 'speech') this.mine.speech = { value: extra.value };
     if (order === 'auto') this.mine.autoplay = extra.on; if (order === 'background') this.mine.background = extra.on; if (order === 'key') this.mine.keys[extra.id] = extra.value;
     Promise.resolve(this.orders[order](extra)).catch(error => console.error(error));
   }
   // An iPhone lets each player make sound only after it was touched once by a press.
   unlock() {
     wakeSound(); if (this.open || !APPLE) return; this.open = true; const p = this.player;
-    for (const s of p.slots) if (s !== p.on && s !== p.leaving) { s.clear(); s.video.load(); s.audio.load(); } if (!p.bed.on) p.bed.audio.load(); p.prepare();
+    for (const s of p.slots) if (s !== p.on && s !== p.leaving) { s.clear(); s.video.load(); s.audio.load(); } for (const b of p.beds) if (!b.on) { b.audio.load(); if (b.video.getAttribute('src')) b.video.load(); } p.prepare();
   }
 }

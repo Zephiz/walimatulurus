@@ -21,21 +21,31 @@ export function newPart(kind, name) {
 
 // Soft music for any gap: after a part that ended, a late guest of honour, a file that fails. It is not part of the running order.
 export const BACKUP = 'backupmusic';
-export const newBackup = () => ({ ...newPart('music', 'Background music'), id: BACKUP, volume: 0.6, fadeIn: 3, atEnd: 'repeat' });
+export const newBackup = () => ({ ...newPart('music', 'Background'), id: BACKUP, volume: 0.6, fadeIn: 3, atEnd: 'repeat' });
+
+// What guests hear and see when no item is on, and after Pause: songs, and photos or one video. There can be several.
+// from: the item it starts at. Null is the beginning of the day.
+export const newBed = (name, id = newId()) => ({ id, name, from: null, songs: [], photos: [], video: null, volume: 0.6 });
+export const startOf = (show, bed) => bed.from ? show.parts.findIndex(p => p.id === bed.from) : 0;
+// The background that belongs to a place in the day: the one that started last.
+export function bedAt(show, place) { let found = null, most = 0; for (const b of show.backgrounds) { const at = startOf(show, b); if (at >= most && at <= Math.max(0, place)) { found = b; most = at; } } return found; }
+export const bedOf = (show, id) => show?.backgrounds.find(b => b.id === id) || null;
+// The files that are heard: the songs, or else the video itself.
+export const soundsOf = bed => bed.songs.length ? bed.songs : bed.video ? [bed.video] : [];
+export const filesOfBed = bed => [bed.video, ...bed.songs, ...bed.photos].filter(Boolean);
+// In the order of the day.
+export const bedsInOrder = show => show.backgrounds.map((bed, i) => ({ bed, i, at: Math.max(0, startOf(show, bed)) })).sort((a, b) => a.at - b.at || a.i - b.i);
 
 // How many half tones a song can go up or down for a singer. Further than this it sounds strange.
 export const KEYS_MOST = 6;
 export const keyText = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0';
-
-// A part with its own time for fading out. The Fade out button uses that time, and the one from Settings for all other parts.
-export const ownFade = part => part.fadeOut !== (part.kind === 'video' ? 1 : 3);
 
 // Music under a speech is never louder than this. Quieter is remembered.
 export const SPEECH_MOST = 0.2;
 export const speechOf = show => Math.min(SPEECH_MOST, show?.quietTo ?? SPEECH_MOST);
 
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, lock: false, def: null, reset: null, changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, quietTo: SPEECH_MOST, fade: 3, lock: false, def: null, reset: null, changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -58,7 +68,7 @@ export function cleanShow(raw) {
   if (typeof raw.id === 'string' && /^[a-z0-9]{6,40}$/.test(raw.id)) show.id = raw.id;
   if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.autoplay = raw.autoplay === true; show.background = raw.background !== false;
-  show.quietTo = num(raw.quietTo, 0, 0.9, 0.2); show.fade = num(raw.fade, 1, 15, 3); // how loud music stays during a speech, and the seconds of the Fade out button
+  show.quietTo = num(raw.quietTo, 0, 0.9, 0.2); show.fade = num(raw.fade, 1, 15, 3); // how loud music stays during a speech, and the seconds that sound takes to go away at Pause and when another item starts
   show.lock = raw.lock === true; // locked for the event: files and items stay as they are
   show.unsent = raw.unsent === true;
   show.changed = typeof raw.changed === 'string' ? raw.changed : null;
@@ -102,14 +112,28 @@ export function cleanShow(raw) {
     show.parts.push(base);
   }
   if (has(raw.restPicture, 'photo')) show.restPicture = raw.restPicture;
+  // An older version knows one background only: its music, and one picture. That is the first one here.
+  if (!Array.isArray(raw.backgrounds)) Object.assign(show.backgrounds[0], { songs: show.backup.songs, volume: show.backup.volume, photos: show.restPicture ? [show.restPicture] : [] });
+  else {
+    const ids = new Set(); show.backgrounds = [];
+    for (const b of raw.backgrounds) {
+      if (!b || typeof b !== 'object' || typeof b.id !== 'string' || !/^[a-z0-9]{6,40}$/.test(b.id) || ids.has(b.id)) continue; ids.add(b.id); const one = newBed(String(b.name || '').trim().slice(0, 40) || 'Background', b.id);
+      for (const [k, type] of [['songs', 'song'], ['photos', 'photo']]) one[k] = [...new Set((Array.isArray(b[k]) ? b[k] : []).filter(id => has(id, type)))];
+      one.video = has(b.video, 'video') ? b.video : null; if (one.video) one.photos = []; one.volume = num(b.volume, 0, 1, 0.6); one.from = show.parts.some(p => p.id === b.from) ? b.from : null; show.backgrounds.push(one);
+    }
+  }
+  mirror(show);
   if (Array.isArray(raw.def?.parts)) show.def = snapshot(cleanShow({ ...raw.def, def: null }), typeof raw.def.at === 'string' ? raw.def.at : null);
   show.reset = typeof raw.reset === 'string' ? raw.reset : null;
   return show;
 }
 
+// The first background, in the words of the older version.
+function mirror(show) { const [first] = show.backgrounds; show.backup.songs = [...first?.songs || []]; show.backup.volume = first?.volume ?? 0.6; show.restPicture = first?.photos[0] || null; }
+
 // ---- the default: how the show was when somebody pressed "Make this the default" ----
-const KEEPS = ['parts', 'backup', 'files', 'autoplay', 'background', 'restPicture', 'quietTo', 'fade'];
-export function snapshot(show, at = new Date().toISOString()) { const s = structuredClone(Object.fromEntries(KEEPS.map(k => [k, show[k]]))); for (const f of Object.values(s.files)) f.thumb = null; return { at, ...s }; }
+const KEEPS = ['parts', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'quietTo', 'fade'];
+export function snapshot(show, at = new Date().toISOString()) { const s = structuredClone(Object.fromEntries(KEEPS.map(k => [k, show[k]]))); for (const f of Object.values(s.files)) f.thumb = null; mirror(s); return { at, ...s }; }
 // Needed by the show or by its default, so it is never deleted.
 export const needs = (show, id) => !!(show.files[id] || show.def?.files[id]);
 export function toDefault(show, at = new Date().toISOString()) {
@@ -121,7 +145,7 @@ export function toDefault(show, at = new Date().toISOString()) {
 export function resetNews(show) {
   if (!show.def) return null; const after = structuredClone(show); toDefault(after, show.reset); const d = diffShow(show, after); if (noChange(d)) return null;
   const was = new Set(show.parts.map(p => p.id)), names = ids => ids.map(id => (show.parts.find(p => p.id === id) || after.parts.find(p => p.id === id)).name), both = Object.keys(d.parts), back = both.filter(id => !was.has(id)), stay = s => s.parts.map(p => p.id).filter(id => was.has(id) && after.parts.some(p => p.id === id)).join();
-  return { files: d.noFiles.map(id => show.files[id]), again: Object.keys(d.files).filter(id => !show.files[id]).length, removed: names(d.gone), back: names(back), changed: names(both.filter(id => was.has(id))), order: stay(show) !== stay(after), settings: !!(Object.keys(d.top).length || Object.keys(d.marks).length) };
+  return { files: d.noFiles.map(id => show.files[id]), again: Object.keys(d.files).filter(id => !show.files[id]).length, removed: names(d.gone), back: names(back), changed: names(both.filter(id => was.has(id))), order: stay(show) !== stay(after), beds: !!d.beds, settings: !!(Object.keys(d.top).length || Object.keys(d.marks).length) };
 }
 
 export const tracksOf = part => part.kind === 'video' ? (part.video ? [part.video] : []) : part.songs;
@@ -296,7 +320,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'restPicture', 'backup', 'quietTo', 'fade', 'lock', 'def', 'reset'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'fade', 'lock', 'def', 'reset'], MARKS = ['key', 'karaoke'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};
@@ -306,11 +330,35 @@ function changedIn(was, p) {
   if ('start' in d) d.of = tracksOf(p); // the cut belongs to this song or video
   return { ...d, id: p.id };
 }
+// The backgrounds, each on its own. Only what is different in it goes along. A new one is sent whole.
+function diffBeds(before, now) {
+  const was = new Map(before.map(b => [b.id, b])), set = {}, gone = before.filter(b => !now.some(x => x.id === b.id)).map(b => b.id), ids = l => text(l.map(b => b.id));
+  for (const b of now) { const old = was.get(b.id), c = old ? Object.fromEntries(Object.entries(b).filter(([k, v]) => text(v) !== text(old[k]))) : b; if (Object.keys(c).length) set[b.id] = { ...c, id: b.id }; }
+  return Object.keys(set).length || gone.length || ids(before) !== ids(now) ? { set, gone, order: now.map(b => b.id) } : null;
+}
+function applyBeds(show, d) {
+  const all = new Map(show.backgrounds.map(b => [b.id, b])), order = Array.isArray(d.order) ? d.order : [];
+  for (const [id, b] of Object.entries(d.set || {})) { const old = all.get(id); if (old) all.set(id, { ...old, ...b, id }); else if (b?.songs && 'name' in b) all.set(id, { ...b, id }); } // one that was removed here doesn't come back because of a small change
+  for (const id of d.gone || []) all.delete(id);
+  show.backgrounds = [...order.filter(id => all.has(id)).map(id => all.get(id)), ...[...all.values()].filter(b => !order.includes(b.id))];
+}
+// The older version changes the music, or the picture between items.
+function olderBed(show, top) {
+  if (!show.backgrounds.length) show.backgrounds.push(newBed('Background 1', BACKUP)); const [first] = show.backgrounds;
+  if (top.backup) Object.assign(first, { songs: Array.isArray(top.backup.songs) ? top.backup.songs : first.songs, volume: top.backup.volume ?? first.volume });
+  if ('restPicture' in top) { first.photos = top.restPicture ? [...new Set([top.restPicture, ...first.photos.slice(1)])] : []; if (top.restPicture) first.video = null; }
+}
+// A background whose first item was removed starts at the one that came after it, or before it when it was the last.
+export function keepStarts(show, was) {
+  const ids = was.map(p => p.id), here = new Set(show.parts.map(p => p.id));
+  for (const b of show.backgrounds || []) if (b.from && !here.has(b.from)) { const i = ids.indexOf(b.from); b.from = i < 0 ? null : ids.slice(i).find(id => here.has(id)) || ids.slice(0, i).findLast(id => here.has(id)) || null; if (b.from && b.from === show.parts[0]?.id) b.from = null; }
+}
 // What changed between two versions of the show, part by part, so a phone and the laptop never overwrite each other's work.
 export function diffShow(before, now) {
   const noFiles = Object.keys(before.files).filter(id => !now.files[id]); if (noFiles.length) { before = structuredClone(before); for (const id of noFiles) takeOut(before, id); } // the other side takes a deleted file out itself, of the items as they are there
   const was = new Map(before.parts.map(p => [p.id, p])), is = new Map(now.parts.map(p => [p.id, p])), d = { top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} };
   for (const k of TOP) if (text(before[k]) !== text(now[k])) d.top[k] = now[k];
+  const beds = diffBeds(before.backgrounds, now.backgrounds); if (beds) d.beds = beds;
   for (const [id, p] of is) { const c = changedIn(was.get(id), p); if (c) d.parts[id] = c; }
   for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
   if (text([...was.keys()]) !== text([...is.keys()])) d.order = [...is.keys()];
@@ -318,7 +366,7 @@ export function diffShow(before, now) {
   for (const [id, f] of Object.entries(now.files)) for (const k of MARKS) if ((before.files[id]?.[k] || 0) !== (f[k] || 0)) (d.marks[id] ||= {})[k] = f[k] || 0;
   return d;
 }
-export const noChange = d => !Object.keys(d.top).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !Object.keys(d.files).length && !d.noFiles.length && !Object.keys(d.marks || {}).length;
+export const noChange = d => !d.beds && !Object.keys(d.top).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !Object.keys(d.files).length && !d.noFiles.length && !Object.keys(d.marks || {}).length;
 // One changed part on top of the same part here.
 function blend(old, { of, ...p }, files) {
   if (!old) return p.kind ? p : null; // it was removed here, and the other side only changed something in it
@@ -330,23 +378,24 @@ function blend(old, { of, ...p }, files) {
 // While the show is locked for the event only this still counts: the lock itself, the switches, the volumes and the key for a singer. And facts that a device found out about a file that is already here.
 export function underLock(show, d) {
   if (!show.lock || d?.top?.lock === false) return d; const top = {}, { backup } = d?.top || {}; for (const k of ['lock', 'autoplay', 'background', 'quietTo']) if (d?.top && k in d.top) top[k] = d.top[k];
-  if (backup) top.backup = { ...show.backup, volume: backup.volume };
-  return { top, parts: {}, gone: [], files: Object.fromEntries(Object.entries(d?.files || {}).filter(([id]) => show.files[id])), noFiles: [], marks: Object.fromEntries(Object.entries(d?.marks || {}).filter(([id, m]) => show.files[id] && m && 'key' in m).map(([id, m]) => [id, { key: m.key }])) };
+  if (backup) top.backup = { ...show.backup, volume: backup.volume }; const set = Object.fromEntries(Object.entries(d?.beds?.set || {}).filter(([id, b]) => bedOf(show, id) && b && 'volume' in b).map(([id, b]) => [id, { id, volume: b.volume }]));
+  return { top, ...(Object.keys(set).length ? { beds: { set, gone: [], order: show.backgrounds.map(b => b.id) } } : {}), parts: {}, gone: [], files: Object.fromEntries(Object.entries(d?.files || {}).filter(([id]) => show.files[id])), noFiles: [], marks: Object.fromEntries(Object.entries(d?.marks || {}).filter(([id, m]) => show.files[id] && m && 'key' in m).map(([id, m]) => [id, { key: m.key }])) };
 }
 // Only what a device found out by itself about files that are here already, such as the shape of a song. Nobody has to know when that isn't saved yet.
-export const onlyFound = (d, base) => !Object.keys(d.top || {}).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !d.noFiles.length && !Object.keys(d.marks || {}).length && Object.values(d.files).every(f => { const b = base.files[f.id]; return b && b.path === f.path && b.online === f.online && b.small === f.small; });
+export const onlyFound = (d, base) => !d.beds && !Object.keys(d.top || {}).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !d.noFiles.length && !Object.keys(d.marks || {}).length && Object.values(d.files).every(f => { const b = base.files[f.id]; return b && b.path === f.path && b.online === f.online && b.small === f.small; });
 // One item that was open on a device: only what was changed there goes on top of the item as it is now.
 export const mergePart = (was, mine, now, files) => { const c = changedIn(was, mine); return !now ? mine : c ? blend(now, c, files) : now; };
 export function applyDiff(show, d) {
   const out = structuredClone(show);
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
+  if (d?.beds) applyBeds(out, d.beds); else if (d?.top && (d.top.backup || 'restPicture' in d.top)) olderBed(out, d.top);
   for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, shape: f?.shape || out.files[id]?.shape || null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke } : {}) };
   for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : m[k]; // the key of a song and the karaoke mark travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) { takeOut(out, id); delete out.files[id]; }
   const parts = new Map(out.parts.map(p => [p.id, p])), gone = new Set(d?.gone || []), fresh = [];
   for (const p of Object.values(d?.parts || {})) { const now = p && blend(parts.get(p.id), p, out.files); if (!now) continue; if (!parts.has(p.id)) fresh.push(p); parts.set(p.id, now); }
   let ids = d?.order ? [...d.order.filter(id => parts.has(id)), ...out.parts.map(p => p.id).filter(id => !d.order.includes(id))] : [...out.parts.map(p => p.id), ...fresh.map(p => p.id)];
-  out.parts = [...new Set(ids)].filter(id => !gone.has(id)).map(id => parts.get(id));
+  const old = out.parts; out.parts = [...new Set(ids)].filter(id => !gone.has(id)).map(id => parts.get(id)); keepStarts(out, old);
   return cleanShow({ ...out, unsent: true });
 }
 
@@ -369,46 +418,54 @@ export const sameName = (a, b) => { const bare = f => wordsOf(titleOf(f).replace
 // Puts one file everywhere another one was used.
 export function swapFile(show, from, to) {
   const names = [], sw = id => id === from ? to : id;
-  for (const p of [...show.parts, show.backup]) {
-    if (![p.video, p.picture, ...p.songs, ...p.photos].includes(from)) continue; names.push(p.name);
+  for (const b of show.backgrounds || []) if (filesOfBed(b).includes(from)) { names.push(bedName(b)); b.video = sw(b.video); b.songs = [...new Set(b.songs.map(sw))]; b.photos = [...new Set(b.photos.map(sw))]; }
+  for (const p of show.parts) {
+    if (!uses(p, from)) continue; names.push(p.name);
     if (p.video === from || p.songs.includes(from)) { p.start = 0; p.end = null; }
     p.video = sw(p.video); p.picture = sw(p.picture); p.songs = [...new Set(p.songs.map(sw))]; p.photos = [...new Set(p.photos.map(sw))];
   }
-  show.restPicture = sw(show.restPicture); return names;
+  return names;
 }
 // Where a file is used, by name. And taking it out everywhere: the items stay, and those that have nothing else say what they miss.
-export const BETWEEN = 'Between items';
+export const bedName = bed => /^background/i.test(bed.name) ? bed.name : `Background ${bed.name}`;
 const uses = (p, id) => [p.video, p.picture, ...p.songs, ...p.photos].includes(id);
-export const usedIn = (show, id) => [...[...show.parts, show.backup].filter(p => uses(p, id)).map(p => p.name), ...(show.restPicture === id ? [BETWEEN] : [])];
+export const usedIn = (show, id) => [...show.parts.filter(p => uses(p, id)).map(p => p.name), ...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName)];
 export function takeOut(show, id) {
-  for (const p of [...show.parts, ...(show.backup ? [show.backup] : [])]) if (uses(p, id)) {
+  for (const b of show.backgrounds || []) { if (b.video === id) b.video = null; for (const k of ['songs', 'photos']) if (b[k].includes(id)) b[k] = b[k].filter(x => x !== id); }
+  for (const p of show.parts) if (uses(p, id)) {
     if (p.video === id) Object.assign(p, { kind: 'music', video: null, start: 0, end: null, fadeIn: 1, fadeOut: 3 });
     songsOf(p, list => list.splice(0, list.length, ...list.filter(x => x !== id)));
     if (p.kind === 'photos') picturesOf(p, p.photos.filter(x => x !== id)); else if (p.picture === id) p.picture = null; // a picture that has lost its song stays, and says so
   }
-  if (show.restPicture === id) show.restPicture = null;
 }
 // Puts other files in a part. The part keeps its name, note and place, and becomes a video, a song or a slideshow, as the files need.
 // Returns the files that didn't fit in it.
 export function replaceIn(part, files, ids) {
-  const of = type => ids.filter(id => files[id]?.type === type), [video, ...videos] = of('video'), songs = of('song'), photos = of('photo'), backup = part.id === BACKUP;
-  if (video && !backup) { Object.assign(part, { kind: 'video', video, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 }); return [...videos, ...songs, ...photos]; }
+  const of = type => ids.filter(id => files[id]?.type === type), [video, ...videos] = of('video'), songs = of('song'), photos = of('photo');
+  if (video) { Object.assign(part, { kind: 'video', video, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 }); return [...videos, ...songs, ...photos]; }
   if (songs.length) Object.assign(part, { songs, start: 0, end: null }, part.kind === 'video' ? { kind: 'music', video: null, fadeIn: 1, fadeOut: 3 } : {});
-  if (photos.length && !backup) { if (songs.length || part.kind === 'photos' || part.kind === 'video') Object.assign(part, { kind: 'photos', photos, picture: null, photoSeconds: null }, part.kind === 'video' ? { video: null, start: 0, end: null } : {}); else part.picture = photos[0]; }
-  return backup ? [...of('video'), ...photos] : [];
+  if (photos.length) { if (songs.length || part.kind === 'photos' || part.kind === 'video') Object.assign(part, { kind: 'photos', photos, picture: null, photoSeconds: null }, part.kind === 'video' ? { video: null, start: 0, end: null } : {}); else part.picture = photos[0]; }
+  return [];
 }
 
 // Adds files to a part: first where one is missing or only holds a place, then as more songs or photos. Returns the ones that don't fit in it.
 export function putIn(part, files, ids, missing = new Set()) {
   const extra = [], gone = id => !files[id] || missing.has(id) || isPlaceholder(files[id]), put = (list, id) => { const i = list.findIndex(gone); if (i >= 0) list[i] = id; else if (!list.includes(id)) list.push(id); };
   for (const id of ids) {
-    const type = files[id]?.type, back = part.id === BACKUP;
-    if (type === 'video' && !back && (part.kind === 'video' || !part.songs.length && !part.photos.length)) Object.assign(part, { kind: 'video', video: id, start: 0, end: null }, part.kind === 'video' ? {} : { fadeIn: 0, fadeOut: 1, picture: null });
+    const type = files[id]?.type;
+    if (type === 'video' && (part.kind === 'video' || !part.songs.length && !part.photos.length)) Object.assign(part, { kind: 'video', video: id, start: 0, end: null }, part.kind === 'video' ? {} : { fadeIn: 0, fadeOut: 1, picture: null });
     else if (type === 'song' && part.kind !== 'video') { if (!part.songs.length || part.songs.some(x => isPlaceholder(files[x]))) { part.start = 0; part.end = null; } songsOf(part, list => put(list, id)); }
-    else if (type === 'photo' && !back && part.kind !== 'video') { const all = part.kind === 'photos' ? part.photos : part.picture ? [part.picture] : []; put(all, id); picturesOf(part, all); }
+    else if (type === 'photo' && part.kind !== 'video') { const all = part.kind === 'photos' ? part.photos : part.picture ? [part.picture] : []; put(all, id); picturesOf(part, all); }
     else extra.push(id);
   }
   return extra;
+}
+// Files for a background. It shows photos or one video, never both: the newest kind stays. Returns what had to make way.
+export function putInBed(bed, files, ids, missing = new Set()) {
+  let out = null; const gone = id => !files[id] || missing.has(id) || isPlaceholder(files[id]), put = (list, id) => { if (list.includes(id)) return; const i = list.findIndex(gone); if (i >= 0) list[i] = id; else list.push(id); };
+  for (const id of ids) { const type = files[id]?.type;
+    if (type === 'song') put(bed.songs, id); else if (type === 'photo') { if (bed.video) out = 'video'; bed.video = null; put(bed.photos, id); } else if (type === 'video') { if (bed.photos.length) out = 'photos'; bed.photos = []; bed.video = id; } }
+  return out;
 }
 // What the projector shows with a song: nothing, one picture, or a slideshow of more.
 export function picturesOf(part, list) {

@@ -81,7 +81,7 @@ export class RemoteState extends State {
   get lacking() { return this.link.own ? store.lacking(this.show, this.away) : new Set(); }
   get broken() { return this.link.own ? this.cant : new Set(this.desk?.cant); }
   problem(part) { return partProblem(part, this.show.files, this.lacking) || cantPlay(part, this.broken); }
-  get soft() { const { lacking, broken } = this; return this.show.backup.songs.filter(id => this.show.files[id] && !lacking.has(id) && !broken.has(id)); }
+  lost(id) { return !this.show.files[id] || this.lacking.has(id) || this.broken.has(id); }
   inUse(id) { return [this.link.own?.status, this.link.box?.status].some(s => s?.using?.includes(id)); }
   async save() {
     clearTimeout(this.timer); this.timer = null; const diff = diffShow(this.sent.on(this.base), this.show); if (noChange(diff)) { this.saveError = null; return; }
