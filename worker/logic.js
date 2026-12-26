@@ -159,13 +159,14 @@ export function photoAt(part, files, seconds) {
 }
 
 // Why a part can't play, in words for the operator. null means it is ready.
+export const NOT_HERE = 'Not on this device, and there is no internet';
 export function partProblem(part, files, missing = new Set()) {
-  const gone = id => !files[id] || missing.has(id);
+  const gone = id => !files[id] || missing.has(id), lost = [...tracksOf(part), ...(part.kind === 'photos' ? part.photos : [])].filter(gone); if (lost.length && lost.every(id => files[id]?.online)) return NOT_HERE;
   if (part.kind === 'video') {
     if (!part.video) return 'No video added';
     if (gone(part.video)) return 'The video file is missing';
   } else {
-    if (part.kind === 'music' && !part.songs.length) return 'No song added';
+    if (part.kind === 'music' && !part.songs.length) return part.picture ? 'No song added' : 'No file added';
     if (part.kind === 'photos' && !part.photos.length) return 'No photos added';
     const lost = part.songs.filter(gone).length;
     if (lost) return lost === 1 ? 'A song file is missing' : `${lost} song files are missing`;
@@ -211,6 +212,8 @@ export const titleOf = f => niceName(f.name).replace(/^placeholder\b[\s:,-]*/i, 
 export function nameParts(title) { const m = title.match(/^(.+?)\s*[([]([^()[\]]+)[)\]]\s*$/); return m ? [m[1], m[2][0].toUpperCase() + m[2].slice(1)] : [title, '']; }
 // Is a song sung at the event? Then its key can be changed while it plays.
 export const isSung = (part, file) => !!file && (!!file.karaoke || !!file.key || !!part && /\b(nyanyi|nyanyian|sing|sings|singer|singing|sung|karaoke|duet)\b/i.test(`${part.name} ${part.note}`));
+// A video that is called karaoke goes into that list, whichever list was open when it was added.
+export const sings = name => /karaoke/i.test(name);
 export const partsWith = (show, id) => show.parts.filter(p => p.video === id || p.songs.includes(id) || p.photos.includes(id) || p.picture === id);
 const listOf = f => f.type === 'song' ? 'music' : f.type === 'photo' ? 'photos' : f.karaoke ? 'karaoke' : 'videos';
 // First the files that are used in the day, in that order. Then the others by name.
@@ -244,6 +247,9 @@ export function follower(show, id) {
   const f = show.files[fileOf(id)], which = f && listOf(f); if (!['music', 'videos'].includes(which)) return null;
   const list = lists(show)[which], next = list[list.indexOf(f) + 1]; return next ? pickPart(show, next.id) : null;
 }
+
+// The one that Autoplay plays after a library file that was deleted while it is on.
+export function heir(was, now, id) { while (id && !now.files[fileOf(id)]) id = follower(was, id)?.id; return id || null; }
 
 export function clock(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));
@@ -303,14 +309,14 @@ function changedIn(was, p) {
 }
 // What changed between two versions of the show, part by part, so a phone and the laptop never overwrite each other's work.
 export function diffShow(before, now) {
-  const was = new Map(before.parts.map(p => [p.id, p])), is = new Map(now.parts.map(p => [p.id, p])), d = { top: {}, parts: {}, gone: [], files: {}, noFiles: [], marks: {} };
+  const noFiles = Object.keys(before.files).filter(id => !now.files[id]); if (noFiles.length) { before = structuredClone(before); for (const id of noFiles) takeOut(before, id); } // the other side takes a deleted file out itself, of the items as they are there
+  const was = new Map(before.parts.map(p => [p.id, p])), is = new Map(now.parts.map(p => [p.id, p])), d = { top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} };
   for (const k of TOP) if (text(before[k]) !== text(now[k])) d.top[k] = now[k];
   for (const [id, p] of is) { const c = changedIn(was.get(id), p); if (c) d.parts[id] = c; }
   for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
   if (text([...was.keys()]) !== text([...is.keys()])) d.order = [...is.keys()];
   for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.shape && !before.files[id].shape) d.files[id] = f;
   for (const [id, f] of Object.entries(now.files)) for (const k of MARKS) if ((before.files[id]?.[k] || 0) !== (f[k] || 0)) (d.marks[id] ||= {})[k] = f[k] || 0;
-  for (const id of Object.keys(before.files)) if (!now.files[id]) d.noFiles.push(id);
   return d;
 }
 export const noChange = d => !Object.keys(d.top).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !Object.keys(d.files).length && !d.noFiles.length && !Object.keys(d.marks || {}).length;
@@ -328,6 +334,8 @@ export function underLock(show, d) {
   if (backup) top.backup = { ...show.backup, volume: backup.volume };
   return { top, parts: {}, gone: [], files: Object.fromEntries(Object.entries(d?.files || {}).filter(([id]) => show.files[id])), noFiles: [], marks: Object.fromEntries(Object.entries(d?.marks || {}).filter(([id, m]) => show.files[id] && m && 'key' in m).map(([id, m]) => [id, { key: m.key }])) };
 }
+// Only what a device found out by itself about files that are here already, such as the shape of a song. Nobody has to know when that isn't saved yet.
+export const onlyFound = (d, base) => !Object.keys(d.top || {}).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !d.noFiles.length && !Object.keys(d.marks || {}).length && Object.values(d.files).every(f => { const b = base.files[f.id]; return b && b.path === f.path && b.online === f.online && b.small === f.small; });
 // One item that was open on a device: only what was changed there goes on top of the item as it is now.
 export const mergePart = (was, mine, now, files) => { const c = changedIn(was, mine); return !now ? mine : c ? blend(now, c, files) : now; };
 export function applyDiff(show, d) {
@@ -335,7 +343,7 @@ export function applyDiff(show, d) {
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
   for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, shape: f?.shape || out.files[id]?.shape || null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke } : {}) };
   for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : m[k]; // the key of a song and the karaoke mark travel on their own, so a file that was saved somewhere else never brings an old key back
-  for (const id of d?.noFiles || []) delete out.files[id];
+  for (const id of d?.noFiles || []) { takeOut(out, id); delete out.files[id]; }
   const parts = new Map(out.parts.map(p => [p.id, p])), gone = new Set(d?.gone || []), fresh = [];
   for (const p of Object.values(d?.parts || {})) { const now = p && blend(parts.get(p.id), p, out.files); if (!now) continue; if (!parts.has(p.id)) fresh.push(p); parts.set(p.id, now); }
   let ids = d?.order ? [...d.order.filter(id => parts.has(id)), ...out.parts.map(p => p.id).filter(id => !d.order.includes(id))] : [...out.parts.map(p => p.id), ...fresh.map(p => p.id)];
@@ -369,6 +377,18 @@ export function swapFile(show, from, to) {
   }
   show.restPicture = sw(show.restPicture); return names;
 }
+// Where a file is used, by name. And taking it out everywhere: the items stay, and those that have nothing else say what they miss.
+export const BETWEEN = 'Between items';
+const uses = (p, id) => [p.video, p.picture, ...p.songs, ...p.photos].includes(id);
+export const usedIn = (show, id) => [...[...show.parts, show.backup].filter(p => uses(p, id)).map(p => p.name), ...(show.restPicture === id ? [BETWEEN] : [])];
+export function takeOut(show, id) {
+  for (const p of [...show.parts, ...(show.backup ? [show.backup] : [])]) if (uses(p, id)) {
+    if (p.video === id) Object.assign(p, { kind: 'music', video: null, start: 0, end: null, fadeIn: 1, fadeOut: 3 });
+    songsOf(p, list => list.splice(0, list.length, ...list.filter(x => x !== id)));
+    if (p.kind === 'photos') picturesOf(p, p.photos.filter(x => x !== id)); else if (p.picture === id) p.picture = null; // a picture that has lost its song stays, and says so
+  }
+  if (show.restPicture === id) show.restPicture = null;
+}
 // Puts other files in a part. The part keeps its name, note and place, and becomes a video, a song or a slideshow, as the files need.
 // Returns the files that didn't fit in it.
 export function replaceIn(part, files, ids) {
@@ -399,10 +419,11 @@ export function picturesOf(part, list) {
 // ---- turning files into parts ----
 export const niceName = name => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, 80) || 'New item';
 // One part for each video and each song. All photos added together make one slideshow.
-export function partsFrom(files, ids) {
+// sung: also a karaoke video, because somebody pressed its plus.
+export function partsFrom(files, ids, sung = false) {
   const made = [];
   for (const id of ids) {
-    if (files[id]?.karaoke) continue; // it has its own list
+    if (files[id]?.karaoke && !sung) continue; // it has its own list
     if (files[id]?.type === 'video') made.push(Object.assign(newPart('video', niceName(files[id].name)), { video: id }));
     if (files[id]?.type === 'song') made.push(Object.assign(newPart('music', niceName(files[id].name)), { songs: [id] }));
   }
