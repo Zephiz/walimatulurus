@@ -28,9 +28,10 @@ for (const t of ['click', 'pointercancel']) addEventListener(t, release, true);
 export function words(el, text) { if (el.textContent !== text) el.textContent = text; }
 
 // The small picture of a part in the lists: a still of the video, the first photo, or a sign for music.
-export function tile(part, files) {
-  const id = part.kind === 'video' ? part.video : part.kind === 'photos' ? part.photos[0] : part.picture, small = id && thumbOf(files[id]);
-  return `<span class="tile">${icon(part.kind)}${small ? `<img src="${esc(small)}" alt="" loading="lazy">` : ''}</span>`;
+// display: the picture that guests see with an item that has none itself. The sign for music stays on it.
+export function tile(part, files, display = null) {
+  const own = part.kind === 'video' ? part.video : part.kind === 'photos' ? part.photos[0] : part.picture, lent = !own && part.kind === 'music' && !!files[display], small = (own || lent) && thumbOf(files[own || display]);
+  return `<span class="tile${lent && small ? ' lent' : ''}">${icon(part.kind)}${small ? `<img src="${esc(small)}" alt="" loading="lazy">` : ''}</span>`;
 }
 // A background: its first picture, and what is in it.
 export const bedTile = (bed, files) => tile({ kind: bed.video ? 'video' : bed.photos.length && !bed.songs.length ? 'photos' : 'music', video: bed.video, picture: bed.photos[0], photos: bed.photos }, files);
