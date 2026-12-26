@@ -47,17 +47,21 @@ export const speechOf = show => Math.min(SPEECH_MOST, show?.quietTo ?? SPEECH_MO
 
 // ---- categories: an item or a file can belong to one ----
 // The names to begin with are the folders of the team, and one for the videos. Any other name that is used in the show is one too, and it goes when nothing uses it any more.
+// noCats: those of the first names that somebody deleted. One comes back when something uses it again.
 const CATEGORIES = ['Entrance', 'Cake Cutting', 'Renjis Mawar & Nasi Temuan', 'Salam Restu', 'Jamuan', 'Playlist', 'Video'], FILMS = 'Video';
 const cleanCategory = v => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+const everything = show => [...show.parts, ...Object.values(show.files)], hasName = (show, c) => !show.noCats?.includes(c) || everything(show).some(x => inCategory(x.category, c) && x.category);
 export function categoriesOf(show) {
-  const all = new Map(CATEGORIES.map(c => [c.toLowerCase(), c])); for (const x of [...show.parts, ...Object.values(show.files)]) if (x.category && !all.has(x.category.toLowerCase())) all.set(x.category.toLowerCase(), x.category);
+  const all = new Map(CATEGORIES.filter(c => hasName(show, c)).map(c => [c.toLowerCase(), c])); for (const x of [...show.parts, ...Object.values(show.files)]) if (x.category && !all.has(x.category.toLowerCase())) all.set(x.category.toLowerCase(), x.category);
   return [...all.values()];
 }
 // A name that was typed, or read from a folder, as it is written already: "jamuan" is "Jamuan".
 export function categoryNamed(show, text) { const c = cleanCategory(text); return categoriesOf(show).find(x => x.toLowerCase() === c.toLowerCase()) || c; }
 export const inCategory = (names, c) => !c || [names].flat().some(x => x?.toLowerCase() === c.toLowerCase());
 // A file without a category of its own has the one of the items that use it.
-export function fileCategories(show, f) { if (f.category) return [f.category]; const of = [...new Set(partsWith(show, f.id).map(p => p.category).filter(Boolean))]; return of.length ? of : f.type === 'video' && !f.karaoke ? [FILMS] : []; }
+export function fileCategories(show, f) { if (f.category) return [f.category]; const of = [...new Set(partsWith(show, f.id).map(p => p.category).filter(Boolean))]; return of.length ? of : f.type === 'video' && !f.karaoke && hasName(show, FILMS) ? [FILMS] : []; }
+// Takes a category off everything that has it. The items and files stay.
+export function dropCategory(show, c) { for (const x of everything(show)) if (x.category && inCategory(x.category, c)) x.category = ''; const first = CATEGORIES.find(x => inCategory(x, c)); if (first) show.noCats = [...new Set([...show.noCats || [], first])]; }
 // A new item has the category of its first file, and a video has its own one.
 export const categoryFor = f => f?.category || (f?.type === 'video' ? FILMS : '');
 // The folders that this software makes itself say nothing about a file.
@@ -66,7 +70,7 @@ export function folderCategory(path) { const at = path?.split('/').slice(0, -1).
 
 // display: the picture that guests see whenever there is nothing else to see.
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, display: null, quietTo: SPEECH_MOST, fade: 3, showKey: false, lock: false, def: null, reset: null, deleted: [], changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', parts: [], backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, display: null, quietTo: SPEECH_MOST, fade: 3, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -90,6 +94,7 @@ export function cleanShow(raw) {
   if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.autoplay = raw.autoplay === true; show.background = raw.background !== false;
   show.quietTo = num(raw.quietTo, 0, 0.9, 0.2); show.fade = num(raw.fade, 1, 15, 3); // how loud music stays during a speech, and the seconds that sound takes to go away at Pause and when another item starts
+  show.noCats = CATEGORIES.filter(c => Array.isArray(raw.noCats) && raw.noCats.includes(c));
   show.showKey = raw.showKey === true; // the buttons that make a karaoke song higher or lower
   show.lock = raw.lock === true; // locked for the event: files and items stay as they are
   show.unsent = raw.unsent === true;
@@ -353,7 +358,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'fade', 'showKey', 'lock', 'def', 'reset', 'display'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'fade', 'showKey', 'noCats', 'lock', 'def', 'reset', 'display'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};
