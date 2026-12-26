@@ -37,7 +37,7 @@ after(() => app?.stop());
 
 test('without a laptop the whole screen is there', async () => {
   await ready(); assert.equal(await text('#pName'), '01 · Guests arrive'); assert.equal(await text('#play'), 'Play'); assert.match(await text('#nextKey'), /^Next\s*Our story$/); assert.equal(await text('#who'), 'This phone'); assert.match(await text('#list .row.live'), /Guests arrive.*Ready/s);
-  for (const x of ['#dock', '#nextKey', '#speech', '#black', '#bedNow', '#bed', '#bgNow', '#bedVol', '#loud', '#auto', '#seek', '#tabs', '#list', '#offlineKey', '#gear', '#lock']) assert.equal(await phone.isVisible(x), true, x); assert.equal(await phone.isVisible('#projector'), false); await wide(); await shot('ready');
+  for (const x of ['#dock', '#nextKey', '#speech', '#black', '#bedNow', '#bed', '#bgNow', '#loud', '#auto', '#seek', '#tabs', '#list', '#offlineKey', '#gear', '#event']) assert.equal(await phone.isVisible(x), true, x); assert.equal(await phone.isVisible('#projector'), false); await wide(); await shot('ready');
 });
 test('the background before the first item, Play, the soft Pause and choosing work, with picture and sound', async () => {
   const before = await kept(); await press('#bedNow'); await until('the background is heard', () => heard(2)); assert.match(await text('#under .sounds'), /Background/); assert.equal(await phone.isVisible('#bedNow'), false);
@@ -57,11 +57,11 @@ test('Autoplay, Background, Volume and the key work, and stay on this phone', as
   assert.equal(await kept(), before); assert.equal(await phone.locator('#warn .says.bad').count(), 1); assert.match(await text('#warn'), /No connection\. Trying again\.$/);
 });
 test('how loud the background is, also stays on this phone', async () => {
-  const before = await kept(), that = () => phone.evaluate(id => songs.some(a => !a.paused && a.src.includes(id) && Math.abs(a.volume - 0.3 * 0.95) < 0.02), song(2)); await middle('#bedVol'); await slide(phone, '#bedVol', 0.3); await until('quieter', async () => Math.abs(Number(await phone.inputValue('#bedVol')) - 30) <= 1); await phone.waitForTimeout(700); assert.doesNotMatch(await text('#warn'), /isn’t saved yet/, 'nothing waits to be sent to the show');
-  await until('heard that loud', that); await press('#bed b'); await until('silent', silent); await press('#bed b'); await until('that loud again', that); assert.equal(await kept(), before);
+  const before = await kept(), that = () => phone.evaluate(id => songs.some(a => !a.paused && a.src.includes(id) && Math.abs(a.volume - 0.3 * 0.95) < 0.02), song(2)); await press('#bgNow'); await slide(phone, '#bedVol', 0.3); await until('quieter', async () => Math.abs(Number(await phone.inputValue('#bedVol')) - 30) <= 1); await phone.waitForTimeout(700); assert.doesNotMatch(await text('#warn'), /isn’t saved yet/, 'nothing waits to be sent to the show');
+  await until('heard that loud', that); await press('#bed b'); await until('silent', silent); await press('#bed b'); await until('that loud again', that); await press('#bgNow'); assert.equal(await phone.isVisible('#bedSheet'), false); assert.equal(await kept(), before);
 });
 test('after opening the page again it knows where it was', async () => {
-  await until('Cake is ready, as the one after Our story', async () => /Cake/.test(await text('#pName')) && phone.isEnabled('#play')); await phone.click('#play'); await phone.waitForTimeout(2300); await phone.reload(); await until('it stands ready where it was', async () => /Cake/.test(await text('#pName')) && /Stopped at 0:0[1-3]/.test(await text('#pState')) && await phone.isEnabled('#play')); assert.equal(await phone.locator('#list .row.gone').count() > 0, true);
+  await until('Cake is ready, as the one after Our story', async () => /Cake/.test(await text('#pName')) && phone.isEnabled('#play')); await phone.click('#play'); await until('it plays, after the background has gone', async () => /Playing/.test(await text('#pState')) && /^0:0[2-9]/.test(await text('#pTime'))); await phone.waitForTimeout(900); await phone.reload(); await until('it stands ready where it was', async () => /Cake/.test(await text('#pName')) && /Stopped at 0:0[1-3]/.test(await text('#pState')) && await phone.isEnabled('#play')); assert.equal(await phone.locator('#list .row.gone').count() > 0, true);
 });
 test('Download all on the phone: one file fails, the others come, and the rest comes later', async () => {
   net.gone.add(ids.thanks); await phone.click('#offlineKey'); assert.match(await text('.drawer'), /7 files not on this phone yet/); assert.match(await text('.drawer [data-gear=download]'), /Download all, /); assert.equal(await phone.locator('[data-quality], [data-low]').count(), 0); await wide(); await shot('offline'); await phone.click('.drawer [data-gear=download]');
