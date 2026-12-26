@@ -85,7 +85,7 @@ export function startDrawers(ctx, redraw) {
       removed.length && `<li>Removes ${count(removed.length, 'item')}: ${some(removed)}</li>`, back.length && `<li>Puts back ${count(back.length, 'item')}: ${some(back)}</li>`,
       changed.length && `<li>Undoes the changes in ${count(changed.length, 'item')}: ${some(changed)}</li>`, news.again && `<li>Puts back ${count(news.again, 'file')}</li>`, news.order && '<li>Puts back the order</li>', news.beds && '<li>Puts back the backgrounds</li>', news.settings && '<li>Puts back the settings</li>',
       says() && says().state !== 'waiting' && warns(ctx.own ? 'An item is on now' : 'Guests see or hear an item now')].filter(Boolean);
-    if (await ask('Reset to default?', [['yes', files.length ? 'Delete and reset' : 'Reset', files.length ? 'bad' : 'go'], ['no', 'Cancel']], lines, waits) === 'yes') await state.reset();
+    if (await askCode('Reset to default?', [['yes', files.length ? 'Delete and reset' : 'Reset', files.length ? 'bad' : 'go'], ['no', 'Cancel']], lines, waits, isCode) === 'yes') await state.reset();
   }
   async function keep() {
     const { show } = state, held = Object.values(show.files).filter(isPlaceholder).length, stop = () => waits() || (state.notOnline ? `${count(state.notOnline, 'file isn’t', 'files aren’t')} online yet` : '');
