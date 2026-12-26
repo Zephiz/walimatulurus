@@ -1,3 +1,4 @@
+import { evenOf } from './logic.js';
 import { isOut, through } from './out.js';
 // One background: what guests hear and see while no item is on, and after Pause. It goes round until something is played.
 // Its songs have their own sound, so they are never in the way of the items. Its photos change slowly. A video is silent when there are songs, and without songs its own sound is heard.
@@ -90,7 +91,7 @@ export class Bed {
   async load(id, turn, at = 0) {
     if (!id) { this.on = false; this.empty(); this.problem = this.songs.length ? 'The background can’t play' : null; this.say(); return false; }
     const url = await this.source(this.files[id]).catch(() => null); if (turn !== this.turn) { if (url) URL.revokeObjectURL(url); return false; }
-    if (this.url) URL.revokeObjectURL(this.url); this.url = url; this.song = id;
+    if (this.url) URL.revokeObjectURL(this.url); this.url = url; this.song = id; this.even = null;
     if (!url) { this.failed(); return false; }
     this.audio.src = url; if (at) this.audio.currentTime = at; return this.play(turn);
   }
@@ -110,7 +111,9 @@ export class Bed {
     if (!this.on || this.failing || isOut(this.media.error)) return; this.bad.set(this.id, performance.now()); if (this.own) { this.still(); this.problem = 'The background can’t play'; return this.say(); }
     this.failing = true; setTimeout(() => { this.failing = false; if (this.on && !this.going) { const turn = ++this.turn; this.load(this.pick(this.song), turn).then(ok => ok && this.level < 1 && this.fade(1, 2)); } }, 500);
   }
-  volumes(master = this.master ?? 1) { this.master = master; const { media } = this, v = Math.min(1, Math.max(0, this.volume * master * this.level * this.duck)); if (media.volume !== v) media.volume = v; }
+  // How much softer this song has to be, so that all are equally loud. It stays the same while guests hear it.
+  evened() { const { id } = this; if (this.even?.id !== id || this.level < 0.03) this.even = { id, by: evenOf(this.files[id]) }; return this.even.by; }
+  volumes(master = this.master ?? 1) { this.master = master; const { media } = this, v = Math.min(1, Math.max(0, this.volume * master * this.level * this.duck * this.evened())); if (media.volume !== v) media.volume = v; }
   // loud: 1, or something else while somebody speaks. open: guests can see it now.
   tick(now, step, master, loud, open) {
     const r = this.ramp, wanted = this.on ? loud : this.duck; if (r) { const t = Math.min(1, (now - r.start) / r.ms); this.level = r.from + (r.to - r.from) * t; if (t === 1) { this.ramp = null; r.done?.(); } }

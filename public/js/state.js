@@ -2,6 +2,7 @@
 import * as store from './store.js';
 import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
+import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
 import { applyDiff, bedOf, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, mergePart, needs, noChange, partProblem, partsFrom, placeByTime, placeholderFor, putIn, replaceIn, sameName, sings, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf } from './logic.js';
 
@@ -346,6 +347,15 @@ export class State extends EventTarget {
     if (this.shaping || !this.show || this.link.on && this.link.status.state === 'playing' && !first) return; const all = Object.values(this.show.files).filter(f => f.type !== 'photo' && !f.shape && f.duration < 2400 && !this.shapeless?.has(f.id));
     const f = first ? all.find(x => x.id === first) : all.find(x => !this.away.has(x.id) && x.size < 6e7); if (!f || this.missing.has(f.id) || this.away.has(f.id) && f.size > 15e6) return;
     this.shaping = f.id; try { const shape = await shapeOf(await this.bytes(f.id)); this.edit(show => { if (show.files[f.id]) show.files[f.id].shape = shape; }, true); } catch { (this.shapeless ||= new Set()).add(f.id); } this.shaping = null; this.fire();
+  }
+
+  // How loud each file is, so that all of them sound alike. It is found once, on a device that has the file, and kept with it for all of them. inHand: files that were just added here.
+  async findLoud() {
+    if (this.weighing || !this.show || this.link.on && this.link.status.state === 'playing') return;
+    const f = Object.values(this.show.files).find(x => x.type !== 'photo' && (x.loud ?? null) === null && !this.unheard?.has(x.id) && (this.inHand?.has(x.id) || !this.away.has(x.id) && !this.missing.has(x.id))); if (!f) return;
+    this.weighing = f.id; let loud = null; try { const blob = this.inHand?.get(f.id) || await store.getFile(f); if (blob) loud = await Promise.race([loudnessOf(blob), new Promise(ok => setTimeout(ok, 180000, null))]); } catch (error) { console.warn(error); }
+    if (loud === null) (this.unheard ||= new Set()).add(f.id); else this.edit(show => { if (show.files[f.id]) show.files[f.id].loud = loud; }, true);
+    this.inHand?.delete(f.id); this.weighing = null; this.fire();
   }
 
   // ---- USB stick ----

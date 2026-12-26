@@ -6,7 +6,7 @@ import { Bed } from './bed.js';
 import { Tuner, isLed } from './key.js';
 import { Net, ahead } from './net.js';
 import { isOut, through } from './out.js';
-import { BACKUP, LONG_SONG, after, bedAt, bedOf, endAction, endless, fileOf, fadesOf, follower, heir, isPick, partOf, repeats, speechOf, SPEECH_MOST, photoAt, titleOf, tracksToPlay, partLength, partProblem, waits } from './logic.js';
+import { BACKUP, LONG_SONG, after, bedAt, bedOf, endAction, endless, evenOf, fileOf, fadesOf, follower, heir, isPick, partOf, repeats, speechOf, SPEECH_MOST, photoAt, titleOf, tracksToPlay, partLength, partProblem, waits } from './logic.js';
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 // When the sound output fails, the browser reports the error and never answers play(). So the error counts as the answer.
@@ -235,7 +235,7 @@ export class Player extends EventTarget {
     } catch (error) { console.warn(error); } finally { if (this.shifting === mine) { this.shifting = null; if (this.on !== next) next.clear(); this.prepare(); this.changed(); } }
   }
   takeOver(slot, next) {
-    for (const k of ['level', 'ramp', 'duck', 'played', 'silentTime', 'place', 'spot', 'under', 'startedAt', 'ending', 'bed', 'bedWas', 'stands', 'away', 'heir', 'came']) next[k] = slot[k];
+    for (const k of ['level', 'ramp', 'duck', 'played', 'silentTime', 'place', 'spot', 'under', 'startedAt', 'ending', 'bed', 'bedWas', 'stands', 'away', 'heir', 'came', 'even']) next[k] = slot[k];
     if (next.under) next.box.classList.remove('has-picture');
     next.box.style.transitionDuration = '0s'; next.box.style.zIndex = 2; slot.box.style.zIndex = 1; next.box.classList.toggle('on', slot.box.classList.contains('on')); this.on = next;
     next.media.volume = this.volumeOf(next); next.media.muted = slot.media.muted; if (this.state !== 'playing') next.media.pause(); this.stuckSince = 0; if (this.problem?.stuck) this.problem = null;
@@ -507,7 +507,9 @@ export class Player extends EventTarget {
   }
 
   // ---- sound ----
-  volumeOf(slot, level = slot.level) { return Math.min(1, Math.max(0, (slot.part?.volume ?? 1) * this.master * level * slot.duck)); }
+  volumeOf(slot, level = slot.level) { return Math.min(1, Math.max(0, (slot.part?.volume ?? 1) * this.master * level * slot.duck * this.evenFor(slot))); }
+  // How much softer the file that plays has to be, so that all are equally loud. It stays the same while guests hear it.
+  evenFor(slot) { const id = slot.tracks[slot.track]?.id; if (slot.even?.id !== id || slot !== this.on || this.state !== 'playing') slot.even = { id, by: evenOf(this.show?.files[id]) }; return slot.even.by; }
   volumes() { for (const s of this.slots) if (s.part) s.media.volume = this.volumeOf(s); }
   fade(slot, to, seconds, done) {
     if (this.fixed && slot.part) slot.media.muted = !to && !(slot.ending && slot === this.on); // the last seconds of a part are played to the end

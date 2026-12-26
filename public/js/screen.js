@@ -1,7 +1,7 @@
 // The one screen of the show, for the laptop and for phones: the player, and beside it the day and the lists of files, under one bar.
 // ctx says who is looking: { phone, state, link, s, show, can, own, say, position }. s is what the player says, or null when there is none.
 import { KEYS_MOST, NOT_HERE, bedAt, bedOf, bedsInOrder, categoriesOf, clock, dayTime, endAction, fileCategories, follower, inCategory, isPick, isPlaceholder, isSung, keyText, lists, newPart, partLength, partOf, pickId, placesOf, search, searchDay, shapeList, tracksOf, tracksToPlay } from './logic.js';
-import { $, bedLine, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, signOf, tile, timeOf, two, under, wave, words } from './ui.js';
+import { $, bedLine, bedTile, cutSlide, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, signOf, tile, timeOf, two, under, wave, words } from './ui.js';
 import { strip } from './ears.js';
 import { thumbOf } from './store.js';
 
@@ -78,7 +78,7 @@ function drawPlayer(ctx, v) {
   // What is in the middle: what guests see, or a card with the song.
   const picture = !!ctx.own && !!s?.black || live && (real.kind !== 'music' || !!real.picture) || !!s?.still && live || mode === 'fading' && part && (part.kind !== 'music' || !!part.picture), card = !picture, seen = $('#seen');
   if (ctx.phone) $('#own').hidden = !ctx.own || card; seen.hidden = !picture || !!ctx.own || !ctx.link.picture; if (ctx.link.picture && !seen.hidden && seen.src !== ctx.link.picture) seen.src = ctx.link.picture;
-  $('#card').hidden = !card; if (card) put($('#card'), cardOf(ctx, v, length ? place / length : -1, length));
+  $('#card').hidden = !card; if (card) put($('#card'), cardOf(ctx, v, length ? place : -1));
   const tiny = $('#tiny'); tiny.hidden = !card || !!ctx.own || !wall || !ctx.link.picture; if (!tiny.hidden) { const i = $('img', tiny); if (i.src !== ctx.link.picture) i.src = ctx.link.picture; }
   $('#weak').hidden = !s?.weak;
   // The last half minute, and what comes after it.
@@ -96,7 +96,7 @@ function drawPlayer(ctx, v) {
   put($('#under'), over + (chips && `<div class="chips">${chips}</div>`));
 
   const total = live && endless ? icon('endless') : clock(length); put($('#pTime'), part && !photo ? `${clock(place)} <span>/ ${total}</span>` : '');
-  const seek = $('#seek'); seek.disabled = !live || off || photo || !length; setSlide(seek, sliding ?? Math.round(at), Math.max(1, Math.round(length))); seek.setAttribute('aria-valuetext', clock(place));
+  const seek = $('#seek'); seek.disabled = !live || off || photo || !length; setSlide(seek, sliding ?? Math.round(at), Math.max(1, Math.round(length))); const songs = part ? sections(real, files) : [], heardNow = songs.length > 1 && songs.findLast(x => x.from <= place + 0.05); seek.setAttribute('aria-valuetext', heardNow ? `${clock(place)}, ${fileWords(files[heardNow.id]).title}` : clock(place)); cutSlide(seek, length ? songs.slice(1).map(x => x.from / length) : []);
   const loud = Math.round((s?.master ?? 0.8) * 100), master = $('#master'); master.disabled = off; setSlide(master, loud); words($('#masterSays'), `${master.value}%`); const mute = $('#mute'), silent = !!s && !s.master; mute.disabled = off; mute.setAttribute('aria-pressed', String(silent)); mute.title = silent ? 'Sound on' : 'Mute'; for (const b of [mute, $('#loud')]) { put(b, icon(silent ? 'muted' : 'volume')); b.classList.toggle('off', silent); } $('#vol').hidden = $('#loud').hidden = $('#speech').hidden = $('#bedVol').parentElement.hidden = !!ctx.own?.fixed; // only the buttons on the side of an iPhone make it louder or quieter
 
   // ---- the background ----
@@ -130,20 +130,24 @@ function drawDock(ctx, v) {
 function swap(el, html) { if (el.matches(':active')) { setTimeout(() => dispatchEvent(new Event('again')), 200); return; } el.kept = html; const made = document.createElement('div'); made.innerHTML = html; const now = made.firstElementChild; el.innerHTML = now.innerHTML; el.className = now.className; for (const a of ['data-say', 'data-extra', 'data-do', 'aria-label']) if (now.hasAttribute(a)) el.setAttribute(a, now.getAttribute(a)); else el.removeAttribute(a); el.disabled = now.disabled; }
 
 // The song that is on or ready, as a card: its name, its shape and its note.
-function cardOf(ctx, v, p, length) {
+function cardOf(ctx, v, place) {
   const { part, mode, files, live } = v;
   if (!part) return `<p class="plain">${{ finished: v.parts.some(p => v.bad.has(p.id) && !v.done.includes(p.id)) ? 'No other item can play here' : 'That was the last item', none: 'No item can play here', empty: 'No items yet' }[mode] || ''}</p>`;
-  const ids = tracksOf(live && ctx.s.shows ? { ...part, ...ctx.s.shows } : part), f = files[live ? ctx.s.trackId : ids[0]], w = f && fileWords(f), kind = signOf(part), note = part.note ? `<p class="note">${icon('note')}<span>${esc(part.note)}</span></p>` : '', goesOn = kind && !live ? `<span class="state">${icon(kind)}${kind === 'endless' ? 'Endless' : 'Repeat'}</span>` : '';
+  const ids = tracksOf(v.real), f = files[live ? ctx.s.trackId : ids[0]], w = f && fileWords(f), kind = signOf(part), note = part.note ? `<p class="note">${icon('note')}<span>${esc(part.note)}</span></p>` : '', goesOn = kind && !live ? `<span class="state">${icon(kind)}${kind === 'endless' ? 'Endless' : 'Repeat'}</span>` : '';
   const picture = part.kind === 'video' ? part.video : part.picture || part.photos[0], photos = part.photos.length, many = photos ? `${photos} photo${photos === 1 ? '' : 's'}` : '';
   const title = `<span class="words" style="flex:1"><span class="cap">${esc(w ? w.title : part.name)}</span><small>${esc(w ? [part.kind === 'video' ? 'Video' : w.more, ids.length > 1 ? `${(live ? ctx.s.track : 0) + 1} of ${ids.length} songs` : '', w.length, many].filter(Boolean).join(' · ') : under(part, files))}</small></span>`;
-  const shape = part.kind === 'video' ? null : shapeOfPart(part, files);
-  return `<div class="head">${picture ? thumb(files[picture], part.kind) : ''}${title}${goesOn}</div>${shape ? wave(shape, { bars: ctx.phone ? 60 : 96, p: live ? p : -1 }) : ''}${note}`;
+  const shapes = part.kind === 'video' ? null : shapesOf(v.real, files), list = sections(v.real, files), long = list.reduce((a, x) => a + x.long, 0) || 1, bars = ctx.phone ? 60 : 96, now = live && place >= 0 ? list.findLast(x => x.from <= place + 0.05) : null;
+  // Several songs: each has its own piece of the line with its name under it. A press on the name goes to that song.
+  const line = list.length > 1 && part.kind !== 'video' ? `<div class="parts" style="grid-template-columns:${list.map(x => `minmax(0,${x.long.toFixed(1)}fr)`).join(' ')}">${list.map((x, i) => { const t = fileWords(files[x.id]); return `<div class="part${x === now ? ' on' : ''}">${shapes ? wave(shapes[i], { bars: Math.max(3, Math.round(bars * x.long / long)), p: now ? (place - x.from) / x.long : -1 }) : ''}<button ${act('moveTo', { at: Math.round(x.from * 100) / 100 + 0.02 })} title="${esc(t.title)}"${!live || x === now || !ctx.can ? ' disabled' : ''}><b>${esc(t.title)}</b><small>${clock(x.long)}</small></button></div>`; }).join('')}</div>` : shapes ? wave(shapes.flat(), { bars, p: now ? place / long : -1 }) : '';
+  return `<div class="head">${picture ? thumb(files[picture], part.kind) : ''}${title}${goesOn}</div>${line}${note}`;
 }
 const thumb = (f, kind) => `<span class="thumb">${icon(kind)}${f && thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}</span>`;
-// All songs of an item after each other, as they will play. Null while one of them isn't known yet.
-export function shapeOfPart(part, files) {
+// Where each song of an item begins, and how long it is there.
+function sections(part, files) { let from = 0; return tracksToPlay(part, files).map(t => { const x = { id: t.id, from, long: Math.max(0, t.to - t.from) }; from += x.long; return x; }); }
+// The shape of each song of an item, as it will play. Null while one of them isn't known yet.
+function shapesOf(part, files) {
   const list = tracksToPlay(part, files); if (!list.length || list.some(t => !files[t.id].shape)) return null; const long = list.reduce((a, t) => a + t.to - t.from, 0) || 1, out = [];
-  for (const t of list) { const all = shapeList(files[t.id].shape), full = files[t.id].duration || 1, n = Math.max(1, Math.round((t.to - t.from) / long * 192)); for (let i = 0; i < n; i++) out.push(all[Math.min(all.length - 1, Math.floor((t.from + (i + 0.5) / n * (t.to - t.from)) / full * all.length))]); } return out;
+  for (const t of list) { const all = shapeList(files[t.id].shape), full = files[t.id].duration || 1, n = Math.max(1, Math.round((t.to - t.from) / long * 192)); out.push(Array.from({ length: n }, (_, i) => all[Math.min(all.length - 1, Math.floor((t.from + (i + 0.5) / n * (t.to - t.from)) / full * all.length))])); } return out;
 }
 
 // ---- the run of show ----

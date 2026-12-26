@@ -61,6 +61,8 @@ export const lever = (id, name, on, more = '') => `<button class="sw${on ? ' on'
 export function setLever(el, on) { const v = String(!!on); if (el.getAttribute('aria-checked') !== v) { el.setAttribute('aria-checked', v); el.classList.toggle('on', !!on); } }
 // A slider says how far it is with a line that is filled up to its handle. While a finger is on it, and just after, nothing else moves it.
 export function setSlide(el, value, max = null) { if (el.busy > performance.now()) return fill(el); if (max !== null && el.max !== String(max)) el.max = max; if (Number(el.value) !== value) el.value = value; fill(el); }
+// Small gaps in the line of a slider, where the next song begins. They stand where the handle is at that moment.
+export function cutSlide(el, places) { const v = places.map(p => `linear-gradient(var(--surface),var(--surface)) calc(${(p * 100).toFixed(2)}% + ${(7.5 - 18 * p).toFixed(1)}px) 0/3px 100% no-repeat`).join(',') || 'none'; if (el.cuts !== v) { el.cuts = v; if (places.length) el.style.setProperty('--cuts', v); else el.style.removeProperty('--cuts'); } }
 let sliding = null; const range = e => e.target.matches?.('input[type=range]') ? e.target : null;
 // A finger that comes down on a slider may only want to scroll the page. The browser moves the slider at once, so that is held back until the finger goes sideways, or is lifted. Once the page scrolls, it never happened.
 let thumb = null; const settle = el => { thumb.go = true; if (thumb.now === null) return; el.value = thumb.now; el.dispatchEvent(new Event('input', { bubbles: true })); };

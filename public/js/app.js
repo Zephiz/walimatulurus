@@ -74,7 +74,7 @@ link.addEventListener('job', ({ detail }) => forPhones[detail]?.()); link.addEve
 for (const t of ['online', 'offline']) addEventListener(t, () => state.show && state.look().then(() => state.fire()));
 state.addEventListener('change', deskSoon); setInterval(desk, 20000);
 
-state.addEventListener('change', () => { state.findLoops(); state.findShapes(); state.testFiles(); }); setInterval(() => { state.testFiles(); state.findShapes(); state.tidy(); }, 20000);
+state.addEventListener('change', () => { state.findLoops(); state.findShapes(); state.findLoud(); state.testFiles(); }); setInterval(() => { state.testFiles(); state.findShapes(); state.findLoud(); state.tidy(); }, 20000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 addEventListener('beforeunload', e => { if (state.busy && !state.busy.quiet || state.timer || page.editor.changed) { e.preventDefault(); state.save(); } });
 

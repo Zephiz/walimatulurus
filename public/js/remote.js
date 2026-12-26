@@ -111,7 +111,7 @@ export class RemoteState extends State {
         const { data, record } = await store.inspect(file, { strict: false }), was = this.show.files[record.id];
         if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
         if (this.locked) throw new Error('The show is locked, so it isn’t added.');
-        record.category ||= this.only; this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true, ...(record.type === 'video' && into && (into === 'karaoke' || sings(file.name)) ? { karaoke: true } : {}) }; this.away = this.notHere(); ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
+        record.category ||= this.only; this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true, ...(record.type === 'video' && into && (into === 'karaoke' || sings(file.name)) ? { karaoke: true } : {}) }; this.away = this.notHere(); ids.push(record.id); if (record.type !== 'photo') (this.inHand ||= new Map()).set(record.id, file); if (worthIt(record) && !was?.small) big.push([record, file]);
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
     }
     wake?.release().catch(() => {}); this.busy = null; await this.save(); this.fire(); this.smaller(big); return ids;
