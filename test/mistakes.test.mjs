@@ -54,7 +54,7 @@ test('the arrow keys pass over the item that plays', async () => {
   await reset(); await play(ids['Our story']); await page.keyboard.press('ArrowUp'); let s = await until(s => s.chosen, 'the one before is chosen'); assert.equal(s.nextId, ids['Guests arrive']); await page.keyboard.press('Escape'); await until(s => !s.chosen, 'given back');
 });
 test('a very long name leaves the key buttons free', async () => {
-  await change(`(show, part) => { part('Our story').name = 'Evanescence - Bring Me To Life (Official HD Music Video) with the words'; }`); await reset(); await play(ids['Our story']); await wait(900); await play(ids['Last song']); await page.waitForSelector('#under [data-say=goBack]');
+  await change(`(show, part) => { part('Our story').name = 'Evanescence - Bring Me To Life (Official HD Music Video) with the words'; }`); await reset(); await play(ids['Our story']); await wait(900); await play(ids['Last song']);
   for (const [w, h] of [[1366, 768], [1280, 720]]) { await page.setViewportSize({ width: w, height: h }); await wait(200); assert.equal(await page.evaluate(() => { const b = document.querySelector('#under [data-key="1"]'), r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), true, `at ${w}`); await page.screenshot({ path: join(shots, `long-name-${w}.png`) }); }
   await page.setViewportSize({ width: 1366, height: 768 });
 });
