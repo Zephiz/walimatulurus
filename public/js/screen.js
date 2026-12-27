@@ -138,6 +138,8 @@ function drawPlayer(ctx, v) {
 }
 
 // ---- the bar with Play and Next ----
+// The question of a late item: a press that was on its way when it came doesn't answer it, and what lies under it isn't pressed right after it.
+let askedAt = -9999; export const askedNow = () => performance.now() - askedAt < 500;
 function drawDock(ctx, v) {
   const { s, can } = ctx, { live, fading, mode, part, chosen, then, files } = v, off = !can, photo = part?.list === 'photos', phone = !!ctx.phone; $('#dock').hidden = !v.parts.length && !live && !ctx.ears.on && !(phone && ctx.show.backgrounds.some(b => b.songs.length || b.video));
   const last = ctx.link.relay?.last, from = last && Date.now() - last.at < 20000 && last.at > (ctx.saidAt || 0); put($('#dFrom'), from ? `${icon('phone')}<span>${esc(last.text)}</span>` : ''); $('#dFrom').hidden = !from;
@@ -156,7 +158,7 @@ function drawDock(ctx, v) {
   n.dataset.say = live || up ? 'next' : 'choose'; n.dataset.extra = !goesTo ? '{}' : JSON.stringify({ id: goesTo.id, ...(live || up ? { go: !!up } : {}) });
   const sp = $('#speech'); sp.disabled = off || !live && !s?.bed; sp.setAttribute('aria-pressed', String(!!s?.quiet)); const b = $('#black'); b.disabled = off; b.setAttribute('aria-pressed', String(!!s?.black)); b.dataset.extra = JSON.stringify({ on: !s?.black });
   // An item that started late or early. The music goes on, and the question waits.
-  const times = timesNow(ctx), ask = !off && asks(ctx.show.parts, times), asked = $('#late'); asked.hidden = !ask; if (ask) put(asked, `<p><b>Started ${lateWords(ask.by)}</b><span>Move the times after it?</span></p><button class="little" ${act('late', { id: ask.id, by: ask.by, move: true })}>Move</button><button class="little" ${act('late', { id: ask.id, by: ask.by, move: false })}>Keep</button>`);
+  const times = timesNow(ctx), ask = !off && asks(ctx.show.parts, times), asked = $('#late'), gone = asked.classList.contains('gone'), about = ask && `${ask.id} ${ask.by}`; if (ask) { if (asked.hidden || gone || asked.about !== about) askedAt = performance.now(); asked.about = about; clearTimeout(asked.timer); asked.classList.remove('gone'); asked.hidden = false; } else if (!asked.hidden && !gone) { asked.classList.add('gone'); asked.timer = setTimeout(() => { asked.classList.remove('gone'); asked.hidden = true; }, 700); } if (ask) put(asked, `<p><b>Started ${lateWords(ask.by)}</b><span>Move the times after it?</span></p><button class="little" ${act('late', { id: ask.id, by: ask.by, move: true })}>Move</button><button class="little" ${act('late', { id: ask.id, by: ask.by, move: false })}>Keep</button>`);
   const { display, display2 } = ctx.show, two = !!s?.black && 'second' in s && !!files[display2], box = $('#which'); box.hidden = !two; if (two) put(box, [[display, 'Display 1', 'Picture', false], [display2, 'Display 2', 'Video, loops', true]].map(([id, name, more, second]) => `<button id="which${second ? 2 : 1}" class="${!!s.second === second ? 'on' : ''}" aria-pressed="${!!s.second === second}" ${act('black', { on: true, second })}${off ? ' disabled' : ''}><span class="tile">${icon(second ? 'video' : 'photos')}${thumbOf(files[id]) ? `<img src="${esc(thumbOf(files[id]))}" alt="">` : ''}</span><span>${name}<small>${more}</small></span></button>`).join(''));
 }
 // The play button keeps its place in the page, so a finger that is on it is never lost.

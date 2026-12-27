@@ -5,7 +5,7 @@ import { every } from './beat.js';
 import { Bed } from './bed.js';
 import { Tuner, isLed } from './key.js';
 import { Net, ahead } from './net.js';
-import { answered, original, started, timesOf } from './late.js';
+import { answered, elsewhere, forgotten, original, started, timesOf } from './late.js';
 import { isOut, through } from './out.js';
 import { BACKUP, LONG_SONG, after, bedAt, bedOf, bedSpeechOf, endAction, endless, evenOf, fileOf, fadesOf, isPick, jumpsOf, partOf, repeats, speechOf, SPEECH_MOST, photoAt, runOf, runWith, titleOf, tracksToPlay, partLength, partProblem } from './logic.js';
 
@@ -61,7 +61,7 @@ export class Player extends EventTarget {
     this.state = 'waiting'; // waiting, playing, paused
     this.nextId = null; this.plan = null; this.from = null; this.keep = null; this.one = false; this.black = this.auto = this.kept = false; this.master = 0.8; this.muted = null; this.loud = null; // muted: how loud it was when somebody turned the sound off. loud: the last level that stood for a second
     this.hushed = this.bedHushed = null; this.quiet = false; // quieter while someone speaks. hushed: how loud the item is then, and bedHushed the background, when it was set during this speech
-    this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false; this.run = null; this.lasts = {}; this.times = null; // times: how far the planned times have moved this evening
+    this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false; this.run = null; this.lasts = {}; this.times = this.untold = null; // times: how far the planned times have moved this evening
     this.background = true; this.bedAt = 0; this.bedPick = null; this.half = null; // the background, when it may begin by itself, and the one that somebody chose. half: the item that was on when the window was closed
     this.rest.innerHTML = '<img class="display" alt=""><div class="behind"></div><div class="behind"></div>'; this.curtain.innerHTML = '<img class="display" alt=""><div class="behind"></div>'; this.displays = [this.rest, this.curtain].map(x => x.querySelector('.display')); const places = new Map(), low = f => f.type === 'video' && this.small(f.id);
     this.beds = [...this.rest.querySelectorAll('.behind')].map(box => new Bed({ box, places, source: f => this.source(f, low(f)), say: () => this.changed(), allow, fixed })); this.bed = this.beds[0]; // two, so that one can go over into the other
@@ -329,7 +329,6 @@ export class Player extends EventTarget {
   }
   // The second press of two, when the part before it ended by itself in between.
   confirms(ms) { return !!this.chosen && this.endedItself && performance.now() - this.chosenAt >= ms; }
-  enter() { if (this.leaving?.stopping) return; if (this.state === 'waiting') return this.startReady(this.confirms(300)); if (this.chosen && performance.now() - this.chosenAt >= 300) return this.play(this.nextId); }
 
   play(id = this.nextId, at = 0, back = false) {
     const now = this.starting; if (!at && this.state === 'waiting' && this.from?.id === id) at = this.from.at; // it was stopped there, with the window that was closed
@@ -370,6 +369,7 @@ export class Player extends EventTarget {
     const old = this.on, hides = slot.hides = this.hides(part), uncover = this.black && !hides && !this.stays(part);
     this.on = slot; slot.duck = 1; this.quiet = false;
     if (old) {
+      if (mine.back && this.state !== 'waiting' && old.part.id !== id) this.takeBack(old.part.id);
       if (this.state !== 'waiting') this.undo = mine.back ? null : { id: old.part.id, at: this.position(old), name: old.part.name }; // Back goes back once, not to and fro
       if (old.part.id !== id && !old.held) this.done(old.part.id); old.held = false;
       // It goes away softly, whatever it is. After its own end only its picture is left.
@@ -382,7 +382,7 @@ export class Player extends EventTarget {
     this.state = 'playing'; this.endedItself = false; this.keep = null; this.one = false; slot.ending = false; slot.startedAt = performance.now();
     slot.box.style.zIndex = 2; if (old) old.box.style.zIndex = 1;
     if (slot.held) { slot.level = 0; slot.heldAt = performance.now(); } else this.comesIn(slot);
-    this.chosen = false; if (!isPick(id)) { if (this.half && this.half !== id) this.done(this.half); this.half = null; this.lastId = id; this.plan = null; this.setTheBed(); if (!at && !mine.back) this.times = started(this.show.parts, this.times, id); } this.nextId = isPick(id) ? this.planned() : this.following(id); // something from a list leaves the order as it was
+    this.chosen = false; if (!isPick(id)) { if (this.half && this.half !== id) this.done(this.half); this.half = null; this.lastId = id; this.plan = null; this.setTheBed(); this.countTimes(id, !at && !mine.back); } this.nextId = isPick(id) ? this.planned() : this.following(id); // something from a list leaves the order as it was
     this.stuckSince = 0;
     this.prepare(); this.changed();
   }
@@ -506,7 +506,7 @@ export class Player extends EventTarget {
       const heard = this.state === 'paused' && this.bed.on, calm = this.quiet; this.fadeOut(); if (this.leaving) this.leaving.stopping = false; // Play doesn't have to wait until it is gone
       if (heard) { this.quiet = calm; this.bed.start(0.6); } // the background was on already, so it stays
     } else if (this.state === 'waiting' && this.from?.id === id) { this.undo = { id, at: this.from.at, name: this.part(id)?.name }; this.from = this.half = null; } else return;
-    this.doneIds = this.doneIds.filter(x => x !== id); this.problem = null; this.choose(id);
+    this.doneIds = this.doneIds.filter(x => x !== id); this.problem = null; this.takeBack(id); this.choose(id);
   }
   keepPlaying() {
     const slot = this.leaving; if (!slot?.stopping || this.on) return; if (this.uncovers(slot.part)) this.setBlack(false);
@@ -524,7 +524,7 @@ export class Player extends EventTarget {
     this.changed();
   }
   // What guests saw on another device, while this one was off.
-  played(ids) { for (const id of Array.isArray(ids) ? ids : []) if (this.part(id)) this.done(id); this.changed(); }
+  played(ids, times) { if (times?.day) this.times = times; for (const id of Array.isArray(ids) ? ids : []) if (this.part(id)) this.done(id); this.changed(); }
   done(id) { if (!this.doneIds.includes(id)) this.doneIds.push(id); }
   get back() { const u = this.undo, p = u && this.part(u.id); return p && !partProblem(p, this.show.files, this.missing) ? u : null; }
   // A nervous double press is one press. The second would bring back the wrong part again.
@@ -707,14 +707,17 @@ export class Player extends EventTarget {
       this.prepare(); this.changed();
     } catch { /* nothing to recall */ }
   }
+  // How far the planned times have moved. An item that is taken back, with Reset media or with the clicker, wasn't on: what it asked and what was answered goes with it.
+  countTimes(id, fresh) { if (this.untold?.id !== id) this.untold = fresh ? { id, times: this.times } : null; this.times = (fresh ? started : elsewhere)(this.show.parts, this.times, id); }
+  takeBack(id) { this.times = forgotten(this.untold?.id === id ? this.untold.times : this.times, id); this.untold = null; }
   // An item started late or early: whether the times after it move along, or whether the first ones come back.
   late(answer) { this.times = answer.original ? original(this.times) : answered(this.show.parts, this.times, answer); this.changed(); }
 
   // What plays goes away softly first, and nothing brings it back.
-  startOver() { if (this.on) this.fadeOut(); if (this.leaving) this.leaving.stopping = false; this.ahead = this.from = this.half = null; this.bedAt = 0; this.bed.stop(1); this.dropStill(); this.doneIds = this.doneIds.filter(id => !isPick(id) && !this.part(id) && runWith(this.show, id)); this.undo = this.times = null; this.problem = null; this.lastId = null; this.plan = null; this.chosen = false; this.nextId = this.first(); this.bedPick = null; this.setTheBed(); this.bed.rewind(); this.prepare(); this.changed(); }
+  startOver() { if (this.on) this.fadeOut(); if (this.leaving) this.leaving.stopping = false; this.ahead = this.from = this.half = null; this.bedAt = 0; this.bed.stop(1); this.dropStill(); this.doneIds = this.doneIds.filter(id => !isPick(id) && !this.part(id) && runWith(this.show, id)); this.undo = this.times = this.untold = null; this.problem = null; this.lastId = null; this.plan = null; this.chosen = false; this.nextId = this.first(); this.bedPick = null; this.setTheBed(); this.bed.rewind(); this.prepare(); this.changed(); }
 
-  // Only while there is something to show. What it needs to work that out stays here.
-  get timesNow() { const { day, moves, ask } = timesOf(this.times); return ask || Object.keys(moves).length ? { day, moves, ask } : null; }
+  // Everything of it, because a phone or another laptop may have to go on from here.
+  get timesNow() { const t = timesOf(this.times); return t.last ? t : null; }
   status() {
     const slot = this.on;
     return {

@@ -6,7 +6,7 @@ import { mediaKeys, ordersOf } from './orders.js';
 import { Player } from './player.js';
 import { addressOf, contentOf, lacking } from './store.js';
 
-const STARTS = ['play', 'pick', 'space', 'next', 'enter', 'resume', 'goBack', 'backup'], APPLE = /iPhone|iPad/.test(navigator.userAgent) || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+const STARTS = ['play', 'pick', 'space', 'next', 'resume', 'goBack', 'backup'], APPLE = /iPhone|iPad/.test(navigator.userAgent) || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 
 export class Own extends EventTarget {
   constructor(stage, state) { super(); this.stage = stage; this.state = state; this.on = false; this.used = false; this.ready = false; this.player = null; this.mine = { keys: {} }; this.kept = ''; this.fixed = APPLE; } // used: somebody played something here

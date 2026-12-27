@@ -4,7 +4,7 @@ import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
 import { Mirror } from './mirror.js';
-import { build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, slideTo, tick } from './screen.js';
+import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, slideTo, tick } from './screen.js';
 import { $, $$, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
@@ -12,7 +12,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   build(ctx.phone); ctx.mirror = new Mirror($('#film'), ctx.state); const { state, link } = ctx, say = ctx.say; let editor = null, drawers = null, v = null;
   ctx.say = (order, extra) => {
     const theirs = turned[order]; if (theirs && Date.now() - theirs.at < 1200 && theirs.by) return; // two people press Speech or Display at the same moment: both want it, so the second press doesn't take it back
-    if (theirs) theirs.mine = Date.now(); if (['next', 'enter', 'choose', 'pick', 'play'].includes(order)) ctx.choseAt = Date.now(); if (['next', 'choose', 'pick'].includes(order) && extra?.id) ctx.looked = extra.id; if (['next', 'enter', 'pick', 'play', 'space', 'resume', 'goBack'].includes(order)) ctx.startedAt = Date.now(); if (order !== 'phones') ctx.saidAt = Date.now(); return say(order, extra); // so that this device knows its own presses from those of others
+    if (theirs) theirs.mine = Date.now(); if (['next', 'choose', 'pick', 'play'].includes(order)) ctx.choseAt = Date.now(); if (['next', 'choose', 'pick'].includes(order) && extra?.id) ctx.looked = extra.id; if (['next', 'pick', 'play', 'space', 'resume', 'goBack'].includes(order)) ctx.startedAt = Date.now(); if (order !== 'phones') ctx.saidAt = Date.now(); return say(order, extra); // so that this device knows its own presses from those of others
   };
   const turned = { quiet: { at: 0 }, black: { at: 0 } }, notice = s => { for (const [k, x] of Object.entries(turned)) { const on = s ? !!s[k] : undefined; if (x.on !== undefined && on !== undefined && on !== x.on) { x.at = Date.now(); x.by = Date.now() - Math.max(x.mine || 0, ctx.startedAt || 0) > 1500; } x.on = on; } };
   // While somebody looks for something in the list, it doesn't follow the show.
@@ -20,8 +20,9 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // A warning that comes in moves the lists down. A press that was already on its way would land on something else.
   let moved = -9999, shifted = []; const begun = performance.now(), warned = () => { if (fingerOn(document.documentElement)) return whenFree(draw); const el = $('#warn'), old = el.offsetHeight; put(el, warns().join('')); if (el.offsetHeight !== old && performance.now() - begun > 3000) moved = performance.now(); }; // while the page opens nobody presses yet
   for (const [id, when] of [['#runBox', () => moved], ['#cards', e => Math.max(moved, shifted[$$('#cards .card').indexOf(e.target.closest('.card'))] ?? -9999)]]) $(id).addEventListener('click', e => { if (e.detail && performance.now() - when(e) < 300) { e.preventDefault(); e.stopPropagation(); } }, true);
+  $('#late').addEventListener('click', e => { if (e.detail && askedNow()) { e.preventDefault(); e.stopPropagation(); } }, true);
   // The same when a file comes or goes by itself, or the line above them does: only the places where another file stands now, not one that comes at the end. After a press on another tab the person looks again.
-  let cards = [], high = 0, opened = '', told = false; const lined = () => { const came = !!state.news.length; if (came !== told) { told = came; moved = performance.now(); } const now = $$('#cards .card').map(x => x.dataset.file), news = $('#news').offsetHeight, list = `${library.day}|${library.which}|${library.query}|${editor.mode}`; if (list !== opened) { if (opened.split('|')[0] !== String(library.day) || !came) moved = -9999; shifted = []; } else now.forEach((id, i) => { if (i < cards.length && cards[i] !== id || news !== high) shifted[i] = performance.now(); }); cards = now; high = news; opened = list; };
+  let cards = [], high = 0, opened = '', told = false; const lined = () => { const came = !!state.news.length; if (came !== told) { told = came; moved = performance.now(); } const now = $$('#cards .card').map(x => x.dataset.file), news = $('#news').offsetHeight, list = `${library.day}|${library.which}|${library.query}|${editor.mode}`; if (list !== opened) { if (opened.split('|')[0] !== String(library.day) || !came) moved = -9999; shifted = []; } else { if (library.day && news !== high) moved = performance.now(); now.forEach((id, i) => { if (i < cards.length && cards[i] !== id || news !== high) shifted[i] = performance.now(); }); } cards = now; high = news; opened = list; };
   function draw() {
     const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#gear').hidden = !there; for (const x of ctx.phone ? [] : $$('#lock,#phones')) x.hidden = !there; warned(); if (!there) return after(null);
     notice(ctx.s); if (ctx.s) loudest(ctx.s); v = paint(ctx, editor); sameMenu(); editor.draw(); lined(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }

@@ -9,7 +9,6 @@ export const ordersOf = player => ({
   hush: () => player.hush(),
   halt: () => player.pause(),
   park: () => player.park(),
-  enter: () => player.enter(),
   cancel: () => player.unchoose(),
   keepPlaying: () => player.keepPlaying(),
   pause: () => player.pause(),
@@ -33,7 +32,7 @@ export const ordersOf = player => ({
   moveTo: ({ at, reset, go }) => reset ? player.reset(reset) : player.moveTo(at, go), // a laptop with an older version goes to the beginning and plays on, which does no harm
   late: answer => player.late(answer),
   startOver: () => player.startOver(),
-  played: ({ ids }) => player.played(ids),
+  played: ({ ids, times }) => player.played(ids, times),
   testSound: async () => { const a = through(new Audio('/test-sound.mp3')); a.volume = player.master; await ready(a); return a.play(); },
 });
 // Media keys on a keyboard, and the buttons in a phone's messages, go through the same orders instead of stopping the music on their own.

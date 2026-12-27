@@ -79,7 +79,7 @@ document.addEventListener('keydown', e => {
   if (['+', '=', '-'].includes(e.key)) { e.preventDefault(); return volume(e.key === '-' ? -5 : 5); }
   if (e.key === 'Enter' && document.activeElement?.matches('button,a,summary')) return; // someone is moving with Tab
   const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (!order) return;
-  if (page.v?.fresh && ['next', 'enter'].includes(order)) return e.preventDefault(); // somebody else has just chosen, so this press was meant for the same thing
+  if (page.v?.fresh && ['next'].includes(order)) return e.preventDefault(); // somebody else has just chosen, so this press was meant for the same thing
   e.preventDefault(); const s = ctx.s, on = { black: !s?.black, quiet: !s?.quiet }[order]; if (!e.repeat) ctx.say(order, order === 'keep' ? { on: !s?.loops, one: true } : on === undefined ? {} : { on }); // holding a key down counts once
 });
 document.addEventListener('keyup', e => { if (e.key === ' ' && !e.target.matches?.('input,textarea') && !$('dialog[open]') && !page.drawers.on && page.editor.mode !== 'edit') e.preventDefault(); });

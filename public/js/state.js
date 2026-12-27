@@ -1,5 +1,6 @@
 // The show as the control window sees it: loading, changing, saving, files and the shared folder.
 import * as store from './store.js';
+import { timeNow } from './late.js';
 import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
@@ -179,10 +180,10 @@ export class State extends EventTarget {
   // Save was pressed for an open item. was: how it looked when it was opened. Only what is different goes on top of it as it is now.
   // A real file that took the place of a placeholder takes it everywhere, because the same song can be used twice.
   // home: the event in which it was opened. It may not be the one that is open now.
-  savePart(was, mine, home = runOf(this.show).id) {
+  savePart(was, mine, home = runOf(this.show).id, times = null) {
     const files = this.show.files, held = new Set(store.usedFiles(this.show)), old = tracksOf(was), now = tracksOf(mine), swap = old.length === 1 && now.length === 1 && old[0] !== now[0] && isPlaceholder(files[old[0]]) && files[now[0]] && files[old[0]].type === files[now[0]].type;
     this.edit(show => {
-      const run = runWith(show, mine.id) || home; if (run !== runOf(show).id) (show.others ||= {})[run] ||= []; const parts = partsOf(show, run), i = parts.findIndex(p => p.id === mine.id), next = structuredClone(mergePart(was, mine, parts[i], show.files)); if (i < 0) parts.splice(next.time ? placeByTime(parts, next.time) : parts.length, 0, next); else parts[i] = next;
+      const run = runWith(show, mine.id) || home; if (run !== runOf(show).id) (show.others ||= {})[run] ||= []; const parts = partsOf(show, run), i = parts.findIndex(p => p.id === mine.id), next = structuredClone(mergePart(was, mine, parts[i], show.files)); if (i < 0) parts.splice(next.time ? placeByTime(parts.map(p => ({ ...p, time: timeNow(p, times) })), next.time) : parts.length, 0, next); else parts[i] = next;
       if (swap) swapFile(show, old[0], now[0]);
     });
     this.clearPlaceholders(held);
