@@ -73,9 +73,10 @@ async function drawPreview() {
   } catch { /* the preview is only a help */ } finally { drawing = false; }
 }
 
+let early = []; // early: what a phone played by itself, told before this window remembered where the show was. It counts after that
 let theirs = null; // when the control window or a phone chose the next item
 line.onmessage = ({ data }) => {
-  if (data?.to !== 'guest' || !orders[data.order]) return;
+  if (data?.to !== 'guest' || !orders[data.order]) return; if (early && data.order === 'played') return void early.push(data);
   const was = player.chosenAt; Promise.resolve(orders[data.order](data)).then(() => { if (player.chosenAt !== was) theirs = player.chosenAt; tell(); }, error => console.error(error));
 };
 // The control window lends its click, so this window can fill the big screen without being touched.
@@ -125,7 +126,7 @@ navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock 
     setup.disabled = true; setup.querySelector('strong').textContent = 'The projector window is already open. Close this one.';
     return;
   }
-  await speakers(); await reload(); const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, heard = read('followed')?.last, own = read(player.where); player.recall(); if (heard?.show === player.show?.id && heard.when > (own?.when || 0)) player.times = heard.times ?? null; startRelay(true); tell();
+  await speakers(); await reload(); const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, heard = read('followed')?.last, own = read(player.where); player.recall(); if (heard?.show === player.show?.id && heard.when > (own?.when || 0)) player.times = heard.times ?? null; const was = early; early = null; for (const x of was) orders.played(x); startRelay(true); tell();
   every(200, drawPreview);
   await new Promise(() => {}); // keeps the lock while this window is open
 });
