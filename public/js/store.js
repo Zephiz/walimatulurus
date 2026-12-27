@@ -251,7 +251,7 @@ export async function inspect(file, { path = null, strict = true, as = null, id 
   return { data, record: { id, type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, loop: null, turns: null, loud: null, ...info } };
 }
 // What this device knew about a file stays: that it is online, its smaller copy, its loops. A photo made smaller by another device keeps the size of the online copy.
-export const joined = (record, was) => was ? { ...record, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, turns: was.turns || null, loud: was.loud ?? null, key: was.key || 0, category: was.category || record.category || '', size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
+export const joined = (record, was) => was ? { ...record, name: was.name || record.name, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, turns: was.turns || null, loud: was.loud ?? null, key: was.key || 0, category: was.category || record.category || '', size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
 // Checks one file, then copies it into the app. Returns its record for show.files.
 export async function addFile(file, { path = null, onProgress = () => {}, signal, as = null, id = null, using = [], was = null } = {}) {
   const { data, record: made } = await inspect(file, { path, as, id }), record = joined(made, was);
@@ -410,7 +410,7 @@ const nameIn = f => f.path?.split('/').pop() || f.name, kindIs = (file, type) =>
 async function twinOf(files, file, paths) {
   let some = null; for (const f of files) {
     if ((f.size === file.size || f.resized) && kindIs(file, f.type)) { const mine = await getFile(f); if (mine && await alike(mine, file)) return f; }
-    if (f.resized && kindIs(file, 'photo') && await idFor(f.name, file.size, some ||= await samples(file)) === f.id) return f; // only the big one lies there, and here is a smaller copy
+    if (f.resized && kindIs(file, 'photo') && (await idFor(f.name, file.size, some ||= await samples(file)) === f.id || await idFor(nameIn(f), file.size, some) === f.id)) return f; // only the big one lies there, and here is a smaller copy
   } return null;
 }
 // Somebody deleted it from the show. It may have another name by now, or lie in another folder.

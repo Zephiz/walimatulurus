@@ -420,7 +420,7 @@ export function diffShow(before, now) {
     for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
     if (text([...was.keys()]) !== text([...is.keys()])) if (run === open) d.order = [...is.keys()]; else (d.orders ||= {})[run] = [...is.keys()];
   }
-  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.turns && !before.files[id].turns || f.shape && !before.files[id].shape || hasLoud(f) && !hasLoud(before.files[id])) d.files[id] = f;
+  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || before.files[id].name !== f.name || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.turns && !before.files[id].turns || f.shape && !before.files[id].shape || hasLoud(f) && !hasLoud(before.files[id])) d.files[id] = f;
   for (const [id, f] of Object.entries(now.files)) for (const k of MARKS) if ((before.files[id]?.[k] || 0) !== (f[k] || 0)) (d.marks[id] ||= {})[k] = f[k] || 0;
   return d;
 }
@@ -445,7 +445,7 @@ export function underLock(show, d) {
   return { v: d?.v, top, ...(Object.keys(set).length ? { beds: { set, gone: [], order: show.backgrounds.map(b => b.id) } } : {}), parts: {}, gone: [], files: Object.fromEntries(Object.entries(d?.files || {}).filter(([id]) => show.files[id])), noFiles: [], marks: Object.fromEntries(Object.entries(d?.marks || {}).filter(([id, m]) => show.files[id] && m && 'key' in m).map(([id, m]) => [id, { key: m.key }])) };
 }
 // Only what a device found out by itself about files that are here already, such as the shape of a song. Nobody has to know when that isn't saved yet.
-export const onlyFound = (d, base) => !d.run && !d.orders && !d.beds && !Object.keys(d.top || {}).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !d.noFiles.length && !Object.keys(d.marks || {}).length && Object.values(d.files).every(f => { const b = base.files[f.id]; return b && b.path === f.path && b.online === f.online && b.small === f.small; });
+export const onlyFound = (d, base) => !d.run && !d.orders && !d.beds && !Object.keys(d.top || {}).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !d.noFiles.length && !Object.keys(d.marks || {}).length && Object.values(d.files).every(f => { const b = base.files[f.id]; return b && b.path === f.path && b.name === f.name && b.online === f.online && b.small === f.small; });
 // One item that was open on a device: only what was changed there goes on top of the item as it is now.
 export const mergePart = (was, mine, now, files) => { const c = changedIn(was, mine); return !now ? mine : c ? blend(now, c, files) : now; };
 export function applyDiff(show, d) {
@@ -586,6 +586,11 @@ export function picturesOf(part, list) {
 
 // ---- turning files into parts ----
 export const niceName = name => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, 80) || 'New item';
+// The name of a file after somebody typed another title. A placeholder stays one, and the ending stays. A number at the beginning would be taken for the place in a folder, so a mark that nobody sees stands behind it.
+export function renamed(f, title) {
+  const t = title.replace(/\u2060/g, '').replace(/\s+/g, ' ').trim().slice(0, 80); if (!t || t === titleOf(f).replace(/\u2060/g, '')) return f.name;
+  return `${isPlaceholder(f) ? 'Placeholder ' : ''}${t.replace(/^(\d{1,3})(?=[-. ])/, '$1\u2060')}${f.name.match(/\.[^.\s]{1,5}$/)?.[0] || `.${f.ext}`}`;
+}
 // One part for each video and each song. All photos added together make one slideshow.
 export function partsFrom(files, ids) {
   const made = [];

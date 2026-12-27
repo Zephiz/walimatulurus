@@ -1,7 +1,7 @@
 // Changing the show: the order of the run of show, one open item or background with its Save button, and files that come in.
 import { LoopMedia, decodeSong, sound } from './loop-player.js';
 import { smooth } from './loop.js';
-import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, categoriesOf, categoryNamed, clock, dayTime, dropCategory, endless, fileCategories, fileSize, filesOfBed, inCategory, isPlaceholder, isSung, jumpsOf, keyText, lists as listsOf, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, shapeList, songsOf, startOf, tracksOf, usedIn, runOf, runWith } from './logic.js';
+import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, categoriesOf, categoryNamed, clock, dayTime, dropCategory, endless, fileCategories, fileSize, filesOfBed, inCategory, isPlaceholder, isSung, jumpsOf, keyText, lists as listsOf, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, shapeList, songsOf, startOf, titleOf, tracksOf, usedIn, runOf, runWith } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
@@ -293,6 +293,7 @@ export function startEditor(ctx, redraw) {
     box.classList.add('swaps'); box.addEventListener('change', () => { box.querySelector('[value=yes]').disabled = false; }); const said = await asked, to = box.querySelector('[name=other]:checked')?.value;
     if (said === 'new') pick({ song: FILES.songs, video: FILES.video, photo: FILES.photos }[f.type], { swap: id }); else if (said === 'yes' && to) { swapped(id, to); redraw(); }
   }
+  async function rename(id) { const f = file(id), title = f && !state.locked && await askText(`Rename “${titleOf(f)}”`, titleOf(f).replace(/\u2060/g, ''), { most: 80 }); if (title) { state.rename(id, title); redraw(); } }
   async function erase(id) {
     const f = file(id); if (!f || state.locked) return; const used = usedIn(state.show, id), on = isOn(id), n = binAt(id);
     if (await ask(`Delete “${f.name}”?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...(on ? [warns('It is on now')] : []), ...(used.length ? [warns(`Still used in ${some(used)}`)] : []), ...where([f])]) === 'yes') { await state.erase(id); refocus(n); }
@@ -338,7 +339,7 @@ export function startEditor(ctx, redraw) {
     const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
     const d = b.dataset;
     if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { if (e.detail) answered = { x: e.clientX, y: e.clientY, at: performance.now(), job: d.job }; await jobs[d.job](d.taken); return redraw(); }
-    if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return library.choose ? pick(FILES.songs, 'draft') : pick('', null);
+    if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.rename) return rename(d.rename); if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return library.choose ? pick(FILES.songs, 'draft') : pick('', null);
     if (mode !== 'edit') return; if (d.songs) return songPress(d.songs); if (d.tick) return change(p => { p.songs = p.songs.includes(d.tick) ? p.songs.filter(id => id !== d.tick) : [...p.songs, d.tick]; }); if (d.cutsong) return change(p => { p.songs.splice(Number(d.cutsong), 1); }); if (d.more) return openMenu(b, Number(d.more)); if (d.add) return pick(FILES[d.add], 'draft'); if (d.drop && back()) return change(p => { if (p.video) p.video = null; else p.photos.splice(Number(d.drop), 1); }); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
     if (d.end) return change(p => { p.atEnd = d.end === 'once' ? 'stop' : d.end; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; });
     if (b.id === 'listen') { if (ear || join) { const again = join; stopListening(); if (again) fill(); return; } return await allowed() && listen(); } if (b.id === 'join') { if (join) { stopListening(); return fill(); } return await allowed() && hearLoop(); }

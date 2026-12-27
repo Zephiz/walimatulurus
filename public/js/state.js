@@ -4,7 +4,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, putIn, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
+import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -137,6 +137,7 @@ export class State extends EventTarget {
     for (const k of ['bin', 'binWas', 'trail', 'undone']) this[k] = again(this[k]); // what is put back later has the new file too
     this.filled = [{ was: titleOf(old), name: titleOf(now), names }]; this.clearPlaceholders(held);
   }
+  rename(id, title) { this.quietly(() => this.edit(show => { const f = show.files[id]; if (f) f.name = renamed(f, title); })); }
   // at: the place in the run of show. Without it they go to the end.
   makeParts(ids, at = this.show.parts.length) {
     const made = partsFrom(this.show.files, ids); for (const p of made) p.category ||= this.only; this.edit(show => show.parts.splice(at, 0, ...made)); return made; }
