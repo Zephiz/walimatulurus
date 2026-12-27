@@ -87,7 +87,7 @@ test('a deleted song that comes later in the item that plays is not heard any mo
 });
 test('an item that was chosen and has lost its file lets go, and there is no way back to one that can’t play', async () => {
   await play('Our story'); await say('choose', { id: ids['First dance'] }); await until('it is chosen', async () => (await status()).chosen); await gone(phone, 'music', 'Song 4'); await done(phone); await until('another one comes next', async () => { const s = await status(); return !s.chosen && s.nextId && s.nextId !== ids['First dance']; }); const { nextId } = await status(); assert.equal((await part('First dance')).kind, 'music'); await until('it says what is missing', async () => /No song added/.test(await row(desk, 'First dance').innerText()));
-  await silent(); await until('the way back is there', () => desk.locator('[data-say=goBack]').count()); await gone(desk, 'videos', 'Our story'); await done(desk); await until('it is away', async () => await desk.locator('[data-say=goBack]').count() === 0); assert.ok(nextId);
+  await silent(); await until('the way back is there', async () => (await status()).undo); await gone(desk, 'videos', 'Our story'); await done(desk); await until('it is away', async () => !(await status()).undo); assert.ok(nextId);
 });
 test('the only background song, deleted while it plays, leaves no warning behind', async () => {
   await say('backup'); await until('it plays', async () => (await status()).bed); await gone(desk, 'music', 'Song 1'); await done(desk); await until('it has ended', async () => !(await status()).bed, 16000); await wait(400); assert.equal((await status()).problem, null); await shot(desk, 'end');

@@ -645,7 +645,7 @@ export class Player extends EventTarget {
   }
   giveUp(slot) {
     const back = { id: slot.part.id, at: Math.max(0, slot.place - 1), name: slot.part.name };
-    this.problem = { part: slot.part.id, text: 'This file stopped playing. Choose another item, or press Back to try it again' };
+    this.problem = { part: slot.part.id, text: 'This file stopped playing. Choose it again, or another item' };
     this.settle(slot.part); this.finish(0.3); this.undo = back; this.changed();
   }
 

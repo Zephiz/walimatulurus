@@ -95,14 +95,13 @@ function drawPlayer(ctx, v) {
   const left = length - at, last = live && part && endAction(part, goes) !== 'repeat' && s.state === 'playing' && length > 40 && left <= 30, ends = $('#ends');
   ends.hidden = !last; if (last) words(ends, `Ends in ${clock(left)}, then ${chosen ? 'it waits for you' : soft && part.atEnd !== 'silence' ? 'the background' : 'silence'}`);
 
-  const undo = s && !fading && s.undo && v.get(s.undo.id) ? s.undo : null, song = part && !fading && files[live ? s.trackId : tracksOf(part)[0]], k = song?.key || 0, sung = wall && (k && tuned.add(song.id), tuned.has(song?.id) || show.showKey && (isSung(part, song) || !!song && song.type !== 'photo' && isPick(part.id))), dis = off ? ' disabled' : '';
+  const song = part && !fading && files[live ? s.trackId : tracksOf(part)[0]], k = song?.key || 0, sung = wall && (k && tuned.add(song.id), tuned.has(song?.id) || show.showKey && (isSung(part, song) || !!song && song.type !== 'photo' && isPick(part.id))), dis = off ? ' disabled' : '';
   const over = !wall ? '' : [s.problem ? `<p class="chip bad">${icon('warn')}<span>${esc(s.problem.part && s.problem.part !== part?.id && v.get(s.problem.part) ? `${v.get(s.problem.part).name}: ${s.problem.text}` : s.problem.text)}</span></p>` : s.note ? `<p class="chip bad">${icon('warn')}<span>${esc(s.note)}</span></p>` : ''].join(''), chips = !wall ? '' : [
     s.bed || s.state === 'paused' && s.bg?.seen ? `<span class="chip sounds">${icon(s.bed ? 'bars' : 'photos')}<span>${esc(bg && !/^background/i.test(bg.name) ? `Background: ${bg.name}` : bg ? bg.name : 'Background')}</span></span>` : '',
     fading ? `<button class="chip go" ${act('keepPlaying')}${dis}>${icon('play')}<span>Keep playing</span></button>` : '',
     sung ? `<span class="chip tune"><span>Key</span><button data-key="-1" data-of="${song.id}" aria-label="Lower key"${off || k <= -KEYS_MOST ? ' disabled' : ''}>${icon('minus')}</button><output>${keyText(k)}</output><button data-key="1" data-of="${song.id}" aria-label="Higher key"${off || k >= KEYS_MOST ? ' disabled' : ''}>${icon('add')}</button></span>` : '',
     s.master ? '' : `<button class="chip off" id="soundOn"${dis}>${icon('muted')}<span>Muted</span></button>`,
-    s.still ? `<button class="chip away" ${act('photoAway')}${dis}>${icon('close')}<span>Take the photo away</span></button>` : '',
-    undo && !peek && !(ctx.phone && last) ? `<button class="chip back" ${act('goBack')}${dis}>${icon('back')}<span>Back to ${esc(undo.name)}</span><span class="at">, ${clock(undo.at)}</span></button>` : ''].join('');
+    s.still ? `<button class="chip away" ${act('photoAway')}${dis}>${icon('close')}<span>Take the photo away</span></button>` : ''].join('');
   put($('#under'), over + (chips && `<div class="chips">${chips}</div>`));
 
   const total = live && endless ? icon('endless') : clock(length); put($('#pTime'), part && !photo ? `${peek && no ? `${no} · ` : ''}${clock(place)} <span>/ ${total}</span>` : ''); // the line is always of the item that plays
