@@ -57,7 +57,7 @@ export class Player extends EventTarget {
     this.on = null;         // the slot guests see and hear
     this.leaving = null;    // the slot that is fading away
     this.state = 'waiting'; // waiting, playing, paused
-    this.nextId = null; this.plan = null; this.from = null; this.keep = null; this.black = false; this.master = 0.8; this.muted = null; this.loud = null; // muted: how loud it was when somebody turned the sound off. loud: the last level that stood for a second
+    this.nextId = null; this.plan = null; this.from = null; this.keep = null; this.one = false; this.black = false; this.master = 0.8; this.muted = null; this.loud = null; // muted: how loud it was when somebody turned the sound off. loud: the last level that stood for a second
     this.hushed = this.bedHushed = null; this.quiet = false; // quieter while someone speaks. hushed: how loud the item is then, and bedHushed the background, when it was set during this speech
     this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false; this.run = null; this.lasts = {};
     this.background = true; this.bedAt = 0; this.bedPick = null; this.half = null; // the background, when it may begin by itself, and the one that somebody chose. half: the item that was on when the window was closed
@@ -359,7 +359,7 @@ export class Player extends EventTarget {
       if (uncover || !slot.box.classList.contains('has-picture')) { old.box.style.transitionDuration = `${uncover ? 0 : seconds}s`; old.box.classList.remove('on'); }
     }
     if (uncover) this.setBlack(false);
-    this.state = 'playing'; this.endedItself = false; this.keep = null; slot.ending = false; slot.startedAt = performance.now();
+    this.state = 'playing'; this.endedItself = false; this.keep = null; this.one = false; slot.ending = false; slot.startedAt = performance.now();
     slot.box.style.zIndex = 2; if (old) old.box.style.zIndex = 1;
     if (slot.held) { slot.level = 0; slot.heldAt = performance.now(); } else this.comesIn(slot);
     this.chosen = false; if (!isPick(id)) { if (this.half && this.half !== id) this.done(this.half); this.half = null; this.lastId = id; this.plan = null; this.setTheBed(); } this.nextId = isPick(id) ? this.planned() : this.following(id); // something from a list leaves the order as it was
@@ -493,7 +493,7 @@ export class Player extends EventTarget {
     const slot = this.on; if (!slot) return; this.unshift();
     if (!slot.held) this.done(slot.part.id); slot.held = false;
     if (this.leaving) this.hurry(this.leaving);
-    this.overId = slot.part.id; this.on = null; this.state = 'waiting'; this.leaving = slot; this.keep = null; this.quiet &&= !!(this.bedAt || this.bed.on); this.endedAt = performance.now();
+    this.overId = slot.part.id; this.on = null; this.state = 'waiting'; this.leaving = slot; this.keep = null; this.one = false; this.quiet &&= !!(this.bedAt || this.bed.on); this.endedAt = performance.now();
     slot.box.style.transitionDuration = `${Math.max(0.5, seconds)}s`; slot.box.classList.remove('on');
     this.fade(slot, 0, seconds, () => { slot.clear(); if (this.leaving === slot) { this.leaving = null; if (this.state === 'waiting') this.endedAt = performance.now(); } this.prepare(); }); // a press meant for the fade may come just after it
     this.changed();
@@ -506,8 +506,10 @@ export class Player extends EventTarget {
   async goBack() { const u = this.undo; if (!u || performance.now() - (this.backAt ?? -9999) < 1000) return; this.undo = null; await this.play(u.id, u.at, true); this.backAt = performance.now(); if (!this.undo && this.on?.part.id !== u.id && this.part(u.id)) { this.undo = u; this.changed(); } }
   setBlack(on) { this.black = !!on; this.curtain.classList.toggle('on', this.black); this.changed(); }
   // Repeat now, or not this time. The part itself stays as it is.
-  setKeep(on) { if (!this.on) return; this.keep = !!on === repeats(this.on.part) ? null : !!on; this.changed(); }
-  get goes() { return this.on ? this.keep ?? repeats(this.on.part) : false; }
+  // Loop: the song that is on now begins again at its end, until it is turned off or another item starts. An item with one song that repeats has it on already.
+  setKeep(on) { if (!this.on) return; if (this.on.tracks.length > 1) this.one = !!on; else this.keep = !!on === repeats(this.on.part) ? null : !!on; this.changed(); }
+  get loops() { return this.on?.tracks.length > 1 ? this.one : this.goes; }
+  get goes() { return this.on ? this.one || (this.keep ?? repeats(this.on.part)) : false; }
   setQuiet(on) { this.quiet = !!on && (!!this.on || this.bed.on); this.changed(); }
   // How loud music is while somebody speaks. It is remembered for the next speech.
   setSpeech(v, bed = false) { v = Math.min(SPEECH_MOST, Math.max(0, Number(v) || 0)); const k = bed ? 'bedQuiet' : 'quietTo'; if (this.quiet) this[bed ? 'bedHushed' : 'hushed'] = v; if (bed) this.muteBed(false); if (this.show) this.show[k] = v; this.hold(k, v); this.changed(); }
@@ -518,7 +520,7 @@ export class Player extends EventTarget {
   // mute: the sound goes off, and it is remembered how loud it was.
   setMaster(v, mute = false) { const was = this.master; this.level(); this.master = Math.min(1, Math.max(0, Number(v))); this.masterAt = performance.now(); this.muted = mute && !this.master ? was || this.muted : null; this.volumes(); this.changed(); }
   jump(seconds) { if (this.on) this.moveTo(this.position() + seconds); }
-  async moveTo(at) { // moves inside the part that is on, without the picture leaving
+  async moveTo(at, go = false) { // moves inside the part that is on, without the picture leaving
     const slot = this.on; if (!slot) return; this.unshift();
     at = Math.max(0, Math.min(this.length() - 1, at)); let index = 0, left = at;
     while (index < slot.tracks.length - 1 && left >= slot.tracks[index].to - slot.tracks[index].from) { left -= slot.tracks[index].to - slot.tracks[index].from; index++; }
@@ -527,7 +529,7 @@ export class Player extends EventTarget {
     if (this.state === 'paused') { slot.stands = slot.tracks[index].from + left; slot.frozen.hidden = true; if (slot.ramp) { slot.level = 0; slot.ramp = null; slot.media.pause(); } }
     if (index === slot.track) slot.media.currentTime = slot.tracks[index].from + left;
     else { slot.track = index; await this.goTrack(slot, index, left); }
-    this.volumes(); this.changed();
+    this.volumes(); this.changed(); if (go && this.on === slot) this.resume(); // a song that was pressed starts, also after Pause
   }
 
   // ---- sound ----
@@ -575,7 +577,7 @@ export class Player extends EventTarget {
       if (part.kind === 'photos') this.showPhoto(slot, photoAt(part, slot.files, action === 'repeat' ? place : Math.min(place, this.length(slot) - 0.05)));
       if (slot.loop) slot.loop.endless = action === 'repeat';
       const over = slot.loop?.endless ? false : track ? media.ended || media.currentTime >= track.to - 0.06 : left <= 0;
-      const more = over && !lastTrack ? this.goodTrack(slot, slot.track + 1) : -1;
+      const more = over && !lastTrack && !this.one ? this.goodTrack(slot, slot.track + 1) : -1;
       if (over) { if (slot.changing) { /* it is on its way */ } else if (more >= 0) this.goTrack(slot, more); else this.ended(slot, action); }
       else if (action !== 'repeat' && lastTrack && part.fadeOut && left <= part.fadeOut && left <= fadesOf(part, slot.files)[1] && !slot.ending) { slot.ending = true; this.fade(slot, 0, Math.max(0.05, left)); }
       else if (action === 'repeat' && slot.ending) { slot.ending = false; this.fade(slot, 1, 0.5); } // Repeat was pressed during the last fade
@@ -587,7 +589,7 @@ export class Player extends EventTarget {
   // Can guests see the background now? A picture that has come in all the way hides it, so its video can rest.
   get open() { const s = this.on, still = this.still?.img; return !(s && s.box.classList.contains('on') && s.box.classList.contains('has-picture') && performance.now() - s.seenAt > 2600) && !(still && performance.now() - (this.stillAt ?? 0) > 1500); }
 
-  action(slot) { return endAction(slot.part, this.keep); }
+  action(slot) { return endAction(slot.part, this.one || this.keep); }
 
   // Something outside the show can stop a file: a pulled speaker cable, a busy laptop. Try to start it again, then say so.
   watch(slot, now) {
@@ -608,7 +610,7 @@ export class Player extends EventTarget {
     if (action === 'repeat') {
       slot.ending = false; slot.silentTime = 0; slot.level = 1; slot.ramp = null;
       if (!slot.tracks.length) return;
-      if (slot.tracks.length === 1) { slot.media.currentTime = slot.tracks[0].from; slot.media.play().catch(e => this.failed(slot, e)); this.volumes(); return; }
+      if (slot.tracks.length === 1 || this.one) { slot.media.currentTime = slot.tracks[slot.track].from; slot.media.play().catch(e => this.failed(slot, e)); this.volumes(); return; }
       const first = this.goodTrack(slot, 0); return first < 0 ? this.giveUp(slot) : void this.goTrack(slot, first);
     }
     if (slot.part.atEnd === 'silence') this.bed.stop(1.5); this.undo = null; this.endedItself = true; this.settle(slot.part); this.finish(0.5);
@@ -675,7 +677,7 @@ export class Player extends EventTarget {
     return {
       state: this.state, currentId: slot?.part.id ?? null, position: this.position(), length: this.length(), track: slot ? slot.track : 0, tracks: slot ? slot.tracks.length : 0,
       shows: slot && { kind: slot.part.kind, picture: slot.part.picture, video: slot.part.video, songs: slot.part.songs, photos: slot.part.photos }, // what was loaded: the list may say something newer by now
-      overId: this.overId ?? null, photo: slot?.photo ?? -1, trackId: slot?.tracks[slot.track]?.id ?? null, key: slot ? this.keyOf(slot) : 0, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, plan: this.plan, planned: this.show ? this.planned() : null, lastId: this.lastId ?? null, run: this.run, lasts: this.lasts, goes: this.goes, held: !!slot?.held, keep: this.keep === true, black: this.black, quiet: this.quiet, master: this.master, muted: this.muted, loud: this.level(), level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
+      overId: this.overId ?? null, photo: slot?.photo ?? -1, trackId: slot?.tracks[slot.track]?.id ?? null, key: slot ? this.keyOf(slot) : 0, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, plan: this.plan, planned: this.show ? this.planned() : null, lastId: this.lastId ?? null, run: this.run, lasts: this.lasts, goes: this.goes, loops: this.loops, held: !!slot?.held, keep: this.keep === true, black: this.black, quiet: this.quiet, master: this.master, muted: this.muted, loud: this.level(), level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
       background: this.background, bedVolume: this.bed.volume, bedMuted: !!this.bed.mute, speech: this.hushed ?? Math.min(speechOf(this.show), this.master), bedSpeech: this.bedHushed ?? Math.min(bedSpeechOf(this.show), this.bed.volume), bed: this.bed.on ? { id: this.bed.id, name: this.bed.name && titleOf({ name: this.bed.name }), sound: this.bed.media.volume } : null,
       bg: this.bed.bg && { id: this.bed.bg.id, name: this.bed.bg.name, song: this.bed.up, at: Math.round(this.bed.at * 10) / 10, long: Math.round(this.bed.long * 10) / 10, hand: !!this.bedPick, stands: this.bed.stands, seen: this.background && this.bed.pictured && (slot ? !slot.box.classList.contains('on') || !slot.box.classList.contains('has-picture') : !this.leaving?.box.classList.contains('has-picture')) && !this.still }, still: this.still && { id: this.still.id, name: this.still.name },
       problem: this.problem || (this.bed.problem ? { part: BACKUP, text: this.bed.problem } : null), note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, weak: this.net.weak && !!this.away?.size, low: !!slot?.low, undo: this.back, doneIds: this.doneIds, starting: this.starting && this.starting.ask === this.asked ? this.starting.id : null, from: !slot && this.from?.id === this.nextId ? this.from : null, using: [...new Set([...(this.display ? [this.display.id] : []), ...this.beds.flatMap(b => b.using), ...(this.still ? [fileOf(this.still.id)] : []), ...this.slots.filter(s => s.part && (s === this.on || s === this.leaving || s.used)).flatMap(s => Object.keys(s.files))])],

@@ -8,7 +8,7 @@ import { Room, Sent } from './room.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
 
-const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Chosen in a list', choose: 'Next item chosen', next: 'Next pressed', hush: 'Stopped at once', moveTo: 'Moved to another second', speech: 'Speech volume changed', bedSpeech: 'Speech volume changed', bedVolume: 'Background volume changed', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Display pressed', quiet: 'Speech pressed', backup: 'Background pressed', background: 'Background changed', setBed: 'Background chosen', bedMoveTo: 'Background moved to another second', key: 'Key changed', photoAway: 'Photo taken away', keep: 'Repeat changed', master: 'Volume changed', testSound: 'Test sound played', startOver: 'Started from the top' };
+const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Chosen in a list', choose: 'Next item chosen', next: 'Next pressed', hush: 'Stopped at once', moveTo: 'Moved to another second', speech: 'Speech volume changed', bedSpeech: 'Speech volume changed', bedVolume: 'Background volume changed', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Display pressed', quiet: 'Speech pressed', backup: 'Background pressed', background: 'Background changed', setBed: 'Background chosen', bedMoveTo: 'Background moved to another second', key: 'Key changed', photoAway: 'Photo taken away', keep: 'Loop changed', master: 'Volume changed', testSound: 'Test sound played', startOver: 'Started from the top' };
 
 class Relay {
   constructor() {
