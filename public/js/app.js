@@ -69,7 +69,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && document.activeElement?.matches('button,a,summary')) return; // someone is moving with Tab
   const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (!order) return;
   if (page.v?.fresh && ['next', 'enter'].includes(order)) return e.preventDefault(); // somebody else has just chosen, so this press was meant for the same thing
-  e.preventDefault(); const s = ctx.s, on = { black: !s?.black, quiet: !s?.quiet, keep: !(s?.loops ?? s?.goes) }[order]; if (!e.repeat) ctx.say(order, on === undefined ? {} : { on }); // holding a key down counts once
+  e.preventDefault(); const s = ctx.s, on = { black: !s?.black, quiet: !s?.quiet }[order]; if (!e.repeat) ctx.say(order, order === 'keep' ? loopNext(s) : on === undefined ? {} : { on }); // holding a key down counts once
 });
 document.addEventListener('keyup', e => { if (e.key === ' ' && !e.target.matches?.('input,textarea') && !$('dialog[open]') && !page.drawers.on && page.editor.mode !== 'edit') e.preventDefault(); });
 

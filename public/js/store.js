@@ -110,7 +110,7 @@ export async function missingFiles(show) {
   return missing;
 }
 
-export const usedFiles = show => new Set([show.display, ...show.backgrounds.flatMap(filesOfBed), ...allParts(show).flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
+export const usedFiles = show => new Set([show.display, show.display2, ...show.backgrounds.flatMap(filesOfBed), ...allParts(show).flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
 
 export const dropFile = async f => { const dir = await mediaDir(); for (const name of [diskName(f), partName(f)]) await dir.removeEntry(name).catch(() => {}); };
 // Removes files that the show doesn't know any more. Never one that is needed or on now. True when there was one.

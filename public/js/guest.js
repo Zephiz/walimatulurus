@@ -67,7 +67,7 @@ async function drawPreview() {
       if (!s.frozen.hidden) fit(s.frozen, s.frozen.width, s.frozen.height); else if (s.video.readyState >= 2) fit(s.video, s.video.videoWidth, s.video.videoHeight);
       for (const img of s.images) { const b = img.complete && img.naturalWidth ? seen(img) : 0; if (b) { ctx.globalAlpha = a * b; fit(img, img.naturalWidth, img.naturalHeight); } }
     }
-    ctx.globalAlpha = seen(player.curtain); if (ctx.globalAlpha) { ctx.fillRect(0, 0, W, H); shown(); }
+    ctx.globalAlpha = seen(player.curtain); if (ctx.globalAlpha) { ctx.fillRect(0, 0, W, H); shown(); const { box, video } = player.film, a = seen(box); if (a && video.readyState >= 2) { ctx.globalAlpha *= a; ctx.fillRect(0, 0, W, H); fit(video, video.videoWidth, video.videoHeight); } }
     ctx.globalAlpha = 1;
     send({ type: 'picture', picture: await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.6 }) });
   } catch { /* the preview is only a help */ } finally { drawing = false; }
