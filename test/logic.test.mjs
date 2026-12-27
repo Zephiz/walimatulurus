@@ -60,6 +60,11 @@ test('each list holds its own kind, first in the order of the day, then by name'
   const s = lib(), names = Object.fromEntries(Object.entries(L.lists(s)).map(([k, v]) => [k, v.map(L.titleOf)]));
   assert.deepEqual(names, { music: ['Janji Suci', 'Turning Page', 'Áwan Nano', 'Dia'], videos: ['Montaj', 'Dia (karaoke)', 'Our story'], photos: ['Couple'] });
 });
+test('files that came after the default was made stand at the top, the newest first, until there is a new default', () => {
+  const s = lib(), song = (id, name) => { s.files[id] = { ...s.files.song0004, id, name }; }; s.def = L.snapshot(s); song('newer001', 'Zapin.mp3'); song('newer002', 'Bermuara.mp3'); s.files.film0009 = { ...s.files.film0001, id: 'film0009', name: 'Intro.mp4' }; const names = show => Object.values(L.lists(show)).map(l => l.map(L.titleOf).join());
+  const now = ['Bermuara,Zapin,Janji Suci,Turning Page,Áwan Nano,Dia', 'Intro,Montaj,Dia (karaoke),Our story', 'Couple']; assert.deepEqual(names(s), now); assert.deepEqual(names(L.cleanShow(JSON.parse(JSON.stringify(s)))), now, 'also after it was saved'); s.parts[0].songs.push('newer001'); assert.deepEqual(names(s), now, 'also when one of them is used');
+  const there = L.applyDiff(Object.assign(lib(), { def: s.def }), L.diffShow(Object.assign(lib(), { def: s.def }), s)); assert.deepEqual(names(there), now, 'and on the other device'); s.def = L.snapshot(s); assert.deepEqual(names(s), ['Janji Suci,Zapin,Turning Page,Áwan Nano,Bermuara,Dia', 'Montaj,Dia (karaoke),Intro,Our story', 'Couple']);
+});
 test('the search finds a file by its name, by its part and by the note, without accents', () => {
   const s = lib(), find = q => L.search(s, L.lists(s).music, q).map(L.titleOf);
   assert.deepEqual(find('awan'), ['Áwan Nano']); assert.deepEqual(find('CAKE'), ['Turning Page']); assert.deepEqual(find('violin page'), ['Turning Page']); assert.deepEqual(find('nothing like it'), []); assert.equal(find('  ').length, 4); assert.deepEqual(find('3'), [], 'the 3 of mp3 is not a name');

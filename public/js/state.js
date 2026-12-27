@@ -4,7 +4,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, putIn, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
+import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, putIn, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -128,6 +128,14 @@ export class State extends EventTarget {
     // A placeholder that is only in a list has done its work too.
     const files = this.show.files, used = store.usedFiles(this.show), bin = this.bin?.flatMap(r => r.part || []) || [];
     for (const id of ids) for (const old of Object.values(files).filter(f => files[id] && f.id !== id && isPlaceholder(f) && f.type === files[id].type && !used.has(f.id) && sameName(f, files[id]))) { swapFile({ parts: bin }, old.id, id); this.forget(old.id); }
+  }
+  // Another file takes the place of this one everywhere: in the items of every event, in the backgrounds and as the Display picture. A placeholder has done its work then. A real file stays in its list.
+  swap(from, to) {
+    const { files } = this.show, old = files[from], now = files[to]; if (this.locked || !old || !now || from === to || old.type !== now.type) return;
+    const held = new Set(store.usedFiles(this.show)), again = x => x && JSON.parse(JSON.stringify(x).replaceAll(from, to)); let names = [];
+    this.quietly(() => this.edit(show => { names = swapFile(show, from, to); if (old.category) show.files[to].category ||= old.category; }));
+    for (const k of ['bin', 'binWas', 'trail', 'undone']) this[k] = again(this[k]); // what is put back later has the new file too
+    this.filled = [{ was: titleOf(old), name: titleOf(now), names }]; this.clearPlaceholders(held);
   }
   // at: the place in the run of show. Without it they go to the end.
   makeParts(ids, at = this.show.parts.length) {

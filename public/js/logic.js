@@ -293,6 +293,7 @@ const listOf = f => f.type === 'song' ? 'music' : f.type === 'photo' ? 'photos' 
 export function lists(show) {
   const out = { music: [], videos: [], photos: [] }, seen = new Set();
   const add = id => { const f = show.files[id]; if (f && !seen.has(id)) { seen.add(id); out[listOf(f)].push(f); } };
+  laterFiles(show).reverse().forEach(f => add(f.id)); // what came after the default was made is new: it stands at the top, the newest first
   for (const p of show.parts) for (const id of [p.video, ...p.songs, p.picture, ...p.photos]) if (id) add(id);
   Object.values(show.files).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })).forEach(f => add(f.id));
   return out;
