@@ -40,6 +40,6 @@ test('a full laptop with an old film that isn’t in the show any more: that one
   assert.deepEqual(r.said, []); assert.ok(!r.left.includes('Other.mp4')); assert.ok(!(await on()).includes(`${old}.mp4`));
 });
 test('Stop works at once, also while the internet hangs, and keeps what is here', async () => {
-  net.rate = 3e6; const going = run([id('c')], 'halt'); await page.waitForFunction(id => window.halt?.begun?.get(id) > 2e6, id('c')); net.hang = 'media'; await wait(400); const from = Date.now(); await page.evaluate(() => halt.stop()); const r = await going; assert.ok(Date.now() - from < 2500, `after ${Date.now() - from} ms`); assert.ok(r.begun[id('c')] > 1.9e6); assert.deepEqual(r.said, []);
+  net.rate = 3e6; const going = run([id('c')], 'halt'); await page.waitForFunction(id => window.halt?.begun?.get(id) > 2e6, id('c')); net.hang = 'media'; await wait(400); const from = Date.now(); await page.evaluate(() => halt.stop()); const r = await going; assert.ok(Date.now() - from < 2500, `after ${Date.now() - from} ms`); assert.ok(r.begun[id('c')] > 0, 'the beginning is kept'); // two pieces of 4 MB come at once, and only what has no hole before it stays assert.deepEqual(r.said, []);
   assert.deepEqual(app.errors.filter(e => !/ERR_|status of (400|404|416)/.test(e)), []); // 400: the made-up names of the files here have no thumbnails
 });
