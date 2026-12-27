@@ -51,7 +51,8 @@ export class RemoteLink extends EventTarget {
   get others() { return [...this.laptops].filter(([id, x]) => id !== this.mine && x.status?.ready).map(([id]) => id); }
   other() { const [id] = this.others; if (!id) return; this.mine = id; this.pressedAt = Date.now(); this.order('hello'); this.fire('status'); }
   rename(name) { me.name = name; this.order('hello'); this.fire('status'); }
-  order(order, extra = {}) { if (order === 'hello') extra = { who: { id: me.id, name: me.name, kind: me.kind }, ...extra }; return this.room.send({ order, laptop: this.mine || undefined, ...extra }); }
+  // What a phone played by itself is told once. When another window of the laptop takes over in that moment, it hears it too.
+  order(order, extra = {}) { if (order === 'hello' && extra.played) this.told = { at: Date.now(), extra }; else if (order === 'hello' && Date.now() - this.told?.at < 5000) extra = { ...this.told.extra, ...extra }; if (order === 'hello') extra = { who: { id: me.id, name: me.name, kind: me.kind }, ...extra }; return this.room.send({ order, laptop: this.mine || undefined, ...extra }); }
   say(order, extra = {}) { if (order === 'reload') return true; if (this.own && order !== 'job') { this.own.say(order, extra); return this.fire('status'); } navigator.vibrate?.(15); this.pressedAt = Date.now(); this.sent = { at: Date.now(), failed: !this.mine || !this.order(order, extra) }; this.fire('status'); }
   // Lost internet and a lost sign-in look the same from here, so ask the front door which one it is.
   async why() { try { this.signedOut = (await fetch('/files.json', { cache: 'no-store' })).status === 401; } catch { this.signedOut = false; } }
