@@ -236,7 +236,7 @@ export class Player extends EventTarget {
     } catch (error) { console.warn(error); } finally { if (this.shifting === mine) { this.shifting = null; if (this.on !== next) next.clear(); this.prepare(); this.changed(); } }
   }
   takeOver(slot, next) {
-    for (const k of ['level', 'ramp', 'duck', 'played', 'silentTime', 'place', 'spot', 'under', 'startedAt', 'ending', 'bed', 'bedWas', 'along', 'stands', 'away', 'even']) next[k] = slot[k];
+    for (const k of ['level', 'ramp', 'duck', 'played', 'silentTime', 'place', 'spot', 'under', 'startedAt', 'ending', 'bed', 'bedWas', 'stands', 'away', 'even']) next[k] = slot[k];
     if (next.under) next.box.classList.remove('has-picture');
     next.box.style.transitionDuration = '0s'; next.box.style.zIndex = 2; slot.box.style.zIndex = 1; next.box.classList.toggle('on', slot.box.classList.contains('on')); this.on = next;
     next.media.volume = this.volumeOf(next); next.media.muted = slot.media.muted; if (this.state !== 'playing') next.media.pause(); this.stuckSince = 0; if (this.problem?.stuck) this.problem = null;
@@ -346,7 +346,7 @@ export class Player extends EventTarget {
       slot.clear(); this.changed(); return;
     } finally { clearTimeout(slow); if (ask !== this.asked && this.problem?.stuck && this.problem.part === id) this.problem = null; }
     if (ask !== this.asked) { if (slot.token === token) slot.clear(); return mine.again; }
-    this.blocked = false; this.problem = this.from = null; this.bedAt = 0; slot.along = false; if (slot.tracks.length && !(this.background && this.isSilent(slot))) this.bed.stop(this.fadeTime); if (this.leaving) this.hurry(this.leaving);
+    this.blocked = false; this.problem = this.from = null; this.bedAt = 0; if (slot.tracks.length) this.bed.stop(this.fadeTime); if (this.leaving) this.hurry(this.leaving);
     const old = this.on, uncover = this.black;
     this.on = slot; slot.duck = 1; this.quiet = false;
     if (old) {
@@ -368,14 +368,7 @@ export class Player extends EventTarget {
   }
 
   // Only one thing is heard at a time. What was on goes away softly, all the way, and then the next one begins.
-  heard(but) { return this.itemHeard(but) || !this.isSilent(but) && !!(this.muted ?? this.master) && this.beds.some(b => !b.mute && b.sounds && (b.on || b.ramp) && b.level > 0.02 && !b.media.paused && !b.media.muted); }
-  itemHeard(but) { return !!this.master && this.slots.some(s => s !== but && s.part && s.tracks.length && s.level > 0.02 && !s.media.paused && !s.media.ended && !s.media.muted); }
-  // A video without sound: Mute was pressed, or its own volume is 0. With Background on, that is heard while guests see the video.
-  isSilent(slot) { return slot?.part?.kind === 'video' && (this.muted !== null || !slot.part.volume); }
-  alongside(slot) {
-    const want = !!this.background && this.isSilent(slot) && this.bed.sounds; if (want === !!slot.along || want && this.itemHeard(slot)) return; // what was heard before goes away first
-    slot.along = want; if (this.fixed) slot.media.muted = want; if (want) this.bed.start(1.5); else this.bed.stop(0.6);
-  }
+  heard(but) { return !!this.master && (this.slots.some(s => s !== but && s.part && s.tracks.length && s.level > 0.02 && !s.media.paused && !s.media.ended && !s.media.muted) || this.beds.some(b => !b.mute && b.sounds && (b.on || b.ramp) && b.level > 0.02 && !b.media.paused && !b.media.muted)); }
   comesIn(slot) {
     const { part, off } = slot, soft = Math.max(0.4, Math.min(part.fadeIn, 2)); slot.seenAt = performance.now(); slot.level = part.fadeIn ? 0 : 1; this.fade(slot, 1, fadesOf(part, slot.files)[0]);
     slot.box.style.transitionDuration = `${soft}s`; slot.box.classList.add('on'); if (slot.box.classList.contains('has-picture')) this.dropStill(soft); if (off) { slot.off = null; setTimeout(off, soft * 1000); }
@@ -430,8 +423,8 @@ export class Player extends EventTarget {
   toBackground() {
     if (this.bed.on) { if (performance.now() - (this.bedPressed ?? -9999) > 1000) { this.bedPressed = performance.now(); this.bed.stop(1.5); this.changed(); } return; }
     if (performance.now() - (this.bedPressed ?? -9999) < 1000) return; if (this.state === 'paused' && this.background) { this.bedAt = this.bedPressed = performance.now(); return; } if (!this.background) { this.bedPressed = performance.now(); return this.setBackground(true, true); }
-    const alone = this.on?.tracks.length && !this.isSilent(this.on); if (!this.bed.sounds || alone && this.problem?.part !== this.on.part.id) return;
-    if (alone) this.fadeOut(2); this.bedAt = 0; this.bedPressed = performance.now(); this.bed.start(2);
+    if (!this.bed.sounds || this.on?.tracks.length && this.problem?.part !== this.on.part.id) return;
+    if (this.on?.tracks.length) this.fadeOut(2); this.bedAt = 0; this.bedPressed = performance.now(); this.bed.start(2);
   }
 
   twice() { const now = performance.now(), again = now - (this.heldAt ?? -9999) < 400; if (!again) this.heldAt = now; return again; }
@@ -463,7 +456,7 @@ export class Player extends EventTarget {
   }
   async resume() {
     if (this.state !== 'paused' || this.twice()) return; if (this.black) this.setBlack(false); // Play means that guests see it
-    const slot = this.on; this.bedAt = 0; if (!(this.background && this.isSilent(slot)) && (slot.tracks.length || !slot.bedWas)) this.bed.stop(1); this.state = 'playing'; this.cover();
+    const slot = this.on; this.bedAt = 0; if (slot.tracks.length || !slot.bedWas) this.bed.stop(1); this.state = 'playing'; this.cover();
     if (slot.held) { slot.heldAt = performance.now(); slot.stands = slot.ramp = null; slot.level = 0; slot.frozen.hidden = true; return this.changed(); } if (slot.off) setTimeout(slot.off, 400);
     if (slot.changing) { this.fade(slot, 1, 0.35); return this.changed(); } // it starts when it is loaded
     this.problem = null; this.stuckSince = 0; wakeSound(); slot.box.classList.add('on');
@@ -524,7 +517,7 @@ export class Player extends EventTarget {
   // Only the background is silent. It plays on, and its volume stays as it was.
   muteBed(on) { if (!!on === !!this.bed.mute) return; for (const b of this.beds) { b.mute = !!on; b.volumes(); } this.changed(); }
   level() { if (this.master && performance.now() - (this.masterAt ?? -9999) > 1000) this.loud = this.master; return this.loud; }
-  // mute: the sound of the items goes off, and it is remembered how loud it was. The background has a mute of its own.
+  // mute: the sound goes off, and it is remembered how loud it was.
   setMaster(v, mute = false) { const was = this.master; this.level(); this.master = Math.min(1, Math.max(0, Number(v))); this.masterAt = performance.now(); this.muted = mute && !this.master ? was || this.muted : null; this.volumes(); this.changed(); }
   jump(seconds) { if (this.on) this.moveTo(this.position() + seconds); }
   async moveTo(at, go = false) { // moves inside the part that is on, without the picture leaving
@@ -568,13 +561,13 @@ export class Player extends EventTarget {
       if (slot.part) slot.media.volume = this.volumeOf(slot);
       if (t === 1) { slot.ramp = null; r.done?.(); }
     }
-    const { open } = this; for (const b of this.beds) b.tick(now, step, this.muted ?? this.master, this.bedDuck(b.volume), open);
+    const { open } = this; for (const b of this.beds) b.tick(now, step, this.master, this.bedDuck(b.volume), open);
     if (this.bedAt && now >= this.bedAt && !this.starting) { this.bedAt = 0; if (this.state !== 'playing') this.bed.start(this.state === 'paused' ? 2 : 3); }
     if (this.state === 'paused') this.cover(); const slot = this.on, wanted = slot ? this.duckOf() : 1;
     if (slot && slot.duck !== wanted) { slot.duck = wanted > slot.duck ? Math.min(wanted, slot.duck + step * 1.3) : Math.max(wanted, slot.duck - step * 1.3); slot.media.volume = this.volumeOf(slot); }
     if (slot?.held) { if (this.state === 'playing' && (!this.heard(slot) || now - slot.heldAt > (this.fadeTime + 2) * 1000)) this.enter(slot); }
     else if (slot && this.state === 'playing') {
-      const part = slot.part; this.alongside(slot);
+      const part = slot.part;
       this.watch(slot, now);
       slot.played += step; if (!slot.tracks.length) slot.silentTime += step;
       const track = slot.tracks[slot.track], media = slot.media;
