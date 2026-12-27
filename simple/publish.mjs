@@ -1,0 +1,12 @@
+// Publishes the sample on its own address: node simple/publish.mjs. One small script holds the six files. It has no link to the show: no service, no storage, no password, no data.
+import { readFileSync } from 'node:fs';
+const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env, name = 'simple-walimatul', dir = new URL('./public/', import.meta.url), types = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2' };
+const files = Object.fromEntries(['index.html', 'simple.css', 'simple.js', 'icon.svg', 'fonts/cormorant-garamond-latin-700-normal.woff2'].map(f => [f === 'index.html' ? '/' : `/${f}`, [types[f.split('.').pop()], readFileSync(new URL(f, dir)).toString('base64')]]));
+const heads = Object.fromEntries(readFileSync(new URL('_headers', dir), 'utf8').split('\n').slice(1).filter(Boolean).map(l => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()]));
+const script = `const files = ${JSON.stringify(files)}, heads = ${JSON.stringify(heads)};
+export default { fetch(request) { const f = files[new URL(request.url).pathname]; if (!f) return new Response('Not found', { status: 404, headers: heads }); return new Response(Uint8Array.from(atob(f[1]), c => c.charCodeAt(0)), { headers: { ...heads, 'Content-Type': f[0], 'Cache-Control': f[0] === 'font/woff2' ? 'public, max-age=86400' : 'no-cache' } }); } };`;
+if (process.argv[2] === 'show') { console.log(script.length); process.exit(); }
+const ask = async (path, options = {}) => { const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects${path}`, { ...options, headers: { Authorization: `Bearer ${token}`, ...options.headers } }), a = await r.json(); if (!a.success && r.status !== 404) throw new Error(JSON.stringify(a.errors)); return a.result; };
+if (!await ask(`/${name}`)) await ask('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, production_branch: 'main' }) });
+const form = new FormData(); form.append('manifest', '{}'); form.append('branch', 'main'); form.append('_worker.js', new Blob([script], { type: 'application/javascript' }), '_worker.js');
+const made = await ask(`/${name}/deployments`, { method: 'POST', body: form }); console.log(`https://${(await ask(`/${name}`)).subdomain}`, made.latest_stage?.name, made.latest_stage?.status);
