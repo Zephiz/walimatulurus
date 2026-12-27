@@ -19,7 +19,7 @@ export class Bed {
   // Is there something to hear, or to see?
   get sounds() { return this.own ? !!this.film : this.songs.length > 0; }
   get coming() { return !!this.film || !!this.loading; } // a picture is on its way
-  get pictured() { return this.film ? this.video.readyState > 1 : !!this.photo; }
+  get pictured() { return this.film ? this.video.readyState > 1 && this.video.videoWidth > 0 : !!this.photo; }
   get id() { return this.own ? this.film : this.song; }
   get name() { return this.on && this.id && this.files[this.id]?.name || null; }
   // The song that is on, or that comes when the background does. wish: the one that somebody chose, until it begins.

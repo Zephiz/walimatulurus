@@ -3,7 +3,7 @@ import { DEVICE } from './device.js';
 import { KEYS } from './keys.js';
 import { KeepUp } from './keep-up.js';
 import { Link } from './link.js';
-import { NOT_HERE, SPEECH_MOST, isPick } from './logic.js';
+import { NOT_HERE, SPEECH_MOST, isPick, isPlaceholder } from './logic.js';
 import { line, start } from './main.js';
 import { startRelay } from './relay.js';
 import { State } from './state.js';
@@ -18,8 +18,12 @@ function place() { try { const w = JSON.parse(localStorage.getItem('wedding-show
 
 // Another laptop is on the projector. A page that was just opened here follows it then, the way a phone does. Somebody who pressed "Use this laptop" stays here, so that a second laptop can take over.
 const opened = Date.now(), stays = () => { try { return sessionStorage.getItem('here') === 'yes'; } catch { return true; } };
-const follow = () => { try { sessionStorage.removeItem('here'); } catch { /* it asks again */ } location.assign('/phone.html'); };
-link.addEventListener('status', () => { const since = Date.now() - opened; if (link.relay?.other && !link.on && since > 700 && since < 9000 && !stays() && !state.busy && !state.timer && !page.editor.mode) location.replace('/phone.html'); });
+const sending = () => !!link.relay?.saving || Object.values(state.show?.files || {}).some(f => !f.online && !isPlaceholder(f) && !state.away.has(f.id) && !state.missing.has(f.id)); // files that were added here go online from this page
+const follow = async () => {
+  if (sending() && await ask('Files from this laptop are still going online', [['yes', 'Follow anyway'], ['no', 'Stay here', 'mint']], [`<li class="warns">${icon('warn')}<span>They stop until this page is open again</span></li>`]) !== 'yes') return;
+  try { sessionStorage.removeItem('here'); } catch { /* it asks again */ } location.assign('/phone.html');
+};
+link.addEventListener('status', () => { const since = Date.now() - opened; if (link.relay?.other && !link.on && since > 700 && since < 9000 && !stays() && !state.busy && !state.timer && !page.editor.mode && !sending()) location.replace('/phone.html'); });
 
 const little = (job, text) => `<button class="little" data-${job}>${text}</button>`;
 function warns() {
@@ -44,11 +48,12 @@ function projector() {
 }
 const jobs = {
   follow,
-  // Only one laptop has the projector. When another one has it, it closes there first, and only after a yes.
+  // Only one laptop has the projector. When another one has it, it closes there, but only after a yes and when it could be opened here.
   take: () => link.tell({ to: 'relay', type: 'take' }),
   open: async () => {
-    if (link.relay?.other && !link.on) { if (await ask('Move the projector to this laptop?', [['yes', 'Move it here', 'bad'], ['no', 'Cancel']], [`<li class="warns">${icon('warn')}<span>It closes on the other laptop</span></li>`]) !== 'yes') return; jobs.take(); }
-    const how = await link.open(); told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; drag = how === 'same'; page.draw();
+    const move = link.relay?.other && !link.on; if (move && await ask('Move the projector to this laptop?', [['yes', 'Move it here', 'bad'], ['no', 'Cancel']], [`<li class="warns">${icon('warn')}<span>It closes on the other laptop</span></li>`]) !== 'yes') return;
+    const how = await link.open(); if (move && how !== 'blocked') jobs.take(); // the window of this page doesn't hold the line yet, so this still goes out from here
+    told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; drag = how === 'same'; page.draw();
   },
   useHall: () => ctx.ears.hall(true), keepHall: () => ctx.ears.hall(false), showOuts: () => ctx.ears.names(), noEars: () => ctx.ears.forget(),
   files: () => page.drawers.open('offline'), fill: () => { if (!screen.isExtended) link.find()?.focus(); link.fill(); }, putBack: async () => { if (await link.putBack() === false) { state.failures = [{ name: 'Projector', why: 'Click the projector window twice to fill the screen.' }]; state.fire(); } },

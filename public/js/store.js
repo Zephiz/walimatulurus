@@ -1,5 +1,5 @@
 // Keeps the show and its files on this laptop, in the browser's own storage, so the show runs without internet.
-import { RUNS, allParts, applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, needs, partsOf, runOf, soundsOf, tracksOf } from './logic.js';
+import { RUNS, allParts, applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, keepUnseen, needs, partsOf, runOf, soundsOf, tracksOf } from './logic.js';
 
 const FOLDER = 'wedding-show';
 const MAX_PHOTO = 2560;
@@ -33,13 +33,14 @@ async function readJson(dir, name) {
 export async function loadShow() {
   const dir = await root();
   const [a, b] = [await readJson(dir, 'show.json'), await readJson(dir, 'show-before.json')];
-  return cleanShow(a?.parts ? a : b?.parts ? b : emptyShow());
+  const kept = a?.parts ? a : b?.parts ? b : null, show = cleanShow(kept || emptyShow()); if (!kept || kept.knows >= 2) return show;
+  const seen = await loadOnline(); return seen?.id === show.id ? keepUnseen(show, seen) : show; // another tab that is still open here has the version before, and saved it
 }
 
 let saving = Promise.resolve();
 export function saveShow(show) {
   show.changed = new Date().toISOString();
-  const text = JSON.stringify(show, null, 1);
+  const text = JSON.stringify({ ...show, knows: 2 }, null, 1); // knows: an older version leaves this out
   saving = saving.catch(() => {}).then(async () => {
     const dir = await root();
     const last = await readJson(dir, 'show.json');

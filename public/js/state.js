@@ -196,9 +196,9 @@ export class State extends EventTarget {
   removeBed(id) { const at = this.show.backgrounds.findIndex(b => b.id === id); if (at < 0) return; this.removed = { bed: this.show.backgrounds[at], at }; this.edit(show => show.backgrounds.splice(at, 1)); }
   // Puts files into one part: the missing ones first, then as extra songs or photos.
   assign(partId, ids) {
-    const files = this.show.files, extra = [], held = new Set(store.usedFiles(this.show));
+    const files = this.show.files, extra = [], held = new Set(store.usedFiles(this.show)), now = this.part(partId), film = id => files[id]?.type === 'video', aside = now?.songs.length && [now.picture, ...now.photos].some(id => files[id]?.type === 'photo') ? ids.filter(film) : []; // a video never takes pictures away here, where nobody sees them go: it gets an item of its own
     this.edit(show => {
-      const part = show.parts.find(p => p.id === partId); if (!part) return; extra.push(...putIn(part, files, ids, this.missing));
+      const part = show.parts.find(p => p.id === partId); if (!part) return; extra.push(...putIn(part, files, ids.filter(id => !aside.includes(id)), this.missing), ...aside);
       const photos = part.photos.filter(id => !isPlaceholder(files[id])); if (photos.length) part.photos = photos;
     });
     if (extra.length) this.beside(partId, extra);
@@ -247,7 +247,7 @@ export class State extends EventTarget {
   async keepTaken(list = this.asks) {
     if (this.locked || !list.length) return; const back = []; this.failures = [];
     for (const x of list) try { const file = await store.getFile(x.f); if (!file) { await this.answered([x]); continue; } back.push({ ...x, f: await this.again(x.f, file) }); } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: x.f.name, why: error.message }); }
-    this.edit(show => { for (const { f } of back) show.files[f.id] ||= f; for (const { f, uses } of back) putAgain(show, f.id, uses); }); for (const { f } of back) { this.away.delete(f.id); this.missing.delete(f.id); } await this.save(); await this.answered(back);
+    for (const { f } of back) this.mine(f.id); this.edit(show => { for (const { f } of back) show.files[f.id] ||= f; for (const { f, uses } of back) putAgain(show, f.id, uses); }); for (const { f } of back) { this.away.delete(f.id); this.missing.delete(f.id); } await this.save(); await this.answered(back);
   }
   // The copy online may be gone, so it is saved there again.
   async again(f, file) { const kept = this.show.def?.files[f.id]; return { ...f, online: !!kept?.online, small: kept?.online ? f.small || 0 : 0, thumb: f.thumb || (f.type === 'song' ? null : await store.inspect(new File([file], f.name, { type: f.mime }), { strict: false }).then(x => x.record.thumb, () => null)) }; }
@@ -260,7 +260,7 @@ export class State extends EventTarget {
   // Back to the default. No file is deleted.
   async reset() {
     if (!this.show.def || this.locked) return; await this.makeWay();
-    this.removed = this.filled = null; this.adds = []; this.failures = []; this.edit(show => toDefault(show)); await this.save(); await this.look(); this.fire();
+    this.removed = this.filled = null; this.adds = []; this.failures = []; for (const id of Object.keys(this.show.def.files)) this.mine(id); this.edit(show => toDefault(show)); await this.save(); await this.look(); this.fire();
   }
   async keepDefault() {
     if (this.locked) return;

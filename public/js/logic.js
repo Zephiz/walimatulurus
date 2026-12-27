@@ -411,7 +411,7 @@ export function keepStarts(show, ...lists) {
 // What changed between two versions of the show, part by part, so a phone and the laptop never overwrite each other's work.
 export function diffShow(before, now) {
   const noFiles = Object.keys(before.files).filter(id => !now.files[id]); if (noFiles.length) { before = structuredClone(before); for (const id of noFiles) takeOut(before, id); } // the other side takes a deleted file out itself, of the items as they are there
-  const open = runOf(now).id, d = { v: 2, in: open, top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} }; // v: written by a page that knows all backgrounds. in: the event that was open, to which the order belongs
+  const open = runOf(now).id, d = { v: 3, in: open, top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} }; // v: 2 is written by a page that knows all backgrounds, 3 by one that also knows Display 2, videos over songs and items that guests don't see. in: the event that was open, to which the order belongs
   if (runOf(before).id !== open) d.run = open;
   for (const k of TOP) if (text(before[k]) !== text(now[k])) d.top[k] = now[k];
   const beds = diffBeds(before.backgrounds, now.backgrounds); if (beds) d.beds = beds;
@@ -449,14 +449,21 @@ export function underLock(show, d) {
 export const onlyFound = (d, base) => !d.run && !d.orders && !d.beds && !Object.keys(d.top || {}).length && !Object.keys(d.parts).length && !d.gone.length && !d.order && !d.noFiles.length && !Object.keys(d.marks || {}).length && Object.values(d.files).every(f => { const b = base.files[f.id]; return b && b.path === f.path && b.name === f.name && b.online === f.online && b.small === f.small; });
 // One item that was open on a device: only what was changed there goes on top of the item as it is now.
 export const mergePart = (was, mine, now, files) => { const c = changedIn(was, mine); return !now ? mine : c ? blend(now, c, files) : now; };
+// Display 2, a video as the picture of songs and "Guests see Display": a page that doesn't know them leaves them out of what it saves. was: the show in which they still are.
+export function keepUnseen(show, was) {
+  if (!show.display2 && was.display2 && show.files[was.display2]) show.display2 = was.display2; const before = new Map(allParts(was).map(p => [p.id, p]));
+  for (const p of allParts(show)) { const old = before.get(p.id); if (!old) continue; if (p.kind === 'music' && p.songs?.length && !p.picture && was.files[old.picture]?.type === 'video' && old.kind === 'music' && show.files[old.picture]) p.picture = old.picture; if (p.kind === 'video' && old.cover && old.video === p.video) p.cover = true; }
+  return show;
+}
 export function applyDiff(show, d) {
-  const out = structuredClone(show), old = allParts(show), older = !(d?.v >= 2); // older: from a page that knows one background only. It never takes away what it can't show
+  const out = structuredClone(show), old = allParts(show), older = !(d?.v >= 2), blind = !(d?.v >= 3); // blind: from a page that doesn't know what keepUnseen keeps. older: from a page that knows one background only. It never takes away what it can't show
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
   if (d?.beds) applyBeds(out, d.beds); else if (d?.top && (d.top.backup || 'restPicture' in d.top)) olderBed(out, d.top);
   if (older && d?.top?.reset && Array.isArray(out.def?.backgrounds)) out.backgrounds = structuredClone(out.def.backgrounds);
   for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, turns: f?.turns || out.files[id]?.turns || null, shape: f?.shape || out.files[id]?.shape || null, loud: hasLoud(f) ? f.loud : out.files[id]?.loud ?? null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, category: out.files[id].category } : {}) };
   for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'category' ? m[k] || '' : m[k]; // the key of a song and the category travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) {
+    if (blind && (out.display2 === id || out.files[id]?.type === 'video' && allParts(out).some(p => p.kind === 'music' && p.picture === id))) continue; // that page believes that nobody uses it
     if (older && out.backgrounds.some(b => filesOfBed(b).includes(id))) { const f = out.files[id], real = isPlaceholder(f) && Object.values(out.files).find(x => x.type === f.type && !isPlaceholder(x) && placeholderFor(x, { [id]: f })); if (!real) continue; swapFile({ parts: [], backgrounds: out.backgrounds }, id, real.id); }
     markDeleted(out, out.files[id]); takeOut(out, id); delete out.files[id];
   }
@@ -473,6 +480,7 @@ export function applyDiff(show, d) {
   for (const b of out.backgrounds) if (b.from && !allParts(out).some(p => p.id === b.from) && !old.some(p => p.id === b.from)) b.from = bedOf(show, b.id)?.from ?? null;
   keepStarts(out, ...RUNS.map(r => partsOf(show, r.id))); if (!d?.in && d?.top?.def) out.def = { ...structuredClone(d.top.def), run: runOf(out).id, others: structuredClone(out.others) }; // a page that knows one event only
   if (older && d?.top?.def && !Array.isArray(d.top.def.backgrounds)) out.def = { ...structuredClone(out.def), backgrounds: structuredClone(out.backgrounds), files: { ...out.files, ...d.top.def.files } };
+  if (blind) { keepUnseen(out, show); if (d?.top?.def?.parts && out.def?.parts) out.def = keepUnseen(structuredClone(out.def), out); }
   return cleanShow({ ...out, unsent: true });
 }
 

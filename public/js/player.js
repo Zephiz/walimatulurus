@@ -89,7 +89,7 @@ export class Player extends EventTarget {
   // The video for Display 2 is loaded before somebody needs it, but not from the internet.
   setSecond() {
     const id = this.show?.display2, here = !!this.show?.files[id] && !this.missing.has(id); if (!here) this.second = false;
-    this.film.away = this.away; this.film.take(here && (this.second || !this.away?.has(id)) ? { id, video: id, songs: [], photos: [], volume: 0 } : null, this.show?.files || {}, this.missing);
+    this.film.away = this.away; this.film.take(here && (this.second || this.film.shown || !this.away?.has(id)) ? { id, video: id, songs: [], photos: [], volume: 0 } : null, this.show?.files || {}, this.missing); if (this.second) this.film.show(true); // also when another one is chosen for it now
   }
 
   // ---- the show ----
@@ -170,7 +170,7 @@ export class Player extends EventTarget {
   // A video as the picture of songs: it goes round without its sound, and nobody sees it before it can be shown.
   roll(slot, url) {
     const { video: v, token } = slot; slot.film = true; v.muted = v.loop = true; v.src = url;
-    v.addEventListener('loadeddata', () => { if (token !== slot.token || !slot.film) return; if (slot === this.on && this.still && this.stillAt > slot.startedAt) { slot.under = true; return; } slot.box.classList.add('has-picture'); if (slot === this.on && slot.box.classList.contains('on')) this.dropStill(1); }, { once: true });
+    v.addEventListener('loadeddata', () => { if (token !== slot.token || !slot.film || !v.videoWidth) return; if (slot === this.on && this.still && this.stillAt > slot.startedAt) { slot.under = true; return; } slot.box.classList.add('has-picture'); if (slot === this.on && slot.box.classList.contains('on')) this.dropStill(1); }, { once: true });
   }
   // It moves while its songs do.
   turns(slot) {
@@ -414,7 +414,7 @@ export class Player extends EventTarget {
     this.prepare(); this.changed();
   }
   dropStill(seconds = 0) {
-    const { still, on: slot } = this; if (!still) return; const hides = !!slot?.unseen; if (hides) { slot.unseen = false; seconds = Math.max(seconds, 0.5); if (!this.black) this.setBlack(true, false, true); }
+    const { still, on: slot } = this; if (!still) return; const hides = !!slot?.unseen && !!slot.hides; if (slot) slot.unseen = false; if (hides) { seconds = Math.max(seconds, 0.5); if (!this.black) this.setBlack(true, false, true); }
     if (slot?.under) { slot.under = false; const { token } = slot, back = () => token === slot.token && !slot.under && slot.box.classList.add('has-picture'); if (hides) setTimeout(back, 500); else back(); }
     setTimeout(() => { if (this.still?.img !== still.img) still.img.classList.remove('on'); }, seconds * 1000); this.still = null; this.changed();
   }
@@ -518,7 +518,7 @@ export class Player extends EventTarget {
     if (!slot.held) this.done(slot.part.id); slot.held = false;
     if (this.leaving) this.hurry(this.leaving);
     this.overId = slot.part.id; this.on = null; this.state = 'waiting'; this.leaving = slot; this.keep = null; this.one = false; this.quiet &&= !!(this.bedAt || this.bed.on); this.endedAt = performance.now();
-    slot.box.style.transitionDuration = `${Math.max(0.5, seconds)}s`; slot.box.classList.remove('on');
+    slot.box.style.transitionDuration = slot.hides && this.black ? '0s' : `${Math.max(0.5, seconds)}s`; slot.box.classList.remove('on'); // one that guests don't see is gone before the Display is
     this.fade(slot, 0, seconds, () => { slot.clear(); this.unhide(); if (this.leaving === slot) { this.leaving = null; if (this.state === 'waiting') this.endedAt = performance.now(); } this.prepare(); }); // a press meant for the fade may come just after it
     this.changed();
   }
@@ -531,7 +531,7 @@ export class Player extends EventTarget {
   // second: the video that goes round, instead of the picture. It begins at its beginning every time guests get to see it.
   // auto: an item that guests don't see put it there, and it goes with that item. kept: it came while something played, so Pause and Play leave it.
   setBlack(on, second = false, auto = false) {
-    const was = this.black && this.second; if (!on) this.kept = false; else if (!this.black) this.kept = auto || this.state === 'playing'; this.auto = !!on && auto; this.black = !!on; this.second = this.black && !!second && !!this.show?.display2; this.setSecond(); clearTimeout(this.filmOff);
+    const was = this.film.shown; if (!on) this.kept = false; else if (!this.black || this.state === 'playing') this.kept = auto || this.state === 'playing'; this.auto = !!on && auto; this.black = !!on; this.second = this.black && !!second && !!this.show?.display2; this.setSecond(); clearTimeout(this.filmOff);
     if (this.second) { if (!was && this.film.video.currentTime) this.film.video.currentTime = 0; this.film.show(true); } else if (was) this.filmOff = setTimeout(() => this.film.show(false), this.black ? 0 : 500); // when all of it goes, the picture isn't seen for a moment
     this.curtain.classList.toggle('on', this.black); this.changed();
   }
