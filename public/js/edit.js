@@ -1,7 +1,7 @@
 // Changing the show: the order of the run of show, one open item or background with its Save button, and files that come in.
 import { LoopMedia, decodeSong, sound } from './loop-player.js';
 import { smooth } from './loop.js';
-import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, categoriesOf, categoryNamed, clock, dayTime, dropCategory, endless, fileCategories, fileSize, filesOfBed, inCategory, isPlaceholder, isSung, jumpsOf, keyText, lists as listsOf, newBed, newPart, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, shapeList, songsOf, startOf, titleOf, tracksOf, usedIn, runOf, runWith } from './logic.js';
+import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, canLoop, categoriesOf, categoryNamed, clock, dayTime, dropCategory, endless, fileCategories, fileSize, filesOfBed, filmIn, inCategory, isPlaceholder, isSung, jumpsOf, keyText, lists as listsOf, newBed, newPart, partOf, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, shapeList, songsOf, startOf, titleOf, tracksOf, usedIn, runOf, runWith } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
@@ -10,7 +10,7 @@ import { MORE, catTag, choices, library } from './screen.js';
 import { HERE, onlinePart, thumbOf } from './store.js';
 import { $, $$, ask, askText, bedLine, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, tile, timeOf, two, under, wave, words } from './ui.js';
 
-const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*' };
+const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*', still: 'image/*,video/*,.mp4,.mkv' }; // still: what guests see while songs play
 const exact = v => { const t = Math.round(Math.max(0, v) * 10), m = Math.floor(t / 600), s = t % 600; return `${m}:${String(Math.floor(s / 10)).padStart(2, '0')}.${s % 10}`; }; // 4:42.0
 
 export function startEditor(ctx, redraw) {
@@ -48,7 +48,7 @@ export function startEditor(ctx, redraw) {
     draft.name = draft.name.trim() || autoName(draft); draft.note = draft.note?.trim() ?? draft.note; limit(draft); const theirs = structuredClone(state.part(draft.id)); const old = !!runWith(state.show, draft.id); state.quietly(() => state.savePart(was, draft, home)); if (!old && state.part(draft.id)) state.noteAdded([state.part(draft.id)]); state.clash = clash(theirs, state.part(draft.id)); for (const [id, k] of Object.entries(keys)) if (file(id) && k !== (file(id).key || 0)) state.setKey(id, k); const { id } = draft; close(to); show(id); return true;
   }
   // What two people changed in the same item. Some things go together, such as a song and its Start and End, so what was lost is what isn't in the item now.
-  const NAMES = { name: 'the name', note: 'the note', category: 'the category', time: 'the planned time', songs: 'the songs', video: 'the video', photos: 'the photos', picture: 'the picture', start: 'the start', end: 'the end', volume: 'the volume', fadeIn: 'the fade in', fadeOut: 'the fade out', atEnd: 'the ending', from: 'where it starts' };
+  const NAMES = { name: 'the name', note: 'the note', category: 'the category', time: 'the planned time', songs: 'the songs', video: 'the video', photos: 'the photos', picture: 'the picture', start: 'the start', end: 'the end', volume: 'the volume', fadeIn: 'the fade in', fadeOut: 'the fade out', atEnd: 'the ending', cover: 'the switch “Guests see Display”', from: 'where it starts' };
   const clash = (theirs, now) => {
     if (!theirs || !now) return null; const s = JSON.stringify, all = Object.keys(NAMES), names = keys => { const l = keys.map(k => NAMES[k]); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]; };
     const changed = all.filter(k => s(theirs[k]) !== s(was[k])); if (!changed.length) return null; const lost = changed.filter(k => s(now[k]) !== s(theirs[k])), mine = all.filter(k => s(draft[k]) !== s(was[k]) && s(now[k]) !== s(draft[k]));
@@ -100,7 +100,7 @@ export function startEditor(ctx, redraw) {
       <div id="fTop"><div class="pics" id="fPics" data-sort="photos"></div><div id="fAdd"></div></div>${b ? '<div class="songs" id="sBox"><div class="songsHead" id="sHead"></div><div id="sRows" data-sort="songs"></div></div>' : ''}<div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
         <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span><span class="gap"></span>${b ? '' : '<span class="seg" role="radiogroup" aria-label="At its end" id="fEnd"></span>'}</div>${b ? '' : '<div class="across wrap" id="fLoop"></div>'}</div><p class="hint" id="fSwap" hidden></p>
       ${b ? '' : '<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p>'}<div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this ${b ? 'background' : 'item'}"><output id="fLoud"></output></div>${b ? '' : `
-      ${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
+      ${lever('fCover', `${icon('display')}<span>Guests see Display</span>`, draft.cover)}${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
     fill();
   }
   // Only the pieces that changed are written again, so nobody loses a field while typing, and a video keeps playing.
@@ -113,15 +113,15 @@ export function startEditor(ctx, redraw) {
     drawFilm(video && ready ? p.video : null); $('#fWave').hidden = !ready || b && !shape(); $('#fPlay').hidden = !ready; drawWave(); drawListen();
     if (!b) {
       const ends = [['once', 'Once', 'once'], ['repeat', 'Repeat', 'repeat'], ...(canLoop(p) ? [['endless', 'Endless', 'endless']] : [])], now = endless(p) ? 'endless' : ['repeat', 'endless'].includes(p.atEnd) ? 'repeat' : 'once'; put($('#fEnd'), ends.map(([v, t, s]) => `<button role="radio" data-end="${v}" aria-checked="${v === now}">${icon(s)}${t}</button>`).join(''));
-      const loop = ready && endless(p) ? loopLine(p) : ''; put($('#fLoop'), loop); $('#fLoop').hidden = !loop; $('#fQuiet').hidden = now !== 'once'; setLever($('#fQuiet'), p.atEnd === 'silence');
+      const loop = ready && endless(p) ? loopLine(p) : ''; put($('#fLoop'), loop); $('#fLoop').hidden = !loop; $('#fQuiet').hidden = now !== 'once'; setLever($('#fQuiet'), p.atEnd === 'silence'); $('#fCover').hidden = !video; setLever($('#fCover'), p.cover);
       sorts(p); $('#fCut').hidden = !ready && !p.photos.length; cut(p, tracks, ready); $('#fVol').hidden = !tracks.length;
     } else starts(p);
     setSlide($('#eVol'), Math.round(p.volume * 100)); words($('#fLoud'), `${$('#eVol').value}%`);
     const pics = video ? [] : b ? [p.video, ...p.photos].filter(Boolean) : p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : [], lent = !b && !video && !pics.length && tracks.length && file(state.show.display); $('#fPics').hidden = !pics.length && !lent; $('#fTop').hidden = video && !b; $('#fTop').classList.toggle('many', pics.length > 1);
-    put($('#fPics'), lent ? `<div class="photo lent"><img src="${esc(thumbOf(lent))}" alt="" draggable="false"><span>Display</span></div>` : pics.map((id, k) => `<div class="photo" data-item="${k}">${gone(id) ? 'Missing' : `<img src="${esc(thumbOf(file(id)))}" alt="" draggable="false">`}${id === p.video ? icon('video') : ''}${pics.length > 1 ? `<span class="grip" title="Drag to move">${icon('grip')}</span>` : ''}<button data-drop="${k}" aria-label="Remove this ${id === p.video ? 'video' : 'picture'}">${icon('close')}</button></div>`).join(''));
+    put($('#fPics'), lent ? `<div class="photo lent"><img src="${esc(thumbOf(lent))}" alt="" draggable="false"><span>Display</span></div>` : pics.map((id, k) => `<div class="photo" data-item="${k}">${gone(id) ? 'Missing' : `<img src="${esc(thumbOf(file(id)))}" alt="" draggable="false">`}${file(id)?.type === 'video' ? icon('video') : ''}${pics.length > 1 ? `<span class="grip" title="Drag to move">${icon('grip')}</span>` : ''}<button data-drop="${k}" aria-label="Remove this ${file(id)?.type === 'video' ? 'video' : 'picture'}">${icon('close')}</button></div>`).join(''));
     for (const el of $$('.hint', form)) { el.hidden = hint?.at !== el.id; if (el.hidden) continue; put(el, `${icon('warn')}<span>${esc(hint.text)}</span>`); if (!hint.seen) { hint.seen = true; requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); } }
     const none = !tracks.length && !pics.length, key = (kind, sign, name) => `<button class="key" data-add="${kind}">${icon(sign)}${name}</button>`;
-    put($('#fAdd'), b ? key('photos', 'photos', 'Photo') + key('video', 'video', 'Video') : video ? '' : `${key('songs', 'plus', 'Song')}${none ? key('video', 'plus', 'Video') : ''}${key('photos', 'photos', 'Picture')}`); $('#fAdd').className = none && !b ? 'three' : 'two'; drawNews();
+    put($('#fAdd'), b ? key('photos', 'photos', 'Photo') + key('video', 'video', 'Video') : video ? '' : `${key('songs', 'plus', 'Song')}${none ? key('video', 'plus', 'Video') : ''}${tracks.length ? key('still', 'photos', 'Picture or video') : key('photos', 'photos', 'Picture')}`); $('#fAdd').className = none && !b ? 'three' : 'two'; drawNews();
   }
   // The item at which a background begins. The list stays as it is while somebody is choosing in it.
   function starts(p) {
@@ -236,14 +236,14 @@ export function startEditor(ctx, redraw) {
   // Files that are in the library already, or have just come in, go where they were put.
   async function use(ids, to) {
     if (state.locked) return; if (to === 'draft' && back()) { stopListening(); const said = library.day || hint?.at !== 'fSwap' ? null : hint; let out; change(p => { ({ out } = putThem(p, ids, to, true)); }); hint = out ? { at: 'fSwap', text: wayOf(out) } : said; if (hint) fill(); }
-    else if (to === 'draft') { stopListening(); let left; const before = tracksOf(draft); change(p => { ({ left } = putThem(p, ids, to)); }); const out = before.find(id => !tracksOf(draft).includes(id) && isPlaceholder(file(id))), came = tracksOf(draft).find(id => ids.includes(id)); if (out && came) { hint = { at: 'fSwap', text: `It takes the place of the placeholder “${fileWords(file(out)).title}”` }; fill(); } if (left.length) tooMany(left, draft); }
+    else if (to === 'draft') { stopListening(); let left; const before = tracksOf(draft), stills = p => p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : [], seen = stills(draft); change(p => { ({ left } = putThem(p, ids, to)); }); const now = stills(draft); if (seen.length && now.length && !now.includes(seen[0])) { hint = { at: 'fSwap', text: filmIn(draft, state.show.files) ? seen.length > 1 ? wayOf('photos') : file(seen[0])?.type === 'video' ? 'It takes the place of the other video' : 'The video takes the place of the picture' : 'The picture takes the place of the video' }; fill(); } const out = before.find(id => !tracksOf(draft).includes(id) && isPlaceholder(file(id))), came = tracksOf(draft).find(id => ids.includes(id)); if (out && came) { hint = { at: 'fSwap', text: `It takes the place of the placeholder “${fileWords(file(out)).title}”` }; fill(); } if (left.length) tooMany(left, draft); }
     else if (to.replace !== undefined) { stopListening(); change(p => putThem(p, ids, to, back())); }
     else if (bedOf(state.show, to.row)) { const { name, photos, video } = structuredClone(bedOf(state.show, to.row)); let out; state.edit(show => { out = putInBed(bedOf(show, to.row), show.files, ids, state.missing); }); if (out) { state.madeWay = { id: to.row, name, photos, video, text: wayOf(out) }; drawNews(); } }
     else if (to.row) state[state.part(to.row).photos.length || state.part(to.row).songs.length > 1 ? 'assign' : 'replace'](to.row, ids);
     else { const rest = to.found ? ids : state.fill(ids); if (rest.length) { const made = state.makeParts(rest, to.at); state.noteAdded(made, together); if (made.length) show(made[0].id); } redraw(); }
   }
 
-  let deleted = false; // whether the names of the files that another device deleted are shown
+  let freshEnds = 0, deleted = false; // whether the names of the files that another device deleted are shown
 
   // ---- what is going on, and what needs an answer ----
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -255,6 +255,7 @@ export function startEditor(ctx, redraw) {
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${count(theirs.parts.length ?? theirs.parts, 'item')})` : ''}</p><button class="little" data-job="theirs">Use that order</button><button class="little" data-job="mine">Keep mine and send it</button></div>`);
     if (state.filled?.length) says.push(`<div class="says"><p>${state.filled[0].was ? `“${esc(state.filled[0].was)}” replaced by ` : 'Placeholders replaced: '}${state.filled.map(x => `“${esc(x.name)}” in ${esc(joined(x.names))}`).join(', ')}</p><button class="little" data-job="forgetFilled">OK</button></div>`);
     if (state.madeWay) here.push(`<div class="says"><p><b>${esc(state.madeWay.name)}</b>: ${state.madeWay.text}</p><button class="little" data-job="wayBack">Undo</button><button class="little" data-job="forgetWay">OK</button></div>`);
+    const fresh = show.lock ? [] : state.news.map(file).filter(Boolean); if (fresh.length) says.push(`<div class="says">${icon({ song: 'music', photo: 'photos', video: 'video' }[fresh.at(-1).type])}<p>${fresh.length > 1 ? `<b>${fresh.length} new files</b>` : `New: <b>${esc(fileWords(fresh[0]).title)}</b>`}</p><button class="little" data-job="showNew">Show ${fresh.length > 1 ? 'them' : 'it'}</button><button class="little" data-job="forgetNew">OK</button></div>`);
     if (mode === 'edit' && !library.day && hint?.at === 'fSwap') says.push(`<div class="says">${icon('warn')}<p>${esc(hint.text)}</p></div>`);
     if (state.clash) here.push(`<div class="says bad">${icon('warn')}<p>${state.clash}</p><button class="little" data-job="forgetClash">OK</button></div>`);
     const { added } = state, last = added.at(-1); // the message keeps its height, so Undo stays under the finger
@@ -302,6 +303,13 @@ export function startEditor(ctx, redraw) {
     undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const on = state.removed?.on, id = state.putBack(); if (id) show(id); if (on && ctx.s && ctx.s.state !== 'playing') { ctx.say('setBed', { id }); ctx.say('backup'); } }, forgetRemoved: () => { state.removed = null; }, goForth: () => state.goForth(), forgetUndone: () => { state.undone = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.adds = []; },
     forgetWay: () => { state.madeWay = null; }, wayBack: () => { const { id, photos, video } = state.madeWay; state.madeWay = null; state.edit(show => { const b = bedOf(show, id); if (b) Object.assign(b, { photos, video }); }); },
     deleted: () => { deleted = !deleted; }, keepTaken: () => state.keepTaken(), dropTaken: () => state.dropTaken(), oneBack: id => state.keepTaken(state.asks.filter(x => x.f.id === id)), oneGone: id => state.dropTaken(state.asks.filter(x => x.f.id === id)),
+    forgetNew: () => { state.news = []; },
+    // Opens the list in which the newest one is. A single file is selected there too, the same as by a press on it. Files of another kind stay in the message.
+    showNew: () => {
+      const all = state.news.map(file).filter(Boolean), last = all.at(-1); if (!last) return; const mine = all.filter(f => f.type === last.type), id = last.id; state.news = all.filter(f => f.type !== last.type).map(f => f.id);
+      const list = { song: 'music', photo: 'photos', video: 'videos' }[last.type]; ctx.noSearch(); library.fresh = mine.map(f => f.id); ctx.openTab(list); seen(id); clearTimeout(freshEnds); freshEnds = setTimeout(() => { library.fresh = null; redraw(); }, 8000);
+      if (mine.length === 1 && !mode && ctx.can && !state.problem(partOf(state.show, pickId(id))) && ctx.s.trackId !== id) ctx.say('choose', { id: pickId(id) });
+    },
     unAdd: () => state.takeBack(ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null),
   };
 
@@ -313,7 +321,7 @@ export function startEditor(ctx, redraw) {
     inside(); b.parentElement.append(menu); menu.style.cssText = 'right:0;top:100%'; menu.scrollIntoView({ block: 'nearest' }); menu.addEventListener('click', e => {
       const a = e.target.closest('button')?.dataset.act; if (!a) return; if (['lower', 'higher'].includes(a)) { keys[id] = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, keyFor(id) + (a === 'lower' ? -1 : 1))); const on = ear?.el || join?.media; if (on) tune(on, id).then(ok => ok || stopListening()); inside(); fill.late = true; return bar(); } closeMenu();
       if (a === 'replace') return pick(draft.kind === 'video' ? FILES.video : tracksOf(draft).length > 1 || back() ? FILES.songs : `${FILES.songs},${FILES.video}`, { replace: k }); stopListening(); const swap = to => change(p => songsOf(p, l => { [l[k], l[to]] = [l[to], l[k]]; }));
-      if (a === 'up') swap(k - 1); if (a === 'down') swap(k + 1); if (a === 'out') change(p => { if (p.kind === 'video') Object.assign(p, { kind: 'music', video: null }, back() ? {} : { start: 0, end: null, fadeIn: 1, fadeOut: 3 }); else { songsOf(p, l => l.splice(k, 1)); if (!back() && (p.kind === 'photos' || p.picture)) picturesOf(p, p.kind === 'photos' ? p.photos : [p.picture]); } });
+      if (a === 'up') swap(k - 1); if (a === 'down') swap(k + 1); if (a === 'out') change(p => { if (p.kind === 'video') Object.assign(p, { kind: 'music', video: null }, back() ? {} : { start: 0, end: null, fadeIn: 1, fadeOut: 3 }); else { songsOf(p, l => l.splice(k, 1)); if (!back() && (p.kind === 'photos' || p.picture && !filmIn(p, state.show.files))) picturesOf(p, p.kind === 'photos' ? p.photos : [p.picture]); } });
     });
   }
   const escape = () => { if (menu) shut(); else if (library.choose) choosing(false); else if (mode === 'edit') leave('arrange').then(redraw); return !!mode; };
@@ -337,7 +345,7 @@ export function startEditor(ctx, redraw) {
     if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { if (e.detail) answered = { x: e.clientX, y: e.clientY, at: performance.now(), job: d.job }; await jobs[d.job](d.taken); return redraw(); }
     if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.rename) return rename(d.rename); if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); } if (b.id === 'addFiles') return library.choose ? pick(FILES.songs, 'draft') : pick('', null);
     if (mode !== 'edit') return; if (d.songs) return songPress(d.songs); if (d.tick) return change(p => { p.songs = p.songs.includes(d.tick) ? p.songs.filter(id => id !== d.tick) : [...p.songs, d.tick]; }); if (d.cutsong) return change(p => { p.songs.splice(Number(d.cutsong), 1); }); if (d.more) return openMenu(b, Number(d.more)); if (d.add) return pick(FILES[d.add], 'draft'); if (d.drop && back()) return change(p => { if (p.video) p.video = null; else p.photos.splice(Number(d.drop), 1); }); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
-    if (d.end) return change(p => { p.atEnd = d.end === 'once' ? 'stop' : d.end; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; });
+    if (d.end) return change(p => { p.atEnd = d.end === 'once' ? 'stop' : d.end; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; }); if (b.id === 'fCover') return change(p => { p.cover = !p.cover; });
     if (b.id === 'listen') { if (ear || join) { const again = join; stopListening(); if (again) fill(); return; } return await allowed() && listen(); } if (b.id === 'join') { if (join) { stopListening(); return fill(); } return await allowed() && hearLoop(); }
   });
   async function hearAt(e) { if (slid) return; const r = $('#fWave').getBoundingClientRect(), { spans, total } = lineOf(draft), at = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total, t = e.target.closest('.handle') ? Math.max(draft.start, at) : at, nth = Math.max(0, spans.findLastIndex(s => s.at <= t)); if (await allowed()) listen(t - spans[nth].at, nth); }

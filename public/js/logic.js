@@ -15,6 +15,7 @@ export function newPart(kind, name) {
     start: 0, end: null, volume: 1,
     fadeIn: kind === 'music' ? 1 : 0, fadeOut: kind === 'video' ? 1 : 3,
     atEnd: 'stop', photoSeconds: null, time: null,
+    cover: false, // guests see the Display while this video plays: only the team watches it
     wait: false, // only the earlier version, which has Autoplay, uses this and show.autoplay
   };
 }
@@ -139,7 +140,7 @@ export function cleanShow(raw) {
     base.video = has(p.video, 'video') ? p.video : null;
     base.songs = (Array.isArray(p.songs) ? p.songs : []).filter(id => has(id, 'song'));
     base.photos = (Array.isArray(p.photos) ? p.photos : []).filter(id => has(id, 'photo'));
-    base.picture = has(p.picture, 'photo') ? p.picture : null;
+    base.picture = has(p.picture, 'photo') || base.kind === 'music' && has(p.picture, 'video') ? p.picture : null; // a video there goes round without its sound while the songs play
     base.start = num(p.start, 0, 1e6, 0);
     base.end = num(p.end, 0, 1e6, null);
     if (base.end !== null && base.end <= base.start && (base.kind === 'video' || base.songs.length < 2)) base.end = null; // with more songs, start belongs to the first one and end to the last one
@@ -149,7 +150,7 @@ export function cleanShow(raw) {
     base.atEnd = AT_END[p.atEnd] ? p.atEnd : 'stop';
     base.photoSeconds = num(p.photoSeconds, 2, 120, null);
     base.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : null;
-    base.wait = p.wait === true; base.category = cleanCategory(p.category);
+    base.wait = p.wait === true; base.cover = p.cover === true; base.category = cleanCategory(p.category);
     into.push(base);
   } return into; };
   if (RUNS.some(r => r.id === raw.run)) show.run = raw.run; clean(raw.parts, show.parts, true);
@@ -315,7 +316,7 @@ function pickPart(show, fileId) {
   const part = Object.assign(newPart({ video: 'video', song: 'music', photo: 'photos' }[f.type], titleOf(f)), { id: pickId(f.id), list: listOf(f) });
   if (f.type === 'photo') return Object.assign(part, { photos: [f.id], atEnd: 'silence' });
   if (f.type === 'video') part.video = f.id; else part.songs = [f.id];
-  const same = show.parts.find(p => tracksOf(p).length === 1 && tracksOf(p)[0] === f.id); if (same) for (const k of ['start', 'end', 'volume', 'fadeIn', 'fadeOut', 'picture']) part[k] = same[k];
+  const same = show.parts.find(p => tracksOf(p).length === 1 && tracksOf(p)[0] === f.id); if (same) for (const k of ['start', 'end', 'volume', 'fadeIn', 'fadeOut', 'picture', 'cover']) part[k] = same[k];
   return part;
 }
 // A part of the day, the background music, or a file from a list.
@@ -544,6 +545,7 @@ export function putAgain(show, id, { parts, beds, ...was }) {
   const into = (list, i) => { if (i >= 0 && !list.includes(id)) list.splice(Math.min(i, list.length), 0, id); };
   for (const u of parts) {
     const p = allParts(show).find(p => p.id === u.id); if (!p || p.video) continue; const empty = !p.songs.length, still = p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : [];
+    if (u.photo >= 0 && show.files[id]?.type === 'video') { if (!still.length) p.picture = id; continue; } if (u.photo >= 0 && filmIn(p, show.files)) continue;
     if (u.video) { if (empty && !still.length) Object.assign(p, { kind: 'video', video: id, start: u.start, end: u.end, fadeIn: u.fadeIn, fadeOut: u.fadeOut }); continue; }
     if (u.song >= 0) { songsOf(p, l => into(l, u.song)); if (empty) Object.assign(p, { start: u.start, end: u.end }); }
     if (u.photo >= 0) { const all = [...still], secs = p.photoSeconds; into(all, u.photo); picturesOf(p, all); if (p.kind === 'photos') p.photoSeconds = secs ?? u.photoSeconds; }
@@ -568,7 +570,8 @@ export function putIn(part, files, ids, missing = new Set()) {
     const type = files[id]?.type;
     if (type === 'video' && (part.kind === 'video' || !part.songs.length && !part.photos.length)) Object.assign(part, { category: part.category || categoryFor(files[id]), kind: 'video', video: id, start: 0, end: null }, part.kind === 'video' ? {} : { fadeIn: 0, fadeOut: 1, picture: null });
     else if (type === 'song' && part.kind !== 'video') { if (!part.songs.length || part.songs.some(x => isPlaceholder(files[x]))) { part.start = 0; part.end = null; } songsOf(part, list => put(list, id)); }
-    else if (type === 'photo' && part.kind !== 'video') { const all = part.kind === 'photos' ? part.photos : part.picture ? [part.picture] : []; put(all, id); picturesOf(part, all); }
+    else if (type === 'video' && part.songs.length) Object.assign(part, { kind: 'music', photos: [], picture: id, photoSeconds: null }); // songs are in it already: the video goes round without its sound while they play
+    else if (type === 'photo' && part.kind !== 'video') { const all = part.kind === 'photos' ? part.photos : part.picture && !filmIn(part, files) ? [part.picture] : []; put(all, id); picturesOf(part, all); }
     else extra.push(id);
   }
   return extra;
@@ -580,6 +583,8 @@ export function putInBed(bed, files, ids, missing = new Set()) {
     if (type === 'song') put(bed.songs, id); else if (type === 'photo') { if (bed.video) out = 'video'; bed.video = null; put(bed.photos, id); } else if (type === 'video') { if (bed.photos.length) out = 'photos'; bed.photos = []; bed.video = id; } }
   return out;
 }
+// The video that goes round without its sound while the songs of an item play.
+export const filmIn = (part, files) => part?.kind === 'music' && files[part.picture]?.type === 'video' ? part.picture : null;
 // What the projector shows with a song: nothing, one picture, or a slideshow of more.
 export function picturesOf(part, list) {
   const show = list.length > 1 || !part.songs.length && list.length; if (show) Object.assign(part, { kind: 'photos', photos: list, picture: null }); else Object.assign(part, { kind: 'music', photos: [], picture: list[0] || null, photoSeconds: null });

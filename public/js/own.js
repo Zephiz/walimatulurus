@@ -15,7 +15,7 @@ export class Own extends EventTarget {
     if (this.on) return; this.on = true; this.stage.hidden = false; if (last) { this.mine = { keys: {} }; this.last = last; this.ready = false; this.kept = ''; }
     if (this.player) this.player.beat(true);
     else {
-      this.player = new Player({ stage: this.stage, source: addressOf, bytes: contentOf, net: this.state.net, place: 'wedding-show-phone', fixed: APPLE, allow: 'Press Play again to allow sound' }); this.orders = ordersOf(this.player);
+      this.player = new Player({ stage: this.stage, source: addressOf, bytes: contentOf, net: this.state.net, place: 'wedding-show-phone', fixed: APPLE, covers: false, allow: 'Press Play again to allow sound' }); this.orders = ordersOf(this.player);
       this.player.addEventListener('status', () => this.on && this.dispatchEvent(new Event('status')));
     }
     mediaKeys(this.orders); this.update();

@@ -72,6 +72,7 @@ export class Room extends DurableObject {
     const message = parse(data); if (!message || typeof message !== 'object') return;
     if (message.order === 'edit') return this.edit(message, ws);
     if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, device: String(message.device).slice(0, 40) });
+    if (laptop && message.type === 'take') return this.others(ws, { type: 'take', device: String(message.device).slice(0, 40) }); // the projector moves to this one
     if (laptop) return this.send('phone', { ...message, laptop: me.id }, message.phone);
     if (PHONE_ORDERS.has(message.order)) this.send('laptop', { ...message, type: 'order', phone: me.id }, message.laptop);
   }

@@ -54,6 +54,7 @@ class Relay {
     if (data?.type === 'picture' && this.phones && this.allowed && Date.now() < this.watch && Date.now() - this.pictureAt > 900 && this.room.waiting < 2e5) { this.pictureAt = Date.now(); data.picture.arrayBuffer().then(b => this.room.send(b)); }
     if (data?.type === 'desk') { this.desk = data.desk; this.deskHeard = Date.now(); this.sendDesk(); }
     if (data?.to === 'guest' && data.order === 'reload') this.sync();
+    if (data?.to === 'relay' && data.type === 'take') { this.other = 0; this.room.send({ type: 'take', device: me.id }); return this.tell(); }
     if (data?.to === 'relay' && data.order === 'phones' && data.id) return this.one(data);
     if (data?.to === 'relay' && data.order === 'phones' && data.fresh !== undefined) { localStorage.setItem('phonesNew', data.fresh ? 'on' : 'off'); return this.tell(); }
     if (data?.to === 'relay' && data.order === 'phones') { localStorage.setItem('phones', data.on ? 'on' : 'off'); this.key = ''; this.state(); this.tell(); }
@@ -78,6 +79,8 @@ class Relay {
   async phone(m) {
     if (m.type === 'show') return this.sync(m);
     if (m.type === 'who') return this.present(true); if (m.type === 'presenting') { if (m.device !== me.id) { this.other = m.on ? Date.now() : 0; this.tell(); } return; }
+    // Somebody moved the projector to another laptop, so it closes here.
+    if (m.type === 'take') { if (m.device === me.id || !this.status?.ready) return; this.shown = 0; this.room.send({ type: 'presenting', on: false, device: me.id }); this.status = null; return this.say({ to: 'guest', order: 'close' }); }
     if (m.type === 'phones') { this.phones = m.count; this.ids = Array.isArray(m.ids) ? m.ids : null; this.changedAt = Date.now(); if (this.ids) for (const [k, x] of this.who) if (!this.ids.includes(k)) { this.who.delete(k); this.note(x); } if (m.hello) this.state(); return this.tell(); }
     if (m.type !== 'order') return;
     const { phone, who } = m;
@@ -86,7 +89,7 @@ class Relay {
       if (!this.fresh && !this.before.some(k => k.id === x.id)) this.bar(x.id, false); this.who.set(phone, x); this.note(x); this.tell();
     }
     if (!this.allowed || this.barred(phone) && !['hello', 'watch'].includes(m.order)) return this.state(phone);
-    if (Object.hasOwn(PLAY, m.order)) { const { type, phone: p, laptop, ...order } = m; this.last = { text: this.who.get(phone)?.name ? `${this.who.get(phone).name}: ${PLAY[m.order].toLowerCase()}` : `${PLAY[m.order]} from a phone`, at: Date.now() }; this.key = ''; this.say({ to: 'guest', ...order }); return this.tell(); }
+    if (Object.hasOwn(PLAY, m.order)) { const { type, phone: p, laptop, ...order } = m, word = m.order === 'keep' && m.one === false ? 'Repeat changed' : PLAY[m.order]; this.last = { text: this.who.get(phone)?.name ? `${this.who.get(phone).name}: ${word.toLowerCase()}` : `${word} from a phone`, at: Date.now() }; this.key = ''; this.say({ to: 'guest', ...order }); return this.tell(); }
     if (m.order === 'hello') { if (Array.isArray(m.played)) this.say({ to: 'guest', order: 'played', ids: m.played }); this.state(phone); this.say({ to: 'control', type: 'job', job: 'desk' }); return this.sendDesk(phone); }
     if (m.order === 'watch') { this.watch = Date.now() + 9000; return this.say({ to: 'guest', order: 'preview' }); }
     if (m.order === 'job') return this.say({ to: 'control', type: 'job', job: String(m.job) });

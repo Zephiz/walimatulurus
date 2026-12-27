@@ -485,3 +485,11 @@ body[data-choose] .sRow{min-height:2.75rem;padding:0 .625rem}body[data-choose] .
 #againRow:has(#again[hidden]){display:none}
 @media (max-width:47.99rem){#againRow{display:flex;justify-content:flex-end;flex:1 0 100%}#againRow #again{min-height:2.75rem;font-size:.9375rem}.time:has(#again:not([hidden])) #pTime{top:calc(100% + 1.125rem)}}
 .tile.lent > svg.i{position:absolute;left:.125rem;bottom:.125rem;z-index:1;width:1.125rem;height:1.125rem;padding:.1875rem;border-radius:.25rem;background:#06131ccc;color:#fff}.photo.lent > span{position:absolute;left:0;right:0;bottom:0;padding:.125rem .5rem;background:#06131ccc;color:#fff;font-weight:600}
+/* Loop, beside the line, is for one song: the same sign with a small 1. Repeat, in the top bar, is for the whole item */
+#keep.one{position:relative;--in:var(--surface)}#keep.one.lit{--in:var(--on)}#keep.one::after{content:'1';position:absolute;right:.4375rem;top:.4375rem;padding:.0625rem .1875rem;border-radius:.5rem;background:var(--in);font-size:.6875rem;font-weight:800;line-height:1}
+.little.lit{border-color:var(--a);background:var(--on);color:var(--a)}#round svg.i{width:1.125rem;height:1.125rem}.bar #round{margin-right:.25rem}.square#round{width:2.5rem;height:2.5rem;margin-right:.375rem}.square#round.lit{border-color:var(--a)}
+/* Which of the two Displays guests see, while Display is on */
+#which{display:flex;gap:.5rem;padding:0 0 .625rem}#which button{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:.625rem;min-height:3rem;padding:.3125rem .625rem .3125rem .3125rem;border:1px solid var(--edge);border-radius:var(--r2);background:var(--field);font-weight:600;font-size:.9375rem}
+#which button.on{border-color:var(--a);background:var(--on);color:var(--a)}#which .tile{width:4rem;height:2.25rem}#which small{display:block;font-weight:450;font-size:.8125rem;color:var(--soft)}#which .on small{color:inherit}
+.card.fresh{border-color:var(--a);box-shadow:0 0 0 1px var(--a)}
+.shot.none{color:var(--light);background:var(--field);font-weight:600}.shot small{position:absolute;inset:auto 0 0;padding:.125rem .375rem;background:#06131ccc;color:#fff;font-size:.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}

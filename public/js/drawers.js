@@ -1,7 +1,7 @@
 // The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
 import { THIS, THERE, There, This } from './device.js';
 import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
-import { allParts, fileSize, isPlaceholder, laterFiles, partOf, resetNews } from './logic.js';
+import { allParts, fileSize, isPlaceholder, laterFiles, partOf, resetNews, titleOf } from './logic.js';
 import { NAME_MOST, clean, me } from './me.js';
 import { PLAN } from './plan.js';
 import { THEMES, theme } from './theme.js';
@@ -63,14 +63,19 @@ export function startDrawers(ctx, redraw) {
 
   // ---- Settings ----
   // The picture for Display. The one that was chosen when the drawer opened stands first, so none of them moves when another one is pressed.
-  let first = null, adding = '', trouble = ''; const file = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true }); box.append(file);
-  function pictures({ files, display, lock }) {
-    const all = Object.values(files).filter(f => f.type === 'photo' && (!isPlaceholder(f) || f.id === display)).sort((a, b) => (b.id === first) - (a.id === first) || a.name.localeCompare(b.name, undefined, { numeric: true })), off = lock || adding ? ' disabled' : '';
-    return `<section><h3>Display</h3><div class="shots">${all.map(f => `<button class="shot" aria-pressed="${f.id === display}" data-display="${f.id}" title="${esc(f.name)}" aria-label="${esc(f.name)}"${off}>${icon('photos')}${thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}</button>`).join('')}<button class="shot add" data-gear="picture" aria-label="Add a picture for Display" title="Add a picture"${off}>${icon('plus')}</button></div>${adding ? `<p>${esc(adding)}</p>` : trouble ? `<p class="tag">${icon('warn')} ${esc(trouble)}</p>` : ''}</section>`;
+  // And the video for Display 2.
+  let first = [], adding = '', trouble = '', kind = 'photo'; const file = Object.assign(document.createElement('input'), { type: 'file', hidden: true }), FIELD = { photo: 'display', video: 'display2' }; box.append(file);
+  const pickFor = type => { kind = type; file.accept = type === 'photo' ? 'image/*' : 'video/*,.mp4,.mkv'; file.click(); };
+  function pictures(show) {
+    const off = show.lock || adding ? ' disabled' : '', list = type => Object.values(show.files).filter(f => f.type === type && (!isPlaceholder(f) || f.id === show[FIELD[type]])).sort((a, b) => first.includes(b.id) - first.includes(a.id) || titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' }));
+    const shot = (f, type) => { const name = titleOf(f), video = type === 'video'; return `<button class="shot" aria-pressed="${f.id === show[FIELD[type]]}" data-${FIELD[type]}="${f.id}" title="${esc(name)}" aria-label="${esc(name)}"${off}>${icon(video ? 'video' : 'photos')}${thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}${video ? `<small>${esc(name)}</small>` : ''}</button>`; }, plus = (job, name) => `<button class="shot add" data-gear="${job}" aria-label="${name}" title="${name}"${off}>${icon('plus')}</button>`;
+    const says = type => kind !== type ? '' : adding ? `<p>${esc(adding)}</p>` : trouble ? `<p class="tag">${icon('warn')} ${esc(trouble)}</p>` : '';
+    return `<section><h3>Display</h3><div class="shots">${list('photo').map(f => shot(f, 'photo')).join('')}${plus('picture', 'Add a picture for Display')}</div>${says('photo')}</section>
+    <section><h3>Display 2, a video that loops</h3><div class="shots"><button class="shot none" aria-pressed="${!show.display2}" data-display2=""${off}>None</button>${list('video').map(f => shot(f, 'video')).join('')}${plus('film', 'Add a video for Display 2')}</div>${says('video')}</section>`;
   }
   file.addEventListener('change', async () => {
-    const [f] = file.files; file.value = ''; if (!f || state.locked) return; adding = `Adding ${f.name}`; trouble = ''; redraw(); const { only } = state; state.only = ''; const ids = await state.addFiles([f]).catch(() => []); state.only ||= only; adding = '';
-    const id = ids.find(x => state.show.files[x]?.type === 'photo'); if (id) state.edit(show => { show.display = id; }); else trouble = state.failures.at(-1)?.why || 'That isn’t a picture'; redraw();
+    const [f] = file.files, type = kind; file.value = ''; if (!f || state.locked) return; adding = `Adding ${f.name}`; trouble = ''; redraw(); const { only } = state; state.only = ''; const ids = await state.addFiles([f]).catch(() => []); state.only ||= only; adding = '';
+    const id = ids.find(x => state.show.files[x]?.type === type); if (id) state.edit(show => { show[FIELD[type]] = id; }); else trouble = state.failures.at(-1)?.why || (type === 'photo' ? 'That isn’t a picture' : 'That isn’t a video'); redraw();
   });
   function settings() {
     const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show), later = laterFiles(show).length;
@@ -115,7 +120,7 @@ export function startDrawers(ctx, redraw) {
   // ---- presses ----
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   const jobs = {
-    close, mine: async () => { const to = await askText(`Name of ${THIS}`, me.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (to !== null) link.rename(to); }, picture: () => file.click(), again: look, sound: () => ctx.say('testSound'), clear: async () => {
+    close, mine: async () => { const to = await askText(`Name of ${THIS}`, me.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (to !== null) link.rename(to); }, picture: () => pickFor('photo'), film: () => pickFor('video'), again: look, sound: () => ctx.say('testSound'), clear: async () => {
       const { s } = ctx, n = s?.doneIds?.filter(id => partOf(ctx.show, id)).length || 0, on = s && s.state !== 'waiting' && (partOf(ctx.show, s.currentId)?.name || s.gone?.name || 'The item'); if ((n || on) && await ask('Start from the top?', [['yes', 'Start from the top', 'go'], ['no', 'Cancel']], [...(on ? [warns(`“${esc(on)}” stops`)] : []), `<li>${n ? `Takes away ${count(n, 'tick')} and goes` : 'Goes'} back to item 01</li>`]) !== 'yes') return;
       ctx.say('startOver'); cleared = true; setTimeout(() => { cleared = false; redraw(); }, 3000); }, door: () => letThemIn(redraw), reset, default: keep, update, ears: () => ctx.ears.choose(), noEars: () => ctx.ears.forget(),
     usb: () => state.backup().catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The backup', why: error.message }]; } }), stop: () => state.stop(), seen: () => { state.failures = []; }, download: () => tried(state.download()), desk: () => state.job('download'),
@@ -137,6 +142,7 @@ export function startDrawers(ctx, redraw) {
   box.addEventListener('click', async e => {
     e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.part) { tab = d.part; inside.scrollTop = 0; return redraw(); }
     if (d.display) { state.edit(show => { if (show.files[d.display]) show.display = d.display; }); return redraw(); }
+    if (d.display2 !== undefined) { state.edit(show => { show.display2 = show.files[d.display2]?.type === 'video' ? d.display2 : null; }); return redraw(); }
     if (d.get) { tried(state.download([d.get])); return redraw(); }
     if (d.one) { const on = b.getAttribute('aria-checked') !== 'true', x = link.relay?.list?.find(x => x.id === d.one); ctx.say('phones', { id: d.one, on }); if (x) x.on = on; return redraw(); }
     if (d.called) { const x = link.relay?.list?.find(x => x.id === d.called), to = x && await askText(`Name of this ${signFor(x.kind)}`, x.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (typeof to === 'string') { ctx.say('phones', { id: d.called, name: clean(to) }); const now = link.relay?.list?.find(x => x.id === d.called); if (now) now.name = clean(to); } return redraw(); }

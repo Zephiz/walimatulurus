@@ -4,7 +4,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
+import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, filmIn, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -18,10 +18,18 @@ export class State extends EventTarget {
     this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); this.net = new Net(); // files this laptop can't play, found by opening each one once
     this.getting = null; this.begun = new Map(); // downloads: the ones that were asked for, and how much is here of the ones that aren't finished
     this.taken = []; this.takenHere = new Map(); // files that this device has and another one deleted: { f, uses }. And the ones that were deleted here, with the time
+    this.news = []; this.seenIds = null; this.seenIn = null; // files that came in while this page was open, and that nobody here added. seenIds: every file that this page has seen
     this.only = ''; // the category that the lists show now. What is added then belongs to it
     this.looping = null; this.deaf = new Set(); // endless music: the song that is being looked at, and the ones that can't be read
   }
-  fire() { this.dispatchEvent(new Event('change')); }
+  fire() { this.lookNew(); this.dispatchEvent(new Event('change')); }
+  // Files that another device added, or that came out of the shared folder by themselves. A file is new only once, also when it is deleted and put back.
+  lookNew() {
+    if (!this.show) return; const { files, id } = this.show, all = Object.keys(files); if (this.seenIn !== id) { this.seenIn = id; this.seenIds = new Set(all); this.news = []; return; }
+    this.news = this.news.filter(x => files[x]); for (const x of all) if (!this.seenIds.has(x)) { this.seenIds.add(x); if (!isPlaceholder(files[x])) this.news.push(x); }
+  }
+  // Somebody adds this one here, so nobody has to be told.
+  mine(id) { this.seenIds?.add(id); }
   async load() {
     this.show = await store.loadShow(); this.base = structuredClone(this.show); await this.look();
     this.folder = await store.savedFolder().catch(() => null);
@@ -113,7 +121,7 @@ export class State extends EventTarget {
         const id = await store.idOf(file);
         if (!this.show.files[id] || this.away.has(id)) {
           const record = await store.addFile(file, { id, was: this.show.files[id], using: this.using, onProgress: done => { this.busy = { text, done }; this.fire(); } });
-          record.category ||= this.only; this.show.files[id] = store.joined(record, this.show.files[id]); this.missing.delete(id); this.away.delete(id); // the list may be a newer one by now
+          record.category ||= this.only; this.mine(id); this.show.files[id] = store.joined(record, this.show.files[id]); this.missing.delete(id); this.away.delete(id); // the list may be a newer one by now
         }
         added.push(id);
       } catch (error) { this.failures.push({ name: file.name, why: error.message }); }
@@ -430,6 +438,8 @@ export class State extends EventTarget {
     if (store.onlinePart) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Offline files, press “Download all”`);
     if (store.onlinePart && this.folder && !this.locked) if (this.folderReady && this.folderGone) add(false, '', `The folder “${this.folder.name}” can’t be found. Start Google Drive`); else if (!this.folderReady) add(false, '', `New files in “${this.folder.name}” don’t come in yet. In Offline files, press “Get new files”`);
     const bare = all.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => calledIn(this.show, p)).join(', ')}: the picture is missing. The song plays without it`);
+    const dark = all.filter(p => filmIn(p, this.show.files) && this.cant.has(p.picture)); if (dark.length) add(false, '', `${dark.map(p => calledIn(this.show, p)).join(', ')}: the laptop can’t show the video over the songs. Replace it with an MP4 (H.264)`);
+    if (this.show.display2 && this.cant.has(this.show.display2)) add(false, '', 'The laptop can’t show the video for Display 2. Replace it with an MP4 (H.264)');
     if (this.show.display && this.missing.has(this.show.display)) add(false, '', 'The picture for Display is missing. Choose it again in Settings');
     if (this.show.display2 && this.missing.has(this.show.display2)) add(false, '', 'The video for Display 2 is missing. Choose it again in Settings');
     const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. Open the item, then replace it`);

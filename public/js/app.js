@@ -7,7 +7,7 @@ import { NOT_HERE, SPEECH_MOST, isPick } from './logic.js';
 import { line, start } from './main.js';
 import { startRelay } from './relay.js';
 import { State } from './state.js';
-import { $, esc, icon, put } from './ui.js';
+import { $, ask, esc, icon, put } from './ui.js';
 
 if (DEVICE !== 'laptop' && location.search !== '?laptop') location.replace('/phone.html');
 
@@ -27,6 +27,7 @@ function warns() {
   if (s?.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
   else if (s && !s.ready && (drag || !screen.isExtended)) list.push(line(screen.isExtended ? 'Drag the new window to the projector, then press “Fill the projector”.' : 'No second display found. To try it on this laptop, click the small window.', { bad: false, sign: 'laptop' }));
   else if (told && !s) list.push(line(esc(told), { sign: 'laptop' }));
+  if (link.relay?.other && s) list.push(line('Two laptops have the projector on', { more: little('do="take"', 'Close the other one') }));
   if (link.relay?.other && !s) list.push(line('Another laptop is on the projector', { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
   for (const [text, more] of ctx.ears.lines()) list.push(line(text, { more }));
   if (state.saveError) list.push(line(esc(state.saveError), { more: little('job="save"', 'Save again') }));
@@ -43,7 +44,12 @@ function projector() {
 }
 const jobs = {
   follow,
-  open: async () => { const how = await link.open(); told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; drag = how === 'same'; page.draw(); },
+  // Only one laptop has the projector. When another one has it, it closes there first, and only after a yes.
+  take: () => link.tell({ to: 'relay', type: 'take' }),
+  open: async () => {
+    if (link.relay?.other && !link.on) { if (await ask('Move the projector to this laptop?', [['yes', 'Move it here', 'bad'], ['no', 'Cancel']], [`<li class="warns">${icon('warn')}<span>It closes on the other laptop</span></li>`]) !== 'yes') return; jobs.take(); }
+    const how = await link.open(); told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; drag = how === 'same'; page.draw();
+  },
   useHall: () => ctx.ears.hall(true), keepHall: () => ctx.ears.hall(false), showOuts: () => ctx.ears.names(), noEars: () => ctx.ears.forget(),
   files: () => page.drawers.open('offline'), fill: () => { if (!screen.isExtended) link.find()?.focus(); link.fill(); }, putBack: async () => { if (await link.putBack() === false) { state.failures = [{ name: 'Projector', why: 'Click the projector window twice to fill the screen.' }]; state.fire(); } },
 };
@@ -69,7 +75,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && document.activeElement?.matches('button,a,summary')) return; // someone is moving with Tab
   const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (!order) return;
   if (page.v?.fresh && ['next', 'enter'].includes(order)) return e.preventDefault(); // somebody else has just chosen, so this press was meant for the same thing
-  e.preventDefault(); const s = ctx.s, on = { black: !s?.black, quiet: !s?.quiet }[order]; if (!e.repeat) ctx.say(order, order === 'keep' ? loopNext(s) : on === undefined ? {} : { on }); // holding a key down counts once
+  e.preventDefault(); const s = ctx.s, on = { black: !s?.black, quiet: !s?.quiet }[order]; if (!e.repeat) ctx.say(order, order === 'keep' ? { on: !s?.loops, one: true } : on === undefined ? {} : { on }); // holding a key down counts once
 });
 document.addEventListener('keyup', e => { if (e.key === ' ' && !e.target.matches?.('input,textarea') && !$('dialog[open]') && !page.drawers.on && page.editor.mode !== 'edit') e.preventDefault(); });
 
