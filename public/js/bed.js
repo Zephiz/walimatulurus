@@ -96,6 +96,11 @@ export class Bed {
     this.wanted = false; if (!this.on) return; this.on = false; const turn = ++this.turn, { own } = this;
     this.fade(0, seconds, () => { if (turn === this.turn && !own) this.audio.pause(); }); this.say();
   }
+  // Every background begins with its first song again. What is still heard goes away softly first.
+  rewind() {
+    this.places.clear(); this.wish = this.cue = null; this.wanted = false; const first = () => { if (this.own) this.video.currentTime = 0; else this.empty(); this.say(); };
+    if (!this.on && this.level < 0.03) return first(); this.on = false; const turn = ++this.turn; this.fade(0, 1, () => { if (turn === this.turn) first(); }); this.say();
+  }
   // It is still going away, and has to be gone soon. Says if somebody has to wait for that.
   hurry() { const r = this.ramp; if (this.on || !r || this.level < 0.03) return false; if (r.start + r.ms - performance.now() > 300) this.fade(0, 0.3, r.done); return true; }
   // The song after this one that can play. One that failed is passed over for a minute.

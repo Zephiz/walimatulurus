@@ -14,7 +14,7 @@ const phones = lever('phones', `${icon('phone')}<span class="wideOnly">Phone <sp
 
 // The page itself. It is made once, and after that only what changed is written.
 export function build(phone) {
-  const page = $('#page'), talk = `<button class="key" id="speech" aria-pressed="false">${icon('mic')}<span>Speech</span></button><button class="key" id="black" aria-pressed="false" data-say="black">${icon('display')}<span>Display</span></button>`;
+  const page = $('#page'), talk = `<button class="key" id="speech" aria-pressed="false">${icon('mic')}<span>Speech</span></button><button class="key" id="black" aria-pressed="false" data-say="black">${icon('display')}<span>Display</span></button>`, again = `<button class="little" id="again" title="Back to the beginning, and wait for Play">${icon('start')}Reset media</button>`;
   // The background: its switch, what is on, and its lines. On a phone it stands above Play, and everything else about it is in a sheet that opens over the page.
   const lines = `<span class="half" id="bedLine"><span class="n" id="bedAt"></span>${slide('bedSeek', 'Where the background song is')}<span class="n" id="bedLong"></span></span>`, loud = `<span class="half" id="bedLoud"><button class="square bare" id="bedMute" aria-label="Mute the background" aria-pressed="false">${icon('volume')}</button>${slide('bedVol', 'How loud the background is')}</span>`;
   const turn = '<button class="sw" id="bed" role="switch" aria-checked="false" aria-label="Background" title="Background"><b><i></i></b></button>', begin = `<button class="mini" id="bedNow" ${act('backup')} aria-label="Start the background now" title="Start the background now">${icon('play')}</button>`, chosen = '<button class="chosen" id="bgNow" aria-haspopup="menu" aria-expanded="false"></button>', skip = `<button class="square" id="bgSkip" ${act('setBed', { next: true })} aria-label="Next song of the background" title="Next song of the background" hidden>${icon('skip')}</button>`;
@@ -28,12 +28,12 @@ export function build(phone) {
   <div id="warn"></div>
   <main id="deck">
     <section class="panel" id="player" aria-label="Player">
-      <div class="bar"><button class="square bare" id="pBack" aria-label="Back" hidden>${icon('left')}</button><h2 id="pName"></h2><span class="gap"></span><span class="state" id="pState"></span></div>
+      <div class="bar"><button class="square bare" id="pBack" aria-label="Back" hidden>${icon('left')}</button><h2 id="pName"></h2><span class="gap"></span>${phone ? '' : again}<span class="state" id="pState"></span></div>
       <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden>
         ${phone ? '<div class="screen" id="own" hidden><div class="rest"></div><img class="still" alt=""><img class="still" alt=""><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="curtain"></div></div>' : ''}
         <div id="card" hidden></div><figure id="tiny" hidden><div><img alt=""></div><figcaption>Projector</figcaption></figure><p class="pill" id="weak" hidden>Weak internet</p><button class="square" id="less" aria-label="Leave full screen">${icon('close')}</button><div id="low"><div id="under"></div><p class="pill" id="ends" hidden></p></div></div>
       <div id="controls"><div class="time"><span class="where">${slide('seek', 'Where it is')}<span class="n" id="pTime"></span></span><button class="square bare" id="skipSong" data-say="moveTo" aria-label="Next song of this item" title="Next song of this item" hidden>${icon('skip')}</button><button class="square bare" id="keep"></button>
-          <button class="square bare phoneOnly" id="loud" aria-label="Volume" aria-expanded="false">${icon('volume')}</button><span class="vol" id="vol"><button class="square bare" id="mute" aria-label="Mute" aria-pressed="false">${icon('volume')}</button>${slide('master', 'Volume')}<output id="masterSays"></output></span><button class="square bare" id="full" aria-label="Full screen" title="Full screen">${icon('full')}</button></div>
+          <button class="square bare phoneOnly" id="loud" aria-label="Volume" aria-expanded="false">${icon('volume')}</button><span class="vol" id="vol"><button class="square bare" id="mute" aria-label="Mute" aria-pressed="false">${icon('volume')}</button>${slide('master', 'Volume')}<output id="masterSays"></output></span><button class="square bare" id="full" aria-label="Full screen" title="Full screen">${icon('full')}</button>${phone ? `<span id="againRow">${again}</span>` : ''}</div>
         ${phone ? '' : `<div class="keys">${talk}<div class="bed"><span class="r">${turn}${begin}${chosen}${skip}</span><span class="r low">${lines}${loud}</span></div></div>`}</div>${phone ? '' : dock}
     </section>
     <section class="panel" id="run" aria-label="Tentative"><div id="head"><div class="bar" id="runBar"></div><div class="tabs" id="tabs" role="tablist" aria-label="Tentative and files"></div><div id="news"></div>
@@ -107,6 +107,8 @@ function drawPlayer(ctx, v) {
 
   const total = live && endless ? icon('endless') : clock(length); put($('#pTime'), part && !photo ? `${peek && no ? `${no} · ` : ''}${clock(place)} <span>/ ${total}</span>` : ''); // the line is always of the item that plays
   const seek = $('#seek'); seek.disabled = !live || off || photo || !length; setSlide(seek, sliding ?? Math.round(at), Math.max(1, Math.round(length))); const songs = part ? sections(real, files) : [], heardNow = songs.length > 1 && songs.findLast(x => x.from <= place + 0.05); seek.setAttribute('aria-valuetext', heardNow ? `${clock(place)}, ${fileWords(files[heardNow.id]).title}` : clock(place)); cutSlide(seek, length ? songs.slice(1).map(x => x.from / length) : []);
+  // Back to the beginning, for the item that the player shows. One that is only next, or not begun yet, is there already.
+  $('#again').hidden = !part || photo || mode === 'finished'; $('#again').disabled = off || !!peek || !live && !(mode === 'waiting' && v.at > 0);
   // To the next song of this item. After the last one it goes round only when the item does.
   const skip = $('#skipSong'), to = live && heardNow ? songs[songs.indexOf(heardNow) + 1] || (goes ? songs[0] : null) : null; skip.hidden = songs.length < 2 || photo; skip.disabled = off || !to; const extra = JSON.stringify({ at: startOf(to) }); if (skip.dataset.extra !== extra) skip.dataset.extra = extra;
   // During a speech both volume sliders go down, never above 20%, and each remembers its own place.

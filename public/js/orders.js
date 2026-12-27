@@ -30,7 +30,7 @@ export const ordersOf = player => ({
   photoAway: () => player.dropStill(),
   master: ({ value, mute }) => player.setMaster(value, mute),
   jump: ({ seconds }) => player.jump(seconds),
-  moveTo: ({ at }) => player.moveTo(at),
+  moveTo: ({ at, reset }) => reset ? player.reset(reset) : player.moveTo(at), // a laptop with an older version goes to the beginning and plays on, which does no harm
   startOver: () => player.startOver(),
   played: ({ ids }) => player.played(ids),
   testSound: async () => { const a = through(new Audio('/test-sound.mp3')); a.volume = player.master; await ready(a); return a.play(); },

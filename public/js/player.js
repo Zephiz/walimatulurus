@@ -475,6 +475,14 @@ export class Player extends EventTarget {
     if (this.leaving) this.leaving.stopping = !silent;
     this.changed();
   }
+  // An item goes back to its beginning and waits for Play, as if it had not been on yet. "Back to" can still bring its place back.
+  reset(id) {
+    if (this.on?.part.id === id && this.state !== 'waiting') {
+      const heard = this.state === 'paused' && this.bed.on, calm = this.quiet; this.fadeOut(); if (this.leaving) this.leaving.stopping = false; // Play doesn't have to wait until it is gone
+      if (heard) { this.quiet = calm; this.bed.start(0.6); } // the background was on already, so it stays
+    } else if (this.state === 'waiting' && this.from?.id === id) { this.undo = { id, at: this.from.at, name: this.part(id)?.name }; this.from = this.half = null; } else return;
+    this.doneIds = this.doneIds.filter(x => x !== id); this.problem = null; this.choose(id);
+  }
   keepPlaying() {
     const slot = this.leaving; if (!slot?.stopping || this.on) return; if (this.black) this.setBlack(false);
     this.callOff(); slot.stopping = false; this.leaving = null; this.on = slot; this.state = 'playing'; this.bedAt = 0; if (slot.bed) this.bed.start(0.6); else this.bed.stop(0.6); this.undo = null; this.quiet = slot.calm; slot.ending = false;
@@ -660,7 +668,7 @@ export class Player extends EventTarget {
     } catch { /* nothing to recall */ }
   }
   // What plays goes away softly first, and nothing brings it back.
-  startOver() { if (this.on) this.fadeOut(); if (this.leaving) this.leaving.stopping = false; this.ahead = this.from = this.half = null; this.bedAt = 0; this.bed.stop(1); this.dropStill(); this.doneIds = this.doneIds.filter(id => !isPick(id) && !this.part(id) && runWith(this.show, id)); this.undo = null; this.problem = null; this.lastId = null; this.plan = null; this.chosen = false; this.nextId = this.first(); this.bedPick = null; this.setTheBed(); this.prepare(); this.changed(); }
+  startOver() { if (this.on) this.fadeOut(); if (this.leaving) this.leaving.stopping = false; this.ahead = this.from = this.half = null; this.bedAt = 0; this.bed.stop(1); this.dropStill(); this.doneIds = this.doneIds.filter(id => !isPick(id) && !this.part(id) && runWith(this.show, id)); this.undo = null; this.problem = null; this.lastId = null; this.plan = null; this.chosen = false; this.nextId = this.first(); this.bedPick = null; this.setTheBed(); this.bed.rewind(); this.prepare(); this.changed(); }
 
   status() {
     const slot = this.on;

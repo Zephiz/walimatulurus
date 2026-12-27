@@ -122,6 +122,7 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4l13 8-13 8z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4h4v16H6zM14 4h4v16h-4z"/></symbol>
+  <symbol id="i-start" viewBox="0 0 24 24"><path fill="currentColor" d="M19 5L9 12l10 7z"/><path stroke-width="2.500" d="M5 5v14"/></symbol>
   <symbol id="i-skip" viewBox="0 0 24 24"><path fill="currentColor" d="M5 5l10 7-10 7z"/><path stroke-width="2.500" d="M19 5v14"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.170 6.810a1 1 0 0 0-3.980-3.980L3.840 16.170a2 2 0 0 0-.5.830l-1.320 4.350a.5.5 0 0 0 .620.620l4.350-1.320a2 2 0 0 0 .830-.5zM15 5l4 4"/></symbol>
