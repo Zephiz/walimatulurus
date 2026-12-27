@@ -1,4 +1,5 @@
 import { BEFORE, PLAN } from './plan.js';
+import './theme.js';
 const el = (tag, text, ...kids) => { const e = document.createElement(tag); if (text) e.textContent = text; e.append(...kids); return e; };
 const main = document.getElementById('plan');
 const head = el('header', '', el('h1', 'If something goes wrong'), el('p', 'Keep this page next to the laptop.'));
