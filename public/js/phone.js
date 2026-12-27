@@ -19,7 +19,7 @@ async function keepOn() { if (wake || document.visibilityState !== 'visible') re
 // ---- who plays: the laptop, or this phone ----
 // A phone that has followed a laptop changes over only when somebody asks for it. So a press that was meant for the guests never plays something here.
 // It is written down with the place where the laptop was, because a phone often opens the page again by itself.
-const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null, noted = 0, stays = false, ticks = null, taken = null; // ticks: what had been played when this phone took over from the laptop. stays: somebody asked for this phone, so only somebody can end it. taken: how far the planned times had moved then
+const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null, noted = 0, stays = false, ticks = null, taken = null; // ticks: what had been played when this phone took over from the laptop. stays: somebody asked for this phone, so only somebody can end it. taken: how far the planned times had moved then. The laptop takes those of this phone only if its own are still the same
 try { const was = JSON.parse(localStorage.getItem('followed')); if (opened - was.at < KEEP) { followed = true; last = was.last; } } catch { /* it never followed one */ }
 function follow() {
   followed = true; const s = link.box?.status; if (!s?.ready || !state.show) return; const on = s.state !== 'waiting' && partOf(state.show, s.currentId);
@@ -29,7 +29,7 @@ function follow() {
 function change(to, asked = false) {
   stays = to === 'phone' && asked; if (stays && link.laptopReady) own.used = true;
   settled = link.status ? Date.now() + 700 : 0; link.own = to === 'phone' ? own : null; // a press that was on its way to the other one doesn't count
-  if (link.own) { followed = false; localStorage.removeItem('followed'); ticks = !link.laptopReady && last?.doneIds || null; taken = last?.times || null; own.start(last); last = null; } else { const now = own.status?.doneIds, played = ticks && now?.filter(id => !ticks.includes(id) && !isPick(id)); followed = true; const { times } = own.player || {}, newer = ticks && times && JSON.stringify(times) !== JSON.stringify(taken); own.stop(); link.order('hello', played?.length || newer ? { played: played || [], ...(newer ? { times } : {}) } : {}); ticks = null; } // the laptop ticks what guests saw here while it was off
+  if (link.own) { followed = false; localStorage.removeItem('followed'); ticks = !link.laptopReady && last?.doneIds || null; taken = last?.times || null; own.start(last); last = null; } else { const now = own.status?.doneIds, played = ticks && now?.filter(id => !ticks.includes(id) && !isPick(id)); followed = true; const { times } = own.player || {}, newer = ticks && times && JSON.stringify(times) !== JSON.stringify(taken); own.stop(); link.order('hello', played?.length || newer ? { played: played || [], ...(newer ? { times, taken } : {}) } : {}); ticks = null; } // the laptop ticks what guests saw here while it was off
   page.draw();
 }
 // A laptop that follows another one never plays by itself on this page. It has a page of its own for that, with the projector.

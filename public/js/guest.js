@@ -5,6 +5,7 @@ import { KEYS } from './keys.js';
 import { wakeSound } from './loop-player.js';
 import { mediaKeys, ordersOf } from './orders.js';
 import { hallOf, kept, outputs, route, routed } from './out.js';
+import { timesThen } from './late.js';
 import { startRelay } from './relay.js';
 import { addressOf, contentOf, lacking, loadShow, missingFiles } from './store.js';
 
@@ -126,7 +127,7 @@ navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock 
     setup.disabled = true; setup.querySelector('strong').textContent = 'The projector window is already open. Close this one.';
     return;
   }
-  await speakers(); await reload(); const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, heard = read('followed')?.last, own = read(player.where); player.recall(); if (heard?.show === player.show?.id && heard.when > (own?.when || 0)) player.times = heard.times ?? null; const was = early; early = null; for (const x of was) orders.played(x); startRelay(true); tell();
+  await speakers(); await reload(); let own = null; try { own = JSON.parse(localStorage.getItem(player.where)); } catch { /* the first time */ } player.recall(); player.times = timesThen(player.show?.id, { when: own?.when, times: player.times }); const was = early; early = null; for (const x of was) orders.played(x); startRelay(true); tell();
   every(200, drawPreview);
   await new Promise(() => {}); // keeps the lock while this window is open
 });

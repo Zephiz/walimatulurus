@@ -6,8 +6,9 @@ const written = n => [Math.floor(inDay(n) / 60), inDay(n) % 60].map(x => String(
 // An evening goes on after midnight. The next one begins at 5 in the morning.
 const evening = now => { const d = new Date(now.getTime() - 5 * 3600e3); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-'); };
 
-// moves: how many minutes an item has moved, and the planned time that was meant. began: how late each item was when it started, or null once the times after it have moved by that. kept: how late it may be without being asked again. ask: the question that waits.
-export const timesOf = (times, now = new Date()) => times?.day === evening(now) ? { moves: {}, began: {}, kept: 0, last: null, ask: null, ...times } : { day: evening(now), moves: {}, began: {}, kept: 0, last: null, ask: null };
+// moves: how many minutes an item has moved, and the planned time that was meant. began: how late each item was when it started. gave: how far an item has moved the ones after it. kept: how late it may be without being asked again. last, was: the item that started last, and the one before it. ask: the question that waits.
+const none = () => ({ moves: {}, began: {}, gave: {}, kept: 0, last: null, was: null, ask: null });
+export const timesOf = (times, now = new Date()) => times?.day === evening(now) ? { ...none(), ...times } : { ...none(), day: evening(now) };
 const moveOf = (part, times) => { const m = part?.time && times?.moves?.[part.id]; return m && m.from === part.time ? m.by : 0; }; // somebody typed another time since then: that one counts
 export const timeNow = (part, times) => { const by = moveOf(part, times); return by ? written(minutes(part.time) + by) : part?.time || null; };
 export const lateBy = (time, now = new Date()) => inDay(now.getHours() * 60 + now.getMinutes() - minutes(time) + DAY / 2) - DAY / 2;
@@ -18,23 +19,26 @@ export const elsewhere = (parts, times, id) => times?.ask && times.ask.id !== id
 export function started(parts, times, id, now = new Date()) {
   const t = elsewhere(parts, timesOf(times, now), id), timed = parts.filter(p => p.time), i = timed.findIndex(p => p.id === id); if (i < 0) return t;
   const by = lateBy(timeNow(timed[i], t), now); if (Math.abs(by) > LATE_MOST) return t;
-  const last = timed.findIndex(p => p.id === t.last), tried = x => x !== undefined && x < -LATE_LEAST, before = t.began[id]; // tried: long before its time, so that was a sound check
-  if (before !== undefined && !tried(before)) return { ...t, last: id }; // it was on already, and begins again
-  const next = { ...t, last: id, began: { ...t.began, [id]: by } };
+  const last = timed.findIndex(p => p.id === t.last), tried = x => x !== undefined && x < -LATE_LEAST, before = t.began[id], turn = t.last === id ? {} : { last: id, was: t.last }; // tried: long before its time, so that was a sound check
+  if (before !== undefined && !tried(before)) return { ...t, ...turn }; // it was on already, and begins again
+  const next = { ...t, ...turn, began: { ...t.began, [id]: by } };
   if (i < last && !tried(t.began[t.last]) || by < 0 && i !== last && i !== last + 1 && timed.slice(0, i).some(p => !(p.id in t.began))) return next; // out of its turn: one before it still has to come
   if (Math.abs(by) <= LATE_LEAST) return { ...next, kept: 0, ask: null };
-  const kept = last < 0 ? 0 : t.kept, same = kept * by > 0, worse = !same || Math.abs(by) - Math.abs(kept) > LATE_LEAST; // after Keep: only when it gets worse than it was then
-  return { ...next, kept: same && Math.abs(by) < Math.abs(kept) ? by : kept, ask: worse && i < timed.length - 1 ? { id, by, from: timed[i].time } : null };
+  const kept = last < 0 ? 0 : t.kept, same = kept * by > 0, worse = !same || Math.abs(by) - Math.abs(kept) > LATE_LEAST, more = Math.abs(by - (t.gave[id] || 0)) > LATE_LEAST; // worse: after Keep, only when it gets worse than it was then. more: the times have moved for it before, and that isn't enough now
+  return { ...next, kept: same && Math.abs(by) < Math.abs(kept) ? by : kept, ask: worse && more && i < timed.length - 1 ? { id, by, from: timed[i].time } : null };
 }
 // The answer. One that was meant for an earlier question doesn't count.
 export function answered(parts, times, { id, by, move }, now = new Date()) {
   const t = timesOf(times, now), i = parts.findIndex(p => p.id === id); if (!t.ask || t.ask.id !== id || t.ask.by !== by) return t;
-  const done = { ...t, ask: null, began: { ...t.began, [id]: move ? null : t.began[id] } }; if (!move || i < 0) return { ...done, kept: by };
-  return { ...done, kept: 0, moves: { ...t.moves, ...Object.fromEntries(parts.slice(i + 1).filter(p => p.time).map(p => [p.id, { by: moveOf(p, t) + by, from: p.time }])) } };
+  if (!move || i < 0) return { ...t, ask: null, kept: by }; const more = by - (t.gave[id] || 0);
+  return { ...t, ask: null, kept: 0, gave: { ...t.gave, [id]: by }, moves: { ...t.moves, ...Object.fromEntries(parts.slice(i + 1).filter(p => p.time).map(p => [p.id, { by: moveOf(p, t) + more, from: p.time }])) } };
 }
-// This item is taken back, as if it had not been on yet. Unless the times moved because of it: they don't move twice.
-export const forgotten = (times, id) => { if (!times?.began || times.began[id] == null) return times; const { [id]: _, ...began } = times.began; return { ...times, began, ask: times.ask?.id === id ? null : times.ask }; };
-export const original = (times, now = new Date()) => ({ ...timesOf(times, now), moves: {}, kept: 0, ask: null });
+// This item is taken back, as if it had not been on yet. The times that moved for it stay, and never move twice for it.
+export const forgotten = (times, id) => { if (!times?.began || !(id in times.began)) return times; const { [id]: _, ...began } = times.began; return { ...times, began, ...(times.last === id ? { last: times.was ?? null, was: null } : {}), ask: times.ask?.id === id ? null : times.ask }; };
+export const original = (times, now = new Date()) => ({ ...timesOf(times, now), moves: {}, gave: {}, kept: 0, ask: null });
+
+// Where the times stood when the projector was open last: here, or on the laptop that this one followed after that.
+export function timesThen(show, own) { let heard = null; try { heard = JSON.parse(localStorage.getItem('followed'))?.last; } catch { /* it never followed one */ } return heard?.show === show && heard.when > (own?.when || 0) ? heard.times ?? null : own?.times ?? null; }
 
 // ---- what the screens show ----
 const long = n => { const h = Math.floor(n / 60), m = n % 60; return [h && `${h} h`, (m || !h) && `${m} min`].filter(Boolean).join(' '); };

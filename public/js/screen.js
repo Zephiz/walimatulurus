@@ -2,7 +2,7 @@
 // ctx says who is looking: { phone, state, link, s, show, can, own, say, position }. s is what the player says, or null when there is none.
 import { KEYS_MOST, NOT_HERE, SPEECH_MOST, bedAt, bedOf, bedsInOrder, categoriesOf, clock, dayTime, endAction, fileCategories, follower, inCategory, isPick, isPlaceholder, isSung, keyText, lists, newPart, partLength, partOf, pickId, placesOf, runOf, search, searchDay, shapeList, tracksOf, tracksToPlay, usedIn } from './logic.js';
 import { $, $$, bedLine, bedTile, cutSlide, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, signOf, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
-import { asks, lateWords, timesOf } from './late.js';
+import { asks, lateWords, timesOf, timesThen } from './late.js';
 import { strip } from './ears.js';
 import { thumbOf } from './store.js';
 
@@ -47,7 +47,7 @@ export function build(phone) {
 }
 
 // How far the planned times have moved. While the projector is closed: as it was then.
-export const timesNow = ctx => { const { times } = ctx.s || ctx.place?.() || {}; return times ? timesOf(times) : null; };
+export const timesNow = ctx => { const times = ctx.s ? ctx.s.times : ctx.place ? timesThen(ctx.show?.id, ctx.place()) : null; return times ? timesOf(times) : null; };
 
 let waits = false; // whether an item was Up next at the last look
 // What is on, what is next, and what is wrong, worked out once for all parts of the screen.
@@ -158,7 +158,8 @@ function drawDock(ctx, v) {
   n.dataset.say = live || up ? 'next' : 'choose'; n.dataset.extra = !goesTo ? '{}' : JSON.stringify({ id: goesTo.id, ...(live || up ? { go: !!up } : {}) });
   const sp = $('#speech'); sp.disabled = off || !live && !s?.bed; sp.setAttribute('aria-pressed', String(!!s?.quiet)); const b = $('#black'); b.disabled = off; b.setAttribute('aria-pressed', String(!!s?.black)); b.dataset.extra = JSON.stringify({ on: !s?.black });
   // An item that started late or early. The music goes on, and the question waits.
-  const times = timesNow(ctx), ask = !off && asks(ctx.show.parts, times), asked = $('#late'), gone = asked.classList.contains('gone'), about = ask && `${ask.id} ${ask.by}`; if (ask) { if (asked.hidden || gone || asked.about !== about) askedAt = performance.now(); asked.about = about; clearTimeout(asked.timer); asked.classList.remove('gone'); asked.hidden = false; } else if (!asked.hidden && !gone) { asked.classList.add('gone'); asked.timer = setTimeout(() => { asked.classList.remove('gone'); asked.hidden = true; }, 700); } if (ask) put(asked, `<p><b>Started ${lateWords(ask.by)}</b><span>Move the times after it?</span></p><button class="little" ${act('late', { id: ask.id, by: ask.by, move: true })}>Move</button><button class="little" ${act('late', { id: ask.id, by: ask.by, move: false })}>Keep</button>`);
+  const times = timesNow(ctx), ask = !off && asks(ctx.show.parts, times), asked = $('#late'), below = !phone && innerWidth < 1024, bar = $('#dock'); if (below !== (asked.parentNode === bar) && !phone) below ? bar.prepend(asked) : $('#which').before(asked); // in a narrow window only the bar is always in view
+  const gone = asked.classList.contains('gone'), about = ask && `${ask.id} ${ask.by}`; if (ask) { if (asked.hidden || gone || asked.about !== about) askedAt = performance.now(); asked.about = about; clearTimeout(asked.timer); asked.classList.remove('gone'); asked.hidden = false; } else if (!asked.hidden && !gone) { asked.classList.add('gone'); asked.timer = setTimeout(() => { asked.classList.remove('gone'); asked.hidden = true; }, 700); } if (ask) put(asked, `<p><b>Started ${lateWords(ask.by)}</b><span>Move the times after it?</span></p><button class="little" ${act('late', { id: ask.id, by: ask.by, move: true })}>Move</button><button class="little" ${act('late', { id: ask.id, by: ask.by, move: false })}>Keep</button>`);
   const { display, display2 } = ctx.show, two = !!s?.black && 'second' in s && !!files[display2], box = $('#which'); box.hidden = !two; if (two) put(box, [[display, 'Display 1', 'Picture', false], [display2, 'Display 2', 'Video, loops', true]].map(([id, name, more, second]) => `<button id="which${second ? 2 : 1}" class="${!!s.second === second ? 'on' : ''}" aria-pressed="${!!s.second === second}" ${act('black', { on: true, second })}${off ? ' disabled' : ''}><span class="tile">${icon(second ? 'video' : 'photos')}${thumbOf(files[id]) ? `<img src="${esc(thumbOf(files[id]))}" alt="">` : ''}</span><span>${name}<small>${more}</small></span></button>`).join(''));
 }
 // The play button keeps its place in the page, so a finger that is on it is never lost.

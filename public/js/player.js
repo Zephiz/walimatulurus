@@ -382,7 +382,7 @@ export class Player extends EventTarget {
     this.state = 'playing'; this.endedItself = false; this.keep = null; this.one = false; slot.ending = false; slot.startedAt = performance.now();
     slot.box.style.zIndex = 2; if (old) old.box.style.zIndex = 1;
     if (slot.held) { slot.level = 0; slot.heldAt = performance.now(); } else this.comesIn(slot);
-    this.chosen = false; if (!isPick(id)) { if (this.half && this.half !== id) this.done(this.half); this.half = null; this.lastId = id; this.plan = null; this.setTheBed(); this.countTimes(id, !at && !mine.back); } this.nextId = isPick(id) ? this.planned() : this.following(id); // something from a list leaves the order as it was
+    this.chosen = false; if (!isPick(id)) { if (this.half && this.half !== id) this.done(this.half); this.half = null; this.lastId = id; this.plan = null; this.setTheBed(); this.countTimes(id, !at && !mine.back, mine.back); } this.nextId = isPick(id) ? this.planned() : this.following(id); // something from a list leaves the order as it was
     this.stuckSince = 0;
     this.prepare(); this.changed();
   }
@@ -524,7 +524,7 @@ export class Player extends EventTarget {
     this.changed();
   }
   // What guests saw on another device, while this one was off.
-  played(ids, times) { if (times?.day) this.times = times; for (const id of Array.isArray(ids) ? ids : []) if (this.part(id)) this.done(id); this.changed(); }
+  played(ids, times, taken) { if (times?.day && JSON.stringify(this.timesNow) === JSON.stringify(taken ?? null)) this.times = times; for (const id of Array.isArray(ids) ? ids : []) if (this.part(id)) this.done(id); this.changed(); }
   done(id) { if (!this.doneIds.includes(id)) this.doneIds.push(id); }
   get back() { const u = this.undo, p = u && this.part(u.id); return p && !partProblem(p, this.show.files, this.missing) ? u : null; }
   // A nervous double press is one press. The second would bring back the wrong part again.
@@ -707,9 +707,9 @@ export class Player extends EventTarget {
       this.prepare(); this.changed();
     } catch { /* nothing to recall */ }
   }
-  // How far the planned times have moved. An item that is taken back, with Reset media or with the clicker, wasn't on: what it asked and what was answered goes with it.
-  countTimes(id, fresh) { if (this.untold?.id !== id) this.untold = fresh ? { id, times: this.times } : null; this.times = (fresh ? started : elsewhere)(this.show.parts, this.times, id); }
-  takeBack(id) { this.times = forgotten(this.untold?.id === id ? this.untold.times : this.times, id); this.untold = null; }
+  // How far the planned times have moved. An item that is taken back, with Reset media or with the clicker, wasn't on. When the reset itself is taken back, it was.
+  countTimes(id, fresh, back) { const x = this.untold; this.untold = null; this.times = back && x?.id === id && x.now === this.times ? x.was : (fresh ? started : elsewhere)(this.show.parts, this.times, id); }
+  takeBack(id) { const was = this.times; this.times = forgotten(was, id); this.untold = { id, was, now: this.times }; }
   // An item started late or early: whether the times after it move along, or whether the first ones come back.
   late(answer) { this.times = answer.original ? original(this.times) : answered(this.show.parts, this.times, answer); this.changed(); }
 
@@ -717,7 +717,7 @@ export class Player extends EventTarget {
   startOver() { if (this.on) this.fadeOut(); if (this.leaving) this.leaving.stopping = false; this.ahead = this.from = this.half = null; this.bedAt = 0; this.bed.stop(1); this.dropStill(); this.doneIds = this.doneIds.filter(id => !isPick(id) && !this.part(id) && runWith(this.show, id)); this.undo = this.times = this.untold = null; this.problem = null; this.lastId = null; this.plan = null; this.chosen = false; this.nextId = this.first(); this.bedPick = null; this.setTheBed(); this.bed.rewind(); this.prepare(); this.changed(); }
 
   // Everything of it, because a phone or another laptop may have to go on from here.
-  get timesNow() { const t = timesOf(this.times); return t.last ? t : null; }
+  get timesNow() { const t = timesOf(this.times); return t.last || Object.keys(t.moves).length ? t : null; }
   status() {
     const slot = this.on;
     return {
