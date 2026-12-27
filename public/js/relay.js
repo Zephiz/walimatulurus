@@ -12,7 +12,7 @@ const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Cho
 
 class Relay {
   constructor() {
-    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.work = Promise.resolve(); this.other = this.shown = 0; // other: when another laptop last said that it is on the projector. shown: when this one said so
+    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.work = Promise.resolve(); this.other = this.shown = this.left = 0; // left: when the projector went from here to another laptop. other: when another laptop last said that it is on the projector. shown: when this one said so
     this.ids = null; this.who = new Map(); // ids: the phones that are connected. who: which phone each of them is, as it said itself
     this.status = null; this.heard = 0; this.desk = null; this.deskHeard = 0; this.key = ''; this.at = 0;
     this.line.onmessage = ({ data }) => this.local(data);
@@ -50,7 +50,7 @@ class Relay {
 
   // ---- from the laptop's windows ----
   local(data) {
-    if (data?.type === 'status') { const was = this.status?.ready; this.status = data.status; this.heard = Date.now(); if (was !== data.status.ready) this.present(true); this.state(); }
+    if (data?.type === 'status' && Date.now() - this.left > 3000) { const was = this.status?.ready; this.status = data.status; this.heard = Date.now(); if (was !== data.status.ready) this.present(true); this.state(); }
     if (data?.type === 'picture' && this.phones && this.allowed && Date.now() < this.watch && Date.now() - this.pictureAt > 900 && this.room.waiting < 2e5) { this.pictureAt = Date.now(); data.picture.arrayBuffer().then(b => this.room.send(b)); }
     if (data?.type === 'desk') { this.desk = data.desk; this.deskHeard = Date.now(); this.sendDesk(); }
     if (data?.to === 'guest' && data.order === 'reload') this.sync();
@@ -80,7 +80,7 @@ class Relay {
     if (m.type === 'show') return this.sync(m);
     if (m.type === 'who') return this.present(true); if (m.type === 'presenting') { if (m.device !== me.id) { this.other = m.on ? Date.now() : 0; this.tell(); } return; }
     // Somebody moved the projector to another laptop, so it closes here.
-    if (m.type === 'take') { if (m.device === me.id || !this.status?.ready) return; this.shown = 0; this.room.send({ type: 'presenting', on: false, device: me.id }); this.status = null; return this.say({ to: 'guest', order: 'close' }); }
+    if (m.type === 'take') { if (m.device === me.id || !this.status?.ready) return; this.shown = 0; this.left = Date.now(); this.room.send({ type: 'presenting', on: false, device: me.id }); this.status = null; this.say({ to: 'control', type: 'left' }); return this.say({ to: 'guest', order: 'close' }); }
     if (m.type === 'phones') { this.phones = m.count; this.ids = Array.isArray(m.ids) ? m.ids : null; this.changedAt = Date.now(); if (this.ids) for (const [k, x] of this.who) if (!this.ids.includes(k)) { this.who.delete(k); this.note(x); } if (m.hello) this.state(); return this.tell(); }
     if (m.type !== 'order') return;
     const { phone, who } = m;

@@ -50,8 +50,8 @@ test('an item chosen by hand is next, and waits for Play', async () => {
 });
 test('repeat now holds the item, and only for this time', async () => {
   await play('Cake'); await say('keep', { on: true }); await say('moveTo', { at: 2.5 }); await wait(1300);
-  const s = await status(); assert.equal(s.currentId, ids.Cake); assert.ok(s.position < 2); assert.deepEqual([s.keep, s.goes], [true, true]);
-  await play('Our story'); const t = await status(); assert.deepEqual([t.keep, t.goes], [false, false]);
+  const s = await status(); assert.equal(s.currentId, ids.Cake); assert.ok(s.position < 2); assert.deepEqual([s.loops, s.rounds, s.goes], [true, false, true]);
+  await play('Our story'); const t = await status(); assert.deepEqual([t.loops, t.rounds, t.goes], [false, false, false]);
 });
 test('Speech lowers the sound and the next item is normal again', async () => {
   await play('First dance'); await wait(1200);

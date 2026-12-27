@@ -27,7 +27,7 @@ function warns() {
   if (s?.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
   else if (s && !s.ready && (drag || !screen.isExtended)) list.push(line(screen.isExtended ? 'Drag the new window to the projector, then press “Fill the projector”.' : 'No second display found. To try it on this laptop, click the small window.', { bad: false, sign: 'laptop' }));
   else if (told && !s) list.push(line(esc(told), { sign: 'laptop' }));
-  if (link.relay?.other && s) list.push(line('Two laptops have the projector on', { more: little('do="take"', 'Close the other one') }));
+  if (link.relay?.other && s?.ready) list.push(line('Two laptops have the projector on', { more: little('do="take"', 'Close the other one') }));
   if (link.relay?.other && !s) list.push(line('Another laptop is on the projector', { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
   for (const [text, more] of ctx.ears.lines()) list.push(line(text, { more }));
   if (state.saveError) list.push(line(esc(state.saveError), { more: little('job="save"', 'Save again') }));

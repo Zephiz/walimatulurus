@@ -1,0 +1,66 @@
+// Videos that only have to be seen: Display 2, the picture of an item with songs, and a video that the team watches while guests see the Display.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { done, media, openItem, saved, saveItem, seed, shots, start } from './help.mjs';
+
+let app, page, big, ids, files, green; const wait = ms => page.waitForTimeout(ms), shot = (n, p = page) => p.screenshot({ path: join(shots, `films-${n}.png`) });
+const status = () => page.evaluate(() => st), say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
+const until = async (good, what, ms = 7000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(50); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s && { state: s.state, position: s.position, currentId: s.currentId, black: s.black, second: s.second, bg: s.bg })}`); };
+const eventually = async (what, fn, ms = 7000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { last = await fn().catch(e => e.message); if (last === true) return; await wait(50); } assert.fail(`Never happened: ${what} (${last})`); };
+const play = async name => { await say('play', { id: ids[name] }); return until(s => s.currentId === ids[name] && s.state === 'playing' && !s.held && s.position > 0.2, `${name} plays`); };
+// The Display is plain green, so anything else is one of the videos.
+const guests = async (p = big) => page.evaluate(async b64 => { const i = new Image(); i.src = `data:image/png;base64,${b64}`; await i.decode(); const c = new OffscreenCanvas(i.width, i.height), x = c.getContext('2d'); x.drawImage(i, 0, 0); let plain = 0; for (let k = 1; k < 8; k++) { const [r, g, b] = x.getImageData(i.width * k / 8, i.height * k / 9, 1, 1).data; if (g > 120 && r < 90 && b < 90) plain++; } return plain === 7 ? 'Display' : 'video'; }, (await p.screenshot()).toString('base64'));
+const display = () => eventually('guests see the Display', async () => await guests() === 'Display'), video = () => eventually('guests see a video', async () => await guests() === 'video');
+// Every video that moves in the projector window: its file, where it is, and whether it can be heard.
+const moving = () => big.evaluate(() => [...document.querySelectorAll('video')].filter(v => !v.paused && v.getAttribute('src')).map(v => ({ long: Math.round(v.duration), at: v.currentTime, silent: v.muted || !v.volume })));
+const edit = fn => page.evaluate(async ([ids, files, fn]) => { const S = await import('/js/store.js'), show = await S.loadShow(); new Function('show', 'ids', 'files', fn)(show, ids, files); await S.saveShow(show); }, [ids, files, fn]), again = async () => { await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; }); };
+
+before(async () => {
+  app = await start(8797); ({ page } = app); ids = await seed(page); files = Object.fromEntries(Object.values((await saved(page)).files).map(f => [f.name.replace(/\.\w+$/, ''), f.id]));
+  green = await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), cv = new OffscreenCanvas(1920, 1080), x = cv.getContext('2d'); x.fillStyle = '#1a9a30'; x.fillRect(0, 0, 1920, 1080); const r = await S.addFile(new File([await cv.convertToBlob({ type: 'image/jpeg' })], 'Green.jpg', { type: 'image/jpeg' })); show.files[r.id] = r; show.display = r.id; show.fade = 0.5; await S.saveShow(show); return r.id; });
+  await again(); [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForLoadState(); await big.click('body'); await until(s => s.ready, 'the projector is ready');
+});
+after(() => app?.stop());
+
+test('without a second Display there is nothing to choose, and a video is chosen for it in Settings', async () => {
+  await page.click('#black'); await until(s => s.black, 'Display'); await wait(300); assert.equal(await page.isVisible('#which'), false); await wait(1000); await page.click('#black'); await until(s => !s.black, 'off');
+  await page.click('#gear'); await page.click('[data-part=settings]'); assert.equal(await page.getAttribute('[data-display2=""]', 'aria-pressed'), 'true'); assert.equal(await page.locator('[data-display2]').count(), 3, 'none, and the two videos'); await page.click(`[data-display2="${files['Thank you']}"]`); await eventually('chosen', async () => await page.getAttribute(`[data-display2="${files['Thank you']}"]`, 'aria-pressed') === 'true'); await eventually('saved', async () => (await saved(page)).display2 === files['Thank you']); await shot('settings');
+  const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-gear=film]')]); await pick.setFiles(join(media, 'Music/Song 3.mp3')); await eventually('only a video', async () => /isn’t a video/.test(await page.innerText('.drawer'))); assert.equal((await saved(page)).display2, files['Thank you']); await page.click('[data-gear=close]');
+});
+test('Display shows the picture at once, and Display 2 the video, which goes round without sound', async () => {
+  await play('First dance'); await wait(900); await page.click('#black'); await until(s => s.black && !s.second, 'the picture first'); await display(); await page.waitForSelector('#which'); await shot('which'); await wait(700); await page.click('#which button:nth-child(2)'); await until(s => s.second, 'the video'); await video(); assert.equal(await page.getAttribute('#which button:nth-child(2)', 'aria-pressed'), 'true');
+  const a = await moving(); assert.deepEqual(a.map(v => [v.long, v.silent]), [[6, true]]); await eventually('it goes round', async () => { const [v] = await moving(); return v?.at < 1.5 || v?.at; }, 9000); await until(s => s.state === 'playing' && s.sound > 0.1, 'the song goes on'); await shot('second'); await shot('second-guests', big);
+});
+test('songs leave the video on, also the next item and after Pause. A video of the program takes it away', async () => {
+  await play('Cake'); assert.equal((await status()).second, true); await wait(500); await video(); await play('First dance'); await say('pause'); await until(s => s.state === 'paused', 'paused'); await wait(400); await say('resume'); await until(s => s.state === 'playing' && s.second, 'on again, with the video');
+  await play('Our story'); const s = await status(); assert.deepEqual([s.black, s.second], [false, false]); await wait(900); assert.deepEqual((await moving()).map(v => v.long), [20], 'only the video of the item'); await wait(900); await page.click('#black'); await until(s => s.black && !s.second, 'Display shows the picture first again'); await display(); await wait(700); await page.click('#which button:nth-child(2)'); await until(s => s.second, 'the video'); await wait(900); await page.click('#which button:nth-child(1)'); await until(s => s.black && !s.second, 'and back to the picture'); await display();
+  await wait(900); await page.click('#black'); await until(s => !s.black, 'off'); await video(); await eventually('the row goes', async () => !await page.isVisible('#which'));
+});
+test('Display that was pressed while something plays stays through Pause and Play', async () => {
+  await play('Our story'); await wait(700); await page.click('#black'); await until(s => s.black, 'Display'); await wait(500); await page.click('#play'); await until(s => s.state === 'paused' && s.black, 'paused'); await wait(500); await page.click('#play'); await until(s => s.state === 'playing' && s.black, 'on, and guests still see the Display'); await display();
+  await play('Thank you'); assert.equal((await status()).black, false, 'another video takes it away');
+});
+test('“Guests see Display”: the video plays in the preview, and guests never get to see it', async () => {
+  await say('stop'); await until(s => s.state === 'waiting', 'stopped'); await openItem(page, 'Our story'); assert.equal(await page.isVisible('#fCover'), true); await page.click('#fCover'); await eventually('on', async () => await page.getAttribute('#fCover', 'aria-checked') === 'true'); await shot('cover'); await saveItem(page); await done(page); assert.equal((await saved(page)).parts.find(p => p.name === 'Our story').cover, true); await wait(400);
+  // Every picture that guests get, from the press on Play until it runs.
+  let seen = new Set(), looking = true; const look = (async () => { while (looking) seen.add(await guests()); })(); await play('Our story'); assert.equal((await status()).black, true); await wait(1200); looking = false; await look; assert.deepEqual([...seen], ['Display']); assert.equal(await page.getAttribute('#black', 'aria-pressed'), 'true');
+  await eventually('the video in the preview', () => page.evaluate(() => { const v = document.querySelector('#film'); return !v.hidden && !v.paused && v.currentTime > 0.5; })); assert.equal(await page.isVisible('#tiny'), true); await until(s => s.sound > 0.1, 'guests hear it'); await shot('covered');
+  await page.click('#play'); await until(s => s.state === 'paused', 'paused'); await wait(500); await page.click('#play'); await until(s => s.state === 'playing' && s.black, 'on again'); await display(); await say('moveTo', { at: 19 }); await until(s => s.state === 'waiting', 'at its end'); await until(s => !s.black, 'Display goes with it'); assert.equal(await guests(), 'Display', 'guests see the same picture');
+  // A press on Display takes the picture away, as always, and a photo from the list lies over all of it.
+  await play('Our story'); await wait(1300); seen = new Set(); looking = true; const photo = (async () => { while (looking) seen.add(await guests()); })(); await say('photo', { id: green }); await wait(1500); await say('still', { on: false }); await wait(1500); looking = false; await photo; const s = await status(); if (s.black) assert.deepEqual([...seen], ['Display']); assert.equal(s.state, 'playing');
+  await play('Cake'); assert.equal((await status()).black, false, 'the next item is as usual');
+});
+test('the switch works while the item plays, and only a video has it', async () => {
+  await openItem(page, 'Cake'); assert.equal(await page.isVisible('#fCover'), false); await page.click('[data-edit=back]'); await page.waitForSelector('body[data-mode=arrange]'); await play('Our story'); assert.equal((await status()).black, true); await openItem(page, 'Our story'); await page.click('#fCover'); await saveItem(page); await done(page); await until(s => !s.black && s.state === 'playing', 'guests see it now'); await video();
+});
+test('an item with songs can have a video as its picture: it goes round without sound, in every look at the item', async () => {
+  await openItem(page, 'Cake'); assert.match(await page.innerText('#fAdd'), /Picture or video/); const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click('#fAdd [data-add=still]')]); await pick.setFiles(join(media, 'Videos/Thank you.mp4')); await eventually('it is there', async () => await page.locator('#fPics [data-drop]').count() === 1); await shot('picture'); await saveItem(page); await done(page);
+  const p = (await saved(page)).parts.find(x => x.name === 'Cake'); assert.equal(p.kind, 'music'); assert.equal(p.songs.length, 1); assert.equal((await saved(page)).files[p.picture].type, 'video'); await say('stop'); await wait(700); await play('Cake'); await video(); const [v] = await moving(); assert.deepEqual([v.long, v.silent], [6, true]); await until(s => s.sound > 0.1, 'the song is heard'); await shot('film-guests', big); await shot('film');
+  await wait(400); await page.click('#play'); await until(s => s.state === 'paused', 'paused'); await eventually('the video too', async () => !(await moving()).length); await wait(500); await page.click('#play'); await eventually('and on', async () => (await moving()).length === 1);
+});
+test('a picture takes the place of the video, and the other way round. An item with only photos doesn’t offer a video', async () => {
+  await openItem(page, 'Cake'); const add = async (button, file) => { const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click(`#fAdd [data-add=${button}]`)]); await pick.setFiles(join(media, file)); }; await add('still', 'Photos/Photo 3.jpg'); await eventually('it says so', async () => /The picture takes the place of the video/.test(await page.innerText('#editor, body'))); assert.equal(await page.locator('#fPics [data-drop]').count(), 1);
+  await add('still', 'Videos/Our story.mp4'); await eventually('and back', async () => /The video takes the place of the picture/.test(await page.innerText('body'))); await page.click('[data-edit=back]'); await page.waitForSelector('dialog.ask, body[data-mode=arrange]'); if (await page.locator('dialog.ask').count()) { await wait(450); await page.locator('dialog.ask button').filter({ hasText: /without|Don’t|Discard|Leave/ }).first().click(); } await page.waitForSelector('body[data-mode=arrange]'); await done(page);
+});
+test('no errors on the pages', () => assert.deepEqual(app.errors, []));
