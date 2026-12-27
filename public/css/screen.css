@@ -368,7 +368,8 @@ dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:
 @media (min-width:64rem) and (max-width:72rem){.bed .low{gap:.5rem}.bed .half{gap:.375rem}.bed #bedLine:not([hidden]) + #bedLoud{flex-basis:5.25rem}}
 @media (min-width:64rem) and (max-width:80rem){#top{gap:.875rem}#top .line{display:none}.keys > .key{min-width:4.25rem;flex-direction:column;gap:.125rem;font-size:.8125rem}#play span{font-size:1.0625rem;white-space:nowrap}#head #tabs .tab{gap:.375rem;font-size:.875rem}body[data-mode=edit] #tabs .tab:first-child svg.i{display:none}}
 @media (max-width:24rem){#where #offlineKey{gap:0;padding:0 .5rem}#where #offlineKey span{font-size:0}}
-@media (max-width:25.5rem){body.phone #event{font-size:1.25rem;gap:.25rem}#run .count{display:none}.bed .r{gap:.5rem}.chosen#bgNow{font-size:.875rem;gap:.375rem}#bgNow .tile{width:2.25rem;height:1.625rem}.bed .half{gap:.5rem}.bed #bedLine:not([hidden]) + #bedLoud{flex-basis:5.75rem}}
+@media (max-width:25.5rem){body.phone #event{font-size:1.0625rem;gap:.25rem}#run .count{display:none}.bed .r{gap:.5rem}.chosen#bgNow{font-size:.875rem;gap:.375rem}#bgNow .tile{width:2.25rem;height:1.625rem}.bed .half{gap:.5rem}.bed #bedLine:not([hidden]) + #bedLoud{flex-basis:5.75rem}}
+@media (max-width:23rem){body.phone #event{font-size:1rem}}
 @media (max-width:22.5rem){#fTime{padding:0 .125rem 0 .5rem;letter-spacing:-.02em}.tab{padding:0 .375rem;font-size:.8125rem;gap:.25rem}.seg button{gap:.25rem;font-size:.8125rem;padding:0 .125rem}#tabs .tab{font-size:.75rem}#top h1{font-size:1.125rem}#clock{font-size:1rem}}
 
 /* ---- a narrow window on the laptop: Play and Next stay in view there too ---- */

@@ -115,8 +115,8 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // ---- presses ----
   const presses = {
     lock, phones: () => { const on = !phonesOn(ctx); ctx.say('phones', { on }); if (ctx.link.relay) ctx.link.relay.allowed = on; draw(); }, keep: () => ctx.say('keep', { on: !ctx.s?.goes }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
-    // The arrow of the preview. A file that was only looked at isn't next any more. An item of the tentative stays next until Cancel.
-    pBack: () => { if (isPick(ctx.s?.nextId)) return ctx.say('cancel'); ctx.looked = null; draw(); },
+    // The arrow of the preview. What was looked at isn't next any more, so Next follows the tentative again.
+    pBack: () => { ctx.looked = null; draw(); return ctx.say('cancel'); },
     bgNow: backgrounds, dName: mainSheet, event: events, bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
   };
   let picked = -9999; // when a file was chosen in its list
