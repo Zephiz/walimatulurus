@@ -21,7 +21,7 @@ export function started(parts, times, id, now = new Date()) {
   const next = { ...t, last: id, began: { ...t.began, [id]: by } };
   if (i < last && !tried(t.began[t.last]) || by < 0 && i !== last && i !== last + 1) return next; // out of its turn
   if (Math.abs(by) <= LATE_LEAST) return { ...next, kept: 0, ask: null };
-  return { ...next, ask: Math.abs(by - t.kept) > LATE_LEAST && i < timed.length - 1 ? { id, by, from: timed[i].time } : null };
+  return { ...next, kept: last < 0 ? 0 : t.kept, ask: Math.abs(by - (last < 0 ? 0 : t.kept)) > LATE_LEAST && i < timed.length - 1 ? { id, by, from: timed[i].time } : null };
 }
 // The answer. One that was meant for an earlier question doesn't count.
 export function answered(parts, times, { id, by, move }, now = new Date()) {
