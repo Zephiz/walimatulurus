@@ -128,6 +128,10 @@ input[type=range]:disabled{--slide:var(--quiet);cursor:default}
 .key.bad{border-color:var(--warn-edge);color:var(--warn)}
 .bed{min-width:0;flex:1;margin-left:auto;padding-left:.625rem;display:grid;gap:.375rem}
 .bed .r{display:flex;align-items:center;gap:.625rem;min-width:0}.bed .sw{flex:none;min-height:2.5rem}
+/* The switch of the background is another one than the switches of the settings: bigger, with Play or Pause on its knob. */
+#bed b{width:3.75rem;height:2.125rem;border-radius:2rem}#bed b::after{display:none}#bed i{position:absolute;left:.1875rem;top:.1875rem;width:1.75rem;height:1.75rem;border-radius:50%;background:var(--light);color:var(--ink);display:grid;place-items:center;transition:left .15s}#bed svg.i{width:.9375rem;height:.9375rem;color:inherit}#bed.on i{left:1.8125rem;background:var(--ink);color:var(--a)}
+#bed.under i{background:var(--quiet);color:var(--ink)}#bed.under.on b{background:var(--quiet)}#bed.under.on i{background:var(--ink);color:var(--quiet)}
+
 .chosen#bgNow{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:.5rem;min-height:2.5rem;padding:0 .625rem 0 .25rem;border:1px solid var(--edge);border-radius:var(--r2);background:var(--field);font-weight:600;font-size:.875rem;text-align:left}#bgNow > span:not(.tile){flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#bgNow .tile{width:2.75rem;height:1.875rem;border-radius:.375rem}#bgNow .tile svg.i{width:1rem;height:1rem}#bgNow > svg.i{width:.875rem;height:.875rem;color:var(--soft);flex:none}#bgNow:not(:has(.tile)){padding-left:.75rem}
 #bgNow .titled{display:grid;gap:.0625rem;min-width:0;line-height:1.2}#bgNow .titled small{font-size:.6875rem;font-weight:550;color:var(--soft)}#bgNow .titled :is(b,small){overflow:hidden;text-overflow:ellipsis}#bgNow .titled b{font-weight:600}#bgNow.on .titled b{color:var(--a)}
 .mini{display:grid;place-items:center;width:2rem;height:2.5rem;margin:0 -.25rem;border-radius:.4375rem;color:var(--a);flex:none}.mini svg.i{width:.875rem;height:.875rem}#bgSkip{width:2.5rem;height:2.5rem}#bgSkip svg.i{width:1.0625rem;height:1.0625rem}

@@ -26,7 +26,7 @@ html[data-theme=dewan] .panel{border-color:#c9a35a;box-shadow:0 0 0 3px #231a14,
 html[data-theme=dewan] :is(.play:not(.rest),.key.go){background:linear-gradient(#e6c57c,#c2933c);border-color:#a5782a;color:#2a1c08}
 :where(html[data-theme=dewan]) button:disabled{opacity:.6} /* grey, but still easy to read on ivory */
 @media (hover:hover){html[data-theme=dewan] :is(.play:not(.rest),.key.go):hover:not(:disabled){background:linear-gradient(#f1d694,#d0a34c)}}
-html[data-theme=dewan] :is(.panel,.drawer,#dock) .sw:not(.on) b::after{background:#fffaf0}
+html[data-theme=dewan] :is(.panel,.drawer,#dock) .sw:not(.on) b::after,html[data-theme=dewan] #bed:not(.on,.under) i{background:#fffaf0}html[data-theme=dewan] #bed:not(.on,.under) i{color:var(--a)}
 html[data-theme=dewan] .row.gone :is(.tile,.pick,.no,time){opacity:.78}
 html[data-theme=dewan] select.text{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23644608' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
 html[data-theme=dewan] .sort{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23644608' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
