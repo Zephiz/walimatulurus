@@ -1,5 +1,6 @@
 // Small helpers and the icons, shared by the laptop screens and the phone page.
 import { clock, dayTime, endless, nameParts, partLength, repeats, titleOf, tracksOf } from './logic.js';
+import { timeNow } from './late.js';
 import { thumbOf } from './store.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
@@ -54,6 +55,9 @@ export function under(part, files, long = true) {
 }
 // "8:15 PM", with the PM small.
 export const timeOf = t => { const [a, b] = dayTime(t).split(' '); return t ? `${a}<small>${b}</small>` : ''; };
+// The planned time of an item. One that has moved this evening: the new one, and the old one crossed out.
+export const timeCell = (p, times) => { const now = timeNow(p, times), bare = t => dayTime(t).split(' ')[0]; return now === p.time || !now ? timeOf(p.time) : `<b>${bare(now)}</b><s aria-label="planned ${bare(p.time)}">${bare(p.time)}</s>`; };
+export const timeLine = (p, times, half = false) => { const now = timeNow(p, times), say = t => half ? dayTime(t) : dayTime(t).split(' ')[0]; return !now ? '' : now === p.time ? say(now) : `<s>${dayTime(p.time).split(' ')[0]}</s> ${say(now)}`; };
 export const two = n => String(n).padStart(2, '0');
 // Goes on by itself at its end, or not.
 export const signOf = part => endless(part) ? 'endless' : repeats(part) ? 'repeat' : null;

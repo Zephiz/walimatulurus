@@ -1,7 +1,8 @@
 // The one screen of the show, for the laptop and for phones: the player, and beside it the day and the lists of files, under one bar.
 // ctx says who is looking: { phone, state, link, s, show, can, own, say, position }. s is what the player says, or null when there is none.
 import { KEYS_MOST, NOT_HERE, SPEECH_MOST, bedAt, bedOf, bedsInOrder, categoriesOf, clock, dayTime, endAction, fileCategories, follower, inCategory, isPick, isPlaceholder, isSung, keyText, lists, newPart, partLength, partOf, pickId, placesOf, runOf, search, searchDay, shapeList, tracksOf, tracksToPlay, usedIn } from './logic.js';
-import { $, $$, bedLine, bedTile, cutSlide, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, signOf, tile, timeOf, two, under, wave, words } from './ui.js';
+import { $, $$, bedLine, bedTile, cutSlide, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, signOf, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
+import { asks, lateWords, timesOf } from './late.js';
 import { strip } from './ears.js';
 import { thumbOf } from './store.js';
 
@@ -16,7 +17,7 @@ const phones = lever('phones', `${icon('phone')}<span class="wideOnly">Phone <sp
 export function build(phone) {
   const page = $('#page'), talk = `<button class="key" id="speech" aria-pressed="false">${icon('mic')}<span>Speech</span></button><button class="key" id="black" aria-pressed="false" data-say="black">${icon('display')}<span>Display</span></button>`, again = `<button class="little" id="again" title="Back to the beginning, and wait for Play">${icon('start')}Reset media</button>`, round = `<button class="${phone ? 'square' : 'little'}" id="round"></button>`;
   // While Display is on: the picture, or the video that goes round. Only when there is such a video.
-  const which = '<div id="which" role="group" aria-label="What Display shows" hidden></div>';
+  const which = '<div id="late" role="status" hidden></div><div id="which" role="group" aria-label="What Display shows" hidden></div>';
   // The background: its switch, what is on, and its lines. On a phone it stands above Play, and everything else about it is in a sheet that opens over the page.
   const lines = `<span class="half" id="bedLine"><span class="n" id="bedAt"></span>${slide('bedSeek', 'Where the background song is')}<span class="n" id="bedLong"></span></span>`, loud = `<span class="half" id="bedLoud"><button class="square bare" id="bedMute" aria-label="Mute the background" aria-pressed="false">${icon('volume')}</button>${slide('bedVol', 'How loud the background is')}</span>`;
   const turn = '<button class="sw" id="bed" role="switch" aria-checked="false" aria-label="Background" title="Background"><b><i></i></b></button>', begin = `<button class="mini" id="bedNow" ${act('backup')} aria-label="Start the background now" title="Start the background now">${icon('play')}</button>`, chosen = '<button class="chosen" id="bgNow" aria-haspopup="menu" aria-expanded="false"></button>', skip = `<button class="square" id="bgSkip" ${act('setBed', { next: true })} aria-label="Next song of the background" title="Next song of the background" hidden>${icon('skip')}</button>`;
@@ -44,6 +45,9 @@ export function build(phone) {
       <div id="lib"><div class="cards" id="cards"></div></div>${phone ? '' : strip}</section>
   </main>${phone ? dock : ''}<input type="file" id="pick" multiple hidden>`;
 }
+
+// How far the planned times have moved. While the projector is closed: as it was then.
+export const timesNow = ctx => { const { times } = ctx.s || ctx.place?.() || {}; return times ? timesOf(times) : null; };
 
 let waits = false; // whether an item was Up next at the last look
 // What is on, what is next, and what is wrong, worked out once for all parts of the screen.
@@ -151,6 +155,8 @@ function drawDock(ctx, v) {
   put(n, `${icon(!up ? 'skip' : show ? 'photos' : 'play')}<span>${!up ? 'Next' : show ? 'Show now' : 'Play now'}</span><small>${esc(goesTo?.name || 'Last item')}</small>`);
   n.dataset.say = live || up ? 'next' : 'choose'; n.dataset.extra = !goesTo ? '{}' : JSON.stringify({ id: goesTo.id, ...(live || up ? { go: !!up } : {}) });
   const sp = $('#speech'); sp.disabled = off || !live && !s?.bed; sp.setAttribute('aria-pressed', String(!!s?.quiet)); const b = $('#black'); b.disabled = off; b.setAttribute('aria-pressed', String(!!s?.black)); b.dataset.extra = JSON.stringify({ on: !s?.black });
+  // An item that started late or early. The music goes on, and the question waits.
+  const times = timesNow(ctx), ask = !off && asks(ctx.show.parts, times), asked = $('#late'); asked.hidden = !ask; if (ask) put(asked, `<p><b>Started ${lateWords(ask.by)}</b><span>Move the times after it?</span></p><button class="little" ${act('late', { id: ask.id, by: ask.by, move: true })}>Move</button><button class="little" ${act('late', { id: ask.id, by: ask.by, move: false })}>Keep</button>`);
   const { display, display2 } = ctx.show, two = !!s?.black && 'second' in s && !!files[display2], box = $('#which'); box.hidden = !two; if (two) put(box, [[display, 'Display 1', 'Picture', false], [display2, 'Display 2', 'Video, loops', true]].map(([id, name, more, second]) => `<button id="which${second ? 2 : 1}" class="${!!s.second === second ? 'on' : ''}" aria-pressed="${!!s.second === second}" ${act('black', { on: true, second })}${off ? ' disabled' : ''}><span class="tile">${icon(second ? 'video' : 'photos')}${thumbOf(files[id]) ? `<img src="${esc(thumbOf(files[id]))}" alt="">` : ''}</span><span>${name}<small>${more}</small></span></button>`).join(''));
 }
 // The play button keeps its place in the page, so a finger that is on it is never lost.
@@ -189,7 +195,7 @@ function bedRows(ctx, v) {
 let shown = '', searched = false;
 const nothing = q => q ? `Nothing found for “${esc(q)}”${library.cat ? ` in ${esc(library.cat)}` : ''}` : `Nothing in ${esc(library.cat)}`;
 function drawRun(ctx, v, editor) {
-  const { s, show } = ctx, { parts, files, live, part, chosen, held, mode, bad } = v, i = parts.findIndex(p => p.id === part?.id), edits = editor.mode, next = parts.findIndex(p => p.id === (isPick(s?.nextId) ? s.planned : s?.nextId)), last = parts.findIndex(p => p.id === s?.lastId), begun = live || v.done.length > 0, came = i >= 0 ? i : next >= 0 ? next : last >= 0 ? last + 1 : 1 + parts.findLastIndex(p => v.done.includes(p.id)); // came: how far the day is. What stands before it and wasn't played was passed over
+  const { s, show } = ctx, times = timesNow(ctx), { parts, files, live, part, chosen, held, mode, bad } = v, i = parts.findIndex(p => p.id === part?.id), edits = editor.mode, next = parts.findIndex(p => p.id === (isPick(s?.nextId) ? s.planned : s?.nextId)), last = parts.findIndex(p => p.id === s?.lastId), begun = live || v.done.length > 0, came = i >= 0 ? i : next >= 0 ? next : last >= 0 ? last + 1 : 1 + parts.findLastIndex(p => v.done.includes(p.id)); // came: how far the day is. What stands before it and wasn't played was passed over
   const hits = library.day ? dayHits(show) : null, none = hits && !hits.size; if (searched && !hits) shown = ''; searched = !!hits; // after a search the list goes back to what matters now
   $('#form').hidden = edits !== 'edit'; $('#list').hidden = edits === 'edit'; $('#beds').hidden = edits === 'edit' || !!hits || edits !== 'arrange' && !show.backgrounds.length; $('#beds').classList.toggle('arrange', edits === 'arrange');
   // The pencil stands at the end of the search, and Done in the same place. The bar above the tabs is only there for something that is open.
@@ -202,8 +208,8 @@ function drawRun(ctx, v, editor) {
   put(list, !parts.length ? `<li class="empty"><b>No items yet</b>${show.lock ? '' : `<button class="key go" data-edit="files">${icon('plus')}Add files</button>`}</li>` : parts.map((p, n) => {
     if (hits && !hits.has(p.id)) return ''; const on = live && p.id === part?.id, up = p.id === chosen?.id, is = p.id === ready, wrong = bad.get(p.id), stop = held?.id === p.id, done = v.done.includes(p.id) && !on && !up && !is && !stop, past = begun && n < came && !done && !on && !up && !is && !stop, long = wrong ? '' : lasts(p, files);
     const end = on ? s.state === 'paused' ? 'Paused' : s.held ? 'Starting' : 'Playing' : stop && !ctx.phone ? 'Stopped' : past ? 'Not played' : (long && `<span class="len">${long}</span>`) + (up ? 'Up next' : is ? 'Ready' : done ? icon('tick') : '');
-    return `<li class="row${on || is ? ' live' : up || stop ? ' chosen' : done || past ? ' gone' : ''}" data-row="${p.id}"${on ? ' aria-current="true"' : ''}><span class="no">${on ? icon(s.state === 'paused' ? 'pause' : 'bars') : is ? icon('play') : two(n + 1)}</span><time>${timeOf(p.time)}</time>${tile(p, files, show.display)}
-      <span class="words"><button class="pick" ${wrong === NOT_HERE ? 'data-do="files"' : wrong ? show.lock ? 'disabled' : `data-open="${p.id}"` : on && v.peek ? 'data-look=""' : up && !v.peek ? 'data-look="next"' : on || is || up || !ctx.can ? 'disabled' : act('choose', { id: p.id })} title="${esc(p.name)}">${esc(p.name)}</button><small>${p.category ? `<b class="phoneOnly a" style="display:inline">${esc(p.category)} · </b>` : ''}${ctx.phone && p.time ? `<b class="phoneOnly" style="display:inline">${dayTime(p.time).replace(/ [AP]M/, '')} · </b>` : ''}${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : esc(under(p, files, false))}</small></span>${catTag(p.category)}<span class="end" title="${done ? 'Played' : ''}">${end}</span></li>`;
+    return `<li class="row${on || is ? ' live' : up || stop ? ' chosen' : done || past ? ' gone' : ''}" data-row="${p.id}"${on ? ' aria-current="true"' : ''}><span class="no">${on ? icon(s.state === 'paused' ? 'pause' : 'bars') : is ? icon('play') : two(n + 1)}</span><time>${timeCell(p, times)}</time>${tile(p, files, show.display)}
+      <span class="words"><button class="pick" ${wrong === NOT_HERE ? 'data-do="files"' : wrong ? show.lock ? 'disabled' : `data-open="${p.id}"` : on && v.peek ? 'data-look=""' : up && !v.peek ? 'data-look="next"' : on || is || up || !ctx.can ? 'disabled' : act('choose', { id: p.id })} title="${esc(p.name)}">${esc(p.name)}</button><small>${p.category ? `<b class="phoneOnly a" style="display:inline">${esc(p.category)} · </b>` : ''}${ctx.phone && p.time ? `<b class="phoneOnly" style="display:inline">${timeLine(p, times)} · </b>` : ''}${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : esc(under(p, files, false))}</small></span>${catTag(p.category)}<span class="end" title="${done ? 'Played' : ''}">${end}</span></li>`;
   }).join(''));
   // The list follows the show: the item that matters now stays in view. On a phone the page itself never moves by itself. It waits while a mouse has just chosen in it.
   const focus = chosen?.id || part?.id || ''; if (focus !== shown && list.offsetParent && Date.now() - (ctx.listAt || 0) > 1500) { shown = focus; const box = $('#runBox'), r = focus && list.querySelector(`[data-row="${CSS.escape(focus)}"]`); if (r && box.scrollHeight > box.clientHeight + 2) { const h = r.offsetHeight, y = r.offsetTop - box.offsetTop; box.scrollTop = Math.max(y + 3 * h - box.clientHeight, Math.min(box.scrollTop, y - 2 * h)); } }

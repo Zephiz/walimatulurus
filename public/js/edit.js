@@ -6,9 +6,10 @@ import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
 import { ready, through } from './out.js';
-import { MORE, catTag, choices, library } from './screen.js';
+import { moved, timeNow } from './late.js';
+import { MORE, act, catTag, choices, library, timesNow } from './screen.js';
 import { HERE, onlinePart, thumbOf } from './store.js';
-import { $, $$, ask, askText, bedLine, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, tile, timeOf, two, under, wave, words } from './ui.js';
+import { $, $$, ask, askText, bedLine, bedTile, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
 
 const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*', still: 'image/*,video/*,.mp4,.mkv' }; // still: what guests see while songs play
 const exact = v => { const t = Math.round(Math.max(0, v) * 10), m = Math.floor(t / 600), s = t % 600; return `${m}:${String(Math.floor(s / 10)).padStart(2, '0')}.${s % 10}`; }; // 4:42.0
@@ -60,9 +61,9 @@ export function startEditor(ctx, redraw) {
 
   // ---- the list, while it is being changed ----
   function rows(v, hits) {
-    const { files, parts, bad, live } = v; drawBeds();
+    const { files, parts, bad, live } = v, times = timesNow(ctx); drawBeds();
     return parts.map((p, i) => { if (hits && !hits.has(p.id)) return ''; const wrong = bad.get(p.id), on = live && ctx.s.currentId === p.id;
-      return `<li class="row${on ? ' live' : ''}" data-row="${p.id}"><span class="grip" title="Drag to move">${icon('grip')}</span><span class="no">${on ? icon('bars') : two(i + 1)}</span>${tile(p, files, state.show.display)}<span class="words"><button class="pick" data-open="${p.id}">${esc(p.name)}</button><small><b class="phoneOnly" style="display:inline">${two(i + 1)} · ${p.category ? `<span class="a">${esc(p.category)}</span> · ` : ''}${p.time ? `${dayTime(p.time)} · ` : ''}</b>${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : `${[lasts(p, files), placed(p) ? '<span class="tag">Placeholder</span>' : '', esc(under(p, files, false))].filter(Boolean).join(' · ')}`}</small></span>${catTag(p.category)}<time>${timeOf(p.time)}</time><button class="square bare" data-open="${p.id}" aria-label="Edit ${esc(p.name)}">${icon('pencil')}</button><button class="square bare cut" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">${icon('bin')}</button></li>`; }).join('') || '<li class="empty"><b>No items yet</b></li>';
+      return `<li class="row${on ? ' live' : ''}" data-row="${p.id}"><span class="grip" title="Drag to move">${icon('grip')}</span><span class="no">${on ? icon('bars') : two(i + 1)}</span>${tile(p, files, state.show.display)}<span class="words"><button class="pick" data-open="${p.id}">${esc(p.name)}</button><small><b class="phoneOnly" style="display:inline">${two(i + 1)} · ${p.category ? `<span class="a">${esc(p.category)}</span> · ` : ''}${p.time ? `${timeLine(p, times, true)} · ` : ''}</b>${wrong ? `<span class="bad">${icon('warn')} ${esc(wrong)}</span>` : `${[lasts(p, files), placed(p) ? '<span class="tag">Placeholder</span>' : '', esc(under(p, files, false))].filter(Boolean).join(' · ')}`}</small></span>${catTag(p.category)}<time>${timeCell(p, times)}</time><button class="square bare" data-open="${p.id}" aria-label="Edit ${esc(p.name)}">${icon('pencil')}</button><button class="square bare cut" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">${icon('bin')}</button></li>`; }).join('') || '<li class="empty"><b>No items yet</b></li>';
   }
   const used = p => [p.video, p.picture, ...p.songs, ...p.photos].filter(Boolean), placed = p => used(p).some(id => isPlaceholder(file(id)));
   function drawBeds() {
@@ -96,7 +97,7 @@ export function startEditor(ctx, redraw) {
   // ---- one open item ----
   const field = (id, name, value, more = '') => `<label><span class="lab">${name}</span><input class="text" id="${id}" value="${esc(value)}" autocomplete="off" ${more}></label>`;
   function build() {
-    const b = back(); form.innerHTML = `<div class="${b ? 'two' : 'trio'}">${field('fName', b ? 'Name' : 'Item name', draft.name, `maxlength="${b ? 40 : 80}" spellcheck="false" enterkeyhint="done"`)}${b ? `<label><span class="lab">Starts at item</span><select class="text" id="fFrom"></select></label>` : `<label id="fCatBox"></label>` + field('fTime', 'Planned time', draft.time || '', 'type="time"')}</div><p class="hint" id="fTwice" hidden></p>
+    const b = back(), now = !b && timeNow(draft, timesNow(ctx)), later = now && now !== draft.time ? now : null; form.innerHTML = `<div class="${b ? 'two' : 'trio'}">${field('fName', b ? 'Name' : 'Item name', draft.name, `maxlength="${b ? 40 : 80}" spellcheck="false" enterkeyhint="done"`)}${b ? `<label><span class="lab">Starts at item</span><select class="text" id="fFrom"></select></label>` : `<label id="fCatBox"></label>` + field('fTime', later ? `Planned time, now ${dayTime(later)}` : 'Planned time', draft.time || '', 'type="time"')}</div><p class="hint" id="fTwice" hidden></p>
       <div id="fTop"><div class="pics" id="fPics" data-sort="photos"></div><div id="fAdd"></div></div>${b ? '<div class="songs" id="sBox"><div class="songsHead" id="sHead"></div><div id="sRows" data-sort="songs"></div></div>' : ''}<div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
         <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span><span class="gap"></span>${b ? '' : '<span class="seg" role="radiogroup" aria-label="At its end" id="fEnd"></span>'}</div>${b ? '' : '<div class="across wrap" id="fLoop"></div>'}</div><p class="hint" id="fSwap" hidden></p>
       ${b ? '' : '<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p>'}<div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this ${b ? 'background' : 'item'}"><output id="fLoud"></output></div>${b ? '' : `
@@ -248,7 +249,8 @@ export function startEditor(ctx, redraw) {
   // ---- what is going on, and what needs an answer ----
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   function drawNews() {
-    const { show } = state, desk = ctx.phone && !state.busy ? state.desk : null, busy = [state.busy, desk?.busy].find(b => b && !b.quiet), failures = state.failures.length ? state.failures : desk?.failures || [], theirs = state.theirs || desk?.theirs, says = [], here = [];
+    const { show } = state, desk = ctx.phone && !state.busy ? state.desk : null, busy = [state.busy, desk?.busy].find(b => b && !b.quiet), failures = state.failures.length ? state.failures : desk?.failures || [], theirs = state.theirs || desk?.theirs, says = [], here = [], shift = library.day && mode !== 'edit' ? moved(show.parts, timesNow(ctx)) : '';
+    if (shift) says.push(`<div class="says"><p>Times moved <b>${shift}</b></p><button class="little" ${act('late', { original: true })}${ctx.can ? '' : ' disabled'}>Original times</button></div>`);
     if (busy) says.push(`<div class="says"><p>${esc(busy.text)}</p><span class="load"><i style="width:${Math.round(busy.done * 100)}%"></i></span>${state.busy?.canStop ? '<button class="little" data-job="stop">Stop</button>' : ''}</div>`);
     if (state.making) says.push(`<div class="says"><p>Making a smaller copy of ${esc(state.making.name)}${state.making.left ? ` (${state.making.left} more)` : ''}. Keep this page open.</p><span class="load"><i style="width:${Math.round(state.making.done * 100)}%"></i></span></div>`);
     if (failures.length) says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p><button class="little" data-job="seen">OK</button></div>`);

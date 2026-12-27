@@ -8,7 +8,7 @@ import { Room, Sent } from './room.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
 
-const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Chosen in a list', choose: 'Next item chosen', next: 'Next pressed', hush: 'Stopped at once', moveTo: 'Moved to another second', speech: 'Speech volume changed', bedSpeech: 'Speech volume changed', bedVolume: 'Background volume changed', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Display pressed', quiet: 'Speech pressed', backup: 'Background pressed', background: 'Background changed', setBed: 'Background chosen', bedMoveTo: 'Background moved to another second', key: 'Key changed', photoAway: 'Photo taken away', keep: 'Loop changed', master: 'Volume changed', testSound: 'Test sound played', startOver: 'Started from the top' };
+const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Chosen in a list', choose: 'Next item chosen', next: 'Next pressed', hush: 'Stopped at once', moveTo: 'Moved to another second', speech: 'Speech volume changed', bedSpeech: 'Speech volume changed', bedVolume: 'Background volume changed', cancel: 'Choice cancelled', fadeOut: 'Faded out', keepPlaying: 'Kept playing', goBack: 'Went back', black: 'Display pressed', quiet: 'Speech pressed', backup: 'Background pressed', background: 'Background changed', setBed: 'Background chosen', bedMoveTo: 'Background moved to another second', key: 'Key changed', photoAway: 'Photo taken away', keep: 'Loop changed', master: 'Volume changed', testSound: 'Test sound played', late: 'Planned times changed', startOver: 'Started from the top' };
 
 class Relay {
   constructor() {
@@ -89,7 +89,7 @@ class Relay {
       if (!this.fresh && !this.before.some(k => k.id === x.id)) this.bar(x.id, false); this.who.set(phone, x); this.note(x); this.tell();
     }
     if (!this.allowed || this.barred(phone) && !['hello', 'watch'].includes(m.order)) return this.state(phone);
-    if (Object.hasOwn(PLAY, m.order)) { const { type, phone: p, laptop, ...order } = m, word = m.order === 'keep' && m.one === false ? 'Repeat changed' : PLAY[m.order]; this.last = { text: this.who.get(phone)?.name ? `${this.who.get(phone).name}: ${word.toLowerCase()}` : `${word} from a phone`, at: Date.now() }; this.key = ''; this.say({ to: 'guest', ...order }); return this.tell(); }
+    if (Object.hasOwn(PLAY, m.order)) { const { type, phone: p, laptop, ...order } = m, word = m.order === 'keep' && m.one === false ? 'Repeat changed' : m.order === 'late' && m.move === false ? 'Planned times kept' : PLAY[m.order]; this.last = { text: this.who.get(phone)?.name ? `${this.who.get(phone).name}: ${word.toLowerCase()}` : `${word} from a phone`, at: Date.now() }; this.key = ''; this.say({ to: 'guest', ...order }); return this.tell(); }
     if (m.order === 'hello') { if (Array.isArray(m.played)) this.say({ to: 'guest', order: 'played', ids: m.played }); this.state(phone); this.say({ to: 'control', type: 'job', job: 'desk' }); return this.sendDesk(phone); }
     if (m.order === 'watch') { this.watch = Date.now() + 9000; return this.say({ to: 'guest', order: 'preview' }); }
     if (m.order === 'job') return this.say({ to: 'control', type: 'job', job: String(m.job) });

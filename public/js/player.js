@@ -5,6 +5,7 @@ import { every } from './beat.js';
 import { Bed } from './bed.js';
 import { Tuner, isLed } from './key.js';
 import { Net, ahead } from './net.js';
+import { answered, original, started, timesOf } from './late.js';
 import { isOut, through } from './out.js';
 import { BACKUP, LONG_SONG, after, bedAt, bedOf, bedSpeechOf, endAction, endless, evenOf, fileOf, fadesOf, isPick, jumpsOf, partOf, repeats, speechOf, SPEECH_MOST, photoAt, runOf, runWith, titleOf, tracksToPlay, partLength, partProblem } from './logic.js';
 
@@ -60,7 +61,7 @@ export class Player extends EventTarget {
     this.state = 'waiting'; // waiting, playing, paused
     this.nextId = null; this.plan = null; this.from = null; this.keep = null; this.one = false; this.black = this.auto = this.kept = false; this.master = 0.8; this.muted = null; this.loud = null; // muted: how loud it was when somebody turned the sound off. loud: the last level that stood for a second
     this.hushed = this.bedHushed = null; this.quiet = false; // quieter while someone speaks. hushed: how loud the item is then, and bedHushed the background, when it was set during this speech
-    this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false; this.run = null; this.lasts = {};
+    this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false; this.run = null; this.lasts = {}; this.times = null; // times: how far the planned times have moved this evening
     this.background = true; this.bedAt = 0; this.bedPick = null; this.half = null; // the background, when it may begin by itself, and the one that somebody chose. half: the item that was on when the window was closed
     this.rest.innerHTML = '<img class="display" alt=""><div class="behind"></div><div class="behind"></div>'; this.curtain.innerHTML = '<img class="display" alt=""><div class="behind"></div>'; this.displays = [this.rest, this.curtain].map(x => x.querySelector('.display')); const places = new Map(), low = f => f.type === 'video' && this.small(f.id);
     this.beds = [...this.rest.querySelectorAll('.behind')].map(box => new Bed({ box, places, source: f => this.source(f, low(f)), say: () => this.changed(), allow, fixed })); this.bed = this.beds[0]; // two, so that one can go over into the other
@@ -381,7 +382,7 @@ export class Player extends EventTarget {
     this.state = 'playing'; this.endedItself = false; this.keep = null; this.one = false; slot.ending = false; slot.startedAt = performance.now();
     slot.box.style.zIndex = 2; if (old) old.box.style.zIndex = 1;
     if (slot.held) { slot.level = 0; slot.heldAt = performance.now(); } else this.comesIn(slot);
-    this.chosen = false; if (!isPick(id)) { if (this.half && this.half !== id) this.done(this.half); this.half = null; this.lastId = id; this.plan = null; this.setTheBed(); } this.nextId = isPick(id) ? this.planned() : this.following(id); // something from a list leaves the order as it was
+    this.chosen = false; if (!isPick(id)) { if (this.half && this.half !== id) this.done(this.half); this.half = null; this.lastId = id; this.plan = null; this.setTheBed(); if (!at && !mine.back) this.times = started(this.show.parts, this.times, id); } this.nextId = isPick(id) ? this.planned() : this.following(id); // something from a list leaves the order as it was
     this.stuckSince = 0;
     this.prepare(); this.changed();
   }
@@ -691,13 +692,13 @@ export class Player extends EventTarget {
   // ---- telling the control window, and remembering the place ----
   remember() {
     const p = this.on && { id: this.on.part.id, at: Math.max(0, this.position() - 1), name: this.on.part.name };
-    try { localStorage.setItem(this.where, JSON.stringify({ on: p, undo: this.undo || null, nextId: this.nextId, plan: this.plan, lastId: this.lastId, run: this.run, lasts: this.lasts, doneIds: this.doneIds, master: this.muted ?? this.master, loud: this.loud, bed: this.bedPick, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
+    try { localStorage.setItem(this.where, JSON.stringify({ on: p, undo: this.undo || null, nextId: this.nextId, plan: this.plan, lastId: this.lastId, run: this.run, lasts: this.lasts, doneIds: this.doneIds, times: this.times, master: this.muted ?? this.master, loud: this.loud, bed: this.bedPick, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
   }
   recall(last = null) { // last: where another device was that played the show
     try {
       const w = last || JSON.parse(localStorage.getItem(this.where));
       if (!w || w.show !== this.show?.id || Date.now() - w.when > 12 * 3600e3) return;
-      this.doneIds = (w.doneIds || []).filter(id => this.part(id) || runWith(this.show, id)); const same = !w.run || w.run === this.run; this.lasts = { ...w.lasts, ...(same ? {} : { [w.run]: w.lastId ?? null }) }; this.master = Number.isFinite(w.master) ? w.master : 0.8; this.muted = null; this.loud = w.loud ?? null;
+      this.times = w.times || null; this.doneIds = (w.doneIds || []).filter(id => this.part(id) || runWith(this.show, id)); const same = !w.run || w.run === this.run; this.lasts = { ...w.lasts, ...(same ? {} : { [w.run]: w.lastId ?? null }) }; this.master = Number.isFinite(w.master) ? w.master : 0.8; this.muted = null; this.loud = w.loud ?? null;
       this.chosen = false; this.plan = this.part(w.plan) ? w.plan : null; this.lastId = (same ? w.lastId : this.lasts[this.run]) ?? null; delete this.lasts[this.run]; this.bedPick = w.bed ?? null; this.setTheBed();
       if (this.part(w.nextId)) this.nextId = w.nextId; else if (this.part(this.lastId)) this.nextId = this.following(this.lastId);
       const there = x => x && x.id !== BACKUP && this.part(x.id) ? x : null, on = there(w.on), stood = on && !partProblem(this.part(on.id), this.show.files, this.missing) ? on : null;
@@ -706,9 +707,14 @@ export class Player extends EventTarget {
       this.prepare(); this.changed();
     } catch { /* nothing to recall */ }
   }
-  // What plays goes away softly first, and nothing brings it back.
-  startOver() { if (this.on) this.fadeOut(); if (this.leaving) this.leaving.stopping = false; this.ahead = this.from = this.half = null; this.bedAt = 0; this.bed.stop(1); this.dropStill(); this.doneIds = this.doneIds.filter(id => !isPick(id) && !this.part(id) && runWith(this.show, id)); this.undo = null; this.problem = null; this.lastId = null; this.plan = null; this.chosen = false; this.nextId = this.first(); this.bedPick = null; this.setTheBed(); this.bed.rewind(); this.prepare(); this.changed(); }
+  // An item started late or early: whether the times after it move along, or whether the first ones come back.
+  late(answer) { this.times = answer.original ? original(this.times) : answered(this.show.parts, this.times, answer); this.changed(); }
 
+  // What plays goes away softly first, and nothing brings it back.
+  startOver() { if (this.on) this.fadeOut(); if (this.leaving) this.leaving.stopping = false; this.ahead = this.from = this.half = null; this.bedAt = 0; this.bed.stop(1); this.dropStill(); this.doneIds = this.doneIds.filter(id => !isPick(id) && !this.part(id) && runWith(this.show, id)); this.undo = this.times = null; this.problem = null; this.lastId = null; this.plan = null; this.chosen = false; this.nextId = this.first(); this.bedPick = null; this.setTheBed(); this.bed.rewind(); this.prepare(); this.changed(); }
+
+  // Only while there is something to show. What it needs to work that out stays here.
+  get timesNow() { const { day, moves, ask } = timesOf(this.times); return ask || Object.keys(moves).length ? { day, moves, ask } : null; }
   status() {
     const slot = this.on;
     return {
@@ -717,7 +723,7 @@ export class Player extends EventTarget {
       overId: this.overId ?? null, photo: slot?.photo ?? -1, trackId: slot?.tracks[slot.track]?.id ?? null, key: slot ? this.keyOf(slot) : 0, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, plan: this.plan, planned: this.show ? this.planned() : null, lastId: this.lastId ?? null, run: this.run, lasts: this.lasts, goes: this.goes, loops: this.loops, rounds: this.rounds, held: !!slot?.held, keep: this.keep === true, black: this.black, second: this.second, quiet: this.quiet, master: this.master, muted: this.muted, loud: this.level(), level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
       background: this.background, bedVolume: this.bed.volume, bedMuted: !!this.bed.mute, speech: this.hushed ?? Math.min(speechOf(this.show), this.master), bedSpeech: this.bedHushed ?? Math.min(bedSpeechOf(this.show), this.bed.volume), bed: this.bed.on ? { id: this.bed.id, name: this.bed.name && titleOf({ name: this.bed.name }), sound: this.bed.media.volume } : null,
       bg: this.bed.bg && { id: this.bed.bg.id, name: this.bed.bg.name, song: this.bed.up, at: Math.round(this.bed.at * 10) / 10, long: Math.round(this.bed.long * 10) / 10, hand: !!this.bedPick, stands: this.bed.stands, seen: this.background && this.bed.pictured && (slot ? !slot.box.classList.contains('on') || !slot.box.classList.contains('has-picture') : !this.leaving?.box.classList.contains('has-picture')) && !this.still }, still: this.still && { id: this.still.id, name: this.still.name },
-      problem: this.problem || (this.bed.problem ? { part: BACKUP, text: this.bed.problem } : null), note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, weak: this.net.weak && !!this.away?.size, low: !!slot?.low, undo: this.back, doneIds: this.doneIds, starting: this.starting && this.starting.ask === this.asked ? this.starting.id : null, from: !slot && this.from?.id === this.nextId ? this.from : null, using: [...new Set([...(this.display ? [this.display.id] : []), ...[...this.beds, this.film].flatMap(b => b.using), ...(this.still ? [fileOf(this.still.id)] : []), ...this.slots.filter(s => s.part && (s === this.on || s === this.leaving || s.used)).flatMap(s => Object.keys(s.files))])],
+      problem: this.problem || (this.bed.problem ? { part: BACKUP, text: this.bed.problem } : null), note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, weak: this.net.weak && !!this.away?.size, low: !!slot?.low, undo: this.back, doneIds: this.doneIds, times: this.timesNow, starting: this.starting && this.starting.ask === this.asked ? this.starting.id : null, from: !slot && this.from?.id === this.nextId ? this.from : null, using: [...new Set([...(this.display ? [this.display.id] : []), ...[...this.beds, this.film].flatMap(b => b.using), ...(this.still ? [fileOf(this.still.id)] : []), ...this.slots.filter(s => s.part && (s === this.on || s === this.leaving || s.used)).flatMap(s => Object.keys(s.files))])],
       gone: [slot, this.leaving].map(s => s?.part).find(p => p && !this.part(p.id)) ?? null, // it is on now, but not in the order any more
       blocked: this.blocked, missing: [...this.missing], fading: this.leaving?.stopping && this.leaving.ramp ? { id: this.leaving.part.id, name: this.leaving.part.name, position: this.position(this.leaving), left: Math.max(0, this.leaving.ramp.ms * (1 - (performance.now() - this.leaving.ramp.start) / this.leaving.ramp.ms)) / 1000 } : null, chosen: !!this.chosen, justEnded: this.state === 'waiting' && performance.now() - (this.endedAt ?? -9999) < 1000, changedShow: this.show?.changed ?? null,
     };
