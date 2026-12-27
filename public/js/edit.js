@@ -244,7 +244,6 @@ export function startEditor(ctx, redraw) {
   }
 
   let deleted = false; // whether the names of the files that another device deleted are shown
-  let known = 0, listed = false; // so many files that aren't in the day were seen, and whether their names are shown
 
   // ---- what is going on, and what needs an answer ----
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -255,8 +254,6 @@ export function startEditor(ctx, redraw) {
     if (failures.length) says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p><button class="little" data-job="seen">OK</button></div>`);
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${count(theirs.parts.length ?? theirs.parts, 'item')})` : ''}</p><button class="little" data-job="theirs">Use that order</button><button class="little" data-job="mine">Keep mine and send it</button></div>`);
     if (state.filled?.length) says.push(`<div class="says"><p>${state.filled[0].was ? `“${esc(state.filled[0].was)}” replaced by ` : 'Placeholders replaced: '}${state.filled.map(x => `“${esc(x.name)}” in ${esc(joined(x.names))}`).join(', ')}</p><button class="little" data-job="forgetFilled">OK</button></div>`);
-    const free = !show.lock && mode === 'arrange' && !library.day ? state.unused : [];
-    if (free.length > known && !busy) says.push(`<div class="says"><p>${free.length === 1 ? `“${esc(free[0].name)}” isn’t in the tentative` : `${free.length} files aren’t in the tentative`}, ${fileSize(free.reduce((a, x) => a + x.size, 0))}</p>${free.length > 1 ? `<button class="little" data-job="list" aria-expanded="${listed}">${listed ? 'Hide' : 'Show'} them</button>` : ''}<button class="little" data-job="deleteAll">${icon('bin')}Delete ${free.length === 1 ? 'it' : 'them'}</button><button class="little" data-job="known">OK</button>${listed && free.length > 1 ? `<ul class="spare">${free.map(f => { const w = fileWords(f), t = thumbOf(f); return `<li><span class="tile">${icon({ song: 'music', photo: 'photos', video: 'video' }[f.type])}${t ? `<img src="${esc(t)}" alt="">` : ''}</span><span class="words"><b>${esc(w.title)}</b><small>${esc([w.more, fileSize(f.size)].filter(Boolean).join(' · '))}</small></span><button class="square bare" data-erase="${f.id}" aria-label="Delete ${esc(w.title)}">${icon('bin')}</button></li>`; }).join('')}</ul>` : ''}</div>`);
     if (state.madeWay) here.push(`<div class="says"><p><b>${esc(state.madeWay.name)}</b>: ${state.madeWay.text}</p><button class="little" data-job="wayBack">Undo</button><button class="little" data-job="forgetWay">OK</button></div>`);
     if (mode === 'edit' && !library.day && hint?.at === 'fSwap') says.push(`<div class="says">${icon('warn')}<p>${esc(hint.text)}</p></div>`);
     if (state.clash) here.push(`<div class="says bad">${icon('warn')}<p>${state.clash}</p><button class="little" data-job="forgetClash">OK</button></div>`);
@@ -303,10 +300,9 @@ export function startEditor(ctx, redraw) {
   const jobs = {
     stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
     undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const on = state.removed?.on, id = state.putBack(); if (id) show(id); if (on && ctx.s && ctx.s.state !== 'playing') { ctx.say('setBed', { id }); ctx.say('backup'); } }, forgetRemoved: () => { state.removed = null; }, goForth: () => state.goForth(), forgetUndone: () => { state.undone = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.adds = []; },
-    known: () => { known = state.unused.length; listed = false; }, list: () => { listed = !listed; }, forgetWay: () => { state.madeWay = null; }, wayBack: () => { const { id, photos, video } = state.madeWay; state.madeWay = null; state.edit(show => { const b = bedOf(show, id); if (b) Object.assign(b, { photos, video }); }); },
+    forgetWay: () => { state.madeWay = null; }, wayBack: () => { const { id, photos, video } = state.madeWay; state.madeWay = null; state.edit(show => { const b = bedOf(show, id); if (b) Object.assign(b, { photos, video }); }); },
     deleted: () => { deleted = !deleted; }, keepTaken: () => state.keepTaken(), dropTaken: () => state.dropTaken(), oneBack: id => state.keepTaken(state.asks.filter(x => x.f.id === id)), oneGone: id => state.dropTaken(state.asks.filter(x => x.f.id === id)),
     unAdd: () => state.takeBack(ctx.s && ctx.s.state !== 'waiting' ? ctx.s.currentId : null),
-    deleteAll: async () => { const list = state.unused, n = list.length; if (n && await ask(`Delete ${n === 1 ? `“${list[0].name}”` : `${n} files`}?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...where(list), ...(n > 1 ? list.slice(0, 12).map(f => `<li>${esc(f.name)}</li>`) : []), ...(n > 12 ? [`<li>and ${n - 12} more</li>`] : [])]) === 'yes') { for (const f of list) await state.forget(f.id); refocus(0); } },
   };
 
   // ---- the small menu of a song ----

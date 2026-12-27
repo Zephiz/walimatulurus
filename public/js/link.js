@@ -10,7 +10,7 @@ export class Link extends EventTarget {
       if (data.type === 'changed') return this.fire('changed');
       if (data.type === 'job') return this.dispatchEvent(new CustomEvent('job', { detail: data.job }));
       this.heard = Date.now();
-      if (data.type === 'status') { this.status = data.status; this.fire('status'); }
+      if (data.type === 'status') { this.statusAt = Date.now(); this.status = data.status; this.fire('status'); }
       if (data.type === 'picture') { const old = this.picture; this.picture = URL.createObjectURL(data.picture); this.fire('picture'); if (old) setTimeout(() => URL.revokeObjectURL(old), 1000); }
     };
     this.say('hello');

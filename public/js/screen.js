@@ -29,7 +29,7 @@ export function build(phone) {
   <main id="deck">
     <section class="panel" id="player" aria-label="Player">
       <div class="bar"><button class="square bare" id="pBack" aria-label="Back" hidden>${icon('left')}</button><h2 id="pName"></h2><span class="gap"></span>${phone ? '' : again}<span class="state" id="pState"></span></div>
-      <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden>
+      <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden><video id="film" muted playsinline disablepictureinpicture hidden></video>
         ${phone ? '<div class="screen" id="own" hidden><div class="rest"></div><img class="still" alt=""><img class="still" alt=""><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="curtain"></div></div>' : ''}
         <div id="card" hidden></div><figure id="tiny" hidden><div><img alt=""></div><figcaption>Projector</figcaption></figure><p class="pill" id="weak" hidden>Weak internet</p><button class="square" id="less" aria-label="Leave full screen">${icon('close')}</button><div id="low"><div id="under"></div><p class="pill" id="ends" hidden></p></div></div>
       <div id="controls"><div class="time"><span class="where">${slide('seek', 'Where it is')}<span class="n" id="pTime"></span></span><button class="square bare" id="skipSong" data-say="moveTo" aria-label="Next song of this item" title="Next song of this item" hidden>${icon('skip')}</button><button class="square bare" id="keep"></button>
@@ -87,9 +87,12 @@ function drawPlayer(ctx, v) {
 
   // What is in the middle: what guests see, or a card with the song.
   const picture = !peek && (!!ctx.own && !!s?.black || live && (real.kind !== 'music' || !!real.picture) || !!s?.still && live || mode === 'fading' && part && (part.kind !== 'music' || !!part.picture)), card = !picture, seen = $('#seen');
-  if (ctx.phone) $('#own').hidden = !ctx.own || card; seen.hidden = !picture || !!ctx.own || !ctx.link.picture; if (ctx.link.picture && !seen.hidden && seen.src !== ctx.link.picture) seen.src = ctx.link.picture;
+  // While Display is on, guests see that picture. Here the item stays in view, because somebody may read the words of a song from its video. A small picture shows what guests see.
+  const big = !!document.fullscreenElement || $('#stage').classList.contains('whole'), under = picture && live && !ctx.own && !!s.black && !s.still, film = picture && live && !ctx.own && !s.still && real.kind === 'video' && (under || ctx.phone && big) && files[real.video] || null, shot = under && !film ? thumbOf(files[real.photos[s.photo] ?? real.photos[0] ?? real.picture]) : null, sees = shot || ctx.link.picture;
+  ctx.mirror?.show(film && { f: film, at: (real.start || 0) + s.position, when: ctx.link.statusAt, plays: s.state === 'playing' && !s.held });
+  if (ctx.phone) $('#own').hidden = !ctx.own || card; seen.hidden = !picture || !!ctx.own || !sees || !!film; if (sees && !seen.hidden && seen.src !== sees) seen.src = sees;
   $('#card').hidden = !card; if (card) put($('#card'), cardOf(ctx, peek ? { ...v, part: peek, real: peek, live: false } : v, length ? place : -1));
-  const tiny = $('#tiny'); tiny.hidden = !card || !!ctx.own || !wall || !ctx.link.picture; if (!tiny.hidden) { const i = $('img', tiny); if (i.src !== ctx.link.picture) i.src = ctx.link.picture; }
+  const tiny = $('#tiny'); tiny.hidden = !card && !film && !shot || !!ctx.own || !wall || !ctx.link.picture; $('#stage').classList.toggle('under', !!film || !!shot); if (!tiny.hidden) { const i = $('img', tiny); if (i.src !== ctx.link.picture) i.src = ctx.link.picture; }
   $('#weak').hidden = !s?.weak;
   // The last half minute, and what comes after it.
   const left = length - at, last = live && part && endAction(part, goes) !== 'repeat' && s.state === 'playing' && length > 40 && left <= 30, ends = $('#ends');

@@ -260,11 +260,6 @@ export class State extends EventTarget {
   }
   get notOnline() { return store.onlinePart && this.show ? Object.values(this.show.files).filter(f => !f.online).length : 0; }
 
-  get unused() {
-    const used = store.usedFiles(this.show);
-    return Object.values(this.show.files).filter(f => !used.has(f.id));
-  }
-
   // ---- shared folder ----
   async connectFolder() {
     const dir = await store.chooseFolder(); if (!await store.seenIn(dir)) await store.saveSeen(dir, []); // whatever lies in it already comes in too

@@ -1,4 +1,5 @@
 // The laptop page. It shows the whole show and sends orders to the projector window, which plays everything.
+import { DEVICE } from './device.js';
 import { KEYS } from './keys.js';
 import { KeepUp } from './keep-up.js';
 import { Link } from './link.js';
@@ -8,12 +9,17 @@ import { startRelay } from './relay.js';
 import { State } from './state.js';
 import { $, esc, icon, put } from './ui.js';
 
-if (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600 && location.search !== '?laptop') location.replace('/phone.html');
+if (DEVICE !== 'laptop' && location.search !== '?laptop') location.replace('/phone.html');
 
 const link = new Link(), state = new State(link); let told = '', drag = false; // why the projector window didn't open, or that it opened on this display
 const ctx = { phone: false, state, link, own: null, get show() { return state.show; }, get s() { return link.on ? link.status : null; }, get can() { return !!this.s?.ready; }, position() { return this.s?.position ?? 0; }, bedAt() { return this.s?.bg?.at ?? 0; }, say: (order, extra) => link.say(order, extra), place };
 // Where the show was when the projector window closed. The player wrote it down there, and goes on from the same place.
 function place() { try { const w = JSON.parse(localStorage.getItem('wedding-show-where')); return w.show === state.show.id && Date.now() - w.when < 12 * 3600e3 ? w : null; } catch { return null; } }
+
+// Another laptop is on the projector. A page that was just opened here follows it then, the way a phone does. Somebody who pressed "Use this laptop" stays here, so that a second laptop can take over.
+const opened = Date.now(), stays = () => { try { return sessionStorage.getItem('here') === 'yes'; } catch { return true; } };
+const follow = () => { try { sessionStorage.removeItem('here'); } catch { /* it asks again */ } location.assign('/phone.html'); };
+link.addEventListener('status', () => { const since = Date.now() - opened; if (link.relay?.other && !link.on && since > 700 && since < 9000 && !stays() && !state.busy && !state.timer && !page.editor.mode) location.replace('/phone.html'); });
 
 const little = (job, text) => `<button class="little" data-${job}>${text}</button>`;
 function warns() {
@@ -21,6 +27,7 @@ function warns() {
   if (s?.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
   else if (s && !s.ready && (drag || !screen.isExtended)) list.push(line(screen.isExtended ? 'Drag the new window to the projector, then press “Fill the projector”.' : 'No second display found. To try it on this laptop, click the small window.', { bad: false, sign: 'laptop' }));
   else if (told && !s) list.push(line(esc(told), { sign: 'laptop' }));
+  if (link.relay?.other && !s) list.push(line('Another laptop is on the projector', { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
   for (const [text, more] of ctx.ears.lines()) list.push(line(text, { more }));
   if (state.saveError) list.push(line(esc(state.saveError), { more: little('job="save"', 'Save again') }));
   if (link.relay?.full && !state.saveError) list.push(line('The laptop is full, so changes from the phones can’t be saved here. Delete files that Windows doesn’t need.'));
@@ -35,6 +42,7 @@ function projector() {
   b.className = `link${good ? '' : ' bad'}`; b.disabled = !!good; b.dataset.do = !s ? 'open' : s.ready ? 'putBack' : 'fill'; b.title = !s ? 'Open the projector' : s.ready ? '' : screen.isExtended ? 'Fill the projector' : 'Show the small window'; put(b, `${icon('laptop')}<span class="t">${text}</span><i class="dot"></i>`);
 }
 const jobs = {
+  follow,
   open: async () => { const how = await link.open(); told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; drag = how === 'same'; page.draw(); },
   useHall: () => ctx.ears.hall(true), keepHall: () => ctx.ears.hall(false), showOuts: () => ctx.ears.names(), noEars: () => ctx.ears.forget(),
   files: () => page.drawers.open('offline'), fill: () => { if (!screen.isExtended) link.find()?.focus(); link.fill(); }, putBack: async () => { if (await link.putBack() === false) { state.failures = [{ name: 'Projector', why: 'Click the projector window twice to fill the screen.' }]; state.fire(); } },

@@ -1,0 +1,37 @@
+// The video of the item that plays, on this device, in time with the projector and without sound. It is there while guests see something else, such as the Display picture,
+// and over the whole screen of a device that follows the laptop: somebody reads the words of a song from it.
+import { ahead } from './net.js';
+import { thumbOf } from './store.js';
+
+const FAR = 0.6, LATE = 0.1; // seconds. From here on it jumps, and below that it only runs a little faster or slower. LATE: what a jump takes
+export class Mirror {
+  constructor(el, state) {
+    this.el = el; this.state = state; this.id = null; this.url = null; this.heard = []; el.muted = true; el.playsInline = true;
+    setInterval(() => this.tick(), 150); document.addEventListener('click', () => this.tick()); // a tablet that saves its battery starts a video only after a touch
+    state.net?.spare.push(() => !this.id || el.paused || ahead(el) > 8); state.net?.addEventListener('change', () => this.id && this.load());
+  }
+  // want: null, or the file, where the projector was in it (at, in seconds) and when this device heard that (when), and whether it plays.
+  show(want) {
+    if (!want) return this.drop(); const { f, at, when, plays } = want; this.el.hidden = false;
+    if (this.id !== f.id) { this.drop(); this.id = f.id; this.el.hidden = false; this.el.poster = thumbOf(f) || ''; this.load(); }
+    if (when === this.when && plays === this.plays) return; const sum = at - when / 1000, best = Math.max(...this.heard);
+    // What comes over the internet is late, once more and once less. The one that was least late is the nearest to the truth.
+    if (plays !== this.plays || Math.abs(sum - best) > FAR) this.heard = []; this.heard = [...this.heard, sum].slice(-12); this.plays = plays; this.when = when; this.at = at;
+  }
+  get now() { return this.plays ? Math.max(...this.heard) + Date.now() / 1000 : this.at; }
+  async load() {
+    const { id, el } = this, from = await this.state.source(id); if (this.id !== id || !from || from === el.getAttribute('src')) { if (from?.startsWith('blob:')) URL.revokeObjectURL(from); return; }
+    if (from.startsWith('/') === false && this.url) { URL.revokeObjectURL(from); return; } // the file on this device is there already
+    this.letGo(); this.url = from.startsWith('blob:') ? from : null; el.src = from; el.currentTime = Math.max(0, this.now || 0);
+  }
+  tick() {
+    const { el, id } = this; if (!id || !el.getAttribute('src') || !this.heard.length && this.plays) return; const to = Math.max(0, this.now), end = el.duration || Infinity;
+    if (!this.plays) { if (!el.paused) el.pause(); if (el.readyState && !el.seeking && Math.abs(el.currentTime - to) > 0.04) el.currentTime = Math.min(to, end); return; }
+    if (to >= end) return; if (el.paused || el.ended) { if (!this.asking) { this.asking = true; el.play().catch(() => {}).finally(() => { this.asking = false; }); } }
+    if (!el.readyState || el.seeking) return; const off = to - el.currentTime; if (el.readyState < 3) { this.stood ||= Date.now(); if (Date.now() - this.stood > 2500) { this.stood = Date.now(); this.state.net?.slow(this.state.show.files[id]); } } else this.stood = 0;
+    if (Math.abs(off) > FAR) { if (Date.now() - (this.jumped || 0) > 1000) { this.jumped = Date.now(); el.currentTime = Math.min(to + LATE, end); } return; }
+    const rate = Math.abs(off) < (el.playbackRate === 1 ? 0.08 : 0.025) ? 1 : 1 + Math.max(-0.12, Math.min(0.12, off * 0.8)); if (Math.abs(rate - el.playbackRate) > 0.01 || rate === 1 && el.playbackRate !== 1) el.playbackRate = rate;
+  }
+  letGo() { if (this.url) URL.revokeObjectURL(this.url); this.url = null; }
+  drop() { if (this.id === null) { this.el.hidden = true; return; } const { el } = this; this.id = null; this.heard = []; this.when = this.plays = undefined; this.stood = 0; el.pause(); el.hidden = true; el.removeAttribute('src'); el.removeAttribute('poster'); el.load(); el.playbackRate = 1; this.letGo(); }
+}

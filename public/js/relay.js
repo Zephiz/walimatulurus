@@ -3,7 +3,7 @@
 import { removeOnline, upload, uploadSmall } from './cloud.js';
 import { every } from './beat.js';
 import { allParts, applyDiff, cleanShow, diffShow, emptyShow, noChange } from './logic.js';
-import { clean } from './me.js';
+import { clean, me } from './me.js';
 import { Room, Sent } from './room.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
@@ -12,14 +12,14 @@ const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Cho
 
 class Relay {
   constructor() {
-    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.work = Promise.resolve();
+    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.work = Promise.resolve(); this.other = this.shown = 0; // other: when another laptop last said that it is on the projector. shown: when this one said so
     this.ids = null; this.who = new Map(); // ids: the phones that are connected. who: which phone each of them is, as it said itself
     this.status = null; this.heard = 0; this.desk = null; this.deskHeard = 0; this.key = ''; this.at = 0;
     this.line.onmessage = ({ data }) => this.local(data);
     this.room = new Room('laptop'); this.sent = new Sent();
     this.room.addEventListener('change', () => { this.sent.clear(); this.tell(); });
     this.room.addEventListener('message', ({ detail }) => this.phone(detail).catch(error => console.error(error)));
-    this.stopBeat = every(1000, () => { this.state(); this.tell(); this.saveFiles(); });
+    this.stopBeat = every(1000, () => { this.present(); this.state(); this.tell(); this.saveFiles(); });
     this.say({ to: 'guest', order: 'hello' }); this.say({ to: 'control', type: 'job', job: 'desk' });
   }
   say(message) { if (!this.over) this.line.postMessage(message); }
@@ -46,11 +46,11 @@ class Relay {
     this.tell();
   }
   // Tells the laptop's own windows how the phones are doing.
-  tell() { this.say({ to: 'control', type: 'relay', relay: { phones: this.phones, list: this.list, late: this.late, allowed: this.allowed, fresh: this.fresh, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut, full: this.full } }); }
+  tell() { this.say({ to: 'control', type: 'relay', relay: { phones: this.phones, list: this.list, late: this.late, allowed: this.allowed, fresh: this.fresh, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut, full: this.full, other: Date.now() - this.other < 12000 } }); }
 
   // ---- from the laptop's windows ----
   local(data) {
-    if (data?.type === 'status') { this.status = data.status; this.heard = Date.now(); this.state(); }
+    if (data?.type === 'status') { const was = this.status?.ready; this.status = data.status; this.heard = Date.now(); if (was !== data.status.ready) this.present(true); this.state(); }
     if (data?.type === 'picture' && this.phones && this.allowed && Date.now() < this.watch && Date.now() - this.pictureAt > 900 && this.room.waiting < 2e5) { this.pictureAt = Date.now(); data.picture.arrayBuffer().then(b => this.room.send(b)); }
     if (data?.type === 'desk') { this.desk = data.desk; this.deskHeard = Date.now(); this.sendDesk(); }
     if (data?.to === 'guest' && data.order === 'reload') this.sync();
@@ -58,19 +58,26 @@ class Relay {
     if (data?.to === 'relay' && data.order === 'phones' && data.fresh !== undefined) { localStorage.setItem('phonesNew', data.fresh ? 'on' : 'off'); return this.tell(); }
     if (data?.to === 'relay' && data.order === 'phones') { localStorage.setItem('phones', data.on ? 'on' : 'off'); this.key = ''; this.state(); this.tell(); }
   }
+  // ---- to the other laptops ----
+  // This laptop is on the projector: said at once, again every few seconds, and when it ends. asked: another laptop has just come.
+  present(asked = false) {
+    const on = !!this.status?.ready && Date.now() - this.heard < 3000; if (!this.room.open || !on && !this.shown || on && !asked && Date.now() - this.shown < 5000) return;
+    this.shown = on ? Date.now() : 0; this.room.send({ type: 'presenting', on, device: me.id });
+  }
   // ---- to the phones ----
   state(phone) {
     if (!this.phones || !this.room.open) return;
-    const s = this.allowed && this.status && Date.now() - this.heard < 3000 ? this.status : null, { position, level, sound, bg, ...rest } = s || {};
+    const s = this.allowed && this.status && Date.now() - this.heard < 3000 ? this.status : null, { position, level, sound, bg, ...rest } = s || {}, late = s?.state === 'playing' ? (Date.now() - this.heard) / 1000 : 0;
     const { off } = this, key = JSON.stringify([rest, this.allowed, off, Math.round(position / 1000), { ...bg, at: 0 }]);
     if (!phone && key === this.key && Date.now() - this.at < 2000) return;
-    this.key = key; this.at = Date.now(); this.room.send({ type: 'state', status: s, allowed: this.allowed, off, phone });
+    this.key = key; this.at = Date.now(); this.room.send({ type: 'state', status: late ? { ...s, position: s.position + late } : s, allowed: this.allowed, off, phone });
   }
   sendDesk(phone) { if (this.phones && this.allowed) this.room.send({ type: 'desk', desk: Date.now() - this.deskHeard < 60000 ? this.desk : null, phone }); }
 
   // ---- from a phone ----
   async phone(m) {
     if (m.type === 'show') return this.sync(m);
+    if (m.type === 'who') return this.present(true); if (m.type === 'presenting') { if (m.device !== me.id) { this.other = m.on ? Date.now() : 0; this.tell(); } return; }
     if (m.type === 'phones') { this.phones = m.count; this.ids = Array.isArray(m.ids) ? m.ids : null; this.changedAt = Date.now(); if (this.ids) for (const [k, x] of this.who) if (!this.ids.includes(k)) { this.who.delete(k); this.note(x); } if (m.hello) this.state(); return this.tell(); }
     if (m.type !== 'order') return;
     const { phone, who } = m;

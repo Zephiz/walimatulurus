@@ -79,7 +79,7 @@ output{font-size:.875rem;color:var(--soft);min-width:2.375rem;text-align:right}
 
 /* ---- player ---- */
 .stage{position:relative;flex:1;min-height:0;background:var(--black);overflow:hidden}
-#seen{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#seen,#film{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#film{background:var(--black)}
 #own{isolation:isolate}
 #card{position:absolute;inset:0;background:var(--well);display:grid;align-content:center;gap:1.125rem;padding:1.25rem 1.5rem 3.75rem;border-block:1px solid var(--thin)}
 #card .head{display:flex;align-items:center;gap:1.25rem;min-width:0}
@@ -328,7 +328,7 @@ dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:
   #deck{grid-template-columns:minmax(0,1fr);gap:.625rem}
   /* The picture, and under it one line for the buttons that come and go. It is always as high, so nothing below it ever moves away under a finger. */
   #player .stage{flex:none;height:calc(clamp(13.25rem,min(56.25vw,70svh),26rem) + 3.5rem);background:var(--well)}
-  .stage:not(:fullscreen,.whole) :is(#card,#seen,#own){inset:0 0 3.5rem;height:auto}.stage:not(:fullscreen,.whole) #seen{height:calc(100% - 3.5rem);background:var(--black)}
+  .stage:not(:fullscreen,.whole) :is(#card,#seen,#film,#own){inset:0 0 3.5rem;height:auto}.stage:not(:fullscreen,.whole) :is(#seen,#film){height:calc(100% - 3.5rem);background:var(--black)}
   .stage:not(:fullscreen,.whole) #low{display:flex!important;inset:auto 0 0;min-height:3.5rem;padding:.375rem .75rem;align-items:center;background:var(--well)}
   #card{border-bottom:0;padding:.875rem;gap:.625rem;align-content:safe center;overflow:auto;scrollbar-width:none}
   #card .cap{font-size:1.375rem}#card .words small{font-size:.875rem}#card .head{gap:.875rem;align-items:flex-start}
@@ -410,6 +410,14 @@ body.phone:has(#dock:not([hidden])) #page{padding-bottom:calc(var(--dock,8.25rem
 @media (max-height:30rem) and (orientation:landscape){body.phone #dock:has(#ear:not([hidden])){flex-wrap:wrap;row-gap:0}body.phone #ear{flex:1 0 100%;margin:-.375rem -.625rem .375rem;padding-block:.25rem}body.phone #ear.film .tile{width:4rem;height:2.5rem}body.phone #dock:not([hidden]){display:flex;align-items:center;gap:.75rem;padding:.375rem max(.625rem,env(safe-area-inset-right)) calc(.375rem + env(safe-area-inset-bottom)) max(.625rem,env(safe-area-inset-left))}body.phone #dock .now{flex:0 1 13rem;min-width:9rem;padding:0;margin:0;grid-template-columns:minmax(0,1fr);gap:0}body.phone .now > span{min-height:1.5rem}body.phone #dName{min-height:2.25rem}#mainSheet{position:absolute;inset:auto 0 100%;max-width:none;padding:.5rem 1rem;background:var(--menu);border-radius:1rem 1rem 0 0}body.phone :is(#speech,#black){gap:.375rem;padding:0 .5rem;font-size:.875rem}body.phone #bedBar{flex:0 1 11rem;margin:0;padding:0;border:0;min-width:0}body.phone #bgNow .titled small{display:none}#bedSheet{max-height:calc(100dvh - var(--dock,4rem) - .5rem)}body.phone .presses{flex:1;max-width:none}body.phone .presses button{min-height:2.75rem}body.phone :is(#play,#speech,#black){flex-direction:row}body.phone #nextKey{grid-template-columns:auto auto minmax(0,1fr);justify-content:start;padding:0 .75rem}body.phone #nextKey svg.i{grid-area:1/1}body.phone #nextKey span{grid-area:1/2}body.phone #nextKey small{grid-area:1/3;text-align:left}body.phone #head{position:relative}html:has(> body.phone){scroll-padding-top:1rem}body.phone #run{min-height:0}}
 body.phone .stage:not(:fullscreen,.whole) .chip.sounds{border-color:transparent;background:none;padding:0 .25rem}body.phone #run{min-height:calc(100svh - 8.75rem)}
 body.phone[data-mode=edit] #player{display:none}
+.stage.under:not(:fullscreen,.whole) #tiny{display:block} /* guests see something else than the item that is shown here */
+/* A tablet on its side, or a laptop that follows another one: the bar is one line, so the lists keep their height. */
+@media (min-width:64rem) and (min-height:30.01rem){
+  body.phone #dock:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr);gap:0 1rem;align-items:center;padding:.625rem 1.25rem calc(.625rem + env(safe-area-inset-bottom))}
+  body.phone #ear{grid-column:1/-1;margin:-.625rem -1.25rem .5rem}body.phone #bedBar{grid-area:auto/2;order:3;max-width:none;margin:0;padding:0;border:0}
+  body.phone #run{min-height:0}
+  body.phone #dock .now{grid-column:1;max-width:none;margin:0;min-width:0}body.phone .presses{grid-column:1/-1;order:4;max-width:none;width:100%;margin:0}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}.one{display:grid}
 

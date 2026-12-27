@@ -34,13 +34,15 @@ export class Room extends DurableObject {
     this.ctx.acceptWebSocket(server, [as]);
     server.serializeAttachment({ as, id: crypto.randomUUID().slice(0, 8) });
     server.send(JSON.stringify({ type: 'show', show: parse(await this.ctx.storage.get('show') || 'null') }));
-    this.count(as === 'phone');
+    this.count(as === 'phone'); if (as === 'laptop') this.others(server, { type: 'who' }); // is one of them on the projector?
     return new Response(null, { status: 101, webSocket: client });
   }
   send(as, message, id) {
     const out = message instanceof Uint8Array ? message : JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets(as)) if (!id || ws.deserializeAttachment()?.id === id) { try { ws.send(out); } catch { /* it is closing */ } }
   }
+  // Laptops hear only one thing of each other: which one is on the projector.
+  others(ws, message) { for (const x of this.ctx.getWebSockets('laptop')) if (x !== ws) { try { x.send(JSON.stringify(message)); } catch { /* it is closing */ } } }
   // ids: which phones are connected, so the laptop can show each of them.
   count(hello, except) { const ids = this.ctx.getWebSockets('phone').filter(ws => ws !== except).map(ws => ws.deserializeAttachment()?.id); this.send('laptop', { type: 'phones', count: ids.length, ids, hello }); }
   // Every device sends only what it changed. The result goes to all of them.
@@ -69,6 +71,7 @@ export class Room extends DurableObject {
     if (data.length > 4194304) return;
     const message = parse(data); if (!message || typeof message !== 'object') return;
     if (message.order === 'edit') return this.edit(message, ws);
+    if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, device: String(message.device).slice(0, 40) });
     if (laptop) return this.send('phone', { ...message, laptop: me.id }, message.phone);
     if (PHONE_ORDERS.has(message.order)) this.send('laptop', { ...message, type: 'order', phone: me.id }, message.laptop);
   }

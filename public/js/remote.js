@@ -25,6 +25,7 @@ export class RemoteLink extends EventTarget {
   get barred() { return !!this.box?.off?.includes(me.id); }
   get allowed() { return this.box?.allowed !== false && !this.barred; }
   get status() { return this.own ? this.own.status : this.box?.status || null; }
+  get statusAt() { return this.box?.heard || 0; }
   get laptopReady() { return this.room.open && !!this.box?.status?.ready; }
   get on() { return !!this.status; }
   get relay() { return null; }

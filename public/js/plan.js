@@ -23,7 +23,7 @@ export const PLAN = [
     { what: 'The power goes out', do: 'Press Pause. When power is back, check the screen and speakers, then press Play.', self: 'The laptop runs on its battery and keeps the place.' },
   ] },
   { group: 'The laptop is dead', rows: [
-    { what: 'First: the second laptop', do: 'Move the screen cable and the sound cable to it. Press the item, then Play.', self: 'It has the same show. It doesn’t know where you were.' },
+    { what: 'First: the second laptop', do: 'Move the screen cable and the sound cable to it. If it follows the first laptop, press “Use this laptop”. Press the item, then Play.', self: 'It has the same show. It doesn’t know where you were.' },
     { what: 'Then: any computer or TV', do: 'Open the USB stick, folder “Play these in order if the software fails”.', self: 'The files are numbered in the order of the tentative.' },
     { what: 'Last: a phone', do: 'Connect it to the speakers and open the show on it. Press Laptop at the top and choose “This phone”, then the item, then Play.', self: 'It plays every item by itself.' },
   ] },
