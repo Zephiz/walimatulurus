@@ -11,7 +11,7 @@ const TABS = [['music', 'Music', 'music'], ['videos', 'Videos', 'video'], ['phot
 const NONE = { music: 'No songs yet', videos: 'No videos yet', photos: 'No photos yet' };
 const slide = (id, name, more = '') => `<input type="range" id="${id}" min="0" max="100" step="1" value="0" aria-label="${name}" ${more}>`;
 const lock = lever('lock', `${icon('unlock')}<span class="wideOnly">Lock for <span>event</span></span>`, false, 'aria-label="Lock for the event"');
-const phones = lever('phones', `${icon('phone')}<span class="wideOnly">Phone <span>control</span></span>`, true, 'aria-label="Phone control" title="Phone control"');
+const phones = lever('phones', `${icon('phone')}<span class="wideOnly">Remote <span>control</span></span>`, true, 'aria-label="Remote control" title="Remote control"');
 
 // The page itself. It is made once, and after that only what changed is written.
 export function build(phone) {
@@ -88,7 +88,7 @@ export function draw(ctx, editor) {
   drawFilter(ctx); const v = look(ctx); drawTop(ctx); drawPlayer(ctx, v); drawDock(ctx, v); drawRun(ctx, v, editor); drawLibrary(ctx, v, editor); return v;
 }
 
-// Phone control is kept on this laptop, not in the show.
+// Remote control is kept on this laptop, not in the show.
 export const phonesOn = ctx => ctx.link.relay?.allowed ?? localStorage.getItem('phones') !== 'off';
 function drawTop(ctx) { const out = !!ctx.link.barred, show = out ? ctx.state.show : ctx.show, el = $('#lock'), event = $('#event'), shut = out || show.lock; words(event.firstElementChild, runOf(show).name); event.disabled = shut; if (ctx.phone) return void (el.hidden = !show.lock); if ($('#phones')) setLever($('#phones'), phonesOn(ctx)); setLever(el, show.lock); if (el.is !== show.lock) { el.is = show.lock; el.firstElementChild.outerHTML = icon(show.lock ? 'lock' : 'unlock'); const t = $('.wideOnly', el); if (t) t.innerHTML = `${show.lock ? 'Locked' : 'Lock'} for <span>event</span>`; } }
 export function tick() { const now = new Date(), [t, half] = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }).split(' '); const [h, m, s] = t.split(':'); put($('#clock'), `${h}:${m}<i>:${s}</i><small>${half}</small>`); }

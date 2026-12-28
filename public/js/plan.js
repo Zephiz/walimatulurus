@@ -19,8 +19,8 @@ export const PLAN = [
     { what: 'The projector goes off, or its cable comes out', do: 'Check the cable and the projector. Then press “Put projector back”.', self: 'The music keeps playing, and the controls stay free.' },
     { what: 'There is no sound', do: 'Check the speaker cable, then the mixer, then the sound output in Windows. Connecting a screen often changes that output.', self: 'The picture carries on.' },
     { what: 'The window closes, or the laptop restarts', do: 'Open the software and the projector again. Then press Play.', self: 'It remembers the item and the second for 12 hours.' },
-    { what: 'The phone control stops, or someone presses by mistake', do: 'Use the laptop. Turn off Phone control at the top.', self: 'The laptop never needs the phone.' },
-    { what: 'The internet is gone', do: 'Nothing, if “Download all” was pressed before.', self: 'The files on the laptop play as normal. Only the phone control stops.' },
+    { what: 'The remote control stops, or someone presses by mistake', do: 'Use the laptop. Turn off Remote control at the top.', self: 'The laptop never needs the phone.' },
+    { what: 'The internet is gone', do: 'Nothing, if “Download all” was pressed before.', self: 'The files on the laptop play as normal. Only the remote control stops.' },
     { what: 'The power goes out', do: 'Press Pause. When power is back, check the screen and speakers, then press Play.', self: 'The laptop runs on its battery and keeps the place.' },
   ] },
   { group: 'The laptop is dead', rows: [

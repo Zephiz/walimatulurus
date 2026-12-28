@@ -1,6 +1,7 @@
 // The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
 import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, onlyFound, partProblem } from './logic.js';
+import { THERE, This } from './device.js';
 import { me } from './me.js';
 import { Room, Sent } from './room.js';
 import { State } from './state.js';
@@ -21,9 +22,9 @@ export class RemoteLink extends EventTarget {
   }
   fire(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
   get box() { return this.laptops.get(this.mine) || null; }
-  // barred: this phone was switched off on the laptop. It still sees the show, and changes nothing.
-  get barred() { return !!this.box?.off?.includes(me.id); }
-  get allowed() { return this.box?.allowed !== false && !this.barred; }
+  // barred: remote control is off on the laptop, for all or for this phone. It still sees everything, and changes nothing. outWords: what it says then.
+  get barred() { const { box } = this; return !!box && (box.allowed === false || !!box.off?.includes(me.id)); }
+  get outWords() { return this.box?.allowed === false ? `Remote control is off on ${THERE}` : `${This} is switched off on ${THERE}`; }
   get status() { return this.own ? this.own.status : this.box?.status || null; }
   get statusAt() { return this.box?.heard || 0; }
   get laptopReady() { return this.room.open && !!this.box?.status?.ready; }

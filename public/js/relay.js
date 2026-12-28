@@ -1,4 +1,4 @@
-// The laptop's internet side: phone control, the online copy of the order, and saving files online. One window of the laptop holds the line: the big screen window when it is open, otherwise the control window.
+// The laptop's internet side: remote control, the online copy of the order, and saving files online. One window of the laptop holds the line: the big screen window when it is open, otherwise the control window.
 // The show never waits for anything in this file.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
 import { every } from './beat.js';
@@ -24,11 +24,11 @@ class Relay {
   }
   say(message) { if (!this.over) this.line.postMessage(message); }
   get allowed() { return localStorage.getItem('phones') !== 'off'; }
-  // Each phone can be switched off on its own. That is kept on this laptop, by the mark of the phone.
+  // Remote control off, for all of them or for one: they still see everything, and change nothing. Which ones are off is kept on this laptop, by the mark of the phone.
   get off() { try { return JSON.parse(localStorage.getItem('phonesOff')) || []; } catch { return []; } }
   // New phones come in switched on, unless that was turned off. Then only those that were here before, or are switched on by hand, can press.
   get fresh() { return localStorage.getItem('phonesNew') !== 'off'; }
-  barred(phone) { const x = this.who.get(phone); return x ? this.off.includes(x.id) : !this.fresh; }
+  barred(phone) { if (!this.allowed) return true; const x = this.who.get(phone); return x ? this.off.includes(x.id) : !this.fresh; }
   // Every phone that was here in the last 30 days, so it can be switched off or on also when it isn't connected.
   get before() { try { return (JSON.parse(localStorage.getItem('phonesKnown')) || []).filter(x => Date.now() - x.seen < 30 * 864e5); } catch { return []; } }
   note({ id, name, kind }) { localStorage.setItem('phonesKnown', JSON.stringify([{ id, name, kind, seen: Date.now() }, ...this.before.filter(x => x.id !== id)].slice(0, 40))); }
@@ -51,7 +51,7 @@ class Relay {
   // ---- from the laptop's windows ----
   local(data) {
     if (data?.type === 'status' && Date.now() - this.left > 3000) { const was = this.status?.ready; this.status = data.status; this.heard = Date.now(); if (was !== data.status.ready) this.present(true); this.state(); }
-    if (data?.type === 'picture' && this.phones && this.allowed && Date.now() < this.watch && Date.now() - this.pictureAt > 900 && this.room.waiting < 2e5) { this.pictureAt = Date.now(); data.picture.arrayBuffer().then(b => this.room.send(b)); }
+    if (data?.type === 'picture' && this.phones && Date.now() < this.watch && Date.now() - this.pictureAt > 900 && this.room.waiting < 2e5) { this.pictureAt = Date.now(); data.picture.arrayBuffer().then(b => this.room.send(b)); }
     if (data?.type === 'desk') { this.desk = data.desk; this.deskHeard = Date.now(); this.sendDesk(); }
     if (data?.to === 'guest' && data.order === 'reload') this.sync();
     if (data?.to === 'relay' && data.type === 'take') { this.other = 0; if (this.room.send({ type: 'take', device: me.id })) this.took = Date.now(); return this.tell(); }
@@ -68,12 +68,12 @@ class Relay {
   // ---- to the phones ----
   state(phone) {
     if (!this.phones || !this.room.open) return;
-    const s = this.allowed && this.status && Date.now() - this.heard < 3000 ? this.status : null, { position, level, sound, bg, ...rest } = s || {}, late = s?.state === 'playing' ? (Date.now() - this.heard) / 1000 : 0;
+    const s = this.status && Date.now() - this.heard < 3000 ? this.status : null, { position, level, sound, bg, ...rest } = s || {}, late = s?.state === 'playing' ? (Date.now() - this.heard) / 1000 : 0;
     const { off } = this, key = JSON.stringify([rest, this.allowed, off, Math.round(position / 1000), { ...bg, at: 0 }]);
     if (!phone && key === this.key && Date.now() - this.at < 2000) return;
     this.key = key; this.at = Date.now(); this.room.send({ type: 'state', status: late ? { ...s, position: s.position + late } : s, allowed: this.allowed, off, phone });
   }
-  sendDesk(phone) { if (this.phones && this.allowed) this.room.send({ type: 'desk', desk: Date.now() - this.deskHeard < 60000 ? this.desk : null, phone }); }
+  sendDesk(phone) { if (this.phones) this.room.send({ type: 'desk', desk: Date.now() - this.deskHeard < 60000 ? this.desk : null, phone }); }
 
   // ---- from a phone ----
   async phone(m) {
@@ -88,9 +88,9 @@ class Relay {
       const x = { id: String(who.id).slice(0, 40), name: clean(who.name), kind: clean(who.kind) || 'Phone', since: this.who.get(phone)?.since ?? Date.now() };
       if (!this.fresh && !this.before.some(k => k.id === x.id)) this.bar(x.id, false); this.who.set(phone, x); this.note(x); this.tell();
     }
-    if (!this.allowed || this.barred(phone) && !['hello', 'watch'].includes(m.order)) return this.state(phone);
-    if (Object.hasOwn(PLAY, m.order)) { const { type, phone: p, laptop, ...order } = m, word = m.order === 'keep' ? `${m.one === false ? 'Repeat item' : m.on && m.how === 'endless' ? 'Endless loop' : 'Repeat'} turned ${m.on ? 'on' : 'off'}` : m.order === 'moveTo' && m.reset ? `${m.song ? 'Song' : 'Item'} reset` : m.order === 'late' && m.move === false ? 'Planned times kept' : PLAY[m.order]; this.last = { text: this.who.get(phone)?.name ? `${this.who.get(phone).name}: ${word.toLowerCase()}` : `${word} from a phone`, at: Date.now() }; this.key = ''; this.say({ to: 'guest', ...order }); return this.tell(); }
-    if (m.order === 'hello') { if (Array.isArray(m.played)) this.say({ to: 'guest', order: 'played', ids: m.played, times: m.times, taken: m.taken }); this.state(phone); this.say({ to: 'control', type: 'job', job: 'desk' }); return this.sendDesk(phone); }
+    if (this.barred(phone) && !['hello', 'watch'].includes(m.order)) return this.state(phone);
+    if (Object.hasOwn(PLAY, m.order)) { const { type, phone: p, laptop, ...order } = m, word = m.order === 'keep' ? `${m.one === false ? 'Repeat item' : m.on && m.how === 'endless' ? 'Endless loop' : 'Repeat'} turned ${m.on ? 'on' : 'off'}` : m.order === 'moveTo' && m.reset ? `${m.song ? 'Song' : 'Item'} reset` : m.order === 'late' && m.move === false ? 'Planned times kept' : PLAY[m.order]; const { name, kind } = this.who.get(phone) || {}; this.last = { text: name ? `${name}: ${word.toLowerCase()}` : `${word} from ${/^Laptop/.test(kind) ? 'another laptop' : /tablet|iPad/.test(kind) ? 'a tablet' : 'a phone'}`, at: Date.now() }; this.key = ''; this.say({ to: 'guest', ...order }); return this.tell(); }
+    if (m.order === 'hello') { if (Array.isArray(m.played) && !this.barred(phone)) this.say({ to: 'guest', order: 'played', ids: m.played, times: m.times, taken: m.taken }); this.state(phone); this.say({ to: 'control', type: 'job', job: 'desk' }); return this.sendDesk(phone); }
     if (m.order === 'watch') { this.watch = Date.now() + 9000; return this.say({ to: 'guest', order: 'preview' }); }
     if (m.order === 'job') return this.say({ to: 'control', type: 'job', job: String(m.job) });
   }
