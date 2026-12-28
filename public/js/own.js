@@ -4,7 +4,7 @@ import { bedOf, mainDisplay } from './logic.js';
 import { sound, wakeSound } from './loop-player.js';
 import { mediaKeys, ordersOf } from './orders.js';
 import { Player } from './player.js';
-import { addressOf, contentOf, lacking } from './store.js';
+import { addressOf, contentOf, heavy, lacking } from './store.js';
 
 const STARTS = ['play', 'pick', 'space', 'next', 'resume', 'goBack', 'backup'], APPLE = /iPhone|iPad/.test(navigator.userAgent) || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 
@@ -15,7 +15,7 @@ export class Own extends EventTarget {
     if (this.on) return; this.on = true; this.stage.hidden = false; try { if (APPLE && navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* then the silent switch counts for an endless song */ } if (last) { this.mine = { keys: {} }; this.last = last; this.ready = false; this.kept = ''; }
     if (this.player) this.player.beat(true);
     else {
-      this.player = new Player({ stage: this.stage, source: addressOf, bytes: contentOf, net: this.state.net, place: 'wedding-show-phone', fixed: APPLE, covers: false, allow: 'Press Play again to allow sound' }); this.orders = ordersOf(this.player);
+      this.player = new Player({ stage: this.stage, source: addressOf, bytes: contentOf, net: this.state.net, light: heavy, place: 'wedding-show-phone', fixed: APPLE, covers: false, allow: 'Press Play again to allow sound' }); this.orders = ordersOf(this.player);
       this.player.addEventListener('status', () => this.on && this.dispatchEvent(new Event('status')));
     }
     mediaKeys(this.orders); this.update();

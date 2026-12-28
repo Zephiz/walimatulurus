@@ -54,7 +54,7 @@ export class State extends EventTarget {
   // Somebody pressed a button that needs the files: what goes on by itself makes way, and goes on later.
   async makeWay() { if (!this.busy?.quiet) return; this.soft?.abort(); for (let i = 0; i < 100 && this.busy?.quiet; i++) await new Promise(ok => setTimeout(ok, 50)); }
   // Where a file can be watched or heard from: this laptop first, then the internet.
-  async source(id) { const f = this.show.files[id]; return f ? store.addressOf(f, this.net.weak) : null; }
+  async source(id) { const f = this.show.files[id]; return f ? store.addressOf(f, this.net.weak || store.heavy(f)) : null; }
   problem(part) { return partProblem(part, this.show.files, this.missing) || cantPlay(part, this.cant); }
   // Files that must stay on this laptop, whatever happens to the list: the ones in the show, and the ones guests see or hear now.
   get using() { return [...Object.keys(this.show.files), ...Object.keys(this.show.def?.files || {}), ...this.taken.map(x => x.f.id), ...(this.link.on && this.link.status.using || [])]; }

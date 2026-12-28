@@ -74,6 +74,7 @@ export const saveOnline = async show => writeTo(await root(), 'show-online.json'
 export const onlinePart = location.port !== '8722';
 export const mediaUrl = f => `/media/${f.id}.${f.ext}`;
 export const smallUrl = f => `/small/${f.id}.mp4`; // the smaller copy of a video, for slow internet
+export const heavy = f => f?.type === 'video' && f.duration > 0 && f.size * 8 / f.duration > 6e6; // more than most phones can stream without stopping. Away from the projector the smaller copy plays then, as long as the file isn't on the device itself
 export const streamUrl = (f, low) => low && f.small ? smallUrl(f) : mediaUrl(f);
 export const HERE = location.pathname === '/phone.html' ? 'phone' : 'laptop';
 export const thumbOf = f => f?.thumb || (f?.online && f.type !== 'song' ? `/thumb/${f.id}` : '');

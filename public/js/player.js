@@ -55,8 +55,8 @@ class Slot {
 export class Player extends EventTarget {
   // place: where this device remembers the part. fixed: a page can't change how loud it is here (iPhone), only turn the sound off. allow: what to do when the browser doesn't allow sound yet.
   // covers: an item that says so plays behind the Display. A phone that plays by itself shows it, because nobody else sees that.
-  constructor({ stage, source, bytes, net = new Net(), place = 'wedding-show-where', fixed = false, covers = true, allow = 'Click once on the projector window to allow sound' }) {
-    super(); this.net = net; this.where = place; this.fixed = fixed; this.covers = covers; this.allow = allow;
+  constructor({ stage, source, bytes, net = new Net(), light = () => false, place = 'wedding-show-where', fixed = false, covers = true, allow = 'Click once on the projector window to allow sound' }) {
+    super(); this.net = net; this.light = light; this.where = place; this.fixed = fixed; this.covers = covers; this.allow = allow;
     this.source = source; this.bytes = bytes; // the address of a file, and what is in it
     this.slots = [...stage.querySelectorAll('.slot')].map(el => new Slot(el, (slot, error) => this.failed(slot, error)));
     this.rest = stage.querySelector('.rest'); this.stills = [...stage.querySelectorAll('.still')]; this.still = null; this.curtain = stage.querySelector('.curtain');
@@ -268,7 +268,7 @@ export class Player extends EventTarget {
   // Changes when the part changes, and also when a file it needs was downloaded, so the copy on this laptop is used.
   makeOf(part) { return JSON.stringify([part, [...part.songs, ...part.photos, part.video, part.picture].filter(id => this.away?.has(id)).map(id => id + this.small(id)), endless(part) ? jumpsOf(this.show.files[part.songs[0]]) : 0]); }
   // The smaller copy plays while the internet is weak. A file that is on this device always plays in full.
-  small(id) { return this.net.weak && !!this.away?.has(id) && !!this.show?.files[id]?.small; }
+  small(id) { const f = this.show?.files[id]; return !!f?.small && !!this.away?.has(id) && (this.net.weak || this.light(f)); }
   streams(slot) { return !!slot && !slot.loop && !!slot.urls.get(slot.tracks[slot.track]?.id)?.startsWith('/'); } // the address that plays now decides: the file may have arrived on this device since
   get spare() { return !this.starting && !this.shifting && (this.state !== 'playing' || !this.streams(this.on) || ahead(this.on.media) > 8); }
 

@@ -18,11 +18,11 @@ export function startDrawers(ctx, redraw) {
   const { state, link, phone } = ctx, box = document.createElement('aside'); box.className = 'drawer'; box.hidden = true; $('#page').append(box); let which = null, tab = 'checks', version = '', note = '', updating = false, cleared = false, from = null;
   box.innerHTML = `<div class="bar"><h2></h2><span class="gap"></span><button class="square bare" data-gear="close" aria-label="Close">${icon('close')}</button></div><div class="tabs" role="tablist">${TABS.map(([id, name, sign]) => `<button class="tab" role="tab" data-part="${id}">${icon(sign)}${name}</button>`).join('')}</div><div class="in"></div>`;
   const inside = $('.in', box), here = THIS, says = () => ctx.s, hasLaptop = () => !!link.box && link.room?.open;
-  // A laptop changes its version only when somebody presses the button. So it looks by itself whether there is a newer one, and says so. ahead: that one. looked: there was an answer.
+  // A laptop changes its version only when somebody presses the button. A phone gets the newest one each time it is opened, but as an app it can stay open for days. So both look by themselves whether there is a newer one, and say so. ahead: that one. looked: there was an answer.
   let ahead = '', looked = false; const online = () => fetch('/files.json', { cache: 'no-store', signal: AbortSignal.timeout(20000) }).then(r => r.ok ? r.json() : { error: r.status === 401 ? 'signed-out' : 'offline' }).catch(() => ({ error: 'offline' }));
   const ownVersion = async () => { version ||= await caches?.open('wedding-show-version').then(c => c.match('/__now')).then(r => r?.text()).catch(() => '') || ''; return version; };
-  const peek = async () => { if (!await ownVersion() || phone || offlineVersion || updating) return; const { version: there } = await online(); if (!there || updating) return; looked = true; ahead = there === version ? '' : there; if (ahead) note = ''; redraw(); };
-  ownVersion().then(redraw).then(peek); if (!phone) { setInterval(peek, 300000); addEventListener('online', peek); }
+  const peek = async () => { if (!await ownVersion() || offlineVersion || updating || document.visibilityState === 'hidden') return; const { version: there } = await online(); if (!there || updating) return; looked = true; ahead = there === version ? '' : there; if (ahead) note = ''; redraw(); };
+  ownVersion().then(redraw).then(peek); setInterval(peek, 300000); addEventListener('online', peek); document.addEventListener('visibilitychange', peek);
 
   function open(what, at = null) {
     if (which === what && !at) return close(); which = what; tab = at || 'checks'; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null; picking = false; trouble = '';
@@ -53,7 +53,7 @@ export function startDrawers(ctx, redraw) {
     return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? now ? There : off ? link.barred ? `${This} is switched off on ${THERE}` : `Phone control is turned off on ${THERE}` : Date.now() - askedAt > 6000 ? `${There} didn’t answer` : `Checking ${THERE}…` : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check again</button></div>
       <ul class="checks${now || off ? '' : ' old'}">${[...bad, ...list.filter(x => x.ok)].map(x => `<li class="${x.ok || !now ? '' : 'bad'}">${icon(!now ? 'clock' : x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul></section>`}
     <section><div class="pair">${key('sound', 'Play a test sound', { sign: 'volume', off: !ctx.can })}${key('clear', cleared ? 'Cleared' : 'Start from the top', { sign: cleared ? 'tick' : 'up', off: !ctx.can })}</div></section>
-    ${phone ? '' : `<section><h3>Version ${esc(version)}</h3>${note || !ahead && looked ? `<p>${esc(note || 'You have the newest version')}</p>` : ahead ? `<p class="tag">${icon('download')} New update available</p>` : ''}<p>Don’t update on the wedding day</p><div class="pair">${key('update', 'Get the newest version', { off: updating, cls: ahead ? 'go' : '' })}</div></section>`}
+    ${!version ? '' : `<section><h3>Version ${esc(version)}</h3>${note || !ahead && looked ? `<p>${esc(note || 'You have the newest version')}</p>` : ahead ? `<p class="tag">${icon('download')} New update available</p>` : ''}<p>Don’t update on the wedding day</p><div class="pair">${key('update', 'Get the newest version', { off: updating, cls: ahead ? 'go' : '' })}</div></section>`}
     ${onlinePart && doorNews() ? `<section><h3>Signing in</h3><p>${wrongToday() ? `${count(wrongToday(), 'wrong password')} today` : 'They can try again now'}</p>${wrongToday() ? `<div class="pair">${key('door', 'Let them try again')}</div>` : ''}</section>` : ''}
     <section><h3>If the laptop fails</h3><div class="pair"><a class="key" href="/backup-plan.html" target="_blank">${icon('note')}<span>Open and print the backup plan</span></a></div></section>`;
   }
@@ -139,11 +139,11 @@ export function startDrawers(ctx, redraw) {
   // Only when there really is a newer one, and it would stop something, somebody is asked.
   async function newest(tell) {
     const got = await online(); if (got.version && got.version === version) return 'You have the newest version';
-    const s = says(), stops = [s && (s.state !== 'waiting' || s.bed) && warns('Guests see or hear something now. It stops, and the projector has to be opened again'), state.show.lock && warns('Locked for the event')].filter(Boolean);
+    const s = says(), stops = [s && (s.state !== 'waiting' || s.bed) && (!phone || ctx.own) && warns(phone ? `What plays on ${THIS} stops` : 'Guests see or hear something now. It stops, and the projector has to be opened again'), state.show.lock && warns('Locked for the event')].filter(Boolean);
     if (got.version && stops.length) { tell(''); if (await ask('Update now?', [['yes', 'Update', 'bad'], ['no', 'Cancel']], stops) !== 'yes') return ''; tell('Getting it…'); }
     const worker = navigator.serviceWorker?.controller || (await navigator.serviceWorker?.getRegistration())?.active, way = new MessageChannel(); // a page that was opened with Ctrl + F5 has no controller
     const answer = worker ? await new Promise(ok => { way.port1.onmessage = m => ok(m.data); setTimeout(() => ok({ error: 'time' }), 60000); worker.postMessage('update', [way.port2]); }) : { error: 'none' };
-    if (answer.version && answer.version !== version) { link.say('close'); setTimeout(() => location.reload(), 600); return 'Updated. Opening it now.'; }
+    if (answer.version && answer.version !== version) { if (!phone) link.say('close'); setTimeout(() => location.reload(), 600); return 'Updated. Opening it now.'; }
     return answer.version ? 'You have the newest version' : answer.error === 'signed-out' ? 'Sign in again first: open this address in a new tab' : 'No newer version could be fetched. Check the internet.';
   }
   box.addEventListener('click', async e => {
