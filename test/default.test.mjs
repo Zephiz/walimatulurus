@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { isCode } from '../public/js/code.js';
 import * as L from '../public/js/logic.js';
 import { clear, leave } from '../worker/leaving.js';
-import { done, makeMedia, media, openItem, pressFiles, saveItem, shots, slide } from './help.mjs';
+import { done, fromDevice, makeMedia, media, openItem, pressFiles, saveItem, shots, slide } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 9800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
@@ -22,7 +22,7 @@ const onDesk = () => desk.evaluate(async () => (await import('/js/store.js')).lo
 const names = s => s.parts.map(p => p.name), idOf = (s, name) => Object.values(s.files).find(f => f.name === name)?.id;
 const online = id => phone.evaluate(async id => { for (const ext of ['mp3', 'mp4', 'jpg']) if ((await fetch(`/media/${id}.${ext}`, { method: 'HEAD', cache: 'no-store' })).ok) return true; return false; }, id);
 const disk = page => page.evaluate(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show', { create: true })).getDirectoryHandle('files', { create: true }); return (await Array.fromAsync(d.keys())).map(n => n.split('.')[0]); });
-const choose = async (page, button, ...files) => { const pick = button === '#addFiles' ? await pressFiles(page) : (await Promise.all([page.waitForEvent('filechooser'), page.click(button)]))[0]; await pick.setFiles(files); await until('nothing is still sending', () => page.evaluate(() => !/Uploading|Copying/.test(document.querySelector('#news').textContent))); };
+const choose = async (page, button, ...files) => { const pick = button === '#addFiles' ? await pressFiles(page) : await fromDevice(page, button); await pick.setFiles(files); await until('nothing is still sending', () => page.evaluate(() => !/Uploading|Copying/.test(document.querySelector('#news').textContent))); };
 // Files become items: at once in an empty run of show, and later from the lists, with +.
 const add = async (page, ...files) => {
   if (await page.locator('[data-edit=files]').count()) return choose(page, '[data-edit=files]', ...files); await page.click('#tabs [data-tab=music]'); await choose(page, '#addFiles', ...files); await page.click('[data-edit=arrange]');
@@ -36,7 +36,7 @@ const press = async (page, what) => { await key(page, what).click(); await box(p
 // The password isn't written here: it is found from its mark.
 let code = ''; for (let n = 0; n < 10000 && !code; n++) if (await isCode(String(n).padStart(4, '0'))) code = String(n).padStart(4, '0');
 // Without what each device finds out by itself.
-const bare = s => ({ parts: s.parts, backgrounds: s.backgrounds, files: Object.values(s.files).map(f => [f.id, f.name, f.key]).sort(), quietTo: s.quietTo, bedQuiet: s.bedQuiet, fade: s.fade });
+const bare = s => ({ parts: s.parts, backgrounds: s.backgrounds, files: Object.values(s.files).map(f => [f.id, f.name, f.key]).sort(), quietTo: s.quietTo, bedQuiet: s.bedQuiet, fade: s.fade, others: [s.fadePause, s.fadeSong, s.fadeBed, s.fadeMute] });
 
 before(async () => {
   makeMedia(); server = spawn(wrangler[0], [...wrangler.slice(1), 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', store], { stdio: 'ignore', detached: true });
@@ -62,7 +62,7 @@ test('everything is changed while testing, on both. The files of the default sta
   await replace(phone, 'Walk in', file('Real walk in.mp3', 'Music/Song 4.mp3'));
   await until('the real file is in', async () => names(await onDesk()).length === 4 && idOf(await onDesk(), 'Real walk in.mp3') && !idOf(await onDesk(), 'Placeholder Walk in.mp3')); await add(phone, file('Joke.mp3', 'Music/Song 2.mp3'), file('Bloopers.mp4', 'Videos/Thank you.mp4')); await until('six items', async () => (await onDesk()).parts.length === 6);
   await desk.click('[data-edit=arrange]'); await above(desk, 'Dinner', 'Film'); await until('Dinner is second', async () => names(await onDesk())[1] === 'Dinner'); await openItem(desk, 'Dinner'); await desk.fill('#fNote', 'changed'); await saveItem(desk); await openItem(desk, 'Photo slideshow'); await desk.click('#runBar [data-edit=remove]'); await done(desk);
-  await settings(desk); await slide(desk, '#fadeFor', 8 / 14); assert.match(await drawer(desk).innerText(), /\b9 s\b/); await desk.keyboard.press('Escape');
+  await settings(desk); await slide(desk, '#fade-all', 9 / 15); assert.match(await drawer(desk).innerText(), /\b9 s\b/); await desk.keyboard.press('Escape');
   const [big] = await Promise.all([desk.waitForEvent('popup'), desk.click('#play')]); await big.waitForLoadState(); await big.click('#setup'); await until('it can play', () => desk.locator('#play:has-text("Play")').isEnabled()); await desk.click('#play'); await until('Speech can be pressed', () => desk.locator('#speech').isEnabled()); await desk.click('#speech'); await until('the slider is for the speech', () => desk.isVisible('#bedMute.spoken')); await slide(desk, '#bedVol', 0.1); await until('at 10', async () => Math.abs(Number(await desk.inputValue('#bedVol')) - 10) <= 1);
   await until('it is saved', async () => Math.abs((await onDesk()).bedQuiet - 0.1) < 0.02); await desk.click('#play:has-text("Pause")'); await until('it is paused', () => desk.locator('#play:has-text("Play")').isEnabled()); await big.close(); await until('the projector is off', async () => /Projector off/.test(await desk.textContent('#projector')));
   await until('the phone has it all', async () => { const s = await onPhone(); return s.fade === 9 && Math.abs(s.bedQuiet - 0.1) < 0.02 && s.parts.length === 5 && s.parts.some(p => p.note === 'changed'); }); await phone.waitForTimeout(800); assert.equal(await online(idOf(first, 'Placeholder Walk in.mp3')), true, 'the placeholder is still online');

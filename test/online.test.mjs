@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { done, makeMedia, media, openItem, playFile, pressFiles, saveItem, saved as savedOn, shots, showKey } from './help.mjs';
+import { done, fromDevice, makeMedia, media, openItem, playFile, pressFiles, saved as savedOn, saveItem, shots, showKey } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
@@ -21,7 +21,7 @@ const listen = () => desk.evaluate(() => { window.line = new BroadcastChannel('w
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 const shot = (page, name) => page.screenshot({ path: join(shots, `${name}.png`) });
 const saved = () => savedOn(desk), row = (page, name) => page.locator('#list .row', { hasText: name }).first(), card = (page, name) => page.locator('#cards .card', { hasText: name }).first(), rows = page => page.locator('#list .row').count();
-const choose = async (page, button, files) => { const chooser = button === '#addFiles' ? await pressFiles(page) : (await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator(button).click()]))[0]; await chooser.setFiles(files); };
+const choose = async (page, button, files) => { const chooser = button === '#addFiles' ? await pressFiles(page) : await fromDevice(page, button); await chooser.setFiles(files); };
 // Chooses an item in the run of show, until the player has it ready.
 const ready = (page, name) => until(`${name} is ready`, async () => { if ((await page.textContent('#pName')).includes(name)) return true; await row(page, name).locator('.pick').click({ timeout: 2000 }); });
 // Opens the day, or one of the lists. Lets what is on play to its end: the line of the time goes to its last second.
@@ -87,7 +87,7 @@ test('the phone presses Play and Pause, and the projector follows', async () => 
   const loud = (await status()).sound; await phone.waitForTimeout(500); await phone.click('#play'); await until('paused again', async () => (await status()).state === 'paused'); const at = (await status()).position;
   await until('it gets quieter, and isn’t cut off', async () => { const { sound } = await status(); return sound > 0 && sound < loud * 0.9; }, 2500); await until('silent after the 3 seconds from Settings', async () => !(await status()).sound, 4000); assert.equal((await status()).position, at, 'the place is kept');
   await phone.click('#play'); await until('it goes on from the same second', async () => { const s = await status(); return s.state === 'playing' && s.position > at && s.position < at + 3; });
-  const id = (await status()).currentId; await phone.locator('#again').click(); await until('Reset media on the phone resets it on the laptop', async () => { const s = await status(); return s.state === 'waiting' && s.nextId === id && !s.doneIds.includes(id); }); await until('both say so', async () => { for (const p of [phone, desk]) if (!/Ready/.test(await p.textContent('#pState')) || !/^0:00/.test(await p.textContent('#pTime')) || !await p.isDisabled('#again')) return false; return true; }); await phone.waitForTimeout(1500);
+  const id = (await status()).currentId; await until('further on', async () => (await status()).position > 2); await phone.locator('#again').click(); await until('Reset media on the phone: it begins again on the laptop', async () => { const s = await status(); return s.state === 'playing' && s.currentId === id && s.position > 0.05 && s.position < 1.5; }); await phone.waitForTimeout(700); await phone.click('#play'); await until('paused', async () => (await status()).state === 'paused'); await phone.waitForTimeout(600); await phone.locator('#again').click(); await until('and a paused one waits there', async () => { const s = await status(); return s.state === 'waiting' && s.nextId === id && !s.doneIds.includes(id); }); await until('both say so', async () => { for (const p of [phone, desk]) if (!/Ready/.test(await p.textContent('#pState')) || !/^0:00/.test(await p.textContent('#pTime')) || !await p.isDisabled('#again')) return false; return true; }); await phone.waitForTimeout(1500);
   await phone.click('#play'); await until('and it begins again', async () => { const s = await status(); return s.state === 'playing' && s.currentId === id && s.position > 0.1 && s.position < 3; }); await toEnd(phone);
 });
 
@@ -158,7 +158,7 @@ test('Autoplay and Background can be switched on the phone, and the laptop keeps
 test('Speech and the settings on the phone are heard on the laptop, and both show the same', async () => {
   await until('all is still', async () => (await status()).state === 'waiting' && !(await status()).fading); await ready(phone, 'Song 1'); await phone.click('#play'); await until('it plays', async () => (await status()).state === 'playing'); await phone.waitForTimeout(2200);
   await phone.click('#speech'); await until('quieter', async () => Math.abs((await status()).sound - 0.2) < 0.03); await until('its slider sets the speech now', async () => await phone.inputValue('#master') === '20'); await phone.click('#loud'); await phone.focus('#master'); for (let i = 0; i < 10; i++) await phone.keyboard.press('ArrowLeft'); await until('half of that', async () => Math.abs((await status()).sound - 0.1) < 0.015); await until('remembered', async () => (await saved()).quietTo === 0.1); await until('the laptop shows it too', async () => await desk.inputValue('#master') === '10');
-  await desk.click('#gear'); await desk.click('[data-part=settings]'); await desk.focus('#fadeFor'); await desk.keyboard.press('ArrowRight'); await phone.click('#gear'); await phone.click('[data-part=settings]'); await until('the phone shows it too', async () => await phone.textContent('#fadeFor + output') === '4 s'); await shot(phone, 'phone-settings'); await desk.click('[data-gear=close]'); await phone.click('[data-gear=close]'); await toEnd(phone); assert.deepEqual(errors, []);
+  await desk.click('#gear'); await desk.click('[data-part=settings]'); await desk.focus('#fade-all'); for (let i = 0; i < 2; i++) await desk.keyboard.press('ArrowRight'); await phone.click('#gear'); await phone.click('[data-part=settings]'); await until('the phone shows it too', async () => await phone.textContent('#fade-all + output') === '4 s'); await shot(phone, 'phone-settings'); await desk.click('[data-gear=close]'); await phone.click('[data-gear=close]'); await toEnd(phone); assert.deepEqual(errors, []);
 });
 test('a switch or key that is quickly put back on the phone stays put back everywhere', async () => {
   const at = await saved(), item = at.parts.find(p => p.kind === 'music' && p.songs.length && !at.files[p.songs[0]].key), [song] = item.songs;

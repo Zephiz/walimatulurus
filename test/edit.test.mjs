@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { done, letGo, media, openItem, saveItem, saved, seed, shots, slide, start } from './help.mjs';
+import { done, fromDevice, letGo, media, openItem, saved, saveItem, seed, shots, slide, start } from './help.mjs';
 
 let app, page, big, ids; const wait = ms => page.waitForTimeout(ms), status = () => page.evaluate(() => st), near = (a, b, by = 0.02) => Math.abs(a - b) < by;
 const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
@@ -82,13 +82,13 @@ test('songs and pictures in an open item: added from the library, put in another
   await page.click('.track [data-more]'); await page.click('.menu [data-act=higher]'); assert.match(await page.textContent('.menu output'), /\+1/); await page.click('#runBar h2'); await page.click('[data-edit=back]'); await answer('Don’t save'); await wait(300); const s = await saved(page); assert.equal(s.parts.at(-1).songs.length, 1); assert.ok(!Object.values(s.files).some(f => f.key)); await done(page);
 });
 test('a new item, with a file from the computer', async () => {
-  await page.click('[data-edit=arrange]'); await page.click('[data-edit=add]'); await page.fill('#fName', 'Speech film'); const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-add=video]')]); await chooser.setFiles(join(media, 'Videos/Thank you.mp4')); await eventually(() => page.isVisible('#fFilm video'), 'the film'); await saveItem(page); await eventually(async () => (await names()).at(-1) === 'Speech film', 'saved at the end'); assert.equal((await part('Speech film')).kind, 'video');
+  await page.click('[data-edit=arrange]'); await page.click('[data-edit=add]'); await page.fill('#fName', 'Speech film'); const chooser = await fromDevice(page, '[data-add=video]'); await chooser.setFiles(join(media, 'Videos/Thank you.mp4')); await eventually(() => page.isVisible('#fFilm video'), 'the film'); await saveItem(page); await eventually(async () => (await names()).at(-1) === 'Speech film', 'saved at the end'); assert.equal((await part('Speech film')).kind, 'video');
   await page.locator('#list .row', { hasText: 'Speech film' }).locator('[data-remove]').click(); await eventually(async () => !(await names()).includes('Speech film'), 'out'); await page.click('[data-job=forgetRemoved]'); await wait(400); await done(page);
 });
 test('locked for the event: nothing can be changed, and the show still runs', async () => {
   await page.click('#lock'); await eventually(async () => (await saved(page)).lock, 'locked'); const gone = async all => { for (const s of all) assert.equal(await page.locator(s).filter({ visible: true }).count(), 0, s); }; await gone(['[data-edit=arrange]']); await page.click('#tabs [data-tab=music]'); await page.waitForSelector('.card:has-text("Song 2")'); await gone(['[data-edit=arrange]', '#addFiles', '[data-lift]', '[data-put]', '[data-erase]']); await page.click('#tabs [data-tab=day]'); const before = await names();
   await play(ids['First dance']); await wait(400); await page.click('#speech'); await until(s => s.quiet, 'Speech works'); await page.click('#speech'); await until(s => !s.quiet, 'and off'); await row('Our story').locator('.pick').click(); await until(s => s.chosen, 'choosing works'); await page.keyboard.press('Escape');
-  await page.click('#tabs [data-tab=music]'); await carry('Song 2'); await page.setInputFiles('#pick', join(media, 'Photos/Photo 1.jpg')); await wait(500); assert.deepEqual(await names(), before); await page.click('#tabs [data-tab=day]'); await page.click('#gear'); await page.click('[data-part=settings]'); assert.equal(await page.isDisabled('#fadeFor'), true); assert.equal(await page.isDisabled('[data-gear=default]'), true); await page.screenshot({ path: join(shots, 'screen-locked.png') }); await page.click('[data-gear=close]');
+  await page.click('#tabs [data-tab=music]'); await carry('Song 2'); await page.setInputFiles('#pick', join(media, 'Photos/Photo 1.jpg')); await wait(500); assert.deepEqual(await names(), before); await page.click('#tabs [data-tab=day]'); await page.click('#gear'); await page.click('[data-part=settings]'); assert.equal(await page.isDisabled('#fade-all'), true); assert.equal(await page.isDisabled('[data-gear=default]'), true); await page.screenshot({ path: join(shots, 'screen-locked.png') }); await page.click('[data-gear=close]');
   await page.click('#lock'); await answer('Cancel'); assert.equal((await saved(page)).lock, true); await page.click('#lock'); await answer('Unlock'); await eventually(async () => !(await saved(page)).lock, 'unlocked'); await eventually(() => page.isVisible('[data-edit=arrange]'), 'the pencil is back');
 });
 test('no errors on the pages', () => assert.deepEqual(app.errors, []));

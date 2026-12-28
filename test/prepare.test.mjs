@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { done, saveItem, saved, seed, start } from './help.mjs';
+import { done, fromDevice, saved, saveItem, seed, start } from './help.mjs';
 
 const media = (...f) => f.map(x => join(dirname(fileURLToPath(import.meta.url)), 'media', x));
 let app, page, ids;
@@ -13,7 +13,7 @@ after(() => app?.stop());
 const show = () => saved(page), order = async () => (await show()).parts.map(p => p.id);
 const part = async id => { const s = await show(), p = [...s.parts, ...s.backgrounds].find(x => x.id === id), names = l => l.map(x => s.files[x].name); return { kind: p.kind, songs: names(p.songs), photos: names(p.photos || []), picture: p.picture && s.files[p.picture].name, video: p.video && s.files[p.video].name }; };
 const until = async (id, good) => { let p; for (let i = 0; i < 60; i++) { p = await part(id); if (good(p)) return p; await page.waitForTimeout(80); } assert.fail(JSON.stringify(p)); };
-const press = async (button, ...files) => { if (button.includes('data-add=still') && await page.locator('#form [data-add=still]').count()) { await page.click('#form [data-add=still]'); button = '#fFaces [data-add=faceFile]'; } const [pick] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.click(button)]); await pick.setFiles(files[0]?.buffer ? files : media(...files)); };
+const press = async (button, ...files) => { if (button.includes('data-add=still') && await page.locator('#form [data-add=still]').count()) { await page.click('#form [data-add=still]'); button = '#fFaces [data-add=faceFile]'; } const pick = await fromDevice(page, button); await pick.setFiles(files[0]?.buffer ? files : media(...files)); };
 const open = async id => { await page.click(`#run .square[data-open="${id}"]`); await page.waitForSelector('body[data-mode=edit]'); };
 const replace = async file => { await page.click('.track [data-more]'); await press('.menu [data-act=replace]', file); };
 const holds = (what, n, text = '') => page.waitForFunction(([what, n, text]) => { const all = [...document.querySelectorAll(`#form ${what}`)]; return all.length === n && all.some(x => x.textContent.includes(text)) || !n && !all.length; }, [what, n, text]); // what the open item shows

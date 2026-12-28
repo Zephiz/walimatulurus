@@ -2,7 +2,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { done, media, openItem, saved, saveItem, seed, shots, start } from './help.mjs';
+import { done, fromDevice, media, openItem, saved, saveItem, seed, shots, start } from './help.mjs';
 
 let app, page, big, ids, files, green; const wait = ms => page.waitForTimeout(ms), shot = (n, p = page) => p.screenshot({ path: join(shots, `films-${n}.png`) });
 const status = () => page.evaluate(() => st), say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
@@ -121,7 +121,7 @@ test('a song item gets the display that is chosen instead of its picture, anothe
   const change = fn => page.evaluate(`(async () => { const S = await import('/js/store.js'), show = await S.loadShow(); (${fn})(show); await S.saveShow(show); })()`), part = async name => (await saved(page)).parts.find(p => p.name === name);
   await change(`show => { const p = show.parts.find(p => p.name === 'First dance'); p.atEnd = 'endless'; }`); await again(); const was = await part('First dance'); assert.ok(was.picture); await openItem(page, 'First dance'); await page.click('[data-add=still]'); await page.click(`#fFaces [data-asface="${green}"]`); await eventually('only that one', async () => await page.locator('#fPics .photo').count() === 1 && await page.innerText('#fPics .photo') === 'Display 1'); await saveItem(page); await done(page);
   let p = await part('First dance'); assert.deepEqual([p.kind, p.picture, p.atEnd], ['music', green, 'endless']);
-  await openItem(page, 'First dance'); await page.click('[data-more="0"]'); const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click('.menu [data-act=replace]')]); await pick.setFiles(join(media, 'Music/Song 3.mp3')); await eventually('the other song', async () => /Song 3/.test(await page.innerText('#fTracks'))); await saveItem(page); await done(page); p = await part('First dance'); assert.equal(p.atEnd, 'endless'); assert.notEqual(p.songs[0], was.songs[0]);
+  await openItem(page, 'First dance'); await page.click('[data-more="0"]'); const pick = await fromDevice(page, '.menu [data-act=replace]'); await pick.setFiles(join(media, 'Music/Song 3.mp3')); await eventually('the other song', async () => /Song 3/.test(await page.innerText('#fTracks'))); await saveItem(page); await done(page); p = await part('First dance'); assert.equal(p.atEnd, 'endless'); assert.notEqual(p.songs[0], was.songs[0]);
   await change(`show => { const p = show.parts.find(p => p.name === 'Our story'); p.cover = true; p.face = null; show.displays = []; show.display = show.display2 = null; }`); await again(); await openItem(page, 'Our story'); assert.equal(await page.innerText('#fPics .photo'), 'Guests see black'); await page.click('#fPics [data-drop]'); assert.equal(await page.locator('#fPics .photo').count(), 0); await saveItem(page); await done(page); assert.equal((await part('Our story')).cover, false);
 });
 test('no errors on the pages', () => assert.deepEqual(app.errors, []));

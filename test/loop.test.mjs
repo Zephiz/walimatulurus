@@ -2,7 +2,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { findLoops, smooth } from '../public/js/loop.js';
-import { done, openItem, saveItem, songWay, seed, start } from './help.mjs';
+import { done, fromDevice, openItem, saveItem, seed, songWay, start } from './help.mjs';
 
 // A small made-up song: plucked notes, a bass and a soft drum. "plan" says which 6-second section comes when. speed: how much longer or shorter each half second is, as when people play it.
 function song(plan, rate = 22050, speed = () => 1) {
@@ -40,7 +40,7 @@ before(async () => {
   app = await start(8745); page = app.page; const ids = await seed(page); id = ids['Last song'];
   await page.reload(); await page.waitForSelector('body[data-app]');
   await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
-  await openItem(page, 'Last song'); await page.click('.track [data-more]'); const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click('.menu [data-act=replace]')]);
+  await openItem(page, 'Last song'); await page.click('.track [data-more]'); const pick = await fromDevice(page, '.menu [data-act=replace]');
   await pick.setFiles({ name: 'Walk in.wav', mimeType: 'audio/wav', buffer: wav(song('ABAB'), 22050) }); await page.waitForFunction(() => document.querySelector('.track').textContent.includes('Walk in')); await saveItem(page);
 });
 after(() => app?.stop());

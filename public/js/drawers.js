@@ -77,7 +77,8 @@ export function startDrawers(ctx, redraw) {
     const id = ids.find(x => FACES.includes(state.show.files[x]?.type)); if (id) faces(show => { if (!show.displays.includes(id)) show.displays.push(id); }); else trouble = state.failures.at(-1)?.why || 'That isn’t a picture or a video'; redraw();
   });
   const FADE_NAMES = { fade: ['Change item', 'Fade when you change the item'], fadePause: ['Pause', 'Fade when you press Pause'], fadeSong: ['Change song', 'Fade when you change the song inside an item'], fadeBed: ['Background', 'Fade when the background comes and goes'], fadeMute: ['Mute', 'Fade when you press Mute'] };
-  let fades = false, before = null; const fader = (k, says) => `<input type="range" id="fade-${k}" data-fade="${k}" min="0" max="${FADE_MOST}" step="0.5" aria-label="${says}, seconds"${state.show.lock ? ' disabled' : ''}><output></output>`;
+  // shape: how the fades were before the slider for all of them moved, and what it made of them. So they keep their proportions, however often it moves.
+  let fades = false, shape = null; const fader = (k, says) => `<input type="range" id="fade-${k}" data-fade="${k}" min="0" max="${FADE_MOST}" step="0.5" aria-label="${says}, seconds"${state.show.lock ? ' disabled' : ''}><output></output>`;
   function settings() {
     const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show), later = laterFiles(show).length;
     return `${mine()}<section id="fades"><div class="fader"><h3><button class="opens" data-gear="fades" aria-expanded="${fades}">Fades${icon('down')}</button></h3>${fades ? '' : fader('all', 'All fades together')}</div>${fades ? `<div>${Object.entries(FADE_NAMES).map(([k, [name, says]]) => `<label class="fader"><span>${name}</span>${fader(k, says)}</label>`).join('')}</div>` : ''}</section>
@@ -154,8 +155,7 @@ export function startDrawers(ctx, redraw) {
     if (b.id === 'autoSync') { state.autoSync = !state.autoSync; return redraw(); }
     if (b.id === 'keyOn') { state.edit(show => { show.showKey = !show.showKey; }, true); return redraw(); } if (d.gear) { await jobs[d.gear](); redraw(); }
   });
-  box.addEventListener('change', e => { if (e.target.dataset.fade) before = null; }); // before: how the fades were when the slider for all of them began to move
-  box.addEventListener('input', e => { const { fade } = e.target.dataset, v = Number(e.target.value); if (!fade) return; if (fade === 'all') before ||= Object.fromEntries(FADES.map(k => [k, state.show[k]])); state.edit(show => Object.assign(show, fade === 'all' ? allFades(before, v) : { [fade]: v })); });
+  box.addEventListener('input', e => { const { fade } = e.target.dataset, v = Number(e.target.value); if (!fade) return; if (fade !== 'all') return state.edit(show => { show[fade] = v; }); if (!shape || FADES.some(k => state.show[k] !== shape.now[k])) shape = { was: Object.fromEntries(FADES.map(k => [k, state.show[k]])) }; shape.now = allFades(shape.was, v); state.edit(show => Object.assign(show, shape.now)); });
   document.addEventListener('pointerdown', e => { if (which && !box.contains(e.target) && !e.target.closest('#gear,#offlineKey,dialog,.menu,#warn')) { close(); redraw(); } });
   addEventListener('keydown', e => { if (e.key === 'Escape' && which && !$('dialog[open]')) { e.stopImmediatePropagation(); close(); redraw(); } }, true);
   return { open, close, draw, key: turn, get on() { return which; } };
