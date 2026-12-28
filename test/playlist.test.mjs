@@ -16,7 +16,7 @@ const sounds = () => big.evaluate(() => window.all.filter(a => !a.paused && a.vo
 
 before(async () => {
   app = await start(8759); ({ page } = app); ids = await seed(page); await app.context.addInitScript(() => { const A = window.Audio; window.all = []; window.Audio = function (...a) { const x = new A(...a); all.push(x); return x; }; });
-  song = await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), by = {}; for (const f of Object.values(show.files)) { const n = f.name.match(/^Song (\d)/)?.[1]; if (n) { by[n] = f.id; f.category = n === '3' ? 'Jamuan' : 'Playlist'; } } show.fade = 1; Object.assign(show.backgrounds[0], { name: 'Quiet songs', songs: [], photos: [], video: null }); await S.saveShow(show); return by; });
+  song = await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), by = {}; for (const f of Object.values(show.files)) { const n = f.name.match(/^Song (\d)/)?.[1]; if (n) { by[n] = f.id; f.category = n === '3' ? 'Jamuan' : 'Playlist'; } } show.fade = show.fadePause = 1; Object.assign(show.backgrounds[0], { name: 'Quiet songs', songs: [], photos: [], video: null }); await S.saveShow(show); return by; });
   await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
 });
 after(() => app?.stop());

@@ -18,7 +18,7 @@ const setDisplays = list => page.evaluate(async list => { const S = await import
 
 before(async () => {
   app = await start(8797); ({ page } = app); ids = await seed(page); files = Object.fromEntries(Object.values((await saved(page)).files).map(f => [f.name.replace(/\.\w+$/, ''), f.id]));
-  green = await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), cv = new OffscreenCanvas(1920, 1080), x = cv.getContext('2d'); x.fillStyle = '#1a9a30'; x.fillRect(0, 0, 1920, 1080); const r = await S.addFile(new File([await cv.convertToBlob({ type: 'image/jpeg' })], 'Green.jpg', { type: 'image/jpeg' })); show.files[r.id] = r; show.display = r.id; show.fade = 0.5; await S.saveShow(show); return r.id; });
+  green = await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), cv = new OffscreenCanvas(1920, 1080), x = cv.getContext('2d'); x.fillStyle = '#1a9a30'; x.fillRect(0, 0, 1920, 1080); const r = await S.addFile(new File([await cv.convertToBlob({ type: 'image/jpeg' })], 'Green.jpg', { type: 'image/jpeg' })); show.files[r.id] = r; show.display = r.id; show.fade = show.fadePause = 0.5; await S.saveShow(show); return r.id; });
   await again(); [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForLoadState(); await big.click('body'); await until(s => s.ready, 'the projector is ready');
 });
 after(() => app?.stop());

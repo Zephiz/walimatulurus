@@ -10,11 +10,13 @@ export class Bed {
   constructor({ box, source, say, places = new Map(), allow = 'Click once on the projector window to allow sound', fixed = false }) {
     this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = through(new Audio()); this.audio.preload = 'auto';
     this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.video = through(box.querySelector('video')); this.images = [...box.querySelectorAll('img')]; this.video.muted = true;
-    this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.far = false; this.dry = this.swapped = 0; this.away = this.cue = this.getting = null; this.still(); // far: its video comes from the internet. dry: since when that isn't fast enough. away: the files that aren't on this device. cue: { id, at }, where a song that isn't heard yet has to begin. getting: { id } of the song that is being fetched
+    this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.far = false; this.dry = this.swapped = 0; this.open = 1; this.takes = 0; this.songTime = 1; this.hop = null; this.away = this.cue = this.getting = null; this.still(); // far: its video comes from the internet. dry: since when that isn't fast enough. away: the files that aren't on this device. cue: { id, at }, where a song that isn't heard yet has to begin. getting: { id } of the song that is being fetched
     this.audio.addEventListener('ended', () => this.on && !this.own && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && !this.own && (isOut(this.audio.error) ? this.again(this.audio) : this.failed()));
     this.video.addEventListener('error', () => { if (!this.video.getAttribute('src')) return; if (isOut(this.video.error)) return this.again(this.video); this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); this.video.addEventListener('loadeddata', () => this.say());
   }
-  still() { this.on = this.wanted = this.going = false; this.level = 0; this.ramp = null; this.duck = 1; this.problem = null; }
+  // hush: Mute, for the background alone. It plays on, and goes away and comes back in a moment.
+  hush(on, seconds = 0) { this.mute = on; this.takes = seconds; if (!seconds || this.level < 0.03) this.open = on ? 0 : 1; this.volumes(); }
+  still() { this.on = this.wanted = this.going = false; this.level = 0; this.ramp = this.hop = null; this.duck = 1; this.problem = null; }
   get media() { return this.own ? this.video : this.audio; }
   // Is there something to hear, or to see?
   get sounds() { return this.own ? !!this.film : this.songs.length > 0; }
@@ -26,7 +28,7 @@ export class Bed {
   get up() { if (this.own || !this.bg) return null; const was = this.places.get(this.bg.id)?.id; return this.wish || (this.getting && this.songs.includes(this.getting.id) ? this.getting.id : this.song && this.songs.includes(this.song) ? this.song : this.songs.includes(was) ? was : this.pick(this.song)); }
   // Where the song that is up is now, or where it begins the next time, and how long it is.
   get at() {
-    if (this.own) return this.video.currentTime || 0; const id = this.up; if (!id) return 0; if (this.cue?.id === id) return this.cue.at; if (this.here(id)) return this.audio.currentTime;
+    if (this.hop) return this.hop.at; if (this.own) return this.video.currentTime || 0; const id = this.up; if (!id) return 0; if (this.cue?.id === id) return this.cue.at; if (this.here(id)) return this.audio.currentTime;
     const was = !this.wish && !this.song && this.places.get(this.bg.id); return was && was.id === id ? was.at : 0;
   }
   get long() { const { media } = this, id = this.own ? this.film : this.up; return (this.own || this.here(id)) && Number.isFinite(media.duration) ? media.duration : id && this.files[id]?.duration || 0; }
@@ -71,8 +73,11 @@ export class Bed {
   }
 
   // ---- what guests hear ----
-  empty() { this.turn++; this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); } if (this.url) URL.revokeObjectURL(this.url); this.url = this.song = this.getting = null; }
-  fade(to, seconds, done) { this.going = false; if (this.fixed) this.media.muted = !to; this.ramp = { from: this.level, to, start: performance.now(), ms: Math.max(1, seconds * 1000), done }; }
+  empty() { this.turn++; this.hop = null; this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); } if (this.url) URL.revokeObjectURL(this.url); this.url = this.song = this.getting = null; }
+  // hop: another second of the song that is on, that comes when it is silent. Something else comes first: then at once.
+  fade(to, seconds, done, hop = null) {
+    const { hop: old } = this; this.hop = hop; if (old && !hop) this.media.currentTime = old.at; this.going = false; if (this.fixed) this.media.muted = !to; this.ramp = { from: this.level, to, start: performance.now(), ms: Math.max(1, seconds * 1000), done };
+  }
   // It goes on where it was the last time, so guests don't hear the same beginning after each item.
   async start(seconds = 3) {
     this.wanted = true; if (this.on) return; if (!this.sounds) { if (this.bg?.songs.length || this.own) { this.problem = 'The background can’t play'; this.say(); } return; } this.on = true; this.problem = null; const turn = ++this.turn; this.say();
@@ -82,15 +87,16 @@ export class Bed {
     this.level = 0; const was = this.places.get(this.bg?.id), back = was && this.songs.includes(was.id) && !this.song; if (await this.load(back ? was.id : this.pick(this.song), turn, back ? was.at : 0)) this.fade(1, seconds);
   }
   // Another song of this background. When it is heard, the one that is on goes away softly first. Else it is the first one the next time.
-  go(id) { if (this.own || !this.songs.includes(id)) return; this.bad.delete(id); this.wish = id; this.cue = null; if (this.on && !this.going) this.change(0.8); this.say(); }
+  go(id) { if (this.own || !this.songs.includes(id)) return; this.bad.delete(id); this.wish = id; this.cue = null; if (this.on && !this.going) this.change(this.songTime); this.say(); }
   skip() { this.go(this.pick(this.up)); }
   // Another second of the song that is up. One that isn't heard yet begins there.
   moveTo(at) {
     const { long } = this, id = this.up; if (!long) return; at = Math.max(0, Math.min(long - 0.5, Number(at) || 0));
-    if (this.own) this.video.currentTime = at; else if (this.here(id)) this.audio.currentTime = at; else this.cue = { id, at }; this.say();
+    if (!this.own && !this.here(id)) this.cue = { id, at }; else if (this.hop) this.hop.at = at; else if (!this.on || this.going || this.level < 0.03 || this.fixed) this.media.currentTime = at;
+    else { const hop = { at }; this.fade(0, 0.15, () => { if (this.hop === hop) this.media.currentTime = hop.at; this.hop = null; if (this.on) this.fade(1, 0.15); }, hop); } this.say();
   }
   change(seconds) {
-    this.turn++; this.fade(0, this.level > 0.03 ? 0.4 : 0, () => { this.going = false; const id = this.wish || this.pick(this.song); this.wish = null; if (!this.on) return; this.level = 0; this.load(id, ++this.turn).then(ok => ok && !this.going && this.fade(1, seconds)); }); this.going = true; // pressed again meanwhile: it takes the newest one
+    this.turn++; this.fade(0, this.level > 0.03 ? this.songTime : 0, () => { this.going = false; const id = this.wish || this.pick(this.song); this.wish = null; if (!this.on) return; this.level = 0; this.load(id, ++this.turn).then(ok => ok && !this.going && this.fade(1, seconds)); }); this.going = true; // pressed again meanwhile: it takes the newest one
   }
   stop(seconds = 1.5) {
     this.wanted = false; if (!this.on) return; this.on = false; const turn = ++this.turn, { own } = this;
@@ -108,7 +114,7 @@ export class Bed {
   async load(id, turn, at = 0) {
     if (!id) { this.on = false; this.empty(); this.problem = this.songs.length ? 'The background can’t play' : null; this.say(); return false; }
     const get = this.getting = { id }, url = await this.source(this.files[id]).catch(() => null); if (this.getting === get) this.getting = null; if (turn !== this.turn) { if (url) URL.revokeObjectURL(url); return false; }
-    if (this.url) URL.revokeObjectURL(this.url); this.url = url; this.song = id; this.even = null; if (this.cue?.id === id) ({ at } = this.cue); this.cue = null;
+    if (this.url) URL.revokeObjectURL(this.url); this.hop = null; this.url = url; this.song = id; this.even = null; if (this.cue?.id === id) ({ at } = this.cue); this.cue = null;
     if (!url) { this.failed(); return false; }
     this.audio.src = url; if (at) this.audio.currentTime = at; return this.play(turn);
   }
@@ -130,9 +136,10 @@ export class Bed {
   }
   // How much softer this song has to be, so that all are equally loud. It stays the same while guests hear it.
   evened() { const { id } = this; if (this.even?.id !== id || this.level < 0.03) this.even = { id, by: evenOf(this.files[id]) }; return this.even.by; }
-  volumes(master = this.master ?? 1) { this.master = master; const { media } = this, v = this.mute ? 0 : Math.min(1, Math.max(0, this.volume * master * this.level * this.duck * this.evened())); if (media.volume !== v) media.volume = v; }
+  volumes(master = this.master ?? 1) { this.master = master; const { media } = this, v = Math.min(1, Math.max(0, this.open * this.volume * master * this.level * this.duck * this.evened())); if (media.volume !== v) media.volume = v; }
   // loud: 1, or something else while somebody speaks. open: guests can see it now.
   tick(now, step, master, loud, open) {
+    const heardTo = this.mute ? 0 : 1; if (this.open !== heardTo) this.open = this.takes ? heardTo ? Math.min(1, this.open + step / this.takes) : Math.max(0, this.open - step / this.takes) : heardTo;
     const r = this.ramp, wanted = this.on ? loud : this.duck; if (r) { const t = Math.min(1, (now - r.start) / r.ms); this.level = r.from + (r.to - r.from) * t; if (t === 1) { this.ramp = null; r.done?.(); } }
     if (this.duck !== wanted) this.duck = wanted > this.duck ? Math.min(wanted, this.duck + step * 1.3) : Math.max(wanted, this.duck - step * 1.3);
     this.volumes(master); const heard = this.own && (this.on || this.level > 0 && !!this.ramp), run = heard || open && this.shown; // starting it also makes a browser that saves data fetch it

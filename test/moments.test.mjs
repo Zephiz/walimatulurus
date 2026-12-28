@@ -21,7 +21,7 @@ before(async () => {
   beds = await page.evaluate(async ids => {
     const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow(), by = Object.fromEntries(Object.values(show.files).map(f => [f.name.replace(/\.\w+$/, ''), f.id])), part = n => show.parts.find(p => p.id === ids[n]);
     Object.assign(show.backgrounds[0], { name: 'Photos only', songs: [], photos: [by['Photo 1']] }); show.backgrounds.push({ ...L.newBed('Songs'), songs: [by['Song 4']], photos: [by['Photo 3']] }, { ...L.newBed('Film'), video: by['Thank you'] });
-    show.fade = 2; Object.assign(part('Cake'), { start: 1, end: 4, fadeIn: 0, fadeOut: 0 }); await S.saveShow(show); return Object.fromEntries(show.backgrounds.map(b => [b.name, b.id]));
+    show.fade = show.fadePause = 2; Object.assign(part('Cake'), { start: 1, end: 4, fadeIn: 0, fadeOut: 0 }); await S.saveShow(show); return Object.fromEntries(show.backgrounds.map(b => [b.name, b.id]));
   }, ids);
   await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; }); await open();
 });

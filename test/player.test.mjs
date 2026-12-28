@@ -49,7 +49,7 @@ test('an item chosen by hand is next, and waits for Play', async () => {
   await play('Cake'); await say('choose', { id: ids['First dance'] }); await say('moveTo', { at: 2.4 }); const s = await until(s => s.state === 'waiting', 'waits'); assert.equal(s.nextId, ids['First dance']); await wait(1100);
 });
 test('repeat now holds the item, and only for this time', async () => {
-  await play('Cake'); await say('keep', { on: true }); await say('moveTo', { at: 2.5 }); await wait(1300);
+  await play('Cake'); await say('keep', { on: true }); await say('moveTo', { at: 2.5 }); await wait(1700);
   const s = await status(); assert.equal(s.currentId, ids.Cake); assert.ok(s.position < 2); assert.deepEqual([s.loops, s.rounds, s.goes], [true, false, true]);
   await play('Our story'); const t = await status(); assert.deepEqual([t.loops, t.rounds, t.goes], [false, false, false]);
 });
@@ -79,7 +79,7 @@ test('a change that arrives while an item is starting does not stop it from star
   await say('play', { id: ids.Cake }); await say('reload'); await say('reload'); await until(s => s.currentId === ids.Cake && s.state === 'playing', 'it starts anyway');
 });
 test('only one thing is heard at a time: the first one fades out all the way before the next one begins, also the background', async () => {
-  await app.page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(); show.fade = 1; show.background = true; show.backgrounds[0].songs = [Object.values(show.files).find(f => f.type === 'song').id]; await S.saveShow(show); window.line.postMessage({ to: 'guest', order: 'reload' }); }); await wait(500);
+  await app.page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(); show.fade = show.fadePause = 1; show.background = true; show.backgrounds[0].songs = [Object.values(show.files).find(f => f.type === 'song').id]; await S.saveShow(show); window.line.postMessage({ to: 'guest', order: 'reload' }); }); await wait(500);
   await big.evaluate(() => { window.both = 0; const all = () => [...document.querySelectorAll('video,audio')]; const made = new Set(all()), play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { made.add(this); return play.call(this); }; setInterval(() => { const n = [...made].filter(m => !m.paused && !m.ended && !m.muted && m.volume > 0.03).length; if (n > 1) window.both++; }, 30); });
   const none = async what => { assert.equal(await big.evaluate(() => window.both), 0, what); }; await play('Our story'); await wait(900); await say('play', { id: ids.Cake }); let s = await until(s => s.currentId === ids.Cake, 'Cake is on'); assert.equal(s.held, true); assert.ok(s.position < 0.1, `it waits at its beginning: ${s.position}`); s = await until(s => !s.held && s.position > 0.3, 'and begins'); await none('a song after a video'); assert.ok(s.position < 1.2, 'from its beginning');
   await wait(600); await say('pause'); await until(s => s.bed && s.bed.sound > 0.1, 'the background', 8000); await say('play', { id: ids['Our story'] }); await until(s => s.currentId === ids['Our story'] && !s.held && s.position > 0.3, 'a video after the background'); await none('the background too');

@@ -1,7 +1,7 @@
 // The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
 import { THIS, THERE, There, This } from './device.js';
 import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
-import { allParts, displayName, fileSize, isPlaceholder, laterFiles, mainDisplay, partOf, resetNews, tellDisplays, titleOf } from './logic.js';
+import { FADES, FADE_MOST, allFades, allParts, displayName, fileSize, isPlaceholder, laterFiles, longestFade, mainDisplay, partOf, resetNews, tellDisplays, titleOf } from './logic.js';
 import { NAME_MOST, clean, me } from './me.js';
 import { PLAN } from './plan.js';
 import { THEMES, theme } from './theme.js';
@@ -39,7 +39,7 @@ export function startDrawers(ctx, redraw) {
 
   function draw() {
     if (!which || !state.show) return; for (const b of $$('.tab', box)) b.setAttribute('aria-selected', String(b.dataset.part === tab));
-    if (which === 'offline') return put(inside, offline()); const html = { checks, help, settings }[tab](); put(inside, html); const fade = $('#fadeFor'); if (fade) { setSlide(fade, state.show.fade); words(fade.nextElementSibling, `${fade.value} s`); }
+    if (which === 'offline') return put(inside, offline()); const html = { checks, help, settings }[tab](); put(inside, html); for (const el of inside.querySelectorAll('[data-fade]')) { setSlide(el, el.dataset.fade === 'all' ? longestFade(state.show) : state.show[el.dataset.fade]); words(el.nextElementSibling, `${el.value} s`); }
   }
 
   // ---- Checks ----
@@ -76,9 +76,11 @@ export function startDrawers(ctx, redraw) {
     const [f] = file.files; file.value = ''; if (!f || state.locked) return; adding = `Adding ${f.name}`; picking = false; trouble = ''; redraw(); const { only } = state; state.only = ''; const ids = await state.addFiles([f]).catch(() => []); state.only ||= only; adding = '';
     const id = ids.find(x => FACES.includes(state.show.files[x]?.type)); if (id) faces(show => { if (!show.displays.includes(id)) show.displays.push(id); }); else trouble = state.failures.at(-1)?.why || 'That isn’t a picture or a video'; redraw();
   });
+  const FADE_NAMES = { fade: ['Change item', 'Fade when you change the item'], fadePause: ['Pause', 'Fade when you press Pause'], fadeSong: ['Change song', 'Fade when you change the song inside an item'], fadeBed: ['Background', 'Fade when the background comes and goes'], fadeMute: ['Mute', 'Fade when you press Mute'] };
+  let fades = false, before = null; const fader = (k, says) => `<input type="range" id="fade-${k}" data-fade="${k}" min="0" max="${FADE_MOST}" step="0.5" aria-label="${says}, seconds"${state.show.lock ? ' disabled' : ''}><output></output>`;
   function settings() {
     const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show), later = laterFiles(show).length;
-    return `${mine()}<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out at Pause and when you play another item"${show.lock ? ' disabled' : ''}><output></output></div></section>
+    return `${mine()}<section id="fades"><div class="fader"><h3><button class="opens" data-gear="fades" aria-expanded="${fades}">Fades${icon('down')}</button></h3>${fades ? '' : fader('all', 'All fades together')}</div>${fades ? `<div>${Object.entries(FADE_NAMES).map(([k, [name, says]]) => `<label class="fader"><span>${name}</span>${fader(k, says)}</label>`).join('')}</div>` : ''}</section>
     ${displays(show)}
     <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>${onlinePart ? `<section><div class="r"><h3>Sync files automatically</h3><span class="gap"></span>${lever('autoSync', '', state.autoSync, 'aria-label="Sync files automatically"')}</div></section>` : ''}
     <section><h3>Theme</h3><div class="seg" role="radiogroup" aria-label="Theme" id="themes">${Object.entries(THEMES).map(([id, name]) => `<button role="radio" aria-checked="${theme.now === id}" data-theme="${id}">${name}</button>`).join('')}</div></section>
@@ -119,7 +121,7 @@ export function startDrawers(ctx, redraw) {
   // ---- presses ----
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   const jobs = {
-    close, mine: async () => { const to = await askText(`Name of ${THIS}`, me.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (to !== null) link.rename(to); }, face: () => { trouble = ''; if (!picking && !choices(state.show).length) return file.click(); picking = !picking; }, faceFile: () => file.click(), again: look, sound: () => ctx.say('testSound'), clear: async () => {
+    close, fades: () => { fades = !fades; }, mine: async () => { const to = await askText(`Name of ${THIS}`, me.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (to !== null) link.rename(to); }, face: () => { trouble = ''; if (!picking && !choices(state.show).length) return file.click(); picking = !picking; }, faceFile: () => file.click(), again: look, sound: () => ctx.say('testSound'), clear: async () => {
       const { s } = ctx, n = s?.doneIds?.filter(id => partOf(ctx.show, id)).length || 0, on = s && s.state !== 'waiting' && (partOf(ctx.show, s.currentId)?.name || s.gone?.name || 'The item'); if ((n || on) && await ask('Start from the top?', [['yes', 'Start from the top', 'go'], ['no', 'Cancel']], [...(on ? [warns(`“${esc(on)}” stops`)] : []), `<li>${n ? `Takes away ${count(n, 'tick')} and goes` : 'Goes'} back to item 01</li>`]) !== 'yes') return;
       ctx.say('startOver'); cleared = true; setTimeout(() => { cleared = false; redraw(); }, 3000); }, door: () => letThemIn(redraw), reset, default: keep, update, ears: () => ctx.ears.choose(), noEars: () => ctx.ears.forget(),
     usb: () => state.backup().catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The backup', why: error.message }]; } }), stop: () => state.stop(), seen: () => { state.failures = []; }, download: () => tried(state.download()), desk: () => state.job('download'),
@@ -152,7 +154,8 @@ export function startDrawers(ctx, redraw) {
     if (b.id === 'autoSync') { state.autoSync = !state.autoSync; return redraw(); }
     if (b.id === 'keyOn') { state.edit(show => { show.showKey = !show.showKey; }, true); return redraw(); } if (d.gear) { await jobs[d.gear](); redraw(); }
   });
-  box.addEventListener('input', e => { if (e.target.id === 'fadeFor') { const v = Number(e.target.value); state.edit(show => { show.fade = v; }); } });
+  box.addEventListener('change', e => { if (e.target.dataset.fade) before = null; }); // before: how the fades were when the slider for all of them began to move
+  box.addEventListener('input', e => { const { fade } = e.target.dataset, v = Number(e.target.value); if (!fade) return; if (fade === 'all') before ||= Object.fromEntries(FADES.map(k => [k, state.show[k]])); state.edit(show => Object.assign(show, fade === 'all' ? allFades(before, v) : { [fade]: v })); });
   document.addEventListener('pointerdown', e => { if (which && !box.contains(e.target) && !e.target.closest('#gear,#offlineKey,dialog,.menu,#warn')) { close(); redraw(); } });
   addEventListener('keydown', e => { if (e.key === 'Escape' && which && !$('dialog[open]')) { e.stopImmediatePropagation(); close(); redraw(); } }, true);
   return { open, close, draw, key: turn, get on() { return which; } };
