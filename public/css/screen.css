@@ -539,3 +539,6 @@ body.phone #late{max-width:40rem;margin:0 auto .5rem;background:var(--surface)}
 #tip{position:absolute;z-index:7;bottom:calc(50% + 1.0625rem);left:0;display:flex;align-items:baseline;gap:.625rem;max-width:20rem;padding:.5rem .75rem;border-radius:var(--r2);background:var(--light);color:var(--black);white-space:nowrap;font-size:.9375rem;box-shadow:0 .25rem 1rem #0006;pointer-events:none}#tip b{font-weight:650;overflow:hidden;text-overflow:ellipsis}#tip small{color:inherit;font-size:.8125rem;opacity:.75;font-variant-numeric:tabular-nums}
 #tip::after{content:"";position:absolute;top:100%;left:var(--tip,50%);margin-left:-.375rem;border:.375rem solid #0000;border-top-color:var(--light)}@media (hover:none){#tip{bottom:calc(50% + 1.75rem)}}
 #player,#controls{overflow:visible}#controls{position:relative;z-index:6}
+
+/* Where a file for the open item comes from. */
+#fAdd{position:relative}.card .press.in{color:var(--a)}

@@ -188,7 +188,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   const layer = () => $('dialog[open]') || $('.menu') || stage.classList.contains('whole') || drawers.on || editor.mode;
   function guard() { if (!spare && layer()) { spare = true; history.pushState({ spare: true }, ''); } }
   async function goBack() {
-    spare = false; const box = $('dialog[open]'); if (box) box.close(); else if ($('.menu')) dispatchEvent(new Event('closemenus')); else if (stage.classList.contains('whole')) whole(false); else if (drawers.on) drawers.close(); else if (library.choose) { editor.escape(); guard(); } else if (editor.mode === 'edit') await editor.leave('arrange'); else if (editor.mode) await editor.leave(null); draw();
+    spare = false; const box = $('dialog[open]'); if (box) box.close(); else if ($('.menu')) dispatchEvent(new Event('closemenus')); else if (stage.classList.contains('whole')) whole(false); else if (drawers.on) drawers.close(); else if (library.choose || editor.aims) { editor.escape(); guard(); } else if (editor.mode === 'edit') await editor.leave('arrange'); else if (editor.mode) await editor.leave(null); draw();
   }
   if (ctx.phone) { addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
 
