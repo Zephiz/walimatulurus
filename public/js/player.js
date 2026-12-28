@@ -707,7 +707,7 @@ export class Player extends EventTarget {
       const over = slot.loop?.endless ? false : track ? media.ended || media.currentTime >= track.to - 0.06 : left <= 0;
       const more = over && !lastTrack && !this.song ? this.goodTrack(slot, slot.track + 1) : -1;
       if (over) { if (slot.changing) { /* it is on its way */ } else if (more >= 0) { this.one = undefined; this.goTrack(slot, more); } else this.ended(slot, action); }
-      else { const [rest, soft] = this.restOf(slot); if (soft && rest <= soft && !slot.ending && !slot.ramp?.first) { slot.ending = true; this.fade(slot, 0, Math.max(0.05, rest)); } else if (slot.ending && rest > soft + 0.5) { slot.ending = false; this.fade(slot, 1, 0.5); } } // Repeat or Endless loop was pressed during the last fade, or the song went back once more after Off
+      else { const [rest, soft] = this.restOf(slot); if (soft && rest <= soft && !slot.ending && !slot.changing && slot.comes === null && !slot.ramp?.first) { slot.ending = true; this.fade(slot, 0, Math.max(0.05, rest)); } else if (slot.ending && rest > soft + 0.5) { slot.ending = false; this.fade(slot, 1, 0.5); } } // Repeat or Endless loop was pressed during the last fade, or the song went back once more after Off
     }
     if (now - (this.told || 0) > 200) this.changed();
     if (now - (this.saved || 0) > 1000) { this.saved = now; this.remember(); }
