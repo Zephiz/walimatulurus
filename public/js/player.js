@@ -119,7 +119,7 @@ export class Player extends EventTarget {
   }
   // Files that were deleted and are still to come in the item that is on: they don't come any more. The song that is on plays to its end.
   prune(slot) {
-    if (!slot?.part || slot.changing || slot.loop) return; const { part } = slot, { files } = this.show, id = slot.tracks[slot.track]?.id, songs = part.songs.filter(x => files[x] || x === id), photos = part.photos.filter(x => files[x]);
+    if (!slot?.part || slot.changing) return; const { part } = slot, { files } = this.show, id = slot.tracks[slot.track]?.id, songs = part.songs.filter(x => files[x] || x === id), photos = part.photos.filter(x => files[x]);
     if (songs.length < part.songs.length) { part.songs = songs; slot.tracks = tracksToPlay(part, slot.files); slot.track = Math.max(0, slot.tracks.findIndex(t => t.id === id)); slot.bad.clear(); }
     if (photos.length && photos.length < part.photos.length) { part.photos = photos; slot.photo = -1; }
   }
@@ -195,12 +195,12 @@ export class Player extends EventTarget {
   // Endless loop was pressed while the song plays from its file. The song is unpacked, and when that is ready it goes on in there, from the same place. Until then nothing is heard of it.
   async intoLoop(slot) {
     const index = slot.track, { token } = slot, track = slot.tracks[index], file = this.show.files[track?.id] || slot.files[track?.id], here = () => token === slot.token && slot === this.on && slot.track === index && !slot.changing && !slot.loop && this.song === 'endless';
-    if (slot.turning || slot.held || !this.bytes || !file || slot.part.kind !== 'music' || file.duration > LONG_SONG || performance.now() - (slot.deafAt ?? -99999) < 10000) return;
+    if (slot.turning || slot.held || !this.bytes || !file || slot.part.kind === 'video' || file.duration > LONG_SONG || performance.now() - (slot.deafAt ?? -99999) < 10000) return;
     const before = this.unpacking; let done, loop = null; slot.turning = true; this.unpacking = new Promise(ok => { done = ok; });
     try {
-      await before; if (!here()) return; const song = await decodeSong(await this.bytes(file)); while (here() && (this.state !== 'playing' || slot.media.paused || slot.media.seeking)) await wait(50); if (!here()) return;
+      await before; if (!here()) return; const song = await decodeSong(await this.bytes(file)); done(); while (here() && (this.state !== 'playing' || slot.media.paused || slot.media.seeking)) await wait(50); if (!here()) return;
       const old = slot.audio, level = old.volume; loop = slot.loop = new LoopMedia(song, jumpsOf(this.show.files[track.id] || file), { from: track.from, to: track.to }); loop.volume = this.volumeOf(slot); this.tune(slot);
-      const later = await loop.over(old, 0.08, isLed(old)); await wait(later * 1000); for (let i = 1; i <= 8 && token === slot.token; i++) { old.volume = level * (1 - i / 8); await wait(10); }
+      const later = await loop.over(old, 0.08, isLed(old)); await wait(later * 1000); for (let i = 1; i <= 8 && token === slot.token && slot.loop === loop; i++) { old.volume = level * (1 - i / 8); await wait(10); }
       if (token === slot.token && old === slot.audio && slot.loop === loop) { old.pause(); old.removeAttribute('src'); old.load(); }
     } catch (error) { console.warn(error); slot.deafAt = performance.now(); if (loop && slot.loop === loop) { slot.loop = null; loop.close(); } } finally { slot.turning = false; done(); }
   }
@@ -559,7 +559,8 @@ export class Player extends EventTarget {
   unhide() { if (this.auto && !this.on) this.setBlack(false); }
   // Two buttons, and the item itself stays as it is. Beside the line (one): the song that is on, or the video. Repeat begins it again at its end. Endless loop goes back inside the song, so that it has no end. It counts until it is turned off, another song is chosen or another item starts.
   // At the top: the whole item begins again at its end, or not this time. An older page knows only Repeat for the song.
-  setKeep(on, one = true, how = 'repeat') { const slot = this.on; if (!slot) return; if (one) this.one = !on ? null : how === 'endless' && slot.part.kind === 'music' && slot.tracks.length ? 'endless' : 'repeat'; else this.keep = !!on === goesRound(slot.part) ? null : !!on; if (one) slot.deafAt = undefined; this.changed(); }
+  // back: with the key R the song goes back to what it did before, so an endless one becomes endless again and never runs out by a nervous double press.
+  setKeep(on, one = true, how = 'repeat', back = false) { const slot = this.on; if (!slot) return; if (one) { const now = this.song; if (on && now !== 'repeat') this.before = this.one; this.one = !on ? back && now === 'repeat' ? this.before : null : how === 'endless' && slot.part.kind !== 'video' && slot.tracks.length ? 'endless' : 'repeat'; } else this.keep = !!on === goesRound(slot.part) ? null : !!on; if (one) slot.deafAt = undefined; this.changed(); }
   // What the song does: 'repeat', 'endless' or null. An item with one song can be endless by itself.
   get song() { return !this.on ? null : this.one !== undefined ? this.one : endless(this.on.part) ? 'endless' : null; }
   get loops() { return !!this.song; }
@@ -588,7 +589,8 @@ export class Player extends EventTarget {
   }
 
   // ---- sound ----
-  volumeOf(slot, level = slot.level) { return Math.min(1, Math.max(0, (slot.part?.volume ?? 1) * this.master * level * slot.duck * this.evenFor(slot))); }
+  // Where a page can't change how loud it is (iPhone), a song that goes over into the endless one stays as loud as it was.
+  volumeOf(slot, level = slot.level) { if (this.fixed && slot.loop) return this.master ? Math.min(1, Math.max(0, level * slot.duck)) : 0; return Math.min(1, Math.max(0, (slot.part?.volume ?? 1) * this.master * level * slot.duck * this.evenFor(slot))); }
   // How much softer the file that plays has to be, so that all are equally loud. It stays the same while guests hear it.
   evenFor(slot) { const id = slot.tracks[slot.track]?.id; if (slot.even?.id !== id || slot !== this.on || this.state !== 'playing') slot.even = { id, by: evenOf(this.show?.files[id]) }; return slot.even.by; }
   volumes() { for (const s of this.slots) if (s.part) s.media.volume = this.volumeOf(s); }
@@ -629,7 +631,7 @@ export class Player extends EventTarget {
       const lastTrack = slot.track >= slot.tracks.length - 1;
       const place = this.position(slot), left = this.length(slot) - place, action = this.action(slot);
       if (!slot.changing) { slot.place = place; if (track) slot.spot = media.currentTime - track.from; }
-      if (part.kind === 'photos') this.showPhoto(slot, photoAt(part, slot.files, action === 'repeat' ? place : Math.min(place, this.length(slot) - 0.05)));
+      const far = slot.loop?.back || 0; if (part.kind === 'photos') this.showPhoto(slot, photoAt(part, slot.files, far || action === 'repeat' ? place + far : Math.min(place, this.length(slot) - 0.05)));
       if (this.song === 'endless' && track && !slot.loop && !slot.changing) this.intoLoop(slot); if (slot.loop) slot.loop.endless = this.song === 'endless';
       const over = slot.loop?.endless ? false : track ? media.ended || media.currentTime >= track.to - 0.06 : left <= 0;
       const more = over && !lastTrack && !this.song ? this.goodTrack(slot, slot.track + 1) : -1;

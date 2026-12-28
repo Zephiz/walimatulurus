@@ -395,7 +395,7 @@ export class State extends EventTarget {
   async findLoops(first = null) {
     if (this.looping || !this.show) return; const now = this.show.files[first], id = [...(now && now.type === 'song' && !now.turns && now.duration <= LONG_SONG ? [first] : []), ...toLoop(this.show)].find(x => !this.deaf.has(x) && (this.remote ? this.show.files[x].online : !this.missing.has(x))); if (!id) return;
     this.looping = id; this.fire();
-    try { const loops = await analyse(await this.bytes(id)); this.edit(show => { if (show.files[id]) show.files[id].turns = loops; }, true); }
+    try { const loops = await analyse(await this.bytes(id)); this.edit(show => { if (show.files[id]) show.files[id].turns = loops; }, true); const f = this.show.files[id]; if (f && !f.turns) f.turns = loops; } // a phone that is switched off on the laptop changes nothing for others, but its own player still needs them
     catch (error) { console.warn(error); this.deaf.add(id); if (error.message === 'away') setTimeout(() => { this.deaf.delete(id); this.fire(); }, 30000); }
     this.looping = null; this.fire();
   }

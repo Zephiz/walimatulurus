@@ -99,12 +99,14 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   }
   addEventListener('resize', () => { closeWays(); if (!SHEETS.includes(menu?.id)) closeMenu(); });
   // What the song that is on does at its end. It opens above its button, also over the sheet of a phone, which stays open under it. For a video there is only one thing to choose, so that is a press.
-  let ways = null; const closeWays = back => { if (!ways) return; ways.remove(); ways = null; $('#keep').setAttribute('aria-expanded', 'false'); if (back === true) $('#keep').focus({ preventScroll: true }); };
-  function drawWays() { if (!ways) return; if ($('#keep').disabled || !$('#keep').checkVisibility() || !$('#keep').matches('.more') || ways.of !== `${ctx.s?.currentId} ${ctx.s?.trackId}`) return closeWays(); put(ways, songWays(v.ways.song)); }
+  let ways = null, gone = null; const closeWays = back => { if (!ways) return; ways.remove(); ways = null; $('#keep').setAttribute('aria-expanded', 'false'); if (back === true) $('#keep').focus({ preventScroll: true }); };
+  function drawWays() { if (!ways) return; if ($('#keep').disabled || !$('#keep').checkVisibility() || !$('#keep').matches('.more') || ways.of !== `${ctx.s?.currentId} ${ctx.s?.trackId}`) { const { left, right, top, bottom } = ways.getBoundingClientRect(); gone = { left, right, top, bottom, at: performance.now() }; return closeWays(); } put(ways, songWays(v.ways.song)); }
+  // It went away with its song. A press that was already on its way to it would land on the wave of another song.
+  addEventListener('click', e => { if (gone && e.detail && performance.now() - gone.at < 400 && e.clientX >= gone.left && e.clientX <= gone.right && e.clientY >= gone.top && e.clientY <= gone.bottom) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   function keep(b, e) {
     if (ways) return closeWays(); if (!b.matches('.more')) return ctx.say('keep', { on: !v.ways.song, one: true }); if (menu && !SHEETS.includes(menu.id)) closeMenu();
     ways = document.createElement('div'); ways.className = 'menu'; ways.id = 'ways'; ways.of = `${ctx.s?.currentId} ${ctx.s?.trackId}`; ways.setAttribute('role', 'menu'); put(ways, songWays(v.ways.song)); $('#page').append(ways); b.setAttribute('aria-expanded', 'true');
-    const r = b.getBoundingClientRect(), fixed = !!b.closest('#dock'), h = ways.offsetHeight, w = ways.offsetWidth, end = ctx.phone && !fixed ? $('#dock').getBoundingClientRect().top : innerHeight, above = r.top - 6 - h, below = r.bottom + 6, beside = above < 8 && below + h > end - 4; // beside it where there is no room, so Pause is never covered
+    const r = b.getBoundingClientRect(), fixed = !!b.closest('#dock'), h = ways.offsetHeight, w = ways.offsetWidth, end = fixed ? $('#dock .presses').getBoundingClientRect().top : getComputedStyle($('#dock')).position === 'fixed' ? $('#dock').getBoundingClientRect().top : innerHeight, above = r.top - 6 - h, below = r.bottom + 6, beside = above < 8 && below + h > end - 4; // beside it where there is no room, so Pause is never covered
     const top = !beside ? above < 8 ? below : above : Math.max(8, Math.min((r.top + r.bottom - h) / 2, end - h - 8)), left = !beside ? Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) : r.left - w - 6 >= 8 ? r.left - w - 6 : r.right + 6;
     ways.style.cssText = `position:${fixed ? 'fixed' : 'absolute'};left:${left + (fixed ? 0 : scrollX)}px;top:${top + (fixed ? 0 : scrollY)}px`; if (!e?.detail) (ways.querySelector('[aria-checked=true]') || ways.firstChild).focus({ preventScroll: true });
   }
@@ -139,7 +141,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     // A file: the first press chooses it, and the second one in the same place plays it. A double click is one press.
     if (d.say && b.closest('.card')) { if (d.say === 'choose') picked = performance.now(); else if (e.detail && performance.now() - picked < 400) return; }
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
-    if (d.way) { closeWays(!e.detail); return ctx.say('keep', d.way === 'off' ? { on: false, one: true } : { on: true, one: true, how: d.way }); }
+    if (d.way) { closeWays(!e.detail); const older = !('song' in ctx.s) && v.ways.song === 'endless'; return ctx.say('keep', d.way === 'off' ? { on: false, one: !older } : { on: true, one: true, how: d.way }); } // a laptop with an older version ends an endless item only by the button at the top
     if (d.bg) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (d.event) { closeMenu(!e.detail); return toEvent(d.event); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b, e);
   });

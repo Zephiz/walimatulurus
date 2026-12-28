@@ -12,7 +12,7 @@ export class Own extends EventTarget {
   constructor(stage, state) { super(); this.stage = stage; this.state = state; this.on = false; this.used = false; this.ready = false; this.player = null; this.mine = { keys: {} }; this.kept = ''; this.fixed = APPLE; } // used: somebody played something here
   // last: where the laptop was, when this phone takes over from it.
   start(last = null) {
-    if (this.on) return; this.on = true; this.stage.hidden = false; if (last) { this.mine = { keys: {} }; this.last = last; this.ready = false; this.kept = ''; }
+    if (this.on) return; this.on = true; this.stage.hidden = false; try { if (APPLE && navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* then the silent switch counts for an endless song */ } if (last) { this.mine = { keys: {} }; this.last = last; this.ready = false; this.kept = ''; }
     if (this.player) this.player.beat(true);
     else {
       this.player = new Player({ stage: this.stage, source: addressOf, bytes: contentOf, net: this.state.net, place: 'wedding-show-phone', fixed: APPLE, covers: false, allow: 'Press Play again to allow sound' }); this.orders = ordersOf(this.player);

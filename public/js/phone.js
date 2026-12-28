@@ -54,7 +54,7 @@ function warns() {
   else if (!box.allowed) list.push(line(`Phone control is turned off on ${THERE}`, { more: here }));
   else if (link.barred) list.push(line(`${This} is switched off on ${THERE}`, { more: here }));
   else if (lost) list.push(line(`${There} didn’t answer. Press it on ${THERE}.`));
-  else if (s && !('rounds' in s)) list.push(line(`${There} has an older version. In its settings, press “Get the newest version”.`));
+  else if (s && !('song' in s)) list.push(line(`${There} has an older version. In its settings, press “Get the newest version”.`));
   else if (!s) list.push(line(`On ${THERE}, press “Open the projector”`, { more: here }));
   else if (!s.ready) list.push(line(`On ${THERE}, press “Fill the projector”`, { more: here }));
   else if (s.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));

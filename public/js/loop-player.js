@@ -31,7 +31,7 @@ const lead = () => 0.08 + 3 * (ctx.baseLatency || 0.03);
 export class LoopMedia {
   constructor(buffer, jumps, { from = 0, to = buffer.duration } = {}) {
     this.buffer = buffer; this.from = from; this.to = Math.min(to || buffer.duration, buffer.duration); this.ctx = sound(); this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination);
-    this.at = from; this.loud = 1; this.pieces = []; this.stopped = true; this.used = new Map(); this.on = true; this.count = 0; this.setJumps(jumps);
+    this.at = from; this.loud = 1; this.pieces = []; this.stopped = true; this.used = new Map(); this.on = true; this.count = 0; this.far = 0; this.setJumps(jumps);
   }
   // Only the jumps inside the chosen start and end. Without any, the end blends softly into the start.
   setJumps(jumps) {
@@ -49,13 +49,15 @@ export class LoopMedia {
     if (this.stopped) return this.at; const now = this.ctx.currentTime; this.plan();
     const p = this.pieces.findLast(x => x.when <= now) || this.pieces[0]; return p.offset + Math.max(0, now - p.when);
   }
-  set currentTime(at) { this.at = Math.max(0, Math.min(at, this.buffer.duration - 0.05)); if (!this.stopped) { this.quiet(); this.begin(); } }
+  // How many seconds it went back in all, since somebody last chose the place. So the photos of a slideshow go on, although the song goes back.
+  get back() { if (this.stopped) return this.far; const now = this.ctx.currentTime; return (this.pieces.findLast(x => x.when <= now) || this.pieces[0])?.far ?? this.far; }
+  set currentTime(at) { this.far = 0; this.at = Math.max(0, Math.min(at, this.buffer.duration - 0.05)); if (!this.stopped) { this.quiet(); this.begin(); } }
   async play() {
     if (this.ctx.state !== 'running') await Promise.race([this.ctx.resume(), new Promise(ok => setTimeout(ok, 1200))]);
     if (this.ctx.state !== 'running') throw new DOMException('Sound is not allowed yet', 'NotAllowedError');
     if (this.stopped && this.buffer) { this.stopped = false; this.begin(); }
   }
-  pause() { if (this.stopped) return; this.at = this.currentTime; this.stopped = true; this.quiet(); }
+  pause() { if (this.stopped) return; this.at = this.currentTime; this.far = this.back; this.stopped = true; this.quiet(); }
   close() { this.pause(); this.out.disconnect(); this.buffer = null; }
 
   // Where it goes back this time. Never soon after a jump, if that can be, and each place in its turn, the latest one first. So the whole song is heard, and then it goes on differently each time.
@@ -79,11 +81,11 @@ export class LoopMedia {
     if (this.on) { this.aim(last, Math.max(last.offset + last.fade, last.offset + now - last.when) + 0.3, 0); this.plan(); }
   }
   // The next two jumps are always planned, so nothing depends on how quickly this window reacts.
-  plan() { const now = this.ctx.currentTime; while (this.pieces.length > 1 && this.pieces[1].when <= now - 1) this.pieces.shift(); for (let last = this.pieces.at(-1); last?.jump && this.pieces.length < 3; last = this.pieces.at(-1)) this.add(last.jump[1], last.leave, last.jump[2], last.jump[3] > 0.6); }
-  add(offset, when, fade, level) {
+  plan() { const now = this.ctx.currentTime; while (this.pieces.length > 1 && this.pieces[1].when <= now - 1) this.pieces.shift(); for (let last = this.pieces.at(-1); last?.jump && this.pieces.length < 3; last = this.pieces.at(-1)) this.add(last.jump[1], last.leave, last.jump[2], last.jump[3] > 0.6, last.far + last.jump[0] - last.jump[1]); }
+  add(offset, when, fade, level, far = this.far) {
     when = Math.max(when, this.ctx.currentTime + 0.01); const src = this.ctx.createBufferSource(), gain = this.ctx.createGain(); src.buffer = this.buffer; src.connect(gain).connect(this.out);
     gain.gain.setValueCurveAtTime(curve(true, level), when, fade);
-    const piece = { src, gain, offset, when, fade, jump: null, leave: Infinity };
+    const piece = { src, gain, offset, when, fade, far, jump: null, leave: Infinity };
     src.start(when, offset); if (this.on) this.aim(piece, offset, fade);
     src.onended = () => { src.disconnect(); gain.disconnect(); if (!this.stopped && this.pieces.includes(piece)) this.plan(); };
     this.pieces.push(piece);
