@@ -39,7 +39,7 @@ export function startDrawers(ctx, redraw) {
 
   function draw() {
     if (!which || !state.show) return; for (const b of $$('.tab', box)) b.setAttribute('aria-selected', String(b.dataset.part === tab));
-    if (which === 'offline') return put(inside, offline()); const html = { checks, help, settings }[tab](); put(inside, html); for (const el of inside.querySelectorAll('[data-fade]')) { setSlide(el, el.dataset.fade === 'all' ? longestFade(state.show) : state.show[el.dataset.fade]); words(el.nextElementSibling, `${el.value} s`); }
+    if (which === 'offline') return put(inside, offline()); const html = { checks, help, settings }[tab](); put(inside, html); for (const el of inside.querySelectorAll('[data-fade]')) { const v = el.dataset.fade === 'all' ? longestFade(state.show) : state.show[el.dataset.fade]; setSlide(el, v); words(el.nextElementSibling, `${v && Math.max(0.1, Math.round(v * 10) / 10)} s`); }
   }
 
   // ---- Checks ----

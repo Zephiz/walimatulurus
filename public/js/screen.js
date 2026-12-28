@@ -122,7 +122,7 @@ function drawPlayer(ctx, v) {
   ctx.mirror?.show(film && { f: film, at: (real.start || 0) + s.position, when: ctx.link.statusAt, plays: s.state === 'playing' && !s.held });
   if (ctx.phone) $('#own').hidden = !ctx.own || card; seen.hidden = !picture || !!ctx.own || !sees || !!film; if (sees && !seen.hidden && seen.src !== sees) seen.src = sees; seen.alt = shot ? 'The item that is on' : 'What guests see now';
   const songs = part ? sections(real, files) : [], heardNow = songs.length > 1 && songs.findLast(x => x.from <= place + 0.05);
-  $('#card').hidden = !card; if (card) { put($('#card'), cardOf(ctx, peek ? { ...v, part: peek, real: peek, live: false } : v, length ? place : -1)); if (!peek) followSongs(v, songs, heardNow, place); }
+  $('#card').hidden = !card; if (card) { put($('#card'), cardOf(ctx, peek ? { ...v, part: peek, real: peek, live: false } : v, length ? place : -1)); if (!peek) followSongs(v, songs, heardNow, place); else if (shownSong !== `peek ${peek.id}`) { shownSong = `peek ${peek.id}`; $('#card').scrollTop = 0; } }
   const tiny = $('#tiny'); tiny.hidden = !card && !film && !shot || !!ctx.own || !wall || !ctx.link.picture; $('#stage').classList.toggle('under', !!film || !!shot); if (!tiny.hidden) { const i = $('img', tiny); if (i.src !== ctx.link.picture) i.src = ctx.link.picture; }
   $('#weak').hidden = !s?.weak;
   // The last half minute, and what comes after it.
@@ -169,7 +169,7 @@ function drawPlayer(ctx, v) {
 // The question of a late item: a press that was on its way when it came doesn't answer it, and what lies under it isn't pressed right after it.
 let askedAt = -9999; export const askedNow = () => performance.now() - askedAt < 500;
 function drawDock(ctx, v) {
-  const { s, can } = ctx, { live, fading, mode, part, chosen, then, files } = v, off = !can, photo = part?.list === 'photos', phone = !!ctx.phone; $('#dock').hidden = !v.parts.length && !live && !ctx.ears.on && !(phone && ctx.show.backgrounds.some(b => b.songs.length || b.video));
+  const { s, can } = ctx, { live, fading, mode, part, chosen, then, files } = v, off = !can, photo = part?.list === 'photos', phone = !!ctx.phone; $('#dock').hidden = !v.parts.length && !live && !ctx.ears.on && !ctx.show.backgrounds.some(b => b.songs.length || b.video);
   const last = ctx.link.relay?.last, from = last && Date.now() - last.at < 20000 && last.at > (ctx.saidAt || 0); put($('#dFrom'), from ? `${icon('phone')}<span>${esc(last.text)}</span>` : ''); $('#dFrom').hidden = !from;
   $('#dName').disabled = !phone && !v.peek; put($('#dName'), `${v.peek ? icon(s.state === 'paused' ? 'pause' : 'bars') : ''}<b>${esc(part?.name || (mode === 'finished' ? 'Finished' : 'Nothing on'))}</b>${phone ? icon('down') : ''}`); $('#dCancel').hidden = !chosen; $('#dCancel').disabled = off;
   const { song: way } = v.ways, looped = live && way === 'repeat' && s.tracks > 1 ? sections(v.real, files).findLast(x => x.from <= ctx.position() + 0.05) : null; // with Repeat song on, the time that this song still has

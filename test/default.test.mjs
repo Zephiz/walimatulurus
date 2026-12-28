@@ -50,7 +50,7 @@ before(async () => {
 after(async () => { await browser?.close(); if (server) try { process.kill(-server.pid, 'SIGCONT'); process.kill(-server.pid); } catch { /* it stopped already */ } rmSync(store, { recursive: true, force: true }); });
 
 test('without a default there is nothing to go back to. Making one asks first, and tells what is still a placeholder', async () => {
-  await settings(phone); await drawer(phone).locator('h3', { hasText: 'Fade out' }).waitFor(); for (const k of ['reset', 'default']) assert.equal(await key(phone, k).count(), 0, `a phone has no ${k}`); await phone.click('[data-gear=close]');
+  await settings(phone); await drawer(phone).locator('h3', { hasText: 'Fades' }).waitFor(); for (const k of ['reset', 'default']) assert.equal(await key(phone, k).count(), 0, `a phone has no ${k}`); await phone.click('[data-gear=close]');
   await settings(desk); assert.equal(await key(desk, 'reset').isDisabled(), true); await press(desk, 'default'); assert.match(await box(desk).innerText(), /4 items and 4 files/); assert.match(await box(desk).innerText(), /2 placeholders are still in it/); await desk.screenshot({ path: join(shots, 'default-ask.png') });
   await answer(desk, 'no'); await desk.waitForTimeout(500); assert.equal((await onDesk()).def, null, 'Cancel changes nothing');
   await key(desk, 'default').click(); await desk.evaluate(() => document.querySelector('dialog.ask [value=yes]').click()); await desk.waitForTimeout(400); assert.match(await box(desk).innerText(), /Make this the default\?/, 'a double press never says yes'); await desk.waitForTimeout(400);

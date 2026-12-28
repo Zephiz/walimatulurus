@@ -26,7 +26,7 @@ const follow = async () => {
 link.addEventListener('status', () => { const since = Date.now() - opened; if (link.relay?.other && !link.on && since > 700 && since < 9000 && !stays() && !state.busy && !state.timer && !page.editor.mode && !sending()) location.replace('/phone.html'); });
 
 // A projector window from before the update holds the line to the phones and saves the show by its old rules, so this page takes the line from it.
-let taken = false; link.addEventListener('status', () => { if (!taken && state.show && link.on && link.status.ready && !('face' in link.status)) { taken = true; startRelay(true); } });
+let taken = false; link.addEventListener('status', () => { if (!taken && state.show && link.on && link.status.ready && !('fades' in link.status)) { taken = true; startRelay(true); } });
 
 const little = (job, text) => `<button class="little" data-${job}>${text}</button>`;
 function warns() {
@@ -34,7 +34,7 @@ function warns() {
   if (s?.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
   else if (s && !s.ready && (drag || !screen.isExtended)) list.push(line(screen.isExtended ? 'Drag the new window to the projector, then press “Fill the projector”.' : 'No second display found. To try it on this laptop, click the small window.', { bad: false, sign: 'laptop' }));
   else if (told && !s) list.push(line(esc(told), { sign: 'laptop' }));
-  if (s?.ready && !('face' in s)) list.push(line('The projector window is from before the update. Close it and open it again.', { sign: 'laptop' }));
+  if (s?.ready && !('fades' in s)) list.push(line('The projector window is from before the update. Close it and open it again.', { sign: 'laptop' }));
   if (link.relay?.other && s?.ready) list.push(line('Two laptops have the projector on', { more: little('do="take"', 'Close the other one') }));
   if (link.relay?.other && !s) list.push(line('Another laptop is on the projector', { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
   for (const [text, more] of ctx.ears.lines()) list.push(line(text, { more }));

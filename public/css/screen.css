@@ -542,3 +542,5 @@ body.phone #late{max-width:40rem;margin:0 auto .5rem;background:var(--surface)}
 
 /* Where a file for the open item comes from. */
 #fAdd{position:relative}.card .press.in{color:var(--a)}
+/* The small picture of the projector lies in the corner, so the list of songs leaves it room. */
+@media (min-width:48rem){#page .stage:not(.both) #card:has(.psongs):has(~ #tiny:not([hidden])){padding-right:8.25rem}}
