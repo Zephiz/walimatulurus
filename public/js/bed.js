@@ -10,7 +10,7 @@ export class Bed {
   constructor({ box, source, say, places = new Map(), allow = 'Click once on the projector window to allow sound', fixed = false }) {
     this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = through(new Audio()); this.audio.preload = 'auto';
     this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.video = through(box.querySelector('video')); this.images = [...box.querySelectorAll('img')]; this.video.muted = true;
-    this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.far = false; this.dry = this.swapped = 0; this.away = this.cue = null; this.still(); // far: its video comes from the internet. dry: since when that isn't fast enough. away: the files that aren't on this device. cue: { id, at }, where a song that isn't heard yet has to begin
+    this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.far = false; this.dry = this.swapped = 0; this.away = this.cue = this.getting = null; this.still(); // far: its video comes from the internet. dry: since when that isn't fast enough. away: the files that aren't on this device. cue: { id, at }, where a song that isn't heard yet has to begin. getting: { id } of the song that is being fetched
     this.audio.addEventListener('ended', () => this.on && !this.own && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && !this.own && (isOut(this.audio.error) ? this.again(this.audio) : this.failed()));
     this.video.addEventListener('error', () => { if (!this.video.getAttribute('src')) return; if (isOut(this.video.error)) return this.again(this.video); this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); this.video.addEventListener('loadeddata', () => this.say());
   }
@@ -23,14 +23,14 @@ export class Bed {
   get id() { return this.own ? this.film : this.song; }
   get name() { return this.on && this.id && this.files[this.id]?.name || null; }
   // The song that is on, or that comes when the background does. wish: the one that somebody chose, until it begins.
-  get up() { if (this.own || !this.bg) return null; const was = this.places.get(this.bg.id)?.id; return this.wish || (this.song && this.songs.includes(this.song) ? this.song : this.songs.includes(was) ? was : this.pick(this.song)); }
+  get up() { if (this.own || !this.bg) return null; const was = this.places.get(this.bg.id)?.id; return this.wish || (this.getting && this.songs.includes(this.getting.id) ? this.getting.id : this.song && this.songs.includes(this.song) ? this.song : this.songs.includes(was) ? was : this.pick(this.song)); }
   // Where the song that is up is now, or where it begins the next time, and how long it is.
   get at() {
     if (this.own) return this.video.currentTime || 0; const id = this.up; if (!id) return 0; if (this.cue?.id === id) return this.cue.at; if (this.here(id)) return this.audio.currentTime;
     const was = !this.wish && !this.song && this.places.get(this.bg.id); return was && was.id === id ? was.at : 0;
   }
   get long() { const { media } = this, id = this.own ? this.film : this.up; return (this.own || this.here(id)) && Number.isFinite(media.duration) ? media.duration : id && this.files[id]?.duration || 0; }
-  here(id) { return !!id && !this.wish && id === this.song && !!this.audio.getAttribute('src') && !this.audio.ended && !this.audio.error; }
+  here(id) { return !!id && !this.wish && !this.getting && id === this.song && !!this.audio.getAttribute('src') && !this.audio.ended && !this.audio.error; }
   get using() { return [this.song, this.film, this.photo].filter(Boolean); }
 
   // Another background comes in here. The one that was here is remembered.
@@ -71,7 +71,7 @@ export class Bed {
   }
 
   // ---- what guests hear ----
-  empty() { this.turn++; this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); } if (this.url) URL.revokeObjectURL(this.url); this.url = null; this.song = null; }
+  empty() { this.turn++; this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); } if (this.url) URL.revokeObjectURL(this.url); this.url = this.song = this.getting = null; }
   fade(to, seconds, done) { this.going = false; if (this.fixed) this.media.muted = !to; this.ramp = { from: this.level, to, start: performance.now(), ms: Math.max(1, seconds * 1000), done }; }
   // It goes on where it was the last time, so guests don't hear the same beginning after each item.
   async start(seconds = 3) {
@@ -107,7 +107,7 @@ export class Bed {
   pick(after) { const n = this.songs.length, at = this.songs.indexOf(after); for (let i = 1; i <= n; i++) { const id = this.songs[(at + i + n) % n]; if (this.usable(id)) return id; } return null; }
   async load(id, turn, at = 0) {
     if (!id) { this.on = false; this.empty(); this.problem = this.songs.length ? 'The background can’t play' : null; this.say(); return false; }
-    const url = await this.source(this.files[id]).catch(() => null); if (turn !== this.turn) { if (url) URL.revokeObjectURL(url); return false; }
+    const get = this.getting = { id }, url = await this.source(this.files[id]).catch(() => null); if (this.getting === get) this.getting = null; if (turn !== this.turn) { if (url) URL.revokeObjectURL(url); return false; }
     if (this.url) URL.revokeObjectURL(this.url); this.url = url; this.song = id; this.even = null; if (this.cue?.id === id) ({ at } = this.cue); this.cue = null;
     if (!url) { this.failed(); return false; }
     this.audio.src = url; if (at) this.audio.currentTime = at; return this.play(turn);
