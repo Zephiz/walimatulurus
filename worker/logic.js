@@ -286,7 +286,7 @@ const WAYS = ['repeat', 'endless'];
 export const wayOf = (part, id) => part?.kind === 'video' ? null : part?.ways?.[id] || (part && endless(part) && part.songs[0] === id ? 'endless' : null);
 export function setWay(part, id, way) { if (endless(part)) part.atEnd = 'stop'; const { [id]: _, ...ways } = part.ways || {}; part.ways = way ? { ...ways, [id]: way } : ways; tidyWays(part); }
 // Only songs that are still in it. And the only song of an item is endless in the words that every version knows.
-function tidyWays(part) { part.ways = Object.fromEntries(Object.entries(part.ways || {}).filter(([id]) => part.kind !== 'video' && part.songs.includes(id))); if (canLoop(part) && part.ways[part.songs[0]] === 'endless') { part.ways = {}; part.atEnd = 'endless'; } }
+function tidyWays(part) { part.ways = part.kind === 'video' ? {} : Object.fromEntries(part.songs.filter(id => part.ways?.[id]).map(id => [id, part.ways[id]])); if (canLoop(part) && part.ways[part.songs[0]] === 'endless') { part.ways = {}; part.atEnd = 'endless'; } }
 export const endless = part => part.atEnd === 'endless' && canLoop(part);
 export const repeats = part => part.atEnd === 'repeat' || part.atEnd === 'endless';
 // An endless song is kept in memory in full. A longer one would take gigabytes, so it starts again at its end instead.
@@ -406,8 +406,8 @@ const text = JSON.stringify;
 const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'fade', 'showKey', 'noCats', 'lock', 'def', 'reset', 'displays', 'current', 'display', 'display2'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'], FACE = ['cover', 'face'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
-  if (!was) return p; const d = {};
-  for (const keys of [WHAT, CUT, FACE, ...Object.keys(p).filter(k => ![...WHAT, ...CUT, ...FACE].includes(k)).map(k => [k])]) if (keys.some(k => text(was[k]) !== text(p[k]))) for (const k of keys) d[k] = p[k];
+  if (!was) return p; const d = {}, other = k => k === 'ways' ? Object.keys({ ...was.ways, ...p.ways }).some(id => was.ways?.[id] !== p.ways?.[id]) : text(was[k]) !== text(p[k]);
+  for (const keys of [WHAT, CUT, FACE, ...Object.keys(p).filter(k => ![...WHAT, ...CUT, ...FACE].includes(k)).map(k => [k])]) if (keys.some(other)) for (const k of keys) d[k] = p[k];
   if (!Object.keys(d).length) return null;
   if ('kind' in d && text(tracksOf(was)) !== text(tracksOf(p))) for (const k of CUT) d[k] = p[k]; // another file starts with its own cut
   if ('start' in d) d.of = tracksOf(p); // the cut belongs to this song or video
@@ -484,7 +484,7 @@ export function applyDiff(show, d) {
   const out = structuredClone(show), old = allParts(show), older = !(d?.v >= 2), blind = !(d?.v >= 3); // blind: from a page that doesn't know what keepUnseen keeps. older: from a page that knows one background only. It never takes away what it can't show
   const two = !(d?.v >= 4), faces = two && d?.top ? olderDisplays(out, d.top) : null; // two: from a page that knows one picture and one video for Display
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
-  if (d?.had && Array.isArray(d.top?.displays)) out.displays = bothDisplays(show.displays || [], d.had, d.top.displays);
+  if (d?.had && Array.isArray(d.top?.displays)) out.displays = bothDisplays((show.displays || []).filter(id => !d.noFiles?.includes(id)), d.had, d.top.displays);
   if (faces) { out.displays = faces; if (d.top.display && d.top.display !== show.display) out.current = d.top.display; else if (d.top.display2 && show.current && show.current === show.display2) out.current = d.top.display2; } if (two && d?.top?.def?.parts && out.def) out.def = { ...structuredClone(out.def), displays: [...out.displays], current: out.current, files: { ...out.def.files, ...Object.fromEntries(out.displays.filter(id => out.files[id] && !out.def.files?.[id]).map(id => [id, out.files[id]])) } };
   if (d?.beds) applyBeds(out, d.beds); else if (d?.top && (d.top.backup || 'restPicture' in d.top)) olderBed(out, d.top);
   if (older && d?.top?.reset && Array.isArray(out.def?.backgrounds)) out.backgrounds = structuredClone(out.def.backgrounds);
