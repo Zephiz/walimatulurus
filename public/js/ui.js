@@ -146,6 +146,7 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-tick" viewBox="0 0 24 24"><path d="M4 13l5 5L20 6.500"/></symbol>
   <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h16l-4-4M20 16H4l4 4"/></symbol>
   <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+  <symbol id="i-repeat1" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M10.700 9.900l1.700-.900v6"/></symbol>
   <symbol id="i-endless" viewBox="0 0 24 24"><path d="M12 12C10 9 8.300 7.500 6 7.500a4.500 4.500 0 0 0 0 9C8.300 16.500 10 15 12 12s3.700-4.500 6-4.500a4.500 4.500 0 0 1 0 9c-2.300 0-4-1.500-6-4.500z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></symbol>

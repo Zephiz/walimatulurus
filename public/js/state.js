@@ -5,7 +5,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, filmIn, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
+import { LONG_SONG, RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, filmIn, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -391,9 +391,9 @@ export class State extends EventTarget {
 
   // ---- endless music ----
   bytes(id) { return store.contentOf(this.show.files[id]); }
-  // Looks for smooth loops in each song that needs them, one at a time. The answer is kept with the song, for every device.
-  async findLoops() {
-    if (this.looping || !this.show) return; const id = toLoop(this.show).find(x => !this.deaf.has(x) && (this.remote ? this.show.files[x].online : !this.missing.has(x))); if (!id) return;
+  // Looks for smooth loops in each song that needs them, one at a time. The answer is kept with the song, for every device. first: a song that somebody made endless while it plays.
+  async findLoops(first = null) {
+    if (this.looping || !this.show) return; const now = this.show.files[first], id = [...(now && now.type === 'song' && !now.turns && now.duration <= LONG_SONG ? [first] : []), ...toLoop(this.show)].find(x => !this.deaf.has(x) && (this.remote ? this.show.files[x].online : !this.missing.has(x))); if (!id) return;
     this.looping = id; this.fire();
     try { const loops = await analyse(await this.bytes(id)); this.edit(show => { if (show.files[id]) show.files[id].turns = loops; }, true); }
     catch (error) { console.warn(error); this.deaf.add(id); if (error.message === 'away') setTimeout(() => { this.deaf.delete(id); this.fire(); }, 30000); }

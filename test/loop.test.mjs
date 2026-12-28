@@ -102,3 +102,21 @@ test('what comes out of the speakers at the jump is the song itself, without a g
   for (let i = at + 200; i < at + rate * 2.8; i++) { const c = Math.abs((got[i + 1] || 0) - 2 * (got[i] || 0) + (got[i - 1] || 0)); most = Math.max(most, c); usual += c / (rate * 2.8); }
   assert.ok(best > 0.98, `the same as the song: ${best}`); assert.ok(low > 100, `never silent: ${low}`); assert.deepEqual(app.errors, []);
 });
+// Song and code in the page, and what is heard as numbers: 11025 a second. The page allows no code made from text, so all of it goes in as one piece.
+const heard = (bytes, loops, act) => page.evaluate(`(async () => {
+  const { LoopMedia, decodeSong, sound } = await import('/js/loop-player.js'), raw = Uint8Array.from(atob('${bytes}'), c => c.charCodeAt(0)), ctx = sound(), media = new LoopMedia(await decodeSong(raw.slice().buffer), ${JSON.stringify(loops)}), tap = ctx.createScriptProcessor(4096, 1, 1), sounds = [], wait = ms => new Promise(ok => setTimeout(ok, ms));
+  const el = new Audio(URL.createObjectURL(new Blob([raw], { type: 'audio/wav' }))); ctx.createMediaElementSource(el).connect(tap); media.out.connect(tap); tap.onaudioprocess = e => sounds.push(...e.inputBuffer.getChannelData(0)); tap.connect(ctx.destination); const step = Math.round(ctx.sampleRate / 11025);
+  const all = await (async () => { ${act} })(); await wait(300); tap.disconnect(); return { got: sounds.filter((_, i) => i % step === 0).map(v => Math.round(v * 1e4)), all };
+})()`);
+const lowest = (got, from, to) => { let low = Infinity; for (let i = Math.round(from * 11025); i + 551 < to * 11025 && i + 551 < got.length; i += 551) { let s = 0; for (let k = 0; k < 551; k++) s += Math.abs(got[i + k]); low = Math.min(low, s / 551); } return low; };
+test('Endless loop is switched on and off while the song plays, and the places change: nothing is missing in between', async () => {
+  const x = song('ABAB'), { got, all } = await heard(wav(x, 22050).toString('base64'), [[20, 8, 0.04, 0.9]], `
+    media.currentTime = 6; await media.play(); const at = []; for (const on of [false, true, false, true]) { await wait(400); media.endless = on; at.push(media.currentTime); } await wait(300); media.setJumps([[12, 7, 0.04, 0.9]]); at.push(media.currentTime);
+    const jump = [...media.pieces[0].jump]; await wait(4600); at.push(media.currentTime); media.close(); return { at, jump };`), first = got.findIndex(v => Math.abs(v) > 50);
+  for (let i = 1; i < 5; i++) assert.ok(all.at[i] > all.at[i - 1] && all.at[i] - all.at[i - 1] < 1.2, `it only plays on: ${all.at}`); assert.deepEqual(all.jump.slice(0, 2), [12, 7], 'the new place counts at once'); assert.ok(all.at[5] < 11, `and it went back there: ${all.at[5]}`); assert.ok(lowest(got, first / 11025 + 0.1, first / 11025 + 5.5) > 100, `never silent: ${lowest(got, first / 11025 + 0.1, first / 11025 + 5.5)}`);
+});
+test('a song that plays from its file goes over into the endless one at the same place, without a gap', async () => {
+  const x = song('ABAB'), { got, all } = await heard(wav(x, 22050).toString('base64'), [[20, 8, 0.04, 0.9]], `
+    el.currentTime = 3; await el.play(); await wait(1500); const from = el.currentTime, later = await media.over(el, 0.08, true); await wait(later * 1000); for (let i = 1; i <= 8; i++) { el.volume = 1 - i / 8; await wait(10); } const off = media.currentTime - el.currentTime; el.pause(); await wait(1500); const at = media.currentTime; media.close(); return { from, off, at };`), first = got.findIndex(v => Math.abs(v) > 50);
+  assert.ok(Math.abs(all.off) < 0.08, `the same place: ${all.off}`); assert.ok(all.at > all.from + 1.4 && all.at < all.from + 2.6, JSON.stringify(all)); assert.ok(lowest(got, first / 11025 + 0.1, first / 11025 + 2.9) > 100, `never silent: ${lowest(got, first / 11025 + 0.1, first / 11025 + 2.9)}`); assert.deepEqual(app.errors, []);
+});

@@ -1,6 +1,6 @@
 // The one screen of the show, for the laptop and for phones: the player, and beside it the day and the lists of files, under one bar.
 // ctx says who is looking: { phone, state, link, s, show, can, own, say, position }. s is what the player says, or null when there is none.
-import { KEYS_MOST, NOT_HERE, SPEECH_MOST, bedAt, bedOf, bedsInOrder, categoriesOf, clock, dayTime, endAction, fileCategories, follower, inCategory, isPick, isPlaceholder, isSung, keyText, lists, newPart, partLength, partOf, pickId, placesOf, runOf, search, searchDay, shapeList, tracksOf, tracksToPlay, usedIn } from './logic.js';
+import { KEYS_MOST, NOT_HERE, SPEECH_MOST, bedAt, bedOf, bedsInOrder, categoriesOf, clock, dayTime, fileCategories, follower, goesRound, inCategory, isPick, isPlaceholder, isSung, keyText, lists, newPart, partLength, partOf, pickId, placesOf, runOf, search, searchDay, shapeList, tracksOf, tracksToPlay, usedIn } from './logic.js';
 import { $, $$, bedLine, bedTile, cutSlide, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, signOf, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
 import { asks, lateWords, timesOf, timesThen } from './late.js';
 import { strip } from './ears.js';
@@ -35,7 +35,7 @@ export function build(phone) {
       <div class="stage" id="stage"><img id="seen" alt="What guests see now" hidden><video id="film" muted playsinline disablepictureinpicture hidden></video>
         ${phone ? '<div class="screen" id="own" hidden><div class="rest"></div><img class="still" alt=""><img class="still" alt=""><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="curtain"></div></div>' : ''}
         <div id="card" hidden></div><figure id="tiny" hidden><div><img alt=""></div><figcaption>Projector</figcaption></figure><p class="pill" id="weak" hidden>Weak internet</p><button class="square" id="less" aria-label="Leave full screen">${icon('close')}</button><div id="low"><div id="under"></div><p class="pill" id="ends" hidden></p></div></div>
-      <div id="controls"><div class="time"><span class="where">${slide('seek', 'Where it is')}<span class="n" id="pTime"></span></span><button class="square bare" id="skipSong" data-say="moveTo" aria-label="Next song of this item" title="Next song of this item" hidden>${icon('skip')}</button><button class="square bare one" id="keep" aria-label="Loop" title="Loop">${icon('repeat')}</button>
+      <div id="controls"><div class="time"><span class="where">${slide('seek', 'Where it is')}<span class="n" id="pTime"></span></span><button class="square bare" id="skipSong" data-say="moveTo" aria-label="Next song of this item" title="Next song of this item" hidden>${icon('skip')}</button><button class="square bare" id="keep"></button>
           <button class="square bare phoneOnly" id="loud" aria-label="Volume" aria-expanded="false">${icon('volume')}</button><span class="vol" id="vol"><button class="square bare" id="mute" aria-label="Mute" aria-pressed="false">${icon('volume')}</button>${slide('master', 'Volume')}<output id="masterSays"></output></span><button class="square bare" id="full" aria-label="Full screen" title="Full screen">${icon('full')}</button>${phone ? `<span id="againRow">${again}</span>` : ''}</div>
         ${phone ? '' : `${which}<div class="keys">${talk}<div class="bed"><span class="r">${turn}${begin}${chosen}${skip}</span><span class="r low">${lines}${loud}</span></div></div>`}</div>${phone ? '' : dock}
     </section>
@@ -49,6 +49,12 @@ export function build(phone) {
 // How far the planned times have moved. While the projector is closed: as it was then.
 export const timesNow = ctx => { const times = ctx.s ? ctx.s.times : ctx.place ? timesThen(ctx.show?.id, ctx.place()) : null; return times ? timesOf(times) : null; };
 
+// The song that is on, or the video: 'repeat' or 'endless', until another one is chosen. The same sign as for the item, with a small 1.
+export const WAYS = { repeat: 'Repeat song', endless: 'Endless loop' }, waySign = way => icon(way === 'endless' ? 'endless' : 'repeat1');
+export const songWays = way => [[null, 'Off'], ...Object.entries(WAYS)].map(([id, name]) => `<button role="menuitemradio" aria-checked="${id === way}" data-way="${id || 'off'}">${id ? waySign(id) : icon('once')}<span>${name}</span>${id === way ? icon('tick') : ''}</button>`).join('');
+// While nothing plays: what the item does by itself. A projector window from before knows only Repeat for the song.
+const waysOf = (s, live, part) => { const its = { song: part && signOf(part) === 'endless' ? 'endless' : null, item: !!part && goesRound(part) }; return !live ? its : 'song' in s ? { song: s.song, item: s.rounds } : { song: s.loops ? 'repeat' : its.song && s.goes ? its.song : null, item: !its.song && !!(s.rounds ?? s.goes) }; };
+
 let waits = false; // whether an item was Up next at the last look
 // What is on, what is next, and what is wrong, worked out once for all parts of the screen.
 export function look(ctx) {
@@ -60,7 +66,7 @@ export function look(ctx) {
   const chosen = live && s.chosen ? get(s.nextId) : null, then = live ? get(s.nextId) : fading ? get(s.nextId) : held ? get(was.nextId) : part ? later(ctx, part.id, bad) : null;
   // While an item plays, the preview shows the one that was selected on this device, with its note. A press on the one that plays brings that back. Over the whole screen it is always what guests see.
   if (waits && !chosen || live && ctx.looked === s.currentId) ctx.looked = null; waits = !!chosen; const peek = chosen && ctx.looked && !document.fullscreenElement && !$('#stage').classList.contains('whole') ? chosen : null;
-  return { get, live, fading, bad, mode, part, real, chosen, peek, then, parts, held, at: held ? was.on.at : mode === 'waiting' && s.from ? s.from.at : 0, done: ((s || was)?.doneIds || []).filter(id => !others.has(id)), files: show.files };
+  return { get, live, fading, bad, mode, part, real, chosen, peek, then, parts, held, ways: waysOf(s, live, part), at: held ? was.on.at : mode === 'waiting' && s.from ? s.from.at : 0, done: ((s || was)?.doneIds || []).filter(id => !others.has(id)), files: show.files };
 }
 // The item after this one that can play.
 function later({ show }, id, bad) { let p = follower(show, id); for (let n = 0; p && bad.has(p.id) && n < 500; n++) p = follower(show, p.id); return p; }
@@ -87,10 +93,10 @@ function drawPlayer(ctx, v) {
   const plays = !!fading || live && s.state === 'playing'; for (const el of [$('.time'), $('#card')]) el.classList.toggle('idle', !plays); // grey while it isn't heard, but it can be moved then too
   const [cls, sign, says] = peek ? ['', 'skip', 'Up next'] : { playing: ['', '', s?.held ? 'Starting' : 'Playing'], paused: ['white', 'pause', 'Paused'], fading: ['', '', 'Fading out'], waiting: v.at ? ['soft', '', `Stopped at ${clock(v.at)}`] : ['', '', 'Ready'], off: held && !ctx.phone ? ['bad', 'warn', `Stopped at ${clock(v.at)}`] : ['soft', '', ''], setup: ['soft', '', ''], finished: ['soft', 'tick', 'Finished'], none: ['soft', '', ''], empty: ['soft', '', ''] }[mode];
   $('#pState').className = `state ${cls}`; put($('#pState'), says ? `${sign ? icon(sign) : '<i class="dot"></i>'}${says}` : '');
-  // Repeat, at the top: the whole item begins again at its end. It is of the item whose name stands there. Loop, beside the line: only the song that is on does, or the video, until another one is chosen.
-  const goes = live && s.goes, kind = part && signOf(part), rounds = live ? s.rounds ?? s.goes : !!kind, endless = live ? s.endless || kind === 'endless' && goes : kind === 'endless', keep = $('#keep'), loops = live && !!s.loops;
-  keep.hidden = !part || photo; keep.disabled = off || !live; keep.classList.toggle('lit', loops); keep.setAttribute('aria-pressed', String(loops));
-  const round = $('#round'), sign2 = peek ? signOf(peek) : kind, turns = peek ? !!sign2 : rounds, called = sign2 === 'endless' ? 'Endless' : 'Repeat'; round.hidden = !head || head.list === 'photos' || mode === 'finished'; round.disabled = off || !live || !!peek; round.classList.toggle('lit', turns); round.setAttribute('aria-pressed', String(turns)); round.setAttribute('aria-label', called); round.title = called; put(round, `${icon(sign2 === 'endless' ? 'endless' : 'repeat')}${ctx.phone ? '' : called}`);
+  // At the top: the whole item begins again at its end. It is of the item whose name stands there. Beside the line: the song that is on does, or the video, or it is an endless loop, until another one is chosen.
+  const { song: way, item: rounds } = v.ways, goes = live && (!!way || rounds), endless = way === 'endless', keep = $('#keep'), film1 = part?.kind === 'video', saysIt = film1 ? 'Repeat video' : WAYS[way] || 'Repeat song or endless loop';
+  keep.hidden = !part || !tracksOf(real).length; keep.disabled = off || !live; keep.classList.toggle('lit', !!way); keep.classList.toggle('more', !film1); if (film1) { keep.setAttribute('aria-pressed', String(!!way)); keep.removeAttribute('aria-haspopup'); } else { keep.removeAttribute('aria-pressed'); keep.setAttribute('aria-haspopup', 'menu'); } keep.setAttribute('aria-label', saysIt); keep.title = saysIt; put(keep, `${waySign(way)}${film1 ? '' : icon('down')}`);
+  const round = $('#round'), turns = peek ? goesRound(peek) : rounds; round.hidden = !head || head.list === 'photos' || mode === 'finished'; round.disabled = off || !live || !!peek; round.classList.toggle('lit', turns); round.setAttribute('aria-pressed', String(turns)); round.setAttribute('aria-label', 'Repeat item'); round.title = 'Repeat item'; put(round, `${icon('repeat')}<span>Repeat item</span>`);
 
   // What is in the middle: what guests see, or a card with the song.
   const picture = !peek && (!!ctx.own && !!s?.black || live && (real.kind !== 'music' || !!real.picture) || !!s?.still && live || mode === 'fading' && part && (part.kind !== 'music' || !!part.picture)), card = !picture, seen = $('#seen');
@@ -102,7 +108,7 @@ function drawPlayer(ctx, v) {
   const tiny = $('#tiny'); tiny.hidden = !card && !film && !shot || !!ctx.own || !wall || !ctx.link.picture; $('#stage').classList.toggle('under', !!film || !!shot); if (!tiny.hidden) { const i = $('img', tiny); if (i.src !== ctx.link.picture) i.src = ctx.link.picture; }
   $('#weak').hidden = !s?.weak;
   // The last half minute, and what comes after it.
-  const left = length - at, last = live && part && endAction(part, goes) !== 'repeat' && s.state === 'playing' && length > 40 && left <= 30, ends = $('#ends');
+  const left = length - at, last = live && part && !goes && s.state === 'playing' && length > 40 && left <= 30, ends = $('#ends');
   ends.hidden = !last; if (last) words(ends, `Ends in ${clock(left)}, then ${chosen ? 'it waits for you' : soft && part.atEnd !== 'silence' ? 'the background' : 'silence'}`);
 
   const song = part && !fading && files[live ? s.trackId : tracksOf(part)[0]], k = song?.key || 0, sung = wall && (k && tuned.add(song.id), tuned.has(song?.id) || show.showKey && (isSung(part, song) || !!song && song.type !== 'photo' && isPick(part.id))), dis = off ? ' disabled' : '';
@@ -144,8 +150,8 @@ function drawDock(ctx, v) {
   const { s, can } = ctx, { live, fading, mode, part, chosen, then, files } = v, off = !can, photo = part?.list === 'photos', phone = !!ctx.phone; $('#dock').hidden = !v.parts.length && !live && !ctx.ears.on && !(phone && ctx.show.backgrounds.some(b => b.songs.length || b.video));
   const last = ctx.link.relay?.last, from = last && Date.now() - last.at < 20000 && last.at > (ctx.saidAt || 0); put($('#dFrom'), from ? `${icon('phone')}<span>${esc(last.text)}</span>` : ''); $('#dFrom').hidden = !from;
   $('#dName').disabled = !phone && !v.peek; put($('#dName'), `${v.peek ? icon(s.state === 'paused' ? 'pause' : 'bars') : ''}<b>${esc(part?.name || (mode === 'finished' ? 'Finished' : 'Nothing on'))}</b>${phone ? icon('down') : ''}`); $('#dCancel').hidden = !chosen; $('#dCancel').disabled = off;
-  const looped = live && s.loops && s.tracks > 1 ? sections(v.real, files).findLast(x => x.from <= ctx.position() + 0.05) : null; // with Loop on, the time that this song still has
-  put($('#dLeft'), !part || photo || fading ? '' : live && !s.loops && (s.endless || s.goes && signOf(part) === 'endless') ? icon('endless') : clock(live ? Math.max(0, (looped ? looped.from + looped.long : s.length) - ctx.position()) : Math.max(0, partLength(part, files) - v.at)));
+  const { song: way } = v.ways, looped = live && way === 'repeat' && s.tracks > 1 ? sections(v.real, files).findLast(x => x.from <= ctx.position() + 0.05) : null; // with Repeat song on, the time that this song still has
+  put($('#dLeft'), !part || photo || fading ? '' : live && way === 'endless' ? icon('endless') : clock(live ? Math.max(0, (looped ? looped.from + looped.long : s.length) - ctx.position()) : Math.max(0, partLength(part, files) - v.at)));
   const play = $('#play'), [text, sign, job] = { playing: ['Pause', 'pause', act('pause')], paused: ['Play', 'play', act('resume')], fading: ['Keep playing', 'play', act('keepPlaying')], waiting: [photo ? 'Show' : 'Play', photo ? 'photos' : 'play', part ? act('play', { id: part.id }) : ''],
     off: phone ? ['Play', 'play', ''] : ['Open the projector', 'laptop', 'data-do="open"'], setup: phone ? ['Play', 'play', ''] : [screen.isExtended ? 'Fill the projector' : 'Show the small window', 'full', 'data-do="fill"'] }[mode] || ['Play', 'play', ''];
   const html = `<button class="play${chosen ? ' rest' : ''}" id="play" ${job}${!job || job.startsWith('data-say') && (off || mode === 'waiting' && s.justEnded) ? ' disabled' : ''}>${icon(sign)}<span>${text}</span></button>`;
@@ -169,7 +175,7 @@ function swap(el, html) { if (el.matches(':active')) { setTimeout(() => dispatch
 function cardOf(ctx, v, place) {
   const { part, mode, files, live } = v;
   if (!part) return `<p class="plain">${{ finished: v.parts.some(p => v.bad.has(p.id) && !v.done.includes(p.id)) ? 'No other item can play here' : 'That was the last item', none: 'No item can play here', empty: 'No items yet' }[mode] || ''}</p>`;
-  const ids = tracksOf(v.real), f = files[live ? ctx.s.trackId : ids[0]], w = f && fileWords(f), kind = signOf(part), note = part.note ? `<p class="note">${icon('note')}<span>${esc(part.note)}</span></p>` : '', goesOn = kind && !live ? `<span class="state">${icon(kind)}${kind === 'endless' ? 'Endless' : 'Repeat'}</span>` : '';
+  const ids = tracksOf(v.real), f = files[live ? ctx.s.trackId : ids[0]], w = f && fileWords(f), kind = signOf(part), note = part.note ? `<p class="note">${icon('note')}<span>${esc(part.note)}</span></p>` : '', goesOn = kind && !live ? `<span class="state">${icon(kind)}${kind === 'endless' ? 'Endless loop' : 'Repeat item'}</span>` : '';
   const picture = part.kind === 'video' ? part.video : part.picture || part.photos[0], photos = part.photos.length, many = photos ? `${photos} photo${photos === 1 ? '' : 's'}` : '';
   const title = `<span class="words" style="flex:1"><span class="cap">${esc(w ? w.title : part.name)}</span><small>${esc(w ? [part.kind === 'video' ? 'Video' : w.more, ids.length > 1 ? `${(live ? ctx.s.track : 0) + 1} of ${ids.length} songs` : '', w.length, many].filter(Boolean).join(' · ') : under(part, files))}</small></span>`;
   const shapes = part.kind === 'video' ? null : shapesOf(v.real, files), list = sections(v.real, files), long = list.reduce((a, x) => a + x.long, 0) || 1, bars = ctx.phone ? 60 : 96, now = live && place >= 0 ? list.findLast(x => x.from <= place + 0.05) : null;

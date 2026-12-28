@@ -35,14 +35,14 @@ export class LoopMedia {
   }
   // Only the jumps inside the chosen start and end. Without any, the end blends softly into the start.
   setJumps(jumps) {
-    const fits = (jumps || []).filter(([a, b, fade]) => b >= this.from && a + fade <= this.to && a - b >= 5), good = fits.filter(j => j[3] > 0), soft = Math.min(4, (this.to - this.from) / 6);
-    this.jumps = good.length ? good : fits.length ? fits.slice(0, 1) : [[this.to - soft, this.from, soft, 0]];
+    const old = JSON.stringify(this.jumps), fits = (jumps || []).filter(([a, b, fade]) => b >= this.from && a + fade <= this.to && a - b >= 5), good = fits.filter(j => j[3] > 0), soft = Math.min(4, (this.to - this.from) / 6);
+    this.jumps = good.length ? good : fits.length ? fits.slice(0, 1) : [[this.to - soft, this.from, soft, 0]]; if (old && old !== JSON.stringify(this.jumps)) this.replan();
   }
   get paused() { return this.stopped || this.ctx.state !== 'running'; }
   get ended() { return false; }
   get duration() { return this.buffer.duration; }
   get endless() { return this.on; }
-  set endless(on) { if (this.on === on) return; this.on = on; if (!this.stopped) this.currentTime = this.currentTime; } // eslint-disable-line no-self-assign
+  set endless(on) { if (this.on === on) return; this.on = on; this.replan(); }
   get volume() { return this.loud; }
   set volume(v) { this.loud = v; this.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.012); }
   get currentTime() {
@@ -64,21 +64,34 @@ export class LoopMedia {
     if (jump) this.used.set(String(jump), often(jump) + 1); return jump;
   }
 
-  begin() { this.pieces = []; this.add(this.at, this.ctx.currentTime + lead(), 0.02, true); this.plan(); }
+  begin(fade = 0.02) { this.pieces = []; this.add(this.at, this.ctx.currentTime + lead(), fade, true); this.plan(); }
+  // Takes over from an audio element that plays the same song, at the same place. Answers how many seconds later it is heard. led: that element goes through the sound card's own path too, so both are equally late.
+  async over(media, fade, led) {
+    if (this.ctx.state !== 'running') await Promise.race([this.ctx.resume(), new Promise(ok => setTimeout(ok, 1200))]); if (this.ctx.state !== 'running') throw new DOMException('Sound is not allowed yet', 'NotAllowedError');
+    const later = lead() + (led ? 0 : this.ctx.outputLatency || 0); this.at = Math.min(media.currentTime + later, this.buffer.duration - 0.05); this.stopped = false; this.begin(fade); return later;
+  }
+  // Where it goes on is decided again. What is heard now plays on without a gap, and only what was planned after it goes.
+  replan() {
+    if (this.stopped || !this.pieces.length) return; const now = this.ctx.currentTime, forget = j => { const k = String(j); if (this.used.get(k)) this.used.set(k, this.used.get(k) - 1); };
+    const n = Math.max(0, this.pieces.findLastIndex(p => p.when <= now + 0.15)), last = this.pieces[n];
+    for (const { src, gain, jump } of this.pieces.splice(n + 1)) { forget(jump); src.onended = () => { src.disconnect(); gain.disconnect(); }; gain.disconnect(); src.stop(); }
+    if (last.jump) { forget(last.jump); last.gain.gain.cancelScheduledValues(last.leave - 0.001); last.jump = null; last.leave = Infinity; last.src.stop(now + this.buffer.duration + 1); }
+    if (this.on) { this.aim(last, Math.max(last.offset + last.fade, last.offset + now - last.when) + 0.3, 0); this.plan(); }
+  }
   // The next two jumps are always planned, so nothing depends on how quickly this window reacts.
   plan() { const now = this.ctx.currentTime; while (this.pieces.length > 1 && this.pieces[1].when <= now - 1) this.pieces.shift(); for (let last = this.pieces.at(-1); last?.jump && this.pieces.length < 3; last = this.pieces.at(-1)) this.add(last.jump[1], last.leave, last.jump[2], last.jump[3] > 0.6); }
   add(offset, when, fade, level) {
     when = Math.max(when, this.ctx.currentTime + 0.01); const src = this.ctx.createBufferSource(), gain = this.ctx.createGain(); src.buffer = this.buffer; src.connect(gain).connect(this.out);
     gain.gain.setValueCurveAtTime(curve(true, level), when, fade);
-    const piece = { src, gain, offset, when, jump: null, leave: Infinity };
-    if (this.on) {
-      const jump = this.choose(offset, fade) || [Math.max(offset + fade + 0.2, Math.min(this.to, this.buffer.duration) - 0.6), this.from, 0.5, 0];
-      piece.jump = jump; piece.leave = when + jump[0] - offset; gain.gain.setValueCurveAtTime(curve(false, jump[3] > 0.6), piece.leave, jump[2]);
-      this.count++;
-    }
-    src.start(when, offset); if (piece.jump) src.stop(piece.leave + piece.jump[2] + 0.02);
+    const piece = { src, gain, offset, when, fade, jump: null, leave: Infinity };
+    src.start(when, offset); if (this.on) this.aim(piece, offset, fade);
     src.onended = () => { src.disconnect(); gain.disconnect(); if (!this.stopped && this.pieces.includes(piece)) this.plan(); };
     this.pieces.push(piece);
+  }
+  // Where this piece goes back. from: not before this second of the song.
+  aim(piece, from, fade) {
+    const jump = this.choose(from, fade) || [Math.max(from + fade + 0.2, Math.min(this.to, this.buffer.duration) - 0.6), this.from, 0.5, 0];
+    piece.jump = jump; piece.leave = piece.when + jump[0] - piece.offset; piece.gain.gain.setValueCurveAtTime(curve(false, jump[3] > 0.6), piece.leave, jump[2]); piece.src.stop(piece.leave + jump[2] + 0.02); this.count++;
   }
   // Takes the sound away in a moment too short to click. The jumps that were only planned don't count.
   quiet() { const now = this.ctx.currentTime; for (const { src, gain, jump, leave } of this.pieces) { const k = String(jump); if (leave > now && this.used.get(k)) this.used.set(k, this.used.get(k) - 1); src.onended = () => { src.disconnect(); gain.disconnect(); }; try { gain.gain.cancelAndHoldAtTime(now); gain.gain.linearRampToValueAtTime(0, now + 0.02); src.stop(now + 0.03); } catch { try { src.stop(); } catch { /* it wasn't playing */ } } } this.pieces = []; }

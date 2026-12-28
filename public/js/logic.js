@@ -265,6 +265,8 @@ export function songsOf(part, change) {
   const was = [...part.songs]; change(part.songs); if (was[0] !== part.songs[0]) part.start = 0; if (was.at(-1) !== part.songs.at(-1)) part.end = null;
 }
 export const endless = part => part.atEnd === 'endless' && canLoop(part);
+// The whole item begins again after its last song. An endless song never gets there.
+export const goesRound = part => repeats(part) && !endless(part);
 export const repeats = part => part.atEnd === 'repeat' || part.atEnd === 'endless';
 // An endless song is kept in memory in full. A longer one would take gigabytes, so it starts again at its end instead.
 export const LONG_SONG = 900;
