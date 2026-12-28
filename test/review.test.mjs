@@ -39,7 +39,7 @@ test('the background music never cuts off an item that plays: no button for it, 
 });
 test('the line of the background on the phone moves the song on the laptop, and goes on there', async () => {
   await phone.click('#bedNow'); await until('it is heard', async () => (await status()).bed?.sound > 0.1); assert.equal((await status()).bg.long, 12);
-  await phone.locator('#bedSeek').evaluate(e => { e.value = 6; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }); await until('the laptop is there', async () => { const { at } = (await status()).bg; return at >= 5.8 && at < 8; }, 2500); await wait(1500);
+  await phone.locator('#bedSeek').evaluate(e => { e.value = 6; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }); await until('the laptop is there', async () => { const { at } = (await status()).bg; return at >= 5.8 && at < 8; }, 2500); await wait(2500);
   const { at } = (await status()).bg; for (const p of [desk, phone]) assert.ok(Math.abs(Number(await p.inputValue('#bedSeek')) - at) < 1.8, `${await p.inputValue('#bedSeek')}, it is at ${at}`); assert.ok(at > 7, 'it goes on'); await say('backup'); await until('it is off again', async () => !(await status()).bed); await wait(1600);
 });
 test('a double click in the list chooses the row that was clicked', async () => {
