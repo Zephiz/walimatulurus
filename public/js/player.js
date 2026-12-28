@@ -519,13 +519,19 @@ export class Player extends EventTarget {
     if (this.leaving) this.leaving.stopping = !silent;
     this.changed();
   }
-  // An item goes back to its beginning and waits for Play, as if it had not been on yet. "Back to" can still bring its place back.
-  reset(id) {
+  // An item goes back to its beginning and waits for Play, as if it had not been on yet. song: only to the beginning of the song that is on, so the ones before it count as played. "Back to" can still bring its place back.
+  reset(id, song = false) {
+    const at = song ? this.songAt(id) : 0;
     if (this.on?.part.id === id && this.state !== 'waiting') {
       const heard = this.state === 'paused' && this.bed.on, calm = this.quiet; this.fadeOut(); if (this.leaving) this.leaving.stopping = false; // Play doesn't have to wait until it is gone
       if (heard) { this.quiet = calm; this.bed.start(0.6); } // the background was on already, so it stays
-    } else if (this.state === 'waiting' && this.from?.id === id) { this.undo = { id, at: this.from.at, name: this.part(id)?.name }; this.from = this.half = null; } else return;
-    this.doneIds = this.doneIds.filter(x => x !== id); this.problem = null; this.takeBack(id); this.choose(id);
+    } else if (this.state === 'waiting' && this.from?.id === id && Math.abs(this.from.at - at) > 0.1) { this.undo = { id, at: this.from.at, name: this.part(id)?.name }; this.from = this.half = null; } else return;
+    this.doneIds = this.doneIds.filter(x => x !== id); this.problem = null; if (at) { this.from = { id, at, ready: true }; this.half = isPick(id) ? null : id; } else this.takeBack(id); this.choose(id);
+  }
+  // Where the song begins that is on, or that the item stands in, counted from the beginning of the item. A little later, so it is never the end of the one before.
+  songAt(id) {
+    const part = this.part(id), list = part ? tracksToPlay(part, this.show.files) : [], slot = this.on?.part.id === id ? this.on : null, starts = []; let sum = 0; for (const t of list) { starts.push(sum); sum += t.to - t.from; }
+    const now = slot?.tracks[slot.track]?.id, i = !slot ? starts.findLastIndex(x => x <= (this.from?.at ?? 0) + 0.05) : list[slot.track]?.id === now ? slot.track : list.findIndex(t => t.id === now); return i > 0 ? Math.round(starts[i] * 100) / 100 + 0.02 : 0;
   }
   keepPlaying() {
     const slot = this.leaving; if (!slot?.stopping || this.on) return; if (this.uncovers(slot.part)) this.setBlack(false);
@@ -714,7 +720,7 @@ export class Player extends EventTarget {
 
   // ---- telling the control window, and remembering the place ----
   remember() {
-    const p = this.on && { id: this.on.part.id, at: Math.max(0, this.position() - 1), name: this.on.part.name };
+    const p = this.on ? { id: this.on.part.id, at: Math.max(0, this.position() - 1), name: this.on.part.name } : this.from && { ...this.from, name: this.part(this.from.id)?.name };
     try { localStorage.setItem(this.where, JSON.stringify({ on: p, undo: this.undo || null, nextId: this.nextId, plan: this.plan, lastId: this.lastId, run: this.run, lasts: this.lasts, doneIds: this.doneIds, times: this.times, master: this.muted ?? this.master, loud: this.loud, bed: this.bedPick, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
   }
   recall(last = null) { // last: where another device was that played the show
@@ -725,7 +731,7 @@ export class Player extends EventTarget {
       this.chosen = false; this.plan = this.part(w.plan) ? w.plan : null; this.lastId = (same ? w.lastId : this.lasts[this.run]) ?? null; delete this.lasts[this.run]; this.bedPick = w.bed ?? null; this.setTheBed();
       if (this.part(w.nextId)) this.nextId = w.nextId; else if (this.part(this.lastId)) this.nextId = this.following(this.lastId);
       const there = x => x && x.id !== BACKUP && this.part(x.id) ? x : null, on = there(w.on), stood = on && !partProblem(this.part(on.id), this.show.files, this.missing) ? on : null;
-      this.from = stood && { id: stood.id, at: stood.at }; this.half = stood && !isPick(stood.id) ? stood.id : null; if (stood) this.nextId = stood.id; this.undo = stood ? there(w.undo) : on || there(w.undo); // what was on stands ready, at the same second
+      this.from = stood && { id: stood.id, at: stood.at, ...(stood.ready ? { ready: true } : {}) }; this.half = stood && !isPick(stood.id) ? stood.id : null; if (stood) this.nextId = stood.id; this.undo = stood ? there(w.undo) : on || there(w.undo); // what was on stands ready, at the same second
       if (!isPick(this.nextId) && this.nextId !== (this.lastId ? this.expected() : this.first())) this.plan ??= this.nextId; // the order of the day says another one, so somebody chose it, and a change in the show doesn't move it
       this.prepare(); this.changed();
     } catch { /* nothing to recall */ }

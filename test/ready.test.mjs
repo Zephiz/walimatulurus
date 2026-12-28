@@ -2,7 +2,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { playFile, seed, shots, start } from './help.mjs';
+import { done, playFile, seed, shots, start } from './help.mjs';
 
 let app, page, big, ids; const wait = ms => page.waitForTimeout(ms), status = () => page.evaluate(() => window.st || {}), say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
 const until = async (what, fn, ms = 7000) => { const end = Date.now() + ms; let last; do { try { last = await fn(); } catch (e) { last = null; } if (last) return last; await wait(50); } while (Date.now() < end); await page.screenshot({ path: join(shots, 'ready-fault.png') }); assert.fail(`${what}: ${JSON.stringify(last)}`); };
@@ -43,7 +43,8 @@ test('what is still to come never says “Not played”, also when a later item 
 test('a press isn’t taken by another file when a new one has just moved the list', async () => {
   await say('choose', { id: ids['Guests arrive'] }); await until('an item is next', async () => (await status()).nextId === ids['Guests arrive']); await page.click('[data-tab=music]'); await wait(3500); const box = await page.locator('.card:has-text("Song 2") .press:not(.hear)').boundingBox();
   const moved = page.evaluate(() => new Promise(ok => new MutationObserver((_, o) => { o.disconnect(); ok(); }).observe(document.querySelector('#cards'), { childList: true, subtree: true }))); await change(show => { const f = Object.values(show.files).find(f => f.name.startsWith('Song 1')); show.files.aaaaaaaaaaaaaaaa = { ...f, id: 'aaaaaaaaaaaaaaaa', name: 'A new song.mp3', path: null }; show.parts[0].songs.unshift('aaaaaaaaaaaaaaaa'); });
-  await moved; await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); await wait(600); assert.equal((await status()).nextId?.startsWith('file:'), false);
+  await moved; await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); await wait(600); assert.equal((await status()).nextId?.startsWith('file:'), false); // the line about the new file may have put the pencil under it, which reaches nobody
+  if (await page.evaluate(() => document.body.dataset.mode) === 'arrange') { await done(page); await wait(400); }
   // Files keep coming in below. The ones above don't move, so every press on them counts.
   const add = i => change((show, L, i) => { const f = Object.values(show.files).find(f => f.name.startsWith('Song 1')); show.files[`${i}`.padStart(16, 'b')] = { ...f, id: `${i}`.padStart(16, 'b'), name: `Zz ${i}.mp3`, path: null }; }, i); await page.evaluate(() => { window.presses = 0; document.addEventListener('click', e => { if (e.target.closest('.card')) window.presses++; }); });
   for (let i = 1; i <= 5; i++) { await add(i); await page.click('.card:has-text("Song 2") .press:not(.hear)', { delay: 20 }); await wait(130); } assert.equal(await page.evaluate(() => window.presses), 5); await wait(1100); await say('fadeOut', { seconds: 0.3 }); await until('nothing plays', async () => (await status()).state === 'waiting');
