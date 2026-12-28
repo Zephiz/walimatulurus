@@ -214,7 +214,7 @@ export class State extends EventTarget {
   remove(id) { const at = this.show.parts.findIndex(p => p.id === id); if (at < 0) return; this.removed = { part: this.show.parts[at], run: runOf(this.show).id, at, beds: this.show.backgrounds.filter(b => b.from === id).map(b => b.id) }; this.edit(show => show.parts.splice(at, 1)); }
   putBack() {
     const r = this.removed; if (!r) return; this.bin = this.bin.filter(x => x !== r); if (r.bed) { this.edit(show => show.backgrounds.splice(r.at, 0, { ...r.bed, from: runWith(show, r.bed.from) ? r.bed.from : null })); return r.bed.id; }
-    this.edit(show => { show.parts.splice(r.at, 0, r.part); for (const b of show.backgrounds) if (r.beds.includes(b.id)) b.from = r.part.id; }); return r.part.id;
+    this.edit(show => { const i = show.parts.findIndex(p => p.id === r.part.id), [now] = i < 0 ? [r.part] : show.parts.splice(i, 1); show.parts.splice(r.at, 0, now); for (const b of show.backgrounds) if (r.beds.includes(b.id)) b.from = r.part.id; }); return r.part.id;
   }
   // Takes a file out of the show. The file itself goes when the big screen has no more use for it.
   async forget(id) {

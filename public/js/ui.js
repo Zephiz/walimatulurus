@@ -23,7 +23,7 @@ let pressed = ''; addEventListener('click', e => {
   if (e.detail > 1 && (name !== pressed || b.matches('#speech,#black,#keep,#again,#againItem,#round,#mute,#bedMute,[role=switch]'))) { e.preventDefault(); return e.stopImmediatePropagation(); } pressed = name;
 }, true);
 function release() { clearTimeout(letGo); held = null; if (late.size || waiting.size) setTimeout(() => { if (held) return; for (const [el, html] of [...late]) put(el, html); const all = [...waiting]; waiting.clear(); for (const fn of all) fn(); }); }
-addEventListener('pointerdown', e => { release(); held = e.target; letGo = setTimeout(release, 1500); }, true); // never longer than this, so the page can't stand still
+addEventListener('pointerdown', e => { release(); held = e.target; if (!held.matches?.('input[type=range]')) letGo = setTimeout(release, 1500); }, true); // never longer than this, so the page can't stand still. A slider is held as long as the finger is on it
 addEventListener('pointerup', () => { clearTimeout(letGo); letGo = setTimeout(release, 120); }, true); // the click comes just after it
 for (const t of ['click', 'pointercancel']) addEventListener(t, release, true);
 export function words(el, text) { if (el.textContent !== text) el.textContent = text; }

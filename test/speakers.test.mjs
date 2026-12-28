@@ -76,6 +76,8 @@ const chip = async () => (await page.locator('.chip.bad').allInnerTexts()).join(
 test('speakers that stay away longer: it is said, and the item goes on when they are back', async () => {
   await say('backup'); await wait(1100); const now = () => until('it plays', async () => { const s = await status(); return s.state === 'playing' && s.position > 1.2 && (await guests()).length > 0; }), goes = async (from, what) => until(what, async () => { const s = await status(); return (await guests()).length > 0 && s.position > from + 0.4 && s.position < from + 5 && !s.problem; }, 12000);
   await say('play', { id: ids['First dance'] }); await now(); let { position } = await status(); await big.evaluate(() => window.breakIt(3500)); await until('it is said', async () => /The speakers stopped. Check their cable/.test(await chip()), 4000); await goes(position, 'the song goes on by itself');
+  // Reset while they are away counts: it goes on from the beginning.
+  await say('moveTo', { at: 9 }); await wait(700); await big.evaluate(() => window.breakIt(3500)); await wait(900); await say('moveTo', { at: 0, reset: ids['First dance'] }); await until('from its beginning', async () => { const s = await status(); return !s.problem && (await guests()).length > 0 && s.position > 0.3 && s.position < 4; }, 9000);
   // Stop and then Keep playing, while it is still being tried.
   ({ position } = await status()); await big.evaluate(() => window.breakIt(2000)); await wait(500); await say('fadeOut', { seconds: 3 }); await wait(500); await say('keepPlaying'); await goes(position, 'after Keep playing');
   // A film that was paused, and the speakers fail at the moment of Play: the still picture goes away again.

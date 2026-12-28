@@ -34,7 +34,7 @@ const follow = async () => {
 link.addEventListener('status', () => { const since = Date.now() - opened; if (link.relay?.other && !link.on && since > 700 && since < 9000 && !stays() && !state.busy && !state.timer && !page.editor.mode && !sending()) location.replace('/phone.html'); });
 
 // A projector window from before the update holds the line to the phones and saves the show by its old rules, so this page takes the line from it.
-let taken = false; link.addEventListener('status', () => { if (!taken && state.show && link.on && link.status.ready && !('fades' in link.status)) { taken = true; startRelay(true); } });
+const before = s => s.fades !== 2; let taken = false; link.addEventListener('status', () => { if (!taken && state.show && link.on && link.status.ready && before(link.status)) { taken = true; startRelay(true); } });
 
 const little = (job, text) => `<button class="little" data-${job}>${text}</button>`;
 function warns() {
@@ -42,7 +42,7 @@ function warns() {
   if (s?.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
   else if (s && !s.ready && (drag || !screen.isExtended)) list.push(line(screen.isExtended ? 'Drag the new window to the projector, then press “Fill the projector”.' : 'No second display found. To try it on this laptop, click the small window.', { bad: false, sign: 'laptop' }));
   else if (told && !s) list.push(line(esc(told), { sign: 'laptop' }));
-  if (s?.ready && !('fades' in s)) list.push(line('The projector window is from before the update. Close it and open it again.', { sign: 'laptop' }));
+  if (s?.ready && before(s)) list.push(line('The projector window is from before the update. Close it and open it again.', { sign: 'laptop' }));
   if (link.relay?.other && s?.ready) list.push(line('Two laptops have the projector on', { more: little('do="take"', 'Close the other one') }));
   if (link.relay?.other && !s) list.push(line('Another laptop is on the projector', { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
   for (const [text, more] of ctx.ears.lines()) list.push(line(text, { more }));
@@ -92,7 +92,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && document.activeElement?.matches('button,a,summary')) return; // someone is moving with Tab
   const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (!order) return;
   if (page.v?.fresh && order === 'next') return e.preventDefault(); // somebody else has just chosen, so this press was meant for the same thing
-  e.preventDefault(); const s = ctx.s, on = { black: !s?.black, quiet: !s?.quiet }[order]; if (!e.repeat) ctx.say(order, order === 'keep' ? { one: true, how: 'endless' } : on === undefined ? {} : { on }); // holding a key down counts once
+  e.preventDefault(); const s = ctx.s, on = { black: !s?.black, quiet: !s?.quiet }[order]; if (!e.repeat) ctx.say(order, order === 'keep' ? { one: true, how: 'endless', ...(s && before(s) ? { on: !s.song } : {}) } : on === undefined ? {} : { on }); // holding a key down counts once
 });
 document.addEventListener('keyup', e => { if (e.key === ' ' && !e.target.matches?.('input,textarea') && !$('dialog[open]') && !page.drawers.on && page.editor.mode !== 'edit') e.preventDefault(); });
 

@@ -82,7 +82,7 @@ test('photos under Display stay in view as well, and a song keeps its card', asy
 });
 test('a projector window from before the update doesn’t keep the line to the phones, and the page says to open it again', async () => {
   const holder = () => desk.evaluate(async () => (await navigator.locks.query()).held.find(l => l.name === 'wedding-relay')?.clientId), before = await holder(); assert.ok(before, 'the projector window has the line');
-  await big.evaluate(() => { const send = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function (m) { if (m?.type === 'status') { m = structuredClone(m); delete m.status.fades; } return send.call(this, m); }; });
+  await big.evaluate(() => { const send = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function (m) { if (m?.type === 'status') { m = structuredClone(m); m.status.fades = true; } return send.call(this, m); }; });
   await until('it says so', async () => /The projector window is from before the update/.test(await text(desk, '#warn'))); await until('the page of the laptop took the line', async () => { const now = await holder(); return now && now !== before; }); await until('the tablet still follows', async () => /Projector on/.test(await text(tablet, '#where')) && await tablet.isEnabled('#play'), 12000);
   const now = await holder(); await wait(3000); assert.equal(await holder(), now, 'and it stays there');
 });

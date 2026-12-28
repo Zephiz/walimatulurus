@@ -475,6 +475,7 @@ function blend(old, { of, day, turned, ...p }, files) {
   const out = { ...old, ...p, ...(turned ? { ways: Object.fromEntries(Object.entries({ ...old.ways, ...turned }).filter(([, way]) => way)) } : {}) }, gone = id => id && !files[id], lost = list => list?.length && list.every(gone);
   if ('kind' in p && (gone(p.video) || lost(p.songs) || lost(p.photos))) for (const k of [...WHAT, ...CUT]) out[k] = old[k]; // its file was replaced here: keep the new one
   else if (of && text(of) !== text(tracksOf(out))) for (const k of CUT) out[k] = old[k];
+  if (out.atEnd === 'endless' && out.songs?.length && !canLoop(out) && (endless(old) || old.atEnd !== 'endless')) { out.ways = { ...out.ways, [out.songs.includes(old.songs[0]) ? old.songs[0] : out.songs[0]]: 'endless' }; out.atEnd = endless(old) ? 'stop' : old.atEnd; } // Loop here, and a second song from another device at the same time: the first song keeps its Loop
   return out;
 }
 // While the show is locked for the event only this still counts: the lock itself, the switches, the volumes and the key for a singer. And facts that a device found out about a file that is already here.
@@ -619,9 +620,11 @@ export function replaceIn(part, files, ids) {
   return [];
 }
 
+// A file that is only online, and not on this laptop yet, isn't lost.
+const goneIn = (files, missing) => id => !files[id] || missing.has(id) && !files[id].online || isPlaceholder(files[id]);
 // Adds files to a part: first where one is missing or only holds a place, then as more songs or photos. Returns the ones that don't fit in it.
 export function putIn(part, files, ids, missing = new Set()) {
-  const extra = [], gone = id => !files[id] || missing.has(id) || isPlaceholder(files[id]), put = (list, id) => { const i = list.findIndex(gone); if (i >= 0) list[i] = id; else if (!list.includes(id)) list.push(id); };
+  const extra = [], gone = goneIn(files, missing), put = (list, id) => { const i = list.findIndex(gone); if (i >= 0) list[i] = id; else if (!list.includes(id)) list.push(id); };
   for (const id of ids) {
     const type = files[id]?.type;
     if (type === 'video' && (part.kind === 'video' || !part.songs.length && !part.photos.length)) Object.assign(part, { category: part.category || categoryFor(files[id]), kind: 'video', video: id, start: 0, end: null }, part.kind === 'video' ? {} : { fadeIn: 0, fadeOut: 1, picture: null });
@@ -634,7 +637,7 @@ export function putIn(part, files, ids, missing = new Set()) {
 }
 // Files for a background. It shows photos or one video, never both: the newest kind stays. Returns what had to make way.
 export function putInBed(bed, files, ids, missing = new Set()) {
-  let out = null; const gone = id => !files[id] || missing.has(id) || isPlaceholder(files[id]), put = (list, id) => { if (list.includes(id)) return; const i = list.findIndex(gone); if (i >= 0) list[i] = id; else list.push(id); };
+  let out = null; const gone = goneIn(files, missing), put = (list, id) => { if (list.includes(id)) return; const i = list.findIndex(gone); if (i >= 0) list[i] = id; else list.push(id); };
   for (const id of ids) { const type = files[id]?.type;
     if (type === 'song') put(bed.songs, id); else if (type === 'photo') { if (bed.video) out = 'video'; bed.video = null; put(bed.photos, id); } else if (type === 'video') { if (bed.photos.length) out = 'photos'; bed.photos = []; bed.video = id; } }
   return out;
