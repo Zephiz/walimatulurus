@@ -25,7 +25,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   let cards = [], high = 0, opened = '', told = false, shift = false; const lined = () => { const came = !!state.news.length, late = !!$('#news [data-say=late]'); if (came !== told || late !== shift) { told = came; shift = late; moved = performance.now(); } const now = $$('#cards .card').map(x => x.dataset.file), news = $('#news').offsetHeight, list = `${library.day}|${library.which}|${library.query}|${editor.mode}`; if (list !== opened) { if (opened.split('|')[0] !== String(library.day) || !came) moved = -9999; shifted = []; } else now.forEach((id, i) => { if (i < cards.length && cards[i] !== id || news !== high) shifted[i] = performance.now(); }); cards = now; high = news; opened = list; };
   function draw() {
     const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#gear').hidden = !there; for (const x of ctx.phone ? [] : $$('#lock,#phones')) x.hidden = !there; warned(); if (!there) return after(null);
-    notice(ctx.s); if (ctx.s) loudest(ctx.s); v = paint(ctx, editor); sameMenu(); drawWays(); editor.draw(); lined(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
+    notice(ctx.s); if (ctx.s) loudest(ctx.s); fillScreen(); v = paint(ctx, editor); sameMenu(); drawWays(); editor.draw(); lined(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
   }
   const ears = ctx.ears = startEars(ctx, () => draw()); editor = ctx.editor = startEditor(ctx, () => draw()); drawers = startDrawers(ctx, () => draw());
 
@@ -64,7 +64,13 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   for (const type of ['input', 'change']) $('#page').addEventListener(type, e => slides[e.target.id]?.[type]?.(Number(e.target.value)));
 
   // ---- the picture over the whole screen ----
-  const stage = $('#stage'), whole = on => { stage.classList.toggle('whole', on); draw(); };
+  const stage = $('#stage'), whole = on => { if (!on && filled) { shut = filled; filled = null; } stage.classList.toggle('whole', on); draw(); };
+  // An item can say that its video, with the words of the song, fills the screen of every device that follows the laptop. It goes with the item. Somebody who closes it before that has closed it until the item is over.
+  let filled = null, shut = null;
+  function fillScreen() {
+    const { s, own } = ctx, p = ctx.phone && !own && s?.ready && !s.still && s.state !== 'waiting' && ctx.show && partOf(ctx.show, s.currentId), id = p && p.kind === 'video' && p.fill ? p.id : null; if (shut !== id) shut = null; if (filled && filled !== id) { filled = null; stage.classList.remove('whole'); }
+    if (!id || filled || shut || document.fullscreenElement || stage.classList.contains('whole') || document.activeElement?.matches?.('input:not([type=range]),textarea,select')) return; filled = id; stage.classList.add('whole');
+  }
   async function full() { if (document.fullscreenElement) return document.exitFullscreen(); if (stage.classList.contains('whole')) return whole(false); try { await stage.requestFullscreen({ navigationUI: 'hide' }); } catch { whole(true); } } // an iPhone can't do it, so the picture covers the page there
   document.addEventListener('fullscreenchange', () => draw());
 

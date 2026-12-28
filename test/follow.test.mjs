@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { makeMedia, media, pressFiles, seed, shots } from './help.mjs';
+import { done, makeMedia, media, openItem, pressFiles, saveItem, seed, shots } from './help.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const port = 9860 + Math.floor(Math.random() * 100) + (+process.env.PORT_ADD || 0), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
@@ -54,6 +54,16 @@ test('it stops, moves and begins again with the item', async () => {
 test('over the whole screen it is the video too, also without Display, and nothing lies on it', async () => {
   await tablet.click('#full'); await until('the whole screen', () => tablet.evaluate(() => !!document.fullscreenElement || document.querySelector('#stage').classList.contains('whole'))); await inTime(tablet, 'the tablet'); assert.equal(await tablet.isVisible('#tiny'), false); await shot(tablet, 'whole');
   await say('black', { on: false }); await until('Display is off', async () => !(await status()).black); await wait(700); await inTime(tablet, 'the tablet'); await until('the others show the projector again', async () => !(await film(other)).shown && !(await film(desk)).shown && (await film(other)).src === null); await tablet.click('#less'); await until('the small player', async () => !(await film(tablet)).shown); assert.equal((await film(tablet)).src, null, 'nothing is loaded any more');
+});
+test('an item can say that its lyrics fill the other screens: they come and go with it on every device but the laptop on the projector, and x closes them on one', async () => {
+  const fills = p => p.evaluate(() => { const r = document.querySelector('#stage').getBoundingClientRect(); return document.querySelector('#stage').classList.contains('whole') && r.left === 0 && r.top === 0 && Math.abs(r.width - innerWidth) < 1 && Math.abs(r.height - innerHeight) < 1; }), all = async want => until(`filled: ${want}`, async () => (await Promise.all([desk, tablet, other].map(fills))).join() === want.join());
+  await say('fadeOut', { seconds: 0.2 }); await openItem(desk, 'Our story'); assert.equal(await desk.getAttribute('#fFill', 'aria-checked'), 'false', 'off at first'); await desk.click('#fFill'); await saveItem(desk); await done(desk); await wait(1500);
+  await play('Our story'); await all([false, true, true]); await inTime(tablet, 'the tablet'); await inTime(other, 'the second laptop'); await shot(tablet, 'fills'); await other.click('#less'); await all([false, true, false]);
+  await say('pause'); await until('paused', async () => (await status()).state === 'paused'); await wait(800); await all([false, true, false]); await say('resume'); await wait(1200); await all([false, true, false]);
+  await play('Cake'); await all([false, false, false]); await play('Our story'); await all([false, true, true]); await say('moveTo', { at: 19.2 }); await until('it is over', async () => (await status()).state === 'waiting'); await all([false, false, false]);
+  // Somebody who is typing isn't covered.
+  await tablet.click('#search'); await play('Our story'); await all([false, false, true]); await tablet.fill('#search', 'cake'); await wait(600); await all([false, false, true]); await tablet.fill('#search', ''); await tablet.evaluate(() => document.activeElement.blur()); await all([false, true, true]);
+  await openItem(desk, 'Our story'); await desk.click('#fFill'); await saveItem(desk); await done(desk); await all([false, false, false]);
 });
 test('photos under Display stay in view as well, and a song keeps its card', async () => {
   await play('Photo slideshow'); await say('black', { on: true }); await until('the photo', async () => await tablet.isVisible('#tiny') && /thumb|data:|blob:/.test(await tablet.getAttribute('#seen', 'src')) && !(await film(tablet)).shown); assert.notEqual(await tablet.getAttribute('#seen', 'src'), await tablet.getAttribute('#tiny img', 'src'));

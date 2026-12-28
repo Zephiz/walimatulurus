@@ -1,7 +1,7 @@
 // The one screen of the show, for the laptop and for phones: the player, and beside it the day and the lists of files, under one bar.
 // ctx says who is looking: { phone, state, link, s, show, can, own, say, position }. s is what the player says, or null when there is none.
-import { KEYS_MOST, NOT_HERE, SPEECH_MOST, bedAt, bedOf, bedsInOrder, categoriesOf, clock, dayTime, displayName, fileCategories, follower, goesRound, inCategory, isPick, isPlaceholder, isSung, keyText, lists, mainDisplay, newPart, partLength, partOf, pickId, placesOf, runOf, search, searchDay, shapeList, tracksOf, tracksToPlay, usedIn } from './logic.js';
-import { $, $$, bedLine, bedTile, cutSlide, esc, fileWords, icon, lasts, lever, put, setLever, setSlide, signOf, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
+import { KEYS_MOST, NOT_HERE, SPEECH_MOST, bedAt, bedOf, bedsInOrder, categoriesOf, clock, dayTime, displayName, fileCategories, follower, goesRound, inCategory, isPick, isPlaceholder, isSung, keyText, lists, mainDisplay, newPart, partLength, partOf, pickId, placesOf, runOf, search, searchDay, shapeList, tracksOf, tracksToPlay, usedIn, wayOf } from './logic.js';
+import { $, $$, bedLine, bedTile, cutSlide, esc, faceOf, fileWords, icon, lasts, lever, put, setLever, setSlide, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
 import { asks, lateWords, timesOf, timesThen } from './late.js';
 import { strip } from './ears.js';
 import { thumbOf } from './store.js';
@@ -54,13 +54,15 @@ export const songWays = way => [[null, 'Off'], ...Object.entries(WAYS)].map(([id
 // Reset media, for an item with more songs. first: it stands at the beginning of its song already.
 export const resetWays = first => [['item', 'start', 'Reset item'], ['song', 'music', 'Reset song']].map(([id, sign, name]) => `<button role="menuitem" data-reset="${id}"${first && id === 'song' ? ' disabled' : ''}>${icon(sign)}<span>${name}</span></button>`).join('');
 // The displays to choose from, and the one that guests see now. A projector window from before knows one picture and one video.
-const facesOf = ({ show, s }) => !s || 'face' in s ? show.displays : ('second' in s ? [show.display, show.display2] : [show.display]).filter(Boolean), faceNow = ({ show, s }) => !s?.black ? null : 'face' in s ? s.face : s.second ? show.display2 : show.display;
+// own: the display of the item that is on, when it has one that isn't in Settings.
+const ownFace = ({ show, s }) => { const p = s?.currentId && 'face' in s && partOf(show, s.currentId); return p && p.kind === 'video' && p.cover && show.files[p.face] && !show.displays.includes(p.face) ? p.face : null; };
+const facesOf = ({ show, s }) => !s || 'face' in s ? [ownFace({ show, s }), ...show.displays].filter(Boolean) : ('second' in s ? [show.display, show.display2] : [show.display]).filter(Boolean), faceNow = ({ show, s }) => !s?.black ? null : 'face' in s ? s.face : s.second ? show.display2 : show.display;
 export const faceWays = ctx => {
   const { show: { files } } = ctx, on = faceNow(ctx), black = !!ctx.s?.black, row = (id, is, inTile, says) => `<button role="menuitemradio" aria-checked="${is}" data-face="${id}"><span class="tile">${inTile}</span>${says}${is ? icon('tick') : ''}</button>`;
-  return row('', !black, icon('close'), '<span>Off</span>') + facesOf(ctx).map(id => { const f = files[id]; return row(id, black && id === on, `${icon(f.type === 'video' ? 'video' : 'photos')}${thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}`, `<span class="words">${displayName(ctx.show, id)}<small class="cap">${esc(fileWords(f).title)}</small></span>`); }).join('');
+  return row('', !black, icon('close'), '<span>Off</span>') + facesOf(ctx).map(id => { const f = files[id]; return row(id, black && id === on, faceOf(f), `<span class="words">${id === ownFace(ctx) ? 'This item' : displayName(ctx.show, id)}<small class="cap">${esc(fileWords(f).title)}</small></span>`); }).join('');
 };
 // While nothing plays: what the item does by itself. A projector window from before knows only Repeat for the song.
-const waysOf = (s, live, part) => { const its = { song: part && signOf(part) === 'endless' ? 'endless' : null, item: !!part && goesRound(part) }; return !live ? its : 'song' in s ? { song: s.song, item: s.rounds } : { song: s.loops ? 'repeat' : its.song && s.goes ? its.song : null, item: !its.song && !!(s.rounds ?? s.goes) }; };
+const waysOf = (s, live, part, id) => { const its = { song: part ? wayOf(part, id) : null, item: !!part && goesRound(part) }; return !live ? its : 'song' in s ? { song: s.song, item: s.rounds } : { song: s.loops ? 'repeat' : its.song && s.goes ? its.song : null, item: !its.song && !!(s.rounds ?? s.goes) }; };
 
 let waits = false; // whether an item was Up next at the last look
 // What is on, what is next, and what is wrong, worked out once for all parts of the screen.
@@ -73,7 +75,8 @@ export function look(ctx) {
   const chosen = live && s.chosen ? get(s.nextId) : null, then = live ? get(s.nextId) : fading ? get(s.nextId) : held ? get(was.nextId) : part ? later(ctx, part.id, bad) : null;
   // While an item plays, the preview shows the one that was selected on this device, with its note. A press on the one that plays brings that back. Over the whole screen it is always what guests see.
   if (waits && !chosen || live && ctx.looked === s.currentId) ctx.looked = null; waits = !!chosen; const peek = chosen && ctx.looked && !document.fullscreenElement && !$('#stage').classList.contains('whole') ? chosen : null;
-  return { get, live, fading, bad, mode, part, real, chosen, peek, then, parts, held, ways: waysOf(s, live, part), at: held ? was.on.at : mode === 'waiting' && s.from ? s.from.at : 0, done: ((s || was)?.doneIds || []).filter(id => !others.has(id)), files: show.files };
+  const stood = held ? was.on.at : mode === 'waiting' && s.from ? s.from.at : 0;
+  return { get, live, fading, bad, mode, part, real, chosen, peek, then, parts, held, ways: waysOf(s, live, part, part && sections(real, show.files).findLast(x => x.from <= stood + 0.05)?.id), at: stood, done: ((s || was)?.doneIds || []).filter(id => !others.has(id)), files: show.files };
 }
 // The item after this one that can play.
 function later({ show }, id, bad) { let p = follower(show, id); for (let n = 0; p && bad.has(p.id) && n < 500; n++) p = follower(show, p.id); return p; }
@@ -184,7 +187,7 @@ function swap(el, html) { if (el.matches(':active')) { setTimeout(() => dispatch
 function cardOf(ctx, v, place) {
   const { part, mode, files, live } = v;
   if (!part) return `<p class="plain">${{ finished: v.parts.some(p => v.bad.has(p.id) && !v.done.includes(p.id)) ? 'No other item can play here' : 'That was the last item', none: 'No item can play here', empty: 'No items yet' }[mode] || ''}</p>`;
-  const ids = tracksOf(v.real), f = files[live ? ctx.s.trackId : ids[0]], w = f && fileWords(f), kind = signOf(part), note = part.note ? `<p class="note">${icon('note')}<span>${esc(part.note)}</span></p>` : '', goesOn = kind && !live ? `<span class="state">${icon(kind)}${kind === 'endless' ? 'Endless loop' : 'Repeat item'}</span>` : '';
+  const ids = tracksOf(v.real), f = files[live ? ctx.s.trackId : ids[0]], w = f && fileWords(f), way = live ? null : wayOf(part, ids[0]), kind = way || (!live && goesRound(part) ? 'item' : null), note = part.note ? `<p class="note">${icon('note')}<span>${esc(part.note)}</span></p>` : '', goesOn = !kind ? '' : `<span class="state">${way ? waySign(way) : icon('repeat')}${WAYS[way] || 'Repeat item'}</span>`;
   const picture = part.kind === 'video' ? part.video : part.picture || part.photos[0], photos = part.photos.length, many = photos ? `${photos} photo${photos === 1 ? '' : 's'}` : '';
   const title = `<span class="words" style="flex:1"><span class="cap">${esc(w ? w.title : part.name)}</span><small>${esc(w ? [part.kind === 'video' ? 'Video' : w.more, ids.length > 1 ? `${(live ? ctx.s.track : 0) + 1} of ${ids.length} songs` : '', w.length, many].filter(Boolean).join(' · ') : under(part, files))}</small></span>`;
   const shapes = part.kind === 'video' ? null : shapesOf(v.real, files), list = sections(v.real, files), long = list.reduce((a, x) => a + x.long, 0) || 1, bars = ctx.phone ? 60 : 96, now = live && place >= 0 ? list.findLast(x => x.from <= place + 0.05) : null;

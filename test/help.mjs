@@ -54,6 +54,8 @@ export async function letGo(page, ...files) { await page.evaluate(files => { con
 export async function pressFiles(page) { const shut = await page.locator('[data-edit=arrange]').count(); if (shut) await page.click('[data-edit=arrange]'); const [c] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.click('#addFiles')]); return { async setFiles(files) { await c.setFiles(files); if (shut) await done(page); } }; }
 // In the library the first press on Play chooses the file, and the second one in the same place plays it.
 export async function playFile(page, name) { const card = page.locator('#cards .card', { hasText: name }), b = card.locator('.press:not(.hear)'); await b.click(); await card.locator('.press.up:not(:disabled):has-text("Next")').waitFor(); await page.waitForTimeout(450); await b.click(); }
+// What a song of the open item does at its end: off, repeat or endless.
+export async function songWay(page, way, k = 0) { await page.click(`[data-songway="${k}"]`); await page.click(`.songways [data-way=${way}]`); await page.waitForSelector('.songways', { state: 'detached' }); }
 export async function saveItem(page) { await page.click('[data-edit=save]'); await page.waitForSelector('body[data-mode=arrange]'); }
 export async function done(page) { await page.waitForTimeout(420); await page.click('[data-edit=done]'); await page.waitForSelector('body[data-mode=show]'); await page.waitForTimeout(420); }
 // The buttons that change the key of a song are only there after this switch in Settings.

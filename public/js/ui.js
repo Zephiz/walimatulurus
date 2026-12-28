@@ -1,5 +1,5 @@
 // Small helpers and the icons, shared by the laptop screens and the phone page.
-import { clock, dayTime, endless, nameParts, partLength, repeats, titleOf, tracksOf } from './logic.js';
+import { clock, dayTime, isPlaceholder, nameParts, partLength, titleOf, tracksOf } from './logic.js';
 import { timeNow } from './late.js';
 import { thumbOf } from './store.js';
 
@@ -44,8 +44,11 @@ addEventListener('error', e => { if (e.target.matches?.('.tile img,.thumb img'))
 export function fileWords(f) { const [title, more] = nameParts(titleOf(f)); return { title, more, length: f.type === 'photo' ? '' : clock(f.duration) }; }
 // A note with more lines, where there is room for one line only.
 export const oneLine = text => text.trim().replace(/\s*\n\s*/g, ' · ');
-// How long an item lasts: a time, or a sign when it goes on by itself.
-export function lasts(part, files) { const sign = signOf(part), long = partLength(part, files); return sign ? icon(sign) : long > 0 ? clock(long) : ''; }
+// How long an item lasts, once through.
+export function lasts(part, files) { const long = partLength(part, files); return long > 0 ? clock(long) : ''; }
+// What can be a display: every picture and every video, without those that are there already (out).
+export const FACES = ['photo', 'video'], faceFiles = (show, out) => FACES.flatMap(type => Object.values(show.files).filter(f => f.type === type && !isPlaceholder(f) && !out.includes(f.id)).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })));
+export const faceOf = f => `${icon(f.type === 'video' ? 'video' : 'photos')}${thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}`;
 // The small line under the name of an item: its song, or its note, or how much is in it. long: also its length, where that doesn't stand elsewhere.
 export function under(part, files, long = true) {
   const note = oneLine(part.note), one = tracksOf(part).length === 1 && files[tracksOf(part)[0]], w = one && fileWords(one), photos = part.kind === 'photos' ? `${part.photos.length} photo${part.photos.length === 1 ? '' : 's'}` : '';
@@ -59,8 +62,6 @@ export const timeOf = t => { const [a, b] = dayTime(t).split(' '); return t ? `$
 export const timeCell = (p, times) => { const now = timeNow(p, times), bare = t => dayTime(t).split(' ')[0]; return now === p.time || !now ? timeOf(p.time) : `<b>${bare(now)}</b><s aria-label="planned ${bare(p.time)}">${bare(p.time)}</s>`; };
 export const timeLine = (p, times, half = false) => { const now = timeNow(p, times), say = t => half ? dayTime(t) : dayTime(t).split(' ')[0]; return !now ? '' : now === p.time ? say(now) : `<s>${dayTime(p.time).split(' ')[0]}</s> ${say(now)}`; };
 export const two = n => String(n).padStart(2, '0');
-// Goes on by itself at its end, or not.
-export const signOf = part => endless(part) ? 'endless' : repeats(part) ? 'repeat' : null;
 // A switch. Its name is read out, also where only a sign is shown.
 export const lever = (id, name, on, more = '') => `<button class="sw${on ? ' on' : ''}" id="${id}" role="switch" aria-checked="${!!on}" ${more}>${name}<b></b></button>`;
 export function setLever(el, on) { const v = String(!!on); if (el.getAttribute('aria-checked') !== v) { el.setAttribute('aria-checked', v); el.classList.toggle('on', !!on); } }

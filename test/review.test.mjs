@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { done, makeMedia, media, openItem as openRow, pressFiles, saveItem, saved, seed, shots, slide } from './help.mjs';
+import { done, makeMedia, media, openItem as openRow, pressFiles, saveItem, songWay, saved, seed, shots, slide } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 9700 + Math.floor(Math.random() * 200), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
@@ -83,7 +83,7 @@ test('on the phone, what was chosen in the list can be started at the bottom', a
   await play('First dance'); await tab(phone); await middle(row(phone, 'Thank you')); await row(phone, 'Thank you').locator('.pick').click(); await until('it stands at the bottom', async () => /Play now\s*Thank you/.test(await text(phone, '#nextKey'))); assert.ok(await phone.evaluate(() => { const r = document.querySelector('#nextKey').getBoundingClientRect(); return r.top > innerHeight / 2 && r.bottom <= innerHeight; }), 'in view, at the bottom'); assert.equal(await phone.isVisible('#dCancel'), true); await shot(phone, 'dock'); await phone.click('#nextKey'); await until('it plays', async () => (await status()).currentId === ids['Thank you']); await until('it is Next again', async () => /^Next/.test(await text(phone, '#nextKey')) && !await phone.isVisible('#dCancel'));
 });
 test('an endless song: the time and the line show the same place', async () => {
-  await say('fadeOut', { seconds: 0.1 }); await openItem(desk, 'First dance'); await desk.click('#form [data-end=endless]'); await saveItem(desk); await done(desk); await play('First dance'); await slide(desk, '#seek', 0.8); await wait(600); const [, m, sec] = /(\d+):(\d+)/.exec(await text(desk, '#pTime')), v = Number(await desk.inputValue('#seek')); assert.ok(Math.abs(m * 60 + +sec - v) < 2, `${m}:${sec} and ${v}`);
+  await say('fadeOut', { seconds: 0.1 }); await openItem(desk, 'First dance'); await songWay(desk, 'endless'); await saveItem(desk); await done(desk); await play('First dance'); await slide(desk, '#seek', 0.8); await wait(600); const [, m, sec] = /(\d+):(\d+)/.exec(await text(desk, '#pTime')), v = Number(await desk.inputValue('#seek')); assert.ok(Math.abs(m * 60 + +sec - v) < 2, `${m}:${sec} and ${v}`);
 });
 test('the search looks in every list, and a press on a list opens that list', async () => {
   for (const p of [desk, phone]) { await p.click('[data-tab=music]'); await p.fill('#search', 'our st'); await until('the video is found', async () => (await text(p, '#cards')).includes('Our story')); assert.equal(await p.locator('#tabs [aria-selected=true]').count(), 0); await p.click('[data-tab=photos]'); assert.equal(await p.inputValue('#search'), ''); await until('all photos', async () => await p.locator('#cards .card').count() === 6); }

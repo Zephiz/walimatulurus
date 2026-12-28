@@ -23,9 +23,9 @@ before(async () => {
 after(() => app?.stop());
 
 test('an open item counts only after Save', async () => {
-  await openItem(page, 'Cake'); assert.equal(await page.isDisabled('[data-edit=save]'), true); await page.fill('#fName', 'Cutting the cake'); await page.click('[data-end=repeat]'); await page.fill('#e-start', '1.5'); await page.press('#e-start', 'Enter'); await wait(600); assert.ok(await part('Cake'), 'nothing is saved yet'); assert.equal((await part('Cake')).atEnd, 'stop');
+  await openItem(page, 'Cake'); assert.equal(await page.isDisabled('[data-edit=save]'), true); await page.fill('#fName', 'Cutting the cake'); await page.click('#fRepeat'); await page.fill('#e-start', '1.5'); await page.press('#e-start', 'Enter'); await wait(600); assert.ok(await part('Cake'), 'nothing is saved yet'); assert.equal((await part('Cake')).atEnd, 'stop');
   await page.click('[data-edit=back]'); await answer('Keep editing'); assert.equal(await page.inputValue('#fName'), 'Cutting the cake'); await page.click('[data-edit=back]'); await answer('Don’t save'); await wait(500); assert.equal((await part('Cake')).atEnd, 'stop');
-  await openItem(page, 'Cake'); await page.fill('#fName', 'Cutting the cake'); await page.fill('#fTime', '20:45'); await page.click('[data-end=repeat]'); await page.fill('#e-fadeOut', '2'); await page.press('#e-fadeOut', 'Enter'); await page.fill('#fNote', 'After the speech'); await page.screenshot({ path: join(shots, 'screen-edit.png') }); await saveItem(page);
+  await openItem(page, 'Cake'); await page.fill('#fName', 'Cutting the cake'); await page.fill('#fTime', '20:45'); await page.click('#fRepeat'); await page.fill('#e-fadeOut', '2'); await page.press('#e-fadeOut', 'Enter'); await page.fill('#fNote', 'After the speech'); await page.screenshot({ path: join(shots, 'screen-edit.png') }); await saveItem(page);
   const p = await eventually(() => part('Cutting the cake'), 'saved'); assert.deepEqual([p.time, p.atEnd, p.fadeOut, p.note, p.start], ['20:45', 'repeat', 2, 'After the speech', 1]); await done(page);
 });
 test('Start and End can be pulled on the shape of the song, and it can be heard', async () => {

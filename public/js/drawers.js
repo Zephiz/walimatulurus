@@ -1,13 +1,13 @@
 // The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
 import { THIS, THERE, There, This } from './device.js';
 import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
-import { allParts, displayName, fileSize, isPlaceholder, laterFiles, partOf, resetNews, tellDisplays, titleOf } from './logic.js';
+import { allParts, displayName, fileSize, isPlaceholder, laterFiles, mainDisplay, partOf, resetNews, tellDisplays, titleOf } from './logic.js';
 import { NAME_MOST, clean, me } from './me.js';
 import { PLAN } from './plan.js';
 import { THEMES, theme } from './theme.js';
 import { onlinePart, thumbOf } from './store.js';
 import { isCode } from './code.js';
-import { $, $$, ask, askCode, askText, esc, fileWords, icon, lever, put, setSlide, words } from './ui.js';
+import { $, $$, FACES, ask, askCode, askText, esc, faceFiles, faceOf, fileWords, icon, lever, put, setSlide, words } from './ui.js';
 
 const offlineVersion = location.port === '8722', count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, some = (list, n = 5) => `${list.slice(0, n).map(esc).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`;
 const day = at => `${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`, warns = text => `<li class="warns">${icon('warn')}<span>${text}</span></li>`;
@@ -64,11 +64,11 @@ export function startDrawers(ctx, redraw) {
   // ---- Settings ----
   // The displays, in their order, and + for one more: a picture or a video from the library, or a file. With only one there is nothing to take out.
   let picking = false, adding = '', trouble = ''; const file = Object.assign(document.createElement('input'), { type: 'file', hidden: true, accept: 'image/*,video/*,.mp4,.mkv' }); box.append(file);
-  const FACES = ['photo', 'video'], choices = show => FACES.flatMap(type => Object.values(show.files).filter(f => f.type === type && !isPlaceholder(f) && !show.displays.includes(f.id)).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })));
+  const choices = show => faceFiles(show, show.displays);
   function displays(show) {
-    const off = show.lock || adding ? ' disabled' : '', shows = f => `${icon(f.type === 'video' ? 'video' : 'photos')}${thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}`, several = show.displays.length > 1, open = picking && !off;
-    const mine = show.displays.map(id => { const f = show.files[id], name = displayName(show, id); return `<div class="shot" title="${esc(titleOf(f))}">${shows(f)}${several ? `<small>${name}</small><button class="square" data-unface="${id}" aria-label="Take out ${name}" title="Take out ${name}"${off}>${icon('close')}</button>` : ''}</div>`; }).join('');
-    const more = open ? `<div class="shots pick"><button class="shot add" data-gear="faceFile">${icon('plus')}<small>File</small></button>${choices(show).map(f => `<button class="shot" data-face="${f.id}" title="${esc(titleOf(f))}">${shows(f)}<small>${esc(titleOf(f))}</small></button>`).join('')}</div>` : '';
+    const off = show.lock || adding ? ' disabled' : '', main = mainDisplay(show), several = show.displays.length > 1, open = picking && !off;
+    const mine = show.displays.map(id => { const f = show.files[id], name = displayName(show, id); return `<div class="shot${several && id === main ? ' on' : ''}" title="${esc(titleOf(f))}">${several ? `<button class="take" data-current="${id}" aria-pressed="${id === main}"${off}>${faceOf(f)}<small>${name}${id === main ? ' · Current' : ''}</small></button>` : faceOf(f)}${several ? `<button class="square" data-unface="${id}" aria-label="Take out ${name}" title="Take out ${name}"${off}>${icon('close')}</button>` : ''}</div>`; }).join('');
+    const more = open ? `<div class="shots pick"><button class="shot add" data-gear="faceFile">${icon('plus')}<small>File</small></button>${choices(show).map(f => `<button class="shot" data-face="${f.id}" title="${esc(titleOf(f))}">${faceOf(f)}<small>${esc(titleOf(f))}</small></button>`).join('')}</div>` : '';
     return `<section><h3>Display</h3><div class="shots">${mine}<button class="shot add" data-gear="face" aria-label="Add a picture or a video" title="Add a picture or a video" aria-expanded="${!!open}"${off}>${icon(open ? 'close' : 'plus')}</button></div>${more}${adding ? `<p>${esc(adding)}</p>` : trouble ? `<p class="tag">${icon('warn')} ${esc(trouble)}</p>` : ''}</section>`;
   }
   const faces = change => { picking = false; trouble = ''; state.edit(show => { change(show); show.displays = show.displays.filter(id => FACES.includes(show.files[id]?.type)); tellDisplays(show); }); };
@@ -141,6 +141,7 @@ export function startDrawers(ctx, redraw) {
   box.addEventListener('click', async e => {
     e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.part) { tab = d.part; inside.scrollTop = 0; return redraw(); }
     if (d.face) { faces(show => { if (!show.displays.includes(d.face)) show.displays.push(d.face); }); return redraw(); }
+    if (d.current) { faces(show => { show.current = d.current; }); return redraw(); }
     if (d.unface) { faces(show => { if (show.displays.length > 1) show.displays = show.displays.filter(id => id !== d.unface); }); return redraw(); }
     if (d.get) { tried(state.download([d.get])); return redraw(); }
     if (d.one) { const on = b.getAttribute('aria-checked') !== 'true', x = link.relay?.list?.find(x => x.id === d.one); ctx.say('phones', { id: d.one, on }); if (x) x.on = on; return redraw(); }

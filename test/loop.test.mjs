@@ -2,7 +2,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { findLoops, smooth } from '../public/js/loop.js';
-import { done, openItem, saveItem, seed, start } from './help.mjs';
+import { done, openItem, saveItem, songWay, seed, start } from './help.mjs';
 
 // A small made-up song: plucked notes, a bass and a soft drum. "plan" says which 6-second section comes when. speed: how much longer or shorter each half second is, as when people play it.
 function song(plan, rate = 22050, speed = () => 1) {
@@ -47,17 +47,17 @@ after(() => app?.stop());
 
 const type = async (k, v) => { await page.fill(`#e-${k}`, v); await page.press(`#e-${k}`, 'Enter'); }, silent = () => page.waitForFunction(() => document.querySelector('#fWave .at').hidden);
 test('an item that is saved as Endless looks for the loops by itself and says what it found', async () => {
-  await openItem(page, 'Last song'); await page.click('[data-end=endless]'); assert.match(await page.textContent('#fLoop .loop'), /^Save it/); await saveItem(page); await openItem(page, 'Last song');
+  await openItem(page, 'Last song'); await songWay(page, 'endless'); assert.match(await page.textContent('#fLoop .loop'), /^Save it/); await saveItem(page); await openItem(page, 'Last song');
   await page.waitForFunction(() => /places? found/.test(document.querySelector('#fLoop .loop')?.textContent || ''), null, { timeout: 15000 });
-  await page.click('#join'); await page.waitForFunction(() => document.querySelector('#join').textContent.includes('Stop')); await page.click('#join'); await silent(); await page.waitForFunction(() => /Hear the loop/.test(document.querySelector('#join').textContent));
+  await page.click('.join'); await page.waitForFunction(() => document.querySelector('.join').textContent.includes('Stop')); await page.click('.join'); await silent(); await page.waitForFunction(() => /Hear the loop/.test(document.querySelector('.join').textContent));
 });
 test('“Hear the loop” goes on and on with its line, and follows Start, End and the key until Stop', async () => {
-  const line = () => page.evaluate(() => { const at = document.querySelector('#fWave .at'); return at.hidden ? null : parseFloat(at.style.left) / 100 * 26; }), stops = () => page.evaluate(() => /Stop/.test(document.querySelector('#join').textContent));
-  await type('end', '0:12'); await type('start', '0:06'); await page.click('#join'); const seen = []; for (let i = 0; i < 100; i++) { await page.waitForTimeout(200); const v = await line(); if (v !== null) seen.push(v); }
+  const line = () => page.evaluate(() => { const at = document.querySelector('#fWave .at'); return at.hidden ? null : parseFloat(at.style.left) / 100 * 26; }), stops = () => page.evaluate(() => /Stop/.test(document.querySelector('.join').textContent));
+  await type('end', '0:12'); await type('start', '0:06'); await page.click('.join'); const seen = []; for (let i = 0; i < 100; i++) { await page.waitForTimeout(200); const v = await line(); if (v !== null) seen.push(v); }
   const back = seen.filter((v, i) => i && v < seen[i - 1] - 3).length; assert.ok(back >= 3, `it went back ${back} times: ${seen.map(v => v.toFixed(1))}`); assert.ok(Math.min(...seen) > 5.8 && Math.max(...seen) < 12.2, `${Math.min(...seen)} to ${Math.max(...seen)}`); assert.ok(new Set(seen.map(v => v.toFixed(1))).size > 20, 'the line moves'); assert.ok(await stops());
   await type('end', '0:26'); await type('start', '0:18'); await page.waitForTimeout(500); assert.ok(await line() >= 17.9, `after the new start: ${await line()}`); assert.ok(await stops());
   await page.click('.track [data-more]'); await page.click('.menu [data-act=higher]'); assert.match(await page.textContent('.menu output'), /\+1/); await page.waitForTimeout(1200); const a = await line(); await page.waitForTimeout(600); assert.notEqual(await line(), a); assert.ok(await stops()); await page.click('.menu [data-act=lower]'); await page.click('#runBar h2'); assert.ok(await stops());
-  await page.click('[data-end=repeat]'); await silent(); await page.waitForFunction(() => !document.querySelector('#join')); await page.click('[data-end=endless]'); await type('start', '0:00'); await page.waitForSelector('#join');
+  await songWay(page, 'repeat'); await silent(); await page.waitForFunction(() => !document.querySelector('.join')); await songWay(page, 'endless'); await type('start', '0:00'); await page.waitForSelector('.join');
 });
 test('Start and End stay readable and on the shape, and each line can be pulled when they are close together', async () => {
   const middle = k => page.locator(`[data-handle=${k}]`).boundingBox().then(r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })), value = k => page.inputValue(`#e-${k}`), set = async (from, to) => { for (const [k, v] of [['start', '0:00'], ['end', to], ['start', from]]) await type(k, v); };
@@ -81,7 +81,7 @@ test('the projector plays on past the end, and the jump makes no gap', async () 
 test('it can pause, go on, and stop at the end when Endless is turned off', async () => {
   await say('pause'); const a = await until(s => s.state === 'paused' && s.level === 0, 'paused'); await page.waitForTimeout(400); const b = await until(() => true); assert.ok(Math.abs(b.position - a.position) < 0.3);
   await say('resume'); await until(s => s.state === 'playing' && s.position > b.position + 0.2 || s.position < b.position - 3, 'goes on');
-  await openItem(page, 'Last song'); await page.click('[data-end=once]'); await saveItem(page); await until(s => s.endless === false, 'no longer endless'); await say('moveTo', { at: 24.8 }); await until(s => s.state === 'waiting', 'it ends');
+  await openItem(page, 'Last song'); await songWay(page, 'off'); await saveItem(page); await until(s => s.endless === false, 'no longer endless'); await say('moveTo', { at: 24.8 }); await until(s => s.state === 'waiting', 'it ends');
 });
 test('the whole song is heard first, and then each place in its turn, never two right after each other', async () => {
   const went = await page.evaluate(async () => {
