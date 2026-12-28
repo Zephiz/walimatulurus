@@ -15,7 +15,7 @@ export const ordersOf = player => ({
   resume: () => player.resume(),
   fadeOut: ({ seconds }) => player.fadeOut(seconds),
   goBack: () => player.goBack(),
-  black: ({ on, which, second }) => player.setBlack(on ?? !player.black, which ?? (second === undefined ? player.ownFace : player.show?.[second ? 'display2' : 'display'])), // without a choice it is the one of the item that is on. second: from a page of the version before
+  black: ({ on, which, second }) => { const own = which || second !== undefined ? null : player.ownFace; player.setBlack(on ?? !player.black, which ?? own ?? (second === undefined ? null : player.show?.[second ? 'display2' : 'display']), !!own); }, // without a choice it is the one of the item that is on, and it goes with that item. second: from a page of the version before
   keep: ({ on, one, how, back = on === undefined }) => player.setKeep(on ?? !(one === false ? player.rounds : player.song === 'repeat'), one, how, back), // one: the song. how: 'repeat' or 'endless'. back: the key R
   quiet: ({ on }) => player.setQuiet(on ?? !player.quiet),
   speech: ({ value }) => player.setSpeech(value),
