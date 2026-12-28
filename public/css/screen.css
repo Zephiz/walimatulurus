@@ -51,7 +51,7 @@ output{font-size:.875rem;color:var(--soft);min-width:2.375rem;text-align:right}
 .square{display:grid;place-items:center;width:2.75rem;height:2.75rem;border:1px solid var(--edge);border-radius:var(--r2);background:var(--field);flex:none}
 .square.bare{border-color:transparent;background:none}
 .square.lit{color:var(--a);background:var(--on)}
-#gear.bad{color:var(--warn);border-color:var(--warn-edge)}
+#gear.bad{color:var(--warn);border-color:var(--warn-edge)}#gear.news{position:relative}#gear.news::after{content:"";position:absolute;right:-.1875rem;top:-.1875rem;width:.75rem;height:.75rem;border-radius:50%;background:var(--a);box-shadow:0 0 0 .1875rem var(--bg)}
 
 .tops{container-type:inline-size;display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex:1 0 100%;min-width:0}#top:has(.tops){flex-wrap:wrap;gap:.25rem 1rem}#top .sw > span{flex:none}#clock i{font-style:normal}
 @media (min-width:64rem){#top:has(.tops){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr);gap:1rem}}
@@ -262,6 +262,7 @@ input[type=time]::-webkit-calendar-picker-indicator{cursor:pointer}
 .seg{display:inline-flex;padding:.1875rem;gap:.125rem;border-radius:.6875rem;border:1px solid var(--border);background:var(--field)}
 .seg button{display:inline-flex;align-items:center;justify-content:center;gap:.4375rem;min-height:2.25rem;padding:0 .6875rem;border-radius:var(--r2);font-size:.875rem;font-weight:600;color:var(--tab);white-space:nowrap}
 .seg button[aria-checked=true]{background:var(--on);color:var(--a)}.seg svg.i{width:1rem;height:1rem}
+#themes{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
 .across{display:flex;align-items:center;gap:.875rem;min-height:1.75rem;min-width:0}
 .across .sw,.form > .sw{width:100%}
 .loop{color:var(--soft);font-size:.875rem;flex:1}

@@ -18,11 +18,15 @@ export function startDrawers(ctx, redraw) {
   const { state, link, phone } = ctx, box = document.createElement('aside'); box.className = 'drawer'; box.hidden = true; $('#page').append(box); let which = null, tab = 'checks', version = '', note = '', updating = false, cleared = false, from = null;
   box.innerHTML = `<div class="bar"><h2></h2><span class="gap"></span><button class="square bare" data-gear="close" aria-label="Close">${icon('close')}</button></div><div class="tabs" role="tablist">${TABS.map(([id, name, sign]) => `<button class="tab" role="tab" data-part="${id}">${icon(sign)}${name}</button>`).join('')}</div><div class="in"></div>`;
   const inside = $('.in', box), here = THIS, says = () => ctx.s, hasLaptop = () => !!link.box && link.room?.open;
-  caches?.open('wedding-show-version').then(c => c.match('/__now')).then(r => r?.text()).then(t => { version = t || ''; redraw(); }).catch(() => {});
+  // A laptop changes its version only when somebody presses the button. So it looks by itself whether there is a newer one, and says so. ahead: that one. looked: there was an answer.
+  let ahead = '', looked = false; const online = () => fetch('/files.json', { cache: 'no-store', signal: AbortSignal.timeout(20000) }).then(r => r.ok ? r.json() : { error: r.status === 401 ? 'signed-out' : 'offline' }).catch(() => ({ error: 'offline' }));
+  const ownVersion = async () => { version ||= await caches?.open('wedding-show-version').then(c => c.match('/__now')).then(r => r?.text()).catch(() => '') || ''; return version; };
+  const peek = async () => { if (!await ownVersion() || phone || offlineVersion || updating) return; const { version: there } = await online(); if (!there || updating) return; looked = true; ahead = there === version ? '' : there; if (ahead) note = ''; redraw(); };
+  ownVersion().then(redraw).then(peek); if (!phone) { setInterval(peek, 300000); addEventListener('online', peek); }
 
   function open(what, at = null) {
     if (which === what && !at) return close(); which = what; tab = at || 'checks'; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null; picking = false; trouble = '';
-    for (const [id, x] of [['#gear', 'gear'], ['#offlineKey', 'offline']]) $(id)?.setAttribute('aria-expanded', String(x === what)); if (what === 'gear') look(); redraw(); if (from && from !== document.body) $('[data-gear=close]', box).focus({ preventScroll: true }); // opened with the keyboard
+    for (const [id, x] of [['#gear', 'gear'], ['#offlineKey', 'offline']]) $(id)?.setAttribute('aria-expanded', String(x === what)); if (what === 'gear') { look(); peek(); } redraw(); if (from && from !== document.body) $('[data-gear=close]', box).focus({ preventScroll: true }); // opened with the keyboard
   }
   function close() { if (!which) return; which = null; box.hidden = true; for (const id of ['#gear', '#offlineKey']) $(id)?.setAttribute('aria-expanded', 'false'); from?.focus?.({ preventScroll: true }); from?.blur?.(); }
   // The checks are made again each time they are opened, and while they are looked at. So a phone never shows an old tick.
@@ -38,6 +42,7 @@ export function startDrawers(ctx, redraw) {
   if (onlinePart) watchDoor(() => which === 'gear', redraw);
 
   function draw() {
+    const news = !!ahead && !state.show?.lock, gear = $('#gear'); if (gear.classList.contains('news') !== news) { gear.classList.toggle('news', news); gear.setAttribute('aria-label', `Checks, help and settings${news ? '. New update available' : ''}`); gear.title = news ? 'New update available' : ''; } // not while it is locked for the event
     if (!which || !state.show) return; for (const b of $$('.tab', box)) b.setAttribute('aria-selected', String(b.dataset.part === tab));
     if (which === 'offline') return put(inside, offline()); const html = { checks, help, settings }[tab](); put(inside, html); for (const el of inside.querySelectorAll('[data-fade]')) { const v = el.dataset.fade === 'all' ? longestFade(state.show) : state.show[el.dataset.fade]; setSlide(el, v); words(el.nextElementSibling, `${v && Math.max(0.1, Math.round(v * 10) / 10)} s`); }
   }
@@ -48,6 +53,7 @@ export function startDrawers(ctx, redraw) {
     return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? now ? There : off ? link.barred ? `${This} is switched off on ${THERE}` : `Phone control is turned off on ${THERE}` : Date.now() - askedAt > 6000 ? `${There} didn’t answer` : `Checking ${THERE}…` : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check again</button></div>
       <ul class="checks${now || off ? '' : ' old'}">${[...bad, ...list.filter(x => x.ok)].map(x => `<li class="${x.ok || !now ? '' : 'bad'}">${icon(!now ? 'clock' : x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul></section>`}
     <section><div class="pair">${key('sound', 'Play a test sound', { sign: 'volume', off: !ctx.can })}${key('clear', cleared ? 'Cleared' : 'Start from the top', { sign: cleared ? 'tick' : 'up', off: !ctx.can })}</div></section>
+    ${phone ? '' : `<section><h3>Version ${esc(version)}</h3>${note || !ahead && looked ? `<p>${esc(note || 'You have the newest version')}</p>` : ahead ? `<p class="tag">${icon('download')} New update available</p>` : ''}<p>Don’t update on the wedding day</p><div class="pair">${key('update', 'Get the newest version', { off: updating, cls: ahead ? 'go' : '' })}</div></section>`}
     ${onlinePart && doorNews() ? `<section><h3>Signing in</h3><p>${wrongToday() ? `${count(wrongToday(), 'wrong password')} today` : 'They can try again now'}</p>${wrongToday() ? `<div class="pair">${key('door', 'Let them try again')}</div>` : ''}</section>` : ''}
     <section><h3>If the laptop fails</h3><div class="pair"><a class="key" href="/backup-plan.html" target="_blank">${icon('note')}<span>Open and print the backup plan</span></a></div></section>`;
   }
@@ -87,8 +93,7 @@ export function startDrawers(ctx, redraw) {
     <section><h3>Theme</h3><div class="seg" role="radiogroup" aria-label="Theme" id="themes">${Object.entries(THEMES).map(([id, name]) => `<button role="radio" aria-checked="${theme.now === id}" data-theme="${id}">${name}</button>`).join('')}</div></section>
     ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy && !state.busy.quiet || !('showDirectoryPicker' in window) })}</div></section>`}
     ${ctx.ears.settings()}${phone ? '' : `<section><h3>Default</h3>${show.def ? `<p>${news || later ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news && !later || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>`}
-    ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then right click this zip, choose Extract All and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}
-    <section><h3>Version ${esc(version)}</h3><p>Don’t update on the wedding day</p>${note ? `<p><b>${esc(note)}</b></p>` : ''}<div class="pair">${key('update', 'Get the newest version', { off: updating })}</div></section>`}`;
+    ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then right click this zip, choose Extract All and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}`}`;
   }
   const waits = () => state.busy && !state.busy.quiet ? 'Files are still being copied' : '';
   // On the laptop only. What a reset takes out and puts back is told first, by name. It deletes no file.
@@ -133,7 +138,7 @@ export function startDrawers(ctx, redraw) {
   }
   // Only when there really is a newer one, and it would stop something, somebody is asked.
   async function newest(tell) {
-    const got = await fetch('/files.json', { cache: 'no-store', signal: AbortSignal.timeout(20000) }).then(r => r.ok ? r.json() : { error: r.status === 401 ? 'signed-out' : 'offline' }).catch(() => ({ error: 'offline' })); if (got.version && got.version === version) return 'You have the newest version';
+    const got = await online(); if (got.version && got.version === version) return 'You have the newest version';
     const s = says(), stops = [s && (s.state !== 'waiting' || s.bed) && warns('Guests see or hear something now. It stops, and the projector has to be opened again'), state.show.lock && warns('Locked for the event')].filter(Boolean);
     if (got.version && stops.length) { tell(''); if (await ask('Update now?', [['yes', 'Update', 'bad'], ['no', 'Cancel']], stops) !== 'yes') return ''; tell('Getting it…'); }
     const worker = navigator.serviceWorker?.controller || (await navigator.serviceWorker?.getRegistration())?.active, way = new MessageChannel(); // a page that was opened with Ctrl + F5 has no controller
