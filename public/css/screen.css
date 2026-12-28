@@ -538,3 +538,12 @@ body:not(.phone) .stage:not(:fullscreen,.whole):has(#views:not([hidden])){backgr
 .stage:has(#views:not([hidden]),.psongs)::after,.stage:has(#views:not([hidden]),.psongs) #card::after,.stage:has(#views:not([hidden]),.psongs)::before,#card:has(.psongs)::after,#card:has(.psongs)::before{display:none!important}
 
 .stage.songsOn #tiny{z-index:6}html .stage:has(#views:not([hidden]),.psongs) :is(#card,#low){background-image:none!important}
+
+/* DRAWING: Speech and Display stand between Pause and Next, as on the phone, and the background has the whole row */
+body:not(.phone,.was) .presses{grid-template-columns:minmax(0,1.5fr) minmax(0,.78fr) minmax(0,.86fr) minmax(0,1.3fr)}
+body:not(.phone,.was) #dock :is(#speech,#black){display:flex;flex-direction:column;justify-content:center;gap:.25rem;line-height:1.15;padding:0 .5rem}body:not(.phone,.was) #dock :is(#speech,#black) svg.i{width:1.25rem;height:1.25rem}
+body:not(.phone,.was) .bed{margin:0;padding:0}
+body.one .bed{display:flex;align-items:center;gap:.75rem}body.one .bed .r{display:contents}
+body.one #bgNow{flex:1.35 1 0}body.one #bgSkip{margin:0 -.25rem}
+body.one .bed #bedLine{flex:1 1 0;display:grid;grid-template-columns:auto 1fr;column-gap:.25rem;row-gap:0;align-content:center;transform:translateY(.3125rem)}body.one #bedLine input{grid-area:1/1/2/3;height:1.25rem}body.one #bedLine .n{grid-row:2;font-size:.8125rem;line-height:1.1}body.one #bedLong::before{content:"/ "}
+body.one .bed #bedLine:not([hidden]) + #bedLoud{flex:0 0 6.25rem;gap:.5rem}
