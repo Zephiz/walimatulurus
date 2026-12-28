@@ -85,4 +85,8 @@ test('in a low window Pause and Next stay in it, and in half a window the line h
 test('the name of the song while the line is dragged points at the finger', async () => {
   await wait(300); const r = await page.locator('#seek').boundingBox(), y = r.y + r.height / 2; await page.mouse.move(r.x + 40, y); await page.mouse.down(); for (const part of [0.3, 0.55, 0.8]) { const x = r.x + r.width * part; await page.mouse.move(x, y, { steps: 5 }); await wait(150); const arrow = await page.evaluate(() => { const t = document.querySelector('#tip'); return t.hidden ? null : t.getBoundingClientRect().left + parseFloat(t.style.getPropertyValue('--tip')); }); assert.ok(arrow !== null && Math.abs(arrow - x) < 10, `${arrow} for ${x}`); } await page.mouse.up();
 });
+test('photos without a song are seen in a projector window that was just opened, after one song', async () => {
+  await say('fadeOut', { seconds: 0.4 }); await until(s => s.state === 'waiting', 'nothing on'); await big.close(); await eventually(async () => /Open the projector/.test(await page.innerText('#play')), 'it is closed', 12000); await wait(500); [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForLoadState(); await big.click('#setup'); await page.evaluate(() => { window.st = null; }); await until(s => s.ready, 'ready'); await wait(600);
+  await play('Cake'); await wait(600); await play('Photo slideshow'); await wait(700); assert.ok(await big.evaluate(() => [...document.querySelectorAll('.slot.on')].some(b => b.classList.contains('has-picture') && getComputedStyle(b).opacity > 0.9)), 'guests see them');
+});
 test('no errors on the pages', () => assert.deepEqual(app.errors, []));

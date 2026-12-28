@@ -86,6 +86,11 @@ test('a projector window from before the update doesn’t keep the line to the p
   await until('it says so', async () => /The projector window is from before the update/.test(await text(desk, '#warn'))); await until('the page of the laptop took the line', async () => { const now = await holder(); return now && now !== before; }); await until('the tablet still follows', async () => /Projector on/.test(await text(tablet, '#where')) && await tablet.isEnabled('#play'), 12000);
   const now = await holder(); await wait(3000); assert.equal(await holder(), now, 'and it stays there');
 });
+test('a tab of the laptop page from before the update gives up the line to the phones too', async () => {
+  const holds = p => p.evaluate(async () => { const l = (await navigator.locks.query()).held.find(l => l.name === 'wedding-relay'); return l?.clientId; }), was = await holds(desk);
+  await desk.evaluate(() => { const send = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function (m) { if (m?.type === 'relay') { m = structuredClone(m); delete m.relay.knows; } return send.call(this, m); }; });
+  const tab = await first.newPage(); await tab.goto(at); await tab.waitForSelector('#list .row'); const now = await until('the new tab took it', async () => { const id = await holds(tab); return id && id !== was && id; }); await wait(2500); assert.equal(await holds(tab), now, 'and keeps it'); await tab.close(); await until('the first one has it again', async () => { const id = await holds(desk); return id && id !== now; });
+});
 test('a laptop that is opened while another one is on the projector follows it at once, and the one on the projector never follows itself', async () => {
   await other.goto(at); await until('it follows', () => path(other) === '/phone.html', 9000); await desk.reload(); await desk.waitForSelector('#list .row'); await listen(desk); await wait(3500); assert.equal(path(desk), '/'); assert.doesNotMatch(await text(desk, '#warn'), /Another laptop/);
   // A line of its own from before, that the server still holds for a while, is no other laptop.

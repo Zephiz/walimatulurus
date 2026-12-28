@@ -614,8 +614,8 @@ export class Player extends EventTarget {
   uncovers(part) { return this.black && !this.kept && !this.stays(part) && !this.hides(part); }
   unhide() { if (this.auto && !this.on) this.setBlack(false); }
   // Two buttons, and the item itself stays as it is. Loop (one) is for the song that is on: it goes back inside itself, so that it has no end, until it is turned off, another song is chosen or another item starts. Repeat is for the whole item, also a video: it begins again at its end, or not this time.
-  // An older page can still ask for 'repeat' for one song: that begins it again at its end. Without on it is the other way round, as with the key R.
-  setKeep(on, one = true, how = 'repeat') { const slot = this.on; if (!slot) return; if (slot.part.kind === 'video' || !slot.tracks.length) one = false; on ??= !(one ? this.song : this.rounds); if (one) this.one = !on ? null : how === 'endless' ? 'endless' : 'repeat'; else this.keep = !!on === goesRound(slot.part) ? null : !!on; if (one) slot.deafAt = undefined; this.changed(); }
+  // An older page can still ask for 'repeat' for one song: that begins it again at its end. Its key R says back when it is off again: then the song does what it does by itself. Without on it is the other way round, as with the key R.
+  setKeep(on, one = true, how = 'repeat', back = false) { const slot = this.on; if (!slot) return; if (slot.part.kind === 'video' || !slot.tracks.length) one = false; on ??= !(one ? this.song : this.rounds); if (one) this.one = !on ? back ? undefined : null : how === 'endless' ? 'endless' : 'repeat'; else this.keep = !!on === goesRound(slot.part) ? null : !!on; if (one) slot.deafAt = undefined; this.changed(); }
   // What the song does: 'repeat', 'endless' or null. An item with one song can be endless by itself.
   get song() { return !this.on ? null : this.one !== undefined ? this.one : wayOf(this.on.part, this.on.tracks[this.upOf(this.on)]?.id); }
   get loops() { return !!this.song; }
@@ -669,7 +669,7 @@ export class Player extends EventTarget {
   // Where a page can't change how loud it is (iPhone), a song that goes over into the endless one stays as loud as it was.
   volumeOf(slot, level = slot.level) { const loud = this.heardAt; if (this.fixed && slot.loop) return loud ? Math.min(1, Math.max(0, level * slot.duck)) : 0; return Math.min(1, Math.max(0, (slot.part?.volume ?? 1) * loud * level * slot.duck * this.evenFor(slot))); }
   // How much softer the file that plays has to be, so that all are equally loud. It stays the same while guests hear it.
-  evenFor(slot) { const id = slot.tracks[slot.track]?.id; if (slot.even?.id !== id || slot !== this.on || this.state !== 'playing') slot.even = { id, by: evenOf(this.show?.files[id]) }; return slot.even.by; }
+  evenFor(slot) { const id = slot.tracks[slot.track]?.id; if (!slot.even || slot.even.id !== id || slot !== this.on || this.state !== 'playing') slot.even = { id, by: evenOf(this.show?.files[id]) }; return slot.even.by; }
   volumes() { for (const s of this.slots) if (s.part) s.media.volume = this.volumeOf(s); }
   // jump: what comes when it is silent. Any other fade means that it doesn't come any more.
   fade(slot, to, seconds, done, jump = null) {
@@ -793,6 +793,7 @@ export class Player extends EventTarget {
     try { localStorage.setItem(this.where, JSON.stringify({ on: p, undo: this.undo || null, nextId: this.nextId, plan: this.plan, lastId: this.lastId, run: this.run, lasts: this.lasts, doneIds: this.doneIds, times: this.times, master: this.muted ?? this.master, loud: this.loud, bed: this.bedPick, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
   }
   recall(last = null) { // last: where another device was that played the show
+    this.again = null;
     try {
       const w = last || JSON.parse(localStorage.getItem(this.where));
       if (!w || w.show !== this.show?.id || Date.now() - w.when > 12 * 3600e3) return;

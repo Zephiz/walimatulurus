@@ -33,8 +33,8 @@ const follow = async () => {
 };
 link.addEventListener('status', () => { const since = Date.now() - opened; if (link.relay?.other && !link.on && since > 700 && since < 9000 && !stays() && !state.busy && !state.timer && !page.editor.mode && !sending()) location.replace('/phone.html'); });
 
-// A projector window from before the update holds the line to the phones and saves the show by its old rules, so this page takes the line from it.
-const before = s => s.fades !== 2; let taken = false; link.addEventListener('status', () => { if (!taken && state.show && link.on && link.status.ready && before(link.status)) { taken = true; startRelay(true); } });
+// A projector window from before the update holds the line to the phones and saves the show by its old rules, so this page takes the line from it. The same for another tab of this page that is from before.
+const before = s => s.fades !== 2; let taken = false; link.addEventListener('status', () => { if (!taken && state.show && (link.on && link.status.ready && before(link.status) || link.relay && !('knows' in link.relay))) { taken = true; startRelay(true); } });
 
 const little = (job, text) => `<button class="little" data-${job}>${text}</button>`;
 function warns() {
