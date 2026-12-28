@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { done, fromDevice, makeMedia, media, openItem, playFile, pressFiles, saved as savedOn, saveItem, shots, showKey } from './help.mjs';
+import { done, fromDevice, makeMedia, media, openItem, playFile, pressFiles, putNew, saved as savedOn, saveItem, shots, showKey } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
@@ -115,7 +115,7 @@ test('a file added on the laptop goes online by itself', async () => {
   await toEnd(desk);
   await tab(desk, 'videos'); await choose(desk, '#addFiles', [join(media, 'Videos/Thank you.mp4')]); await tab(phone, 'videos'); await until('the phone sees it in the library', () => card(phone, 'Thank you').isVisible(), 30000);
   await offline(); const line = phone.locator('.drawer .files li', { hasText: 'Thank you' }); await until('it is saved online', async () => await line.locator('[data-get]').count() === 1 && !/Not online/.test(await line.textContent()), 30000); await phone.click('[data-gear=close]');
-  await desk.click('[data-edit=arrange]'); await card(desk, 'Thank you').locator('[data-put]').click(); await done(desk); await until('the phone sees it in the run of show', async () => await row(phone, 'Thank you').count() && !await row(phone, 'Thank you').locator('.bad').count(), 30000);
+  await desk.click('[data-edit=arrange]'); await putNew(desk, card(desk, 'Thank you')); await done(desk); await until('the phone sees it in the run of show', async () => await row(phone, 'Thank you').count() && !await row(phone, 'Thank you').locator('.bad').count(), 30000);
   assert.deepEqual(errors, []);
 });
 

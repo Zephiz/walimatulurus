@@ -1,7 +1,7 @@
 // Changing the show: the order of the run of show, one open item or background with its Save button, and files that come in.
 import { LoopMedia, decodeSong, sound } from './loop-player.js';
 import { smooth } from './loop.js';
-import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, categoriesOf, categoryNamed, clock, dayTime, displayName, dropCategory, endless, fileCategories, fileSize, filesOfBed, filmIn, goesRound, inCategory, isPlaceholder, isSung, jumpsOf, mainDisplay, keyText, lists as listsOf, newBed, newPart, partOf, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, setWay, shapeList, songsOf, startOf, titleOf, tracksOf, usedIn, runOf, runWith, wayOf } from './logic.js';
+import { KEYS_MOST, LONG_SONG, bedOf, bedsInOrder, categoriesOf, categoryFor, categoryNamed, clock, dayTime, displayName, dropCategory, endless, fileCategories, fileSize, filesOfBed, filmIn, goesRound, inCategory, isPlaceholder, isSung, jumpsOf, mainDisplay, keyText, lists as listsOf, newBed, newPart, partOf, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, setWay, shapeList, songsOf, startOf, titleOf, tracksOf, usedIn, runOf, runWith, wayOf } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
@@ -34,13 +34,14 @@ export function startEditor(ctx, redraw) {
   function toItem() { if (library.day) return; ctx.openTab('day'); }
   function goalOff() { if (!goal) return; library.cat = goal.cat; goal = null; }
   // What a press on a file in the lists does for the open item: take the place of another one, go into it, or nothing when it is there already.
-  const has = id => mode === 'edit' && !!draft && used(draft).includes(id), takes = f => has(f.id) ? 'has' : !swaps() ? 'add' : goal.types.includes(f.type) ? 'swap' : '';
+  const has = id => mode === 'edit' && !!draft && used(draft).includes(id), takes = f => has(f.id) ? 'has' : !swaps() ? draft.video && !back() && f.type === 'video' ? 'swap' : 'add' : goal.types.includes(f.type) ? 'swap' : ''; // an item holds many songs or one video
   let hint = null; // { at, text }: one line inside the open item, at the place where it belongs
 
   // ---- going in and out ----
-  async function open(id) {
-    const stood = mode; if (state.locked || !await leave()) return; const bed = id === 'bed' ? another() : bedOf(state.show, id), part = bed ? asItem(bed) : id ? state.part(id) : { ...newPart('music', ''), category: library.cat }; if (!part) return; naming = null; facing = false; home = runOf(state.show).id;
-    if (stood !== 'edit') from = scrollY; library.day = true; was = structuredClone(part); draft = structuredClone(part); keys = {}; cut.last = ''; hint = null; setMode('edit'); build(); redraw(); $('#runBox').scrollTop = 0; if (ctx.phone) scrollTo(0, 0); if (!id) $('#fName').focus();
+  // first: the file on which + was pressed. A new item opens with it, and nothing is in the tentative before Save.
+  async function open(id, first = null) {
+    const stood = mode; if (state.locked || !await leave()) return; const bed = id === 'bed' ? another() : bedOf(state.show, id), part = bed ? asItem(bed) : id ? state.part(id) : { ...newPart('music', ''), category: first && categoryFor(file(first)) || library.cat }; if (!part) return; naming = null; facing = false; home = runOf(state.show).id;
+    if (stood !== 'edit') from = scrollY; library.day = true; was = structuredClone(part); draft = structuredClone(part); if (first) { putThem(draft, [first], 'draft', false); early = performance.now() + 400; } keys = {}; cut.last = ''; hint = null; setMode('edit'); build(); redraw(); $('#runBox').scrollTop = 0; if (ctx.phone) scrollTo(0, 0); if (!id && !first) $('#fName').focus();
   }
   // False when somebody wants to stay. Nothing that was typed is ever lost without a question.
   async function leave(to = null) {
@@ -48,7 +49,7 @@ export function startEditor(ctx, redraw) {
     document.activeElement?.blur?.(); if (changed() && state.locked) { if (await ask('The show is locked, so this can’t be saved', [['no', 'Leave without saving'], ['stay', 'Keep it open']]) !== 'no') return false; } else if (changed()) { const said = await ask(`Save ${draft.name ? `“${draft.name}”` : 'this item'}?`, [['save', 'Save', 'go'], ['no', 'Don’t save'], ['stay', 'Keep editing']]); if (said === 'save') return save(to); if (said !== 'no') return false; }
     close(to); return true;
   }
-  let from = 0; // where the page of a phone was
+  let from = 0, early = 0; // from: where the page of a phone was. early: a double press on + is one press, so the second one does nothing in the form
   function close(to) { if (goal && !library.day) { library.day = true; library.query = $('#search').value = ''; $('#noSearch').hidden = true; } goalOff(); stopListening(); closeMenu(); choosing(false); const id = draft?.id; draft = was = null; form.innerHTML = ''; setMode(to); redraw(); if (ctx.phone && to) scrollTo(0, from); if (to && id) show(id); }
   function save(to = 'arrange') {
     if (state.locked) return false; if (hint?.at === 'fOops' && !hint.read && Date.now() - hint.made < 800) { hint.read = true; return false; } // this very press changed a time in another way than it was typed: that is read first
@@ -122,7 +123,7 @@ export function startEditor(ctx, redraw) {
     drawFilm(video && ready ? p.video : null); $('#fWave').hidden = !ready || b && !shape(); $('#fPlay').hidden = !ready; drawWave(); drawListen();
     if (!b) {
       const ever = endless(p), round = goesRound(p), loops = ready ? p.songs.filter(id => wayOf(p, id) === 'endless') : []; put($('#fLoop'), loops.map(id => loopLine(p, id)).join('')); $('#fLoop').hidden = !loops.length;
-      $('#fRepeat').hidden = ever || !tracks.length; setLever($('#fRepeat'), round); $('#fQuiet').hidden = ever || round; setLever($('#fQuiet'), p.atEnd === 'silence'); $('#fFill').hidden = !video; setLever($('#fFill'), p.fill);
+      $('#fName').placeholder = tracks.length || p.photos.length ? autoName(p) : ''; $('#fRepeat').hidden = ever || !tracks.length; setLever($('#fRepeat'), round); $('#fQuiet').hidden = ever || round; setLever($('#fQuiet'), p.atEnd === 'silence'); $('#fFill').hidden = !video; setLever($('#fFill'), p.fill);
       sorts(p); $('#fCut').hidden = !ready && !p.photos.length; cut(p, tracks, ready); $('#fVol').hidden = !tracks.length;
     } else starts(p);
     setSlide($('#eVol'), Math.round(p.volume * 100)); words($('#fLoud'), `${$('#eVol').value}%`);
@@ -249,12 +250,12 @@ export function startEditor(ctx, redraw) {
     if (id && p.kind === 'video') Object.assign(p, { video: id, start: 0, end: null }); else if (id) { songsOf(p, list => { list[to.replace] = id; }); p.songs = [...new Set(p.songs)]; }
     else if (other && tracksOf(p).length === 1) Object.assign(p, files[other].type === 'video' ? { kind: 'video', video: other, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 } : { kind: 'music', video: null, songs: [other], start: 0, end: null }); return {};
   }
-  function tooMany(left, p) { state.failures.push(...left.map(id => ({ name: file(id).name, why: p.kind === 'video' ? 'An item with a video has room for nothing else. It is in the lists.' : 'It doesn’t fit in this item. It is in the lists.' }))); state.fire(); }
+  function tooMany(left, p) { state.failures.push(...left.map(id => ({ name: file(id).name, why: p.kind === 'video' ? 'This item has a video. An item holds many songs or one video.' : 'It doesn’t fit in this item. It is in the lists.' }))); state.fire(); }
   const swapWords = out => out === 'video' ? 'The photos take the place of the video' : 'The video takes the place of the photos';
   // Files that are in the library already, or have just come in, go where they were put.
   async function use(ids, to) {
     if (state.locked) return; const own = to?.face; if (own) facing = false; if (own && draft?.kind !== 'video') to = 'draft'; else if (to === 'draft' && draft?.kind === 'video' && !back() && ids.every(id => file(id)?.type === 'photo')) to = { face: true }; if (to === 'draft' && back()) { stopListening(); const said = library.day || hint?.at !== 'fSwap' ? null : hint; let out; change(p => { ({ out } = putThem(p, ids, to, true)); }); hint = out ? { at: 'fSwap', text: swapWords(out) } : said; if (hint) fill(); }
-    else if (to === 'draft') { stopListening(); let left; const before = tracksOf(draft), stills = p => p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : [], seen = stills(draft); change(p => { ({ left } = putThem(p, ids, own ? { face: true } : to)); }); const now = stills(draft), film = file(seen[0])?.type === 'video'; if (seen.length && now.length && !now.includes(seen[0]) && (film || filmIn(draft, state.show.files))) { hint = { at: 'fSwap', text: !filmIn(draft, state.show.files) ? 'The picture takes the place of the video' : seen.length > 1 ? swapWords('photos') : film ? 'It takes the place of the other video' : 'The video takes the place of the picture' }; fill(); } const out = before.find(id => !tracksOf(draft).includes(id) && isPlaceholder(file(id))), came = tracksOf(draft).find(id => ids.includes(id)); if (out && came) { hint = { at: 'fSwap', text: `It takes the place of the placeholder “${fileWords(file(out)).title}”` }; fill(); } if (left.length) tooMany(left, draft); }
+    else if (to === 'draft') { stopListening(); let left; const before = tracksOf(draft), stills = p => p.kind === 'photos' ? p.photos : p.picture ? [p.picture] : [], seen = stills(draft); change(p => { ({ left } = putThem(p, ids, own ? { face: true } : to)); }); const now = stills(draft), film = file(seen[0])?.type === 'video'; if (seen.length && now.length && !now.includes(seen[0]) && (film || filmIn(draft, state.show.files))) { hint = { at: 'fSwap', text: !filmIn(draft, state.show.files) ? 'The picture takes the place of the video' : seen.length > 1 ? swapWords('photos') : film ? 'It takes the place of the other video' : 'The video takes the place of the picture' }; fill(); } if (!own && !seen.length && draft.songs.length && file(now[0])?.type === 'video') { hint = { at: 'fSwap', text: `“${fileWords(file(now[0])).title}” is the display while the songs play, without its sound` }; fill(); } const out = before.find(id => !tracksOf(draft).includes(id) && isPlaceholder(file(id))), came = tracksOf(draft).find(id => ids.includes(id)); if (out && came) { hint = { at: 'fSwap', text: `It takes the place of the placeholder “${fileWords(file(out)).title}”` }; fill(); } if (left.length) tooMany(left, draft); }
     else if (to.face) { let left; change(p => { ({ left } = putThem(p, ids, to, false)); }); if (left?.length) tooMany(left, draft); }
     else if (to.replace !== undefined) { stopListening(); change(p => putThem(p, ids, to, back())); }
     else if (bedOf(state.show, to.row)) { const { name, photos, video } = structuredClone(bedOf(state.show, to.row)); let out; state.edit(show => { out = putInBed(bedOf(show, to.row), show.files, ids, state.missing); }); if (out) { state.madeWay = { id: to.row, name, photos, video, text: swapWords(out) }; drawNews(); } }
@@ -376,10 +377,10 @@ export function startEditor(ctx, redraw) {
     if (!e.detail || !answered || performance.now() - answered.at > 700 || Math.hypot(e.clientX - answered.x, e.clientY - answered.y) > 40 || e.target.closest('button')?.dataset.job === answered.job) return; answered.at = performance.now(); e.preventDefault(); e.stopPropagation();
   }, true);
   $('#page').addEventListener('click', async e => {
-    const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
+    if (performance.now() < early) return; const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
     const d = b.dataset;
     if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { if (e.detail) answered = { x: e.clientX, y: e.clientY, at: performance.now(), job: d.job }; await jobs[d.job](d.taken); return redraw(); }
-    if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.rename) return rename(d.rename); if (d.put && swaps()) { const { replace } = goal; if (turned()) { use([d.put], { replace }); toItem(); } return; } if (d.put) { const fresh = mode === 'edit' ? 'draft' : { at: state.show.parts.length, found: true }; return use([d.put], fresh); }
+    if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.rename) return rename(d.rename); if (d.put && swaps()) { const { replace } = goal; if (turned()) { use([d.put], { replace }); toItem(); } return; } if (d.put) return mode === 'edit' ? use([d.put], 'draft').then(redraw) : open(null, d.put);
     if (b.id === 'addFiles') return library.choose ? pick(FILES.songs, 'draft') : pick('', null);
     if (mode !== 'edit') return; if (d.songs) return songPress(d.songs); if (d.tick) return change(p => { p.songs = p.songs.includes(d.tick) ? p.songs.filter(id => id !== d.tick) : [...p.songs, d.tick]; }); if (d.cutsong) return change(p => { p.songs.splice(Number(d.cutsong), 1); }); if (d.more) return openMenu(b, Number(d.more)); if (d.songway) return openSongWays(b, Number(d.songway)); if (d.asface) { facing = false; return use([d.asface], { face: true }); } if (d.add === 'still' && (facing || $('#fFaces').dataset.any === 'yes')) { facing = !facing; fill(); return facing && $('#fFaces').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } if (d.add === 'still' || d.add === 'faceFile') return pick(FILES.still, { face: true }); if (d.out) return change(p => { stopListening(); if (p.songs.includes(d.out)) cutSong(p, p.songs.indexOf(d.out)); }); if (d.add) return openFrom(b, { songs: 'song', video: 'video', photos: 'photo' }[d.add]); if (d.drop && back()) return change(p => { if (p.video) p.video = null; else p.photos.splice(Number(d.drop), 1); }); if (d.drop && draft.kind === 'video') return change(p => { p.cover = false; p.face = null; }); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
     if (b.id === 'fRepeat') return change(p => { p.atEnd = goesRound(p) ? 'stop' : 'repeat'; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; }); if (b.id === 'fFill') return change(p => { p.fill = !p.fill; });
@@ -457,7 +458,7 @@ export function startEditor(ctx, redraw) {
   let heard = null; // what guests hear, or what this phone plays by itself
   return {
     sortFile,
-    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, has, rows, open, arrange, leave, escape, take, stopListening, takes, get aims() { return !!goal && !library.day; }, cuts: f => mode === 'edit' && !swaps() && f.type === 'song' && !!draft?.songs.includes(f.id),
+    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, get tab() { return back() ? 'Background' : at() < 0 && !runWith(state.show, draft.id) ? 'New item' : 'Item'; }, get holds() { return draft ? draft.songs.length + draft.photos.length + !!draft.video + !!draft.picture : 0; }, has, rows, open, arrange, leave, escape, take, stopListening, takes, get aims() { return !!goal && !library.day; }, cuts: f => mode === 'edit' && !swaps() && f.type === 'song' && !!draft?.songs.includes(f.id),
     draw() {
       const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard && !ears.alone) stopListening(); heard = now; // the show starts, so listening here stops: both come out of the same speakers. In headphones it goes on
       if (state.locked && mode === 'arrange') { setMode(null); } if (mode === 'edit' && !menu && !held) fill(); else drawNews();
