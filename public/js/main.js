@@ -4,7 +4,7 @@ import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
 import { Mirror } from './mirror.js';
-import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, slideTo, faceWays, resetWays, songWays, tick } from './screen.js';
+import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, touchedSongs, viewTo, faceWays, resetWays, songWays, tick } from './screen.js';
 import { $, $$, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
@@ -145,12 +145,17 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     again, black: openWays,
     bgNow: backgrounds, dName: mainSheet, event: events, bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
   };
+  // The songs in the preview. A press on the wave of the one that is on moves inside it, like the timeline does.
+  const card = $('#card'); for (const t of ['pointerdown', 'wheel', 'touchmove']) card.addEventListener(t, () => { if ($('.psongs', card)) touchedSongs(); }, { passive: true });
+  function insideSong(e) { const el = e.target.closest('[data-from]'); if (!el || !el.closest('#card')) return false; if (e.detail !== 1 || !ctx.can || !songsStill() || ctx.wait?.()) return true; const r = $('.wave', el)?.getBoundingClientRect(); if (!r?.width) return true; const from = Number(el.dataset.from), long = Number(el.dataset.long), at = Math.round(from + Math.min(0.995, Math.max(0, (e.clientX - r.left) / r.width)) * long); slides.seek.input(Math.max(Math.ceil(from), at)); slides.seek.change(Math.max(Math.ceil(from), at)); return true; }
   let picked = -9999; // when a file was chosen in its list
   $('#page').addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; // Space must never press the button that was clicked last
+    if (insideSong(e)) return; const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; // Space must never press the button that was clicked last
     if (ctx.wait?.() && (d.say || d.key || d.face !== undefined || ['mute', 'soundOn', 'loud', 'bedMute'].includes(b.id))) return;
     // A file: the first press chooses it, and the second one in the same place plays it. A double click is one press.
     if (d.say && b.closest('.card')) { if (d.say === 'choose') picked = performance.now(); else if (e.detail && performance.now() - picked < 400) return; }
+    if (b.closest('.psong')) { if (b.closest('.psong.on') && v.live || e.detail && !songsStill()) return; choseSong(); }
+    if (d.view) { viewTo(d.view); return draw(); }
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.reset) { closeWays(!e.detail); return reset(d.reset === 'song'); }
     if (d.face !== undefined) { closeWays(!e.detail); const { display2 } = ctx.show; return ctx.say('black', { on: !!d.face, which: d.face || null, second: !!d.face && d.face === display2 }); } // second: for a projector window from before
