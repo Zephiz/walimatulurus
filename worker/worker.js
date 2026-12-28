@@ -46,7 +46,11 @@ const withSafe = (response, extra = {}) => {
 };
 
 const TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif' };
-const PIECE = 10 * 1024 * 1024, say = (text, status = 400) => new Response(text, { status });
+const PIECE = 10 * 1024 * 1024, SHARE = 3 * 1024 * 1024, say = (text, status = 400) => new Response(text, { status });
+
+// A video that is open asks for everything from one place to its end. While it stands still, what is on its way fills the one line that the browser has to here, and two of them stop everything else, downloads too.
+// So it gets 3 MB at a time and asks again for more, which Chrome and Edge do by themselves. Other browsers get the rest in one go, as before.
+const shareOf = headers => { const from = /^bytes=(\d+)-$/.exec(headers.get('Range') || '')?.[1]; return from && /Chrome\//.test(headers.get('User-Agent') || '') ? new Headers({ Range: `bytes=${from}-${Number(from) + SHARE - 1}` }) : headers; };
 
 // One file: watched in pieces, saved in pieces of 10 MB, or removed.
 async function media(request, env, url) {
@@ -56,10 +60,10 @@ async function media(request, env, url) {
   if (request.method === 'GET' || request.method === 'HEAD') {
     const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=2592000, immutable' };
     if (request.method === 'HEAD') { const o = await env.MEDIA.head(key); return o ? new Response(null, { headers: { ...headers, 'Content-Length': String(o.size), 'Cache-Control': 'no-store' } }) : say('', 404); }
-    let o; try { o = await env.MEDIA.get(key, { range: request.headers }); } catch { return say('', 416); }
+    let o; try { o = await env.MEDIA.get(key, { range: shareOf(request.headers) }); } catch { return say('', 416); }
     if (!o) return new Response('', { status: 404, headers: { 'Cache-Control': 'no-store' } });
     const r = request.headers.has('Range') && o.range; if (!r) return new Response(o.body, { headers: { ...headers, 'Content-Length': String(o.size) } });
-    const from = r.offset ?? o.size - r.suffix, size = r.length ?? o.size - from;
+    const from = r.offset ?? o.size - r.suffix, size = Math.min(r.length ?? o.size, o.size - from);
     return new Response(o.body, { status: 206, headers: { ...headers, 'Content-Range': `bytes ${from}-${from + size - 1}/${o.size}`, 'Content-Length': String(size) } });
   }
   if (request.headers.get('Origin') !== url.origin) return say('', 403); // another website can't use a team member's sign-in

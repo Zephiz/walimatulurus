@@ -42,7 +42,7 @@ test('it stays closed when it is not set up', async () => {
 });
 
 // ---- files ----
-const bucket = () => { const kept = new Map(); return { kept, head: async k => kept.has(k) ? { size: kept.get(k).length } : null, get: async (k, o) => { const d = kept.get(k); if (!d) return null; const r = o?.range?.get('Range')?.match(/bytes=(\d+)-(\d+)/); return r ? { size: d.length, range: { offset: +r[1], length: +r[2] - +r[1] + 1 }, body: d.slice(+r[1], +r[2] + 1) } : { size: d.length, body: d }; },
+const bucket = () => { const kept = new Map(); return { kept, head: async k => kept.has(k) ? { size: kept.get(k).length } : null, get: async (k, o) => { const d = kept.get(k); if (!d) return null; const r = o?.range?.get('Range')?.match(/bytes=(\d+)-(\d*)/), end = r && (r[2] ? +r[2] + 1 : d.length); return r ? { size: d.length, range: { offset: +r[1], length: end - +r[1] }, body: d.slice(+r[1], end) } : { size: d.length, body: d }; },
   put: async (k, v) => { kept.set(k, new Uint8Array(await new Response(v).arrayBuffer())); }, delete: async k => { for (const x of [k].flat()) kept.delete(x); },
   createMultipartUpload: async () => ({ uploadId: 'u1' }), resumeMultipartUpload: k => ({ uploadPart: async (n, b) => { const d = new Uint8Array(await new Response(b).arrayBuffer()); kept.set(`${k}#${n}`, d); return { partNumber: n, etag: 'e' }; }, complete: async parts => { const all = parts.flatMap(p => [...kept.get(`${k}#${p.partNumber}`)]); kept.set(k, new Uint8Array(all)); return { size: all.length }; } }) }; };
 test('files need the password, and only this site can change them', async () => {
@@ -84,3 +84,10 @@ test('someone who is signed in can let new devices in again, and nobody else can
   assert.deepEqual(await (await door(Cookie)).json(), { wrong: 0 }); assert.equal((await enter(env.PASSWORD, place('8.8.8.8'), e)).status, 303);
 });
 test('right passwords cost nothing, however many people share one address', async () => { const e = { ...env, DOOR: doorHere() }; for (let i = 0; i < 40; i++) assert.equal((await enter(env.PASSWORD, place('5.5.5.5'), e)).status, 303); });
+test('Chrome and Edge get an open video 3 MB at a time, so one that stands still leaves room for the downloads', async () => {
+  const MEDIA = bucket(), e = { ...env, MEDIA }, url = `${at}/media/0123456789abcdef.mp4`, MB = 1024 * 1024, size = 7 * MB + 5; MEDIA.kept.set('files/0123456789abcdef.mp4', new Uint8Array(size)); const Cookie = (await enter(env.PASSWORD)).headers.get('Set-Cookie').split(';')[0];
+  const ask = async (Range, agent) => { const r = await worker.fetch(new Request(url, { headers: { Cookie, 'User-Agent': agent, ...(Range && { Range }) } }), e), got = (await r.arrayBuffer()).byteLength; assert.equal(Number(r.headers.get('Content-Length')), got); return [r.status, r.headers.get('Content-Range'), got]; };
+  const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0', safari = 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  assert.deepEqual(await ask('bytes=0-', chrome), [206, `bytes 0-${3 * MB - 1}/${size}`, 3 * MB]); assert.deepEqual(await ask(`bytes=${6 * MB}-`, chrome), [206, `bytes ${6 * MB}-${size - 1}/${size}`, MB + 5], 'the last part ends with the file');
+  assert.deepEqual(await ask('bytes=0-', safari), [206, `bytes 0-${size - 1}/${size}`, size], 'other browsers get the rest in one go'); assert.deepEqual(await ask(`bytes=0-${4 * MB - 1}`, chrome), [206, `bytes 0-${4 * MB - 1}/${size}`, 4 * MB], 'a download gets the part it asks for'); assert.deepEqual(await ask('', chrome), [200, null, size]);
+});
