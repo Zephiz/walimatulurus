@@ -126,7 +126,7 @@ input[type=range]:disabled{--slide:var(--quiet);cursor:default}
 .key.go{background:var(--a);border-color:var(--a);color:var(--ink);font-weight:680}
 .key.mint{background:var(--on);border-color:var(--on-edge);color:var(--a)}
 .key.bad{border-color:var(--warn-edge);color:var(--warn)}
-.bed{min-width:0;display:grid;gap:.5rem}
+.bed{min-width:0;display:grid;gap:.875rem}
 .bed .r{display:flex;align-items:center;gap:.625rem;min-width:0}.bed .sw{flex:none;min-height:2.5rem}
 /* The switch of the background is another one than the switches of the settings: bigger, with Play or Pause on its knob. */
 #bed b{width:3.75rem;height:2.125rem;border-radius:2rem}#bed b::after{display:none}#bed i{position:absolute;left:.1875rem;top:.1875rem;width:1.75rem;height:1.75rem;border-radius:50%;background:var(--light);color:var(--ink);display:grid;place-items:center;transition:left .15s}#bed svg.i{width:.9375rem;height:.9375rem;color:inherit}#bed.on i{left:1.8125rem;background:var(--ink);color:var(--a)}
@@ -136,9 +136,9 @@ input[type=range]:disabled{--slide:var(--quiet);cursor:default}
 #bgNow .titled{display:grid;gap:.0625rem;min-width:0;line-height:1.2}#bgNow .titled small{font-size:.6875rem;font-weight:550;color:var(--soft)}#bgNow .titled :is(b,small){overflow:hidden;text-overflow:ellipsis}#bgNow .titled b{font-weight:600}#bgNow.on .titled b{color:var(--a)}
 .mini{display:grid;place-items:center;width:2rem;height:2.5rem;margin:0 -.25rem;border-radius:.4375rem;color:var(--a);flex:none}.mini svg.i{width:.875rem;height:.875rem}#bgSkip{width:2.5rem;height:2.5rem}#bgSkip svg.i{width:1.0625rem;height:1.0625rem}
 /* the line of its song and how loud it is, as in the row of the item above: both lines at the height of the buttons beside them, the time hangs below its line, the percent stands beside */
-.bed .half{align-items:center;flex:1 1 0;min-width:0;height:2.5rem}.bed .half input{height:1.25rem;min-width:2rem}.bed .half .n{font-size:.8125rem;font-weight:500;line-height:1.15;color:var(--soft);font-variant-numeric:tabular-nums}.bed #bedLine{display:grid;grid-template:2.5rem 0/auto minmax(0,1fr);column-gap:.25rem}.bed #bedLine input{grid-area:1/1/2/3}.bed #bedLine .n{grid-row:2;align-self:start;margin-top:-.75rem}.bed #bedLong:not(:empty)::before{content:"/ "}.bed #bedLoud{display:flex;gap:.5rem}.bed #bedLoud input{flex:1}.bed #bedSays{flex:none;min-width:2.375rem;text-align:right}.bed .low{gap:.875rem}.bed #bedLine:not([hidden]) + #bedLoud{flex:0 0 12.25rem}
+.bed .half{align-items:center;flex:1 1 0;min-width:0;height:2.5rem}.bed .half input{height:1.25rem;min-width:2rem}.bed .half .n{font-size:.8125rem;font-weight:500;line-height:1.15;color:var(--soft);font-variant-numeric:tabular-nums}.bed #bedLine{display:grid;grid-template:2.5rem 0/auto minmax(0,1fr);column-gap:.25rem}.bed #bedLine input{grid-area:1/1/2/3}.bed #bedLine .n{grid-row:2;align-self:start;margin-top:-.75rem}.bed #bedLong:not(:empty)::before{content:"/ "}.bed #bedLoud{display:flex;gap:.5rem}.bed #bedLoud input{flex:1}.bed #bedSays{flex:none;min-width:2.375rem;text-align:right}.bed .low{gap:.875rem}.bed #bedLine:not([hidden]) ~ #bedLoud{flex:0 0 12.25rem}
 @container keys (min-width:32rem){.bed{display:flex;align-items:center;gap:.75rem}.bed .r{display:contents}.bed .chosen#bgNow{flex-grow:1.35}.bed .mini,.bed #bgSkip{margin-inline:-.25rem}}
-@container keys (min-width:32rem) and (max-width:36rem){.bed #bedLine:not([hidden]) + #bedLoud{flex-basis:9.25rem}}
+@container keys (min-width:32rem) and (max-width:36rem){.bed #bedLine:not([hidden]) ~ #bedLoud{flex-basis:9.25rem}}
 /* what isn't heard now is grey: the item, or the background */
 .idle{--slide:var(--quiet)}.idle :is(#pTime,#masterSays,#mute,#loud,#bedMute):not(.off),.bed.idle #bgNow .titled b{color:var(--soft)}.idle .wave .p{fill:var(--quiet)}
 :is(#mute,#loud,#bedMute).spoken svg.i{color:var(--a)}
