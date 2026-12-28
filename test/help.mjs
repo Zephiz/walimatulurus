@@ -58,6 +58,8 @@ export async function playFile(page, name) { const card = page.locator('#cards .
 export async function songWay(page, way, k = 0) { await page.click(`[data-songway="${k}"]`); await page.click(`.songways [data-way=${way}]`); await page.waitForSelector('.songways', { state: 'detached' }); }
 // + Song, + Video, + Picture and Replace ask where the file comes from. This one is from the computer.
 export async function fromDevice(page, button) { const chooser = page.waitForEvent('filechooser', { timeout: 5000 }); chooser.catch(() => {}); await page.locator(button).first().click(); const way = page.locator('.menu [data-from=device]'); if (await way.waitFor({ timeout: 400 }).then(() => true, () => false)) await way.click(); return chooser; }
+// + on a file in a list: a new item opens with it, and it is in the tentative after Save.
+export async function putNew(page, card) { await card.locator('[data-put]').click(); await page.waitForSelector('body[data-mode=edit]'); await page.waitForTimeout(420); await saveItem(page); }
 export async function saveItem(page) { await page.click('[data-edit=save]'); await page.waitForSelector('body[data-mode=arrange]'); }
 export async function done(page) { await page.waitForTimeout(420); await page.click('[data-edit=done]'); await page.waitForSelector('body[data-mode=show]'); await page.waitForTimeout(420); }
 // The buttons that change the key of a song are only there after this switch in Settings.

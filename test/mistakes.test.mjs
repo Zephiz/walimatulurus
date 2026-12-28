@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { done, media, openItem, playFile, pressFiles, saved, seed, shots, showKey, start } from './help.mjs';
+import { done, media, openItem, playFile, pressFiles, putNew, saved, seed, shots, showKey, start } from './help.mjs';
 
 // ---- in front of the guests ----
 let app, page, big, ids, files, second;
@@ -90,7 +90,7 @@ test('files: only a placeholder with the same name makes room, and nothing is lo
   await drop(p, ['Dia.mp3', 'Music/Song 4.mp3']); assert.equal(await file(p, 'Placeholder Dia.mp3'), undefined); assert.equal((await names(p)).length, 2);
   await openItem(p, 'Walk in'); await p.click('[data-edit=remove]'); await p.waitForTimeout(500); await tab(p, 'music'); await add(p, ['Walk in.mp3', 'Music/Song 2.mp3']); assert.equal(await file(p, 'Placeholder Walk in.mp3'), undefined, 'also when it was only in a list'); await p.click('[data-job=undo]'); await p.waitForTimeout(500); assert.deepEqual(await names(p), ['Placeholder Dia', 'Placeholder Walk in']); const s = await saved(p); assert.equal(s.files[s.parts[1].songs[0]].name, 'Walk in.mp3');
   await tab(p, 'videos'); await add(p, ['Perfect.mp4', 'Videos/Thank you.mp4']); assert.equal((await names(p)).length, 2, 'a file from the button is only in its list');
-  await tab(p, 'music'); await p.click('.card:has-text("Dia Milikku") [data-put]'); await p.waitForTimeout(400); assert.equal((await names(p)).length, 3); assert.match(await news(p), /“Dia Milikku” added/); await p.click('[data-job=unAdd]'); await p.waitForTimeout(800); assert.equal((await names(p)).length, 2, 'and taken out again');
+  await tab(p, 'music'); await putNew(p, p.locator('.card', { hasText: 'Dia Milikku' })); await tab(p, 'music'); await p.waitForTimeout(400); assert.equal((await names(p)).length, 3); assert.match(await news(p), /“Dia Milikku” added/); await p.click('[data-job=unAdd]'); await p.waitForTimeout(800); assert.equal((await names(p)).length, 2, 'and taken out again');
   assert.doesNotMatch(await news(p), /in the tentative/, 'files that are only in the lists are nothing to answer');
   await p.locator('.card:has-text("Dia Milikku") [data-erase]').dblclick(); await p.waitForTimeout(500); assert.ok(await file(p, 'Dia Milikku.mp3'), 'a double press deletes nothing'); await p.screenshot({ path: join(shots, 'delete-ask.png') }); await p.click('dialog.ask button:has-text("Delete")'); await p.waitForTimeout(600); assert.equal(await file(p, 'Dia Milikku.mp3'), undefined); await done(p);
 });

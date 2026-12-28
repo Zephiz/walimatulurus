@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { done, fromDevice, makeMedia, media, openItem, playFile, pressFiles, saved as savedOn, saveItem, shots, showKey } from './help.mjs';
+import { done, fromDevice, makeMedia, media, openItem, playFile, pressFiles, putNew, saved as savedOn, saveItem, shots, showKey } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
@@ -115,7 +115,7 @@ test('a file added on the laptop goes online by itself', async () => {
   await toEnd(desk);
   await tab(desk, 'videos'); await choose(desk, '#addFiles', [join(media, 'Videos/Thank you.mp4')]); await tab(phone, 'videos'); await until('the phone sees it in the library', () => card(phone, 'Thank you').isVisible(), 30000);
   await offline(); const line = phone.locator('.drawer .files li', { hasText: 'Thank you' }); await until('it is saved online', async () => await line.locator('[data-get]').count() === 1 && !/Not online/.test(await line.textContent()), 30000); await phone.click('[data-gear=close]');
-  await desk.click('[data-edit=arrange]'); await card(desk, 'Thank you').locator('[data-put]').click(); await done(desk); await until('the phone sees it in the run of show', async () => await row(phone, 'Thank you').count() && !await row(phone, 'Thank you').locator('.bad').count(), 30000);
+  await desk.click('[data-edit=arrange]'); await putNew(desk, card(desk, 'Thank you')); await done(desk); await until('the phone sees it in the run of show', async () => await row(phone, 'Thank you').count() && !await row(phone, 'Thank you').locator('.bad').count(), 30000);
   assert.deepEqual(errors, []);
 });
 
@@ -200,7 +200,7 @@ test('the phones on the laptop: the name from the sign-in, a switch for each, an
   // What an older page, or a phone that comes back, would send.
   const other = (await saved()).parts.find(p => p.name === 'Thank you').id; await say('startOver'); await say('play', { id: film }); await until('it plays, without ticks', async () => { const s = await status(); return s.state === 'playing' && !s.doneIds.includes(other); });
   await phone.evaluate(id => new Promise(ok => { const w = new WebSocket(`ws://${location.host}/room?as=phone`); w.onopen = () => { for (const m of [{ order: 'pause' }, { order: 'hello', who: { id: 'old', name: 'Old', kind: 'Phone' }, played: [id] }, { order: 'pause' }, { order: 'speech', value: 0.1 }]) w.send(JSON.stringify(m)); setTimeout(() => { w.close(); ok(); }, 1200); }; }), other);
-  { const s = await status(); assert.equal(s.state, 'playing', 'a press is refused'); assert.ok(!s.doneIds.includes(other), 'no ticks either'); } await say('cancel'); await silent(); await desk.click('#phones'); await until('on again', async () => await phone.isEnabled('#black') && await desk.getAttribute('#phones', 'aria-checked') === 'true');
+  { const s = await status(); assert.equal(s.state, 'playing', 'a press is refused'); assert.ok(!s.doneIds.includes(other), 'no ticks either'); } await toEnd(desk); await desk.click('#phones'); await until('on again', async () => await phone.isEnabled('#black') && await desk.getAttribute('#phones', 'aria-checked') === 'true');
 });
 test('when the laptop goes away, the phone asks before it plays by itself, and knows where the laptop was', async () => {
   await say('startOver'); await until('no ticks', async () => !(await status()).doneIds.length); await ready(phone, 'Our story'); await phone.click('#play'); await until('it plays on the laptop', async () => { const s = await status(); return s.state === 'playing' && s.position > 3; });

@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { isCode } from '../public/js/code.js';
 import * as L from '../public/js/logic.js';
 import { clear, leave } from '../worker/leaving.js';
-import { done, fromDevice, makeMedia, media, openItem, pressFiles, saveItem, shots, slide } from './help.mjs';
+import { done, fromDevice, makeMedia, media, openItem, pressFiles, putNew, saveItem, shots, slide } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const port = 9800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
@@ -26,7 +26,7 @@ const choose = async (page, button, ...files) => { const pick = button === '#add
 // Files become items: at once in an empty run of show, and later from the lists, with +.
 const add = async (page, ...files) => {
   if (await page.locator('[data-edit=files]').count()) return choose(page, '[data-edit=files]', ...files); await page.click('#tabs [data-tab=music]'); await choose(page, '#addFiles', ...files); await page.click('[data-edit=arrange]');
-  for (const f of files) { await page.click(`#tabs [data-tab=${/mp4$/.test(f.name) ? 'videos' : 'music'}]`); await page.locator('.card', { hasText: f.name.replace(/\.\w+$/, '') }).locator('[data-put]').click(); } await done(page); await page.click('#tabs [data-tab=day]');
+  for (const f of files) { await page.click(`#tabs [data-tab=${/mp4$/.test(f.name) ? 'videos' : 'music'}]`); await putNew(page, page.locator('.card', { hasText: f.name.replace(/\.\w+$/, '') })); } await done(page); await page.click('#tabs [data-tab=day]');
 };
 const replace = async (page, name, file) => { await openItem(page, name); await page.click('.track [data-more]'); await choose(page, '.menu [data-act=replace]', file); await until('it can be saved', () => page.locator('[data-edit=save]').isEnabled()); await saveItem(page); await done(page); };
 const above = async (page, name, other) => { const box = n => page.locator('#list .row', { hasText: n }).first(), a = await box(name).locator('.grip').boundingBox(), b = await box(other).boundingBox(); await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down(); await page.mouse.move(b.x + 150, b.y + 4, { steps: 12 }); await page.waitForTimeout(120); await page.mouse.up(); };
