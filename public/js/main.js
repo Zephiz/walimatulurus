@@ -4,7 +4,7 @@ import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
 import { Mirror } from './mirror.js';
-import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, touchedSongs, viewTo, faceWays, resetWays, songWays, tick } from './screen.js';
+import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, touchedSongs, viewTo, faceWays, tick, turnOf } from './screen.js';
 import { $, $$, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
@@ -107,13 +107,21 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     menu.style.cssText += `;max-height:${high}px;left:${Math.max(8, Math.min(r.left, innerWidth - w - 8)) + scrollX}px;top:${(above ? r.top - 6 - high : r.bottom + 6) + scrollY}px`; const now2 = menu.querySelector('.msong[aria-checked=true]') || menu.querySelector('[aria-checked=true]'); now2?.scrollIntoView({ block: 'nearest' }); if (!e?.detail) (now2 || menu.querySelector('button'))?.focus({ preventScroll: true });
   }
   addEventListener('resize', () => { closeWays(); if (!SHEETS.includes(menu?.id)) closeMenu(); });
-  // What the song that is on does at its end, what Reset media brings back, or which display guests see. It opens at its button, also over the sheet of a phone, which stays open under it. For a video there is only one thing to choose, so that is a press.
+  // Which display guests see. It opens at its button.
   let ways = null, gone = null; const closeWays = back => { if (!ways) return; const { by } = ways; ways.remove(); ways = null; by.setAttribute('aria-expanded', 'false'); if (back === true) by.focus({ preventScroll: true }); };
-  const inWays = b => b.id === 'black' ? faceWays(ctx) : b.id === 'again' ? resetWays(v.atSong) : songWays(v.ways.song), waysOf = b => b.id === 'black' ? 'faces' : `${ctx.s?.currentId} ${ctx.s?.trackId} ${b.id === 'again' ? v.part?.id : ''}`;
+  const inWays = () => faceWays(ctx), waysOf = () => 'faces';
   function drawWays() { if (!ways) return; const { by } = ways; if (by.disabled || !by.checkVisibility() || !by.matches('.more') || ways.of !== waysOf(by)) { const { left, right, top, bottom } = ways.getBoundingClientRect(); gone = { left, right, top, bottom, at: performance.now() }; return closeWays(); } put(ways, inWays(by)); }
   // It went away with its song. A press that was already on its way to it would land on the wave of another song.
   addEventListener('click', e => { if (gone && e.detail && performance.now() - gone.at < 400 && e.clientX >= gone.left && e.clientX <= gone.right && e.clientY >= gone.top && e.clientY <= gone.bottom) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  const keep = (b, e) => b.matches('.more') ? openWays(b, e) : ctx.say('keep', { on: !v.ways.song, one: true }), again = (b, e) => b.matches('.more') ? openWays(b, e) : reset(), reset = (song = false) => { const id = v?.part?.id; ctx.looked = null; if (id) ctx.say('moveTo', { at: 0, reset: id, ...(song ? { song } : {}) }); };
+  // Repeat, in one button. The one where the pressing stops counts, so nobody hears the ones in between.
+  function keep() { const { steps, to, of } = turnOf(ctx, v), next = steps[(steps.indexOf(to) + 1) % steps.length]; clearTimeout(ctx.turn?.timer); ctx.turn = { of, to: next, timer: setTimeout(sendTurn, 500) }; draw(); }
+  function sendTurn() {
+    const { now, to } = turnOf(ctx, v), { song, item } = v.ways; if (!ctx.turn || ctx.turn.sent) return; if (to === now || !ctx.s) { ctx.turn = null; return draw(); } ctx.turn.sent = performance.now(); setTimeout(draw, 2600);
+    if (to === 'endless' || to === 'repeat') return ctx.say('keep', { on: true, one: true, how: to });
+    if (song) ctx.say('keep', { on: false, one: 'song' in ctx.s || song !== 'endless' }); if (!!item !== (to === 'item')) ctx.say('keep', { on: to === 'item', one: false }); // a projector window from before ends an endless item only by Repeat item
+  }
+  // Reset: the song that is on, and pressed again the whole item. A nervous double press counts once.
+  let resetAt = -9999; const again = () => { const id = v?.part?.id, now = performance.now(), song = v.back === 'song'; if (!id || now - resetAt < 350) return; resetAt = now; ctx.backAt = song ? { of: v.backOf, at: now } : null; ctx.looked = null; ctx.say('moveTo', { at: 0, reset: id, ...(song ? { song } : {}) }); draw(); if (song) setTimeout(draw, 4050); };
   function openWays(b, e) {
     const mine = ways?.by === b; closeWays(); if (mine) return; if (menu && !SHEETS.includes(menu.id)) closeMenu();
     ways = document.createElement('div'); ways.className = `menu${b.id === 'black' ? ' faces' : ''}`; ways.id = 'ways'; ways.by = b; ways.of = waysOf(b); ways.setAttribute('role', 'menu'); put(ways, inWays(b)); $('#page').append(ways); b.setAttribute('aria-expanded', 'true');
@@ -139,7 +147,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
 
   // ---- presses ----
   const presses = {
-    lock, phones: () => { const on = !phonesOn(ctx); ctx.say('phones', { on }); if (ctx.link.relay) ctx.link.relay.allowed = on; draw(); }, keep, round: () => ctx.say('keep', { on: !v.ways.item, one: false }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
+    lock, phones: () => { const on = !phonesOn(ctx); ctx.say('phones', { on }); if (ctx.link.relay) ctx.link.relay.allowed = on; draw(); }, keep, full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
     // The arrow of the preview. What was looked at isn't next any more, so Next follows the tentative again.
     pBack: () => { ctx.looked = null; draw(); return ctx.say('cancel'); },
     again, black: openWays,
@@ -157,9 +165,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     if (b.closest('.psong')) { if (b.closest('.psong.on') && v.live || e.detail && !songsStill()) return; choseSong(); }
     if (d.view) { if (ctx.own) turned.black.mine = Date.now(); viewTo(d.view, ctx.own); return draw(); }
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
-    if (d.reset) { closeWays(!e.detail); return reset(d.reset === 'song'); }
     if (d.face !== undefined) { closeWays(!e.detail); const { display2 } = ctx.show; return ctx.say('black', { on: !!d.face, which: d.face || null, second: !!d.face && d.face === display2 }); } // second: for a projector window from before
-    if (d.way) { closeWays(!e.detail); const older = !('song' in ctx.s) && v.ways.song === 'endless'; return ctx.say('keep', d.way === 'off' ? { on: false, one: !older } : { on: true, one: true, how: d.way }); } // a laptop with an older version ends an endless item only by the button at the top
     if (d.bg) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (d.event) { closeMenu(!e.detail); return toEvent(d.event); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b, e);
   });
