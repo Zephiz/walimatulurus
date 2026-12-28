@@ -125,11 +125,16 @@ export class Player extends EventTarget {
     else if (!this.on && !this.starting && !this.chosen && !this.plan && !this.from && !isPick(this.nextId)) this.nextId = this.lastId ? this.expected() : this.first(); // a new item may stand before the one that is ready. One that somebody chose stays
     this.prune(this.on);
     if (this.on?.part) { // volume, fades and what happens at the end can change while it plays
-      const fresh = this.part(this.on.part.id);
-      if (fresh) { for (const k of ['name', 'note', 'volume', 'fadeOut', 'atEnd', 'cover', 'face']) this.on.part[k] = fresh[k]; const alone = endless(fresh) && canLoop(this.on.part); this.on.part.ways = alone ? {} : Object.fromEntries(this.on.part.songs.map(id => [id, wayOf(fresh, id)]).filter(([, way]) => way)); if (endless(fresh) && !alone) this.on.part.atEnd = 'stop'; } if (fresh && this.auto && this.black && this.hides(this.on.part) && this.face !== (this.on.part.face || main)) this.setBlack(true, this.on.part.face, true); if (fresh && this.hides(this.on.part) !== !!this.on.hides) { this.on.hides = !this.on.hides; if (this.on.hides) { if ((!this.black || this.on.part.face) && !this.still) this.setBlack(true, this.on.part.face, true); } else if (this.auto) this.setBlack(false); }
+      const fresh = this.freshen(this.on);
+      if (fresh && this.auto && this.black && this.hides(this.on.part) && this.face !== (this.on.part.face || main)) this.setBlack(true, this.on.part.face, true); if (fresh && this.hides(this.on.part) !== !!this.on.hides) { this.on.hides = !this.on.hides; if (this.on.hides) { if ((!this.black || this.on.part.face) && !this.still) this.setBlack(true, this.on.part.face, true); } else if (this.auto) this.setBlack(false); }
       this.volumes(); this.tune(this.on); if (this.on.loop) { const f = show.files[this.on.tracks[this.on.track]?.id]; if (f) this.on.loop.setJumps(jumpsOf(f)); }
     }
     this.prepare(); this.changed();
+  }
+  // What an item says now, also when it was changed after Play was pressed.
+  freshen({ part }) {
+    const now = this.part(part.id); if (!now) return null; for (const k of ['name', 'note', 'volume', 'fadeOut', 'atEnd', 'cover', 'face']) part[k] = now[k];
+    const alone = endless(now) && canLoop(part); part.ways = alone ? {} : Object.fromEntries(part.songs.map(id => [id, wayOf(now, id)]).filter(([, way]) => way)); if (endless(now) && !alone) part.atEnd = 'stop'; return now;
   }
   // Files that were deleted and are still to come in the item that is on: they don't come any more. The song that is on plays to its end.
   prune(slot) {
@@ -370,7 +375,7 @@ export class Player extends EventTarget {
     mine.ask = this.asked; return mine.work;
   }
   async start(mine) {
-    const { id, at } = mine, part = this.part(id);
+    const { id, at } = mine; let part = this.part(id);
     if (!part) return;
     const problem = partProblem(part, this.show.files, this.missing);
     if (problem) { this.problem = { part: part.id, text: problem }; this.changed(); return; } // guests keep what they have
@@ -397,6 +402,7 @@ export class Player extends EventTarget {
     } finally { clearTimeout(slow); if (ask !== this.asked && this.problem?.stuck && this.problem.part === id) this.problem = null; }
     if (ask !== this.asked) { if (slot.token === token) slot.clear(); return mine.again; }
     this.blocked = false; this.problem = this.from = null; this.bedAt = 0; if (slot.tracks.length) this.bed.stop(this.fadeTime); if (this.leaving) this.hurry(this.leaving);
+    this.freshen(slot); part = slot.part;
     const old = this.on, hides = slot.hides = this.hides(part), uncover = this.black && !hides && !this.stays(part);
     this.on = slot; slot.duck = 1; this.quiet = false;
     if (old) {
