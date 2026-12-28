@@ -501,7 +501,8 @@ export class Player extends EventTarget {
   // The sound goes away softly, but never plays on past the end of the item.
   pause() {
     if (this.state !== 'playing' || performance.now() - this.on.startedAt < 500 || this.twice()) return;
-    this.callOff(); this.state = 'paused'; const slot = this.on, { jump } = slot, seconds = jump ? 0.15 : Math.min(this.leftOf(slot), this.fixed ? 0.35 : this.pauseTime); if (jump) jump.go = false; // it was on its way to another place, so it waits there this.pausedAt = performance.now(); this.bedAt = this.background ? this.pausedAt + this.gap : 0;
+    this.callOff(); this.state = 'paused'; const slot = this.on, { jump } = slot, seconds = Math.min(this.leftOf(slot), this.fixed ? 0.35 : this.pauseTime, jump && slot.ramp ? Math.max(0.05, (slot.ramp.start + slot.ramp.ms - performance.now()) / 1000) : Infinity); this.pausedAt = performance.now(); this.bedAt = this.background ? this.pausedAt + this.gap : 0;
+    if (jump) jump.go = false; // it was on its way to another place, so it waits there
     if (slot.held && this.leaving) { this.leaving.box.style.transitionDuration = '1s'; this.leaving.box.classList.remove('on'); }
     slot.bedWas = this.bed.on; slot.stands = slot.tracks.length && !slot.changing ? slot.media.currentTime : null; slot.far = slot.loop?.back || 0; slot.freeze();
     this.fade(slot, 0, seconds, () => { if (this.state !== 'paused' || this.on !== slot) return; slot.media.pause(); if (jump) return void this.land(slot, jump); if (slot.stands !== null) slot.stand(); }, jump);

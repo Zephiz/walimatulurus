@@ -1,0 +1,83 @@
+// Nothing cuts off or begins at full loudness: another song, a step on the timeline, Repeat, Reset, Mute and the background go away softly first, and only then the new one comes in. How long is in Settings.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { saved, seed, start } from './help.mjs';
+
+let app, page, big, ids, list;
+const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
+const status = () => page.evaluate(() => st), wait = ms => page.waitForTimeout(ms);
+const until = async (good, what, ms = 5000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(40); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s)}`); };
+// Changes the show the way another page of this laptop does.
+const change = how => page.evaluate(async how => { const S = await import('/js/store.js'); await navigator.locks.request('wedding-save', async () => { const show = await S.loadShow(); Object.assign(show, how.show); for (const [id, more] of Object.entries(how.parts || {})) Object.assign(show.parts.find(p => p.id === id), more); await S.saveShow(show); }); line.postMessage({ to: 'guest', order: 'reload' }); }, how);
+const play = async (name, at = 0) => { await say('play', { id: ids[name], at }); return until(s => s.currentId === ids[name] && s.state === 'playing' && !s.held && s.level === 1, `${name} plays`, 12000); };
+// From its first second, also when it is on already.
+const begin = async name => { await play(name); await say('moveTo', { at: 0 }); await wait(400); await until(s => s.track === 0 && s.position > 1.5 && s.position < 6 && s.level === 1, 'in its beginning'); };
+// What really comes out of the big window, each time after the player looked at its fades: of the item, of the background, and where the song is.
+const listen = () => big.evaluate(() => { window.heard = []; window.ear = () => { const p = window.show.player, s = p.on, out = m => !m || m.paused || m.ended || m.muted ? 0 : m.volume; heard.push({ t: performance.now(), item: s?.tracks.length ? out(s.media) : 0, other: Math.max(0, ...p.slots.filter(x => x !== s && x.part && x.tracks.length).map(x => out(x.media))), bed: Math.max(0, ...p.beds.map(b => out(b.media))), at: s?.media?.currentTime ?? 0, song: s?.tracks[s.track]?.id, bedAt: p.bed.media.currentTime, bedSong: p.bed.up }); }; });
+const stop = () => big.evaluate(() => { window.ear = null; return heard; });
+// How long the sound was going down, was silent and came up again, in seconds.
+const shape = (h, of = 'item') => { const top = h[0][of], low = h.findIndex(x => x[of] < 0.02 * top), down = h.findIndex(x => x[of] < 0.97 * top), up = h.findIndex((x, n) => n > low && x[of] > 0.05 * top), full = h.findIndex((x, n) => n > up && x[of] > 0.97 * top), s = (a, b) => (h[b].t - h[a].t) / 1000; assert.ok(low > 0 && up > low && full > up, `down ${down}, silent ${low}, up ${up}, full ${full} of ${h.length}, from ${top}`); return { down: s(down, low), silent: s(low, up), up: s(up, full), low, up1: up }; };
+// For a message: when, how loud, and where in which song.
+const tell = (h, of = 'item') => h.map(v => `${Math.round(v.t - h[0].t)}:${v[of].toFixed(2)}@${v.at.toFixed(1)}/${String(v.song).slice(0, 2)}`).join(' ');
+const near = (v, a, b, what) => assert.ok(v >= a && v <= b, `${what}: ${v}`);
+// No sound jumps: from one look to the next it moves only a little.
+const smooth = (h, of, most, what) => h.slice(1).forEach((x, n) => { const gap = Math.max(1, (x.t - h[n].t) / 50); assert.ok(Math.abs(x[of] - h[n][of]) <= most * gap + 0.02, `${what}: from ${h[n][of]} to ${x[of]} in ${Math.round(x.t - h[n].t)} ms`); });
+
+before(async () => {
+  app = await start(8819); page = app.page; ids = await seed(page); list = Object.values((await saved(page)).files);
+  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
+  await big.waitForLoadState(); await big.click('#setup'); await until(s => s.ready, 'ready');
+  const song = n => list.find(f => f.name === `Song ${n}.mp3`).id, songs = (await saved(page)).backgrounds; songs[0].songs = [song(1), song(4)];
+  await change({ show: { fade: 1, fadePause: 1, backgrounds: songs, background: false }, parts: { [ids['Guests arrive']]: { songs: [song(1), song(4)], volume: 1 } } }); await wait(600);
+  await big.evaluate(async () => { const { Player } = await import('/js/player.js'), { tick } = Player.prototype; Player.prototype.tick = function () { window.show = { player: this }; tick.call(this); window.ear?.(); }; }); await wait(300); assert.ok(await big.evaluate(() => !!window.show?.player), 'the player can be looked at');
+});
+after(() => app?.stop());
+
+test('another song of the same item: the old one goes away for a second, then the new one comes in', async () => {
+  await begin('Guests arrive'); const was = await status(); await listen(); await wait(200); await say('moveTo', { at: 20 }); await wait(200); const s = await status();
+  assert.deepEqual([s.track, s.position > 19.9 && s.position < 21, s.state], [1, true, 'playing'], 'the pages show the new song at once'); await wait(2600); const h = await stop(), x = shape(h);
+  near(x.down, 0.7, 1.3, 'down'); near(x.silent, 0, 0.7, 'silent'); near(x.up, 0.7, 1.3, 'up'); smooth(h, 'item', 0.09, 'the song'); assert.equal(h[x.low - 3].song, was.trackId, 'the old song until it is silent'); assert.ok(h.every(v => v.other === 0)); assert.equal((await status()).track, 1);
+});
+test('a step inside a song is a short dip, and the song goes on from there', async () => {
+  await begin('First dance'); await listen(); await wait(200); await say('moveTo', { at: 15 }); await wait(1200); const h = await stop(), x = shape(h);
+  near(x.down, 0.05, 0.35, 'down'); near(x.silent, 0, 0.5, 'silent'); near(x.up, 0.05, 0.35, 'up'); assert.ok(h.at(-1).at > 15.3 && h.at(-1).at < 17, `at ${h.at(-1).at}`); assert.ok(h.filter(v => v.item > 0.02).every(v => v.at < 5 || v.at > 14.9), 'nothing in between is heard');
+});
+test('two steps right after each other: only the last place comes', async () => {
+  await begin('First dance'); await listen(); await page.evaluate(() => { line.postMessage({ to: 'guest', order: 'moveTo', at: 10 }); setTimeout(() => line.postMessage({ to: 'guest', order: 'moveTo', at: 20 }), 60); }); await wait(1200); const h = await stop();
+  assert.ok(h.filter(v => v.item > 0.02).every(v => v.at < 5 || v.at > 19.9), `the first place is never heard: ${tell(h)}`); assert.ok((await status()).position > 20.4); assert.equal((await status()).level, 1);
+});
+test('Pause during the change to another song: it is silent, and Play goes on with the chosen song', async () => {
+  await begin('Guests arrive'); await listen(); await say('moveTo', { at: 20 }); await wait(400); await say('pause'); await wait(1900); const h = await stop(); assert.equal(h.at(-1).item, 0); smooth(h, 'item', 0.09, 'the song');
+  const s = await status(); assert.deepEqual([s.state, s.track], ['paused', 1]); near(s.position, 19.9, 20.6, 'it stands at the chosen place');
+  await say('resume'); const n = await until(s => s.state === 'playing' && s.level === 1, 'on again'); near(n.position, 20, 22.5, 'from the chosen place'); assert.equal(n.track, 1);
+});
+test('another item during the change to another song: only the item comes', async () => {
+  await begin('Guests arrive'); await listen(); await say('moveTo', { at: 20 }); await wait(400); await say('play', { id: ids['Our story'] }); await until(s => s.currentId === ids['Our story'] && s.state === 'playing' && s.level === 1 && !s.held, 'the film', 8000); await wait(900); const h = await stop();
+  assert.ok(h.filter(v => v.song === list.find(f => f.name === 'Song 4.mp3').id).every(v => v.item === 0), `the song that was chosen before is never heard: ${tell(h)}`); const s = await status(); assert.deepEqual([s.currentId, s.state], [ids['Our story'], 'playing']);
+});
+test('Repeat song and Repeat item go away before the end, and begin again softly', async () => {
+  await play('Cake'); await say('keep', { on: true, one: false }); await until(s => s.rounds, 'Repeat item is on'); await listen(); await until(s => s.position > 2, 'near its end'); await until(s => s.position < 1, 'again'); await wait(900); let h = await stop(); smooth(h, 'item', 0.35, 'the item'); assert.equal((await status()).state, 'playing'); assert.ok(Math.min(...h.map(v => v.item)) < 0.05, 'it was silent in between');
+  await say('keep', { on: false, one: false }); await play('First dance'); await say('keep', { on: true, one: true }); await until(s => s.song === 'repeat', 'Repeat song is on'); await say('moveTo', { at: 25.5 }); await until(s => s.position > 25.6 && s.level === 1, 'near its end'); await listen(); await until(s => s.position < 1.5, 'again', 9000); await wait(1200); h = await stop(); assert.ok(Math.min(...h.map(v => v.item)) < 0.05); smooth(h, 'item', 0.35, 'the song'); assert.equal((await status()).level, 1); await say('keep', { on: false, one: true });
+});
+test('Mute goes away softly and comes back softly, to where it was', async () => {
+  await play('First dance'); await say('master', { value: 0.8 }); await wait(500); await listen(); await wait(200); await say('master', { value: 0, mute: true }); await wait(1000); assert.equal((await status()).master, 0); await say('master', { value: 0.8 }); await wait(1000); const h = await stop(), x = shape(h); near(x.down, 0.3, 0.7, 'down'); near(x.up, 0.3, 0.7, 'up'); smooth(h, 'item', 0.14, 'the song'); assert.equal((await status()).state, 'playing');
+  await listen(); await say('master', { value: 0, mute: true }); await wait(200); await say('master', { value: 0.8 }); await wait(900); const y = await stop(); smooth(y, 'item', 0.14, 'Mute off again in the middle'); near(y.at(-1).item / h[0].item, 0.97, 1.03, 'as loud as before'); await say('master', { value: 1 }); await wait(300);
+});
+test('the background: another song, a step inside a song and its own Mute are soft too', async () => {
+  await say('pause'); await until(s => s.state === 'paused', 'paused'); await say('background', { on: true }); await until(s => s.bed?.sound > 0.1, 'the background plays', 9000); await wait(2600);
+  await listen(); await wait(200); await say('setBed', { next: true }); await wait(4600); let h = await stop(); let x = shape(h, 'bed'); near(x.down, 0.7, 1.3, 'down'); near(x.up, 0.7, 1.3, 'up'); smooth(h, 'bed', 0.09, 'the next song'); assert.notEqual(h[0].bedSong, h.at(-1).bedSong);
+  await listen(); await wait(200); await say('bedMoveTo', { at: 15 }); await wait(1300); h = await stop(); x = shape(h, 'bed'); near(x.down, 0.05, 0.4, 'a short dip'); near(h.at(-1).bedAt, 15.3, 17.5, 'the new place');
+  await listen(); await wait(200); await say('bedVolume', { mute: true }); await wait(1000); assert.equal((await status()).bedMuted, true); await say('bedVolume', { mute: false }); await wait(1000); h = await stop(); x = shape(h, 'bed'); near(x.down, 0.3, 0.7, 'its Mute'); smooth(h, 'bed', 0.14, 'its Mute');
+  await say('background', { on: false }); await until(s => !s.bed || s.bed.sound < 0.01, 'gone'); await wait(2300);
+});
+test('Reset while something plays: it goes back softly and plays on', async () => {
+  await play('Guests arrive', 20); await until(s => s.track === 1 && s.level === 1, 'the second song', 9000); await listen(); await wait(200); await say('moveTo', { at: 0, reset: ids['Guests arrive'] }); await wait(2900); let h = await stop(); shape(h); smooth(h, 'item', 0.09, 'the item'); let s = await status(); assert.deepEqual([s.state, s.track, s.level], ['playing', 0, 1]); near(s.position, 0.8, 3.2, 'from its beginning');
+  await say('moveTo', { at: 24 }); await until(s => s.track === 1 && s.level === 1 && s.position > 24, 'in the second song'); await listen(); await wait(200); await say('moveTo', { at: 0, reset: ids['Guests arrive'], song: true }); await wait(1300); h = await stop(); shape(h); s = await status(); assert.deepEqual([s.state, s.track, s.level], ['playing', 1, 1]); near(s.position, 12.2, 14.2, 'from the beginning of its song');
+});
+test('with every fade at 0 it is the old way: at once', async () => {
+  await change({ show: { fade: 0, fadePause: 0, fadeSong: 0, fadeBed: 0, fadeMute: 0 } }); await wait(500); await say('play', { id: ids['Guests arrive'] }); await until(s => s.currentId === ids['Guests arrive'] && s.state === 'playing' && s.position > 0.6, 'plays');
+  await listen(); await wait(200); await say('master', { value: 0, mute: true }); await wait(400); await say('master', { value: 1 }); await wait(400); let h = await stop(), x = shape(h); near(x.down, 0, 0.09, 'Mute'); near(x.up, 0, 0.09, 'sound again');
+  await say('moveTo', { at: 20 }); await until(s => s.track === 1 && s.position > 20.2 && s.level === 1, 'the other song'); await listen(); await say('pause'); await wait(500); h = await stop(); assert.equal(h.at(-1).item, 0); assert.ok(h.filter(v => v.item > 0).length < 12, `${h.filter(v => v.item > 0).length} looks until it is silent`); await say('resume'); await until(s => s.state === 'playing' && s.level === 1, 'on again');
+  await change({ show: { fade: 3, fadePause: 3, fadeSong: 1, fadeBed: 2, fadeMute: 0.5 } }); await wait(400); assert.deepEqual(app.errors, []);
+});
