@@ -517,3 +517,24 @@ body.phone #late{max-width:40rem;margin:0 auto .5rem;background:var(--surface)}
 .menu.songways svg.i{width:1.25rem;height:1.25rem}.menu.songways button > :last-child:is(svg){margin-left:auto}
 #fLoop{display:grid;gap:.5rem}
 @media (max-width:26rem){.square.way{width:2.75rem}.square.way > svg.i:last-child{display:none}}
+
+#views{pointer-events:auto;flex:none}#views[hidden]{display:none}#low:has(#views:not([hidden])){display:flex}
+.psongs{display:grid;align-content:start;gap:.125rem;min-height:0}#card:has(.psongs){padding:.5rem;align-content:start;overflow:auto;gap:0;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
+.psong{border-radius:var(--r2)}.psong button{display:flex;align-items:center;gap:.625rem;width:100%;min-height:2.75rem;padding:.125rem .75rem .125rem .5rem;text-align:left}.psong .no{flex:none;width:1.5rem;display:grid;place-items:center;color:var(--soft);font-size:.875rem;font-variant-numeric:tabular-nums}.psong .no svg.i{width:1rem;height:1rem;color:var(--a)}
+.psong .tWords{flex:1;min-width:0;display:grid;line-height:1.25}.psong .tWords :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.psong b{font-weight:600}.psong small{color:var(--soft);font-size:.8125rem}.psong .n{font-size:.875rem;color:var(--soft);font-variant-numeric:tabular-nums}
+.psong.on{background:var(--on);color:var(--a);padding-bottom:.5rem}.psong.on button{opacity:1}.psong.on .wave{height:2.75rem;display:block;width:calc(100% - 1.5rem);margin:0 .75rem}
+@media (hover:hover){.psong button:not(:disabled):hover{background:var(--hover);border-radius:var(--r2)}}
+.stage.songsOn #tiny{display:block;top:auto;bottom:.4375rem;right:.75rem;width:4.75rem}.stage.songsOn #tiny figcaption{display:none}
+body:not(.phone) .stage:has(#views:not([hidden])) #card{bottom:3.5rem;height:auto}body:not(.phone) .stage.songsOn #low{inset:auto .75rem .5rem}body:not(.phone) .stage.songsOn{background:var(--well)}body:not(.phone) .stage.songsOn #tiny{bottom:.4375rem}
+
+#nowSong{flex:1;min-width:0;display:grid;justify-items:end;line-height:1.25;text-align:right}#nowSong[hidden]{display:none}#nowSong :is(b,small){max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#nowSong b{font-size:.9375rem;font-weight:600}#nowSong small{font-size:.8125rem;color:var(--soft)}#under:empty{display:none}
+body:not(.phone) #low:has(#nowSong:not([hidden])){right:.75rem;left:.75rem;align-items:center}
+.where{overflow:visible}#tip{position:absolute;z-index:7;bottom:calc(50% + 1.0625rem);left:calc(var(--x)*1%);transform:translateX(calc(var(--x)*-1%));display:flex;align-items:baseline;gap:.625rem;padding:.5rem .75rem;border-radius:var(--r2);background:var(--light);color:var(--black);white-space:nowrap;font-size:.9375rem;box-shadow:0 .25rem 1rem #0006;pointer-events:none}#tip[hidden]{display:none}#tip b{font-weight:650}#tip small{color:inherit;font-size:.8125rem;opacity:.7;font-variant-numeric:tabular-nums}
+#tip::after{content:"";position:absolute;top:100%;left:clamp(.75rem,calc(var(--x)*1%),calc(100% - .75rem));margin-left:-.375rem;border:.375rem solid #0000;border-top-color:var(--light)}
+body.phone #tip{left:0;transform:none}body.phone #tip::after{left:calc(var(--x)*var(--one,1.5px) + .25rem);margin-left:0}
+body.phone #controls{position:relative;z-index:6;overflow:visible}body.phone #player{overflow:visible}
+
+body:not(.phone) .stage:not(:fullscreen,.whole):has(#views:not([hidden])){background:var(--well)}body:not(.phone) .stage:not(:fullscreen,.whole):has(#views:not([hidden])) :is(#seen,#film){inset:0 0 3.5rem;height:calc(100% - 3.5rem);background:var(--black)}body:not(.phone) .stage:not(:fullscreen,.whole):has(#views:not([hidden])) #low{inset:auto .75rem .4375rem}
+.stage:has(#views:not([hidden]),.psongs)::after,.stage:has(#views:not([hidden]),.psongs) #card::after,.stage:has(#views:not([hidden]),.psongs)::before,#card:has(.psongs)::after,#card:has(.psongs)::before{display:none!important}
+
+.stage.songsOn #tiny{z-index:6}html .stage:has(#views:not([hidden]),.psongs) :is(#card,#low){background-image:none!important}
