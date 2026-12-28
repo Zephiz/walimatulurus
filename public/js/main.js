@@ -11,6 +11,7 @@ import { $, $$, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onl
 export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   build(ctx.phone); ctx.mirror = new Mirror($('#film'), ctx.state); const { state, link } = ctx, say = ctx.say; let editor = null, drawers = null, v = null;
   ctx.say = (order, extra) => {
+    if (ctx.turn && !ctx.turn.sent) { if (order === 'keep') { clearTimeout(ctx.turn.timer); ctx.turn = null; } else sendTurn(); } // Loop, and at once the next song: it was meant for the one before
     const theirs = turned[order]; if (theirs && Date.now() - theirs.at < 1200 && theirs.by && !(extra && 'which' in extra)) return; // two people press Speech or Display at the same moment: both want it, so the second press doesn't take it back. One that was chosen in the menu of Display is meant as it says
     if (theirs) theirs.mine = Date.now(); if (['next', 'choose', 'pick', 'play'].includes(order)) ctx.choseAt = Date.now(); if (['next', 'choose', 'pick'].includes(order) && extra?.id) ctx.looked = extra.id; if (['next', 'pick', 'play', 'space', 'resume', 'goBack'].includes(order)) ctx.startedAt = Date.now(); if (order !== 'phones') ctx.saidAt = Date.now(); return say(order, extra); // so that this device knows its own presses from those of others
   };

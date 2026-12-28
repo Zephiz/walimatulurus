@@ -55,6 +55,8 @@ export async function pressFiles(page) { const shut = await page.locator('[data-
 // In the library the first press on Play chooses the file, and the second one in the same place plays it.
 export async function playFile(page, name) { const card = page.locator('#cards .card', { hasText: name }), b = card.locator('.press:not(.hear)'); await b.click(); await card.locator('.press.up:not(:disabled):has-text("Next")').waitFor(); await page.waitForTimeout(450); await b.click(); }
 // What a song of the open item does at its end: off, repeat or endless.
+// The one button for the end of a song: pressed until it says this.
+export async function repeatTo(page, word) { await page.waitForTimeout(150); for (let i = 0; i < 5; i++) { if (await page.getAttribute('#keep', 'aria-label') === word) return page.waitForTimeout(650); await page.click('#keep'); } throw new Error(`${word}: ${await page.getAttribute('#keep', 'aria-label')}`); }
 export async function songWay(page, way, k = 0) { await page.click(`[data-songway="${k}"]`); await page.click(`.songways [data-way=${way}]`); await page.waitForSelector('.songways', { state: 'detached' }); }
 // + Song, + Video, + Picture and Replace ask where the file comes from. This one is from the computer.
 export async function fromDevice(page, button) { const chooser = page.waitForEvent('filechooser', { timeout: 5000 }); chooser.catch(() => {}); await page.locator(button).first().click(); const way = page.locator('.menu [data-from=device]'); if (await way.waitFor({ timeout: 400 }).then(() => true, () => false)) await way.click(); return chooser; }

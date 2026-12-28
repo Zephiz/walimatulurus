@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../public/js/logic.js';
 import { Loudness } from '../public/js/loudness.js';
-import { saved, seed, start } from './help.mjs';
+import { repeatTo, saved, seed, start } from './help.mjs';
 
 const tone = (high, secs, rate = 48000) => Float32Array.from({ length: secs * rate }, (_, i) => high * Math.sin(2 * Math.PI * 997 * i / rate)), measure = (channels, rate = 48000) => { const l = new Loudness(rate), step = 1152; for (let i = 0; i < channels[0].length; i += step) l.add(channels.map(c => c.subarray(i, i + step))); return l.value; };
 const near = (a, b, by = 0.06) => Math.abs(a - b) <= by, softer = lufs => 10 ** ((-16 - lufs) / 20);
@@ -43,7 +43,7 @@ test('an item with several songs has a piece of the line for each of them. A pre
   await say('play', { id: ids['Guests arrive'] }); await until(s => s.currentId === ids['Guests arrive'] && s.position > 0.3, 'it plays'); const names = page.locator('.part button b'), cuts = () => page.evaluate(() => (document.querySelector('#seek').style.getPropertyValue('--cuts').match(/linear-gradient/g) || []).length);
   assert.deepEqual(await names.allTextContents(), ['Song 1', 'Song 2']); assert.equal(await cuts(), 1); assert.equal(await page.locator('.part.on b').textContent(), 'Song 1'); assert.equal(await page.locator('.part.on button').getAttribute('data-from'), '0', 'a press on the song that plays goes to that place in it'); assert.equal(await page.locator('.part.on button').getAttribute('data-say'), null);
   await page.locator('.part button').nth(1).click(); await until(s => s.track === 1 && s.position < 14, 'the second song'); await page.waitForFunction(() => document.querySelector('.part.on b')?.textContent === 'Song 2'); assert.match(await page.getAttribute('#seek', 'aria-valuetext'), /Song 2/);
-  await page.click('#skipSong'); await until(s => s.track === 0 && s.position < 3 && s.state === 'playing', 'this item goes round, so after its last song the first one'); await page.click('#skipSong'); await until(s => s.track === 1, 'the next song'); await page.click('#keep'); await page.click('[data-way=repeat]'); await until(s => s.loops, 'Repeat song holds this one'); await page.click('#skipSong'); await until(s => s.track === 0 && !s.loops, 'until somebody goes to the next one');
+  await page.click('#skipSong'); await until(s => s.track === 0 && s.position < 3 && s.state === 'playing', 'this item goes round, so after its last song the first one'); await page.click('#skipSong'); await until(s => s.track === 1, 'the next song'); await repeatTo(page, 'Repeat song'); await until(s => s.loops, 'Repeat song holds this one'); await page.click('#skipSong'); await until(s => s.track === 0 && !s.loops, 'until somebody goes to the next one');
   await say('play', { id: ids['Last song'] }); await until(s => s.currentId === ids['Last song'], 'one song'); await page.waitForFunction(() => !document.querySelector('.part')); assert.equal(await cuts(), 0); assert.ok(await page.locator('#skipSong').isHidden());
 });
 test('no errors on the pages', () => assert.deepEqual(app.errors, []));
