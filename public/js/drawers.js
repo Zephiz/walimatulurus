@@ -1,7 +1,7 @@
 // The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
 import { THIS, THERE, There, This } from './device.js';
 import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
-import { allParts, fileSize, isPlaceholder, laterFiles, partOf, resetNews, titleOf } from './logic.js';
+import { allParts, displayName, fileSize, isPlaceholder, laterFiles, partOf, resetNews, tellDisplays, titleOf } from './logic.js';
 import { NAME_MOST, clean, me } from './me.js';
 import { PLAN } from './plan.js';
 import { THEMES, theme } from './theme.js';
@@ -21,7 +21,7 @@ export function startDrawers(ctx, redraw) {
   caches?.open('wedding-show-version').then(c => c.match('/__now')).then(r => r?.text()).then(t => { version = t || ''; redraw(); }).catch(() => {});
 
   function open(what, at = null) {
-    if (which === what && !at) return close(); which = what; tab = at || 'checks'; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null; first = [state.show?.display, state.show?.display2].filter(Boolean); trouble = '';
+    if (which === what && !at) return close(); which = what; tab = at || 'checks'; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null; picking = false; trouble = '';
     for (const [id, x] of [['#gear', 'gear'], ['#offlineKey', 'offline']]) $(id)?.setAttribute('aria-expanded', String(x === what)); if (what === 'gear') look(); redraw(); if (from && from !== document.body) $('[data-gear=close]', box).focus({ preventScroll: true }); // opened with the keyboard
   }
   function close() { if (!which) return; which = null; box.hidden = true; for (const id of ['#gear', '#offlineKey']) $(id)?.setAttribute('aria-expanded', 'false'); from?.focus?.({ preventScroll: true }); from?.blur?.(); }
@@ -62,25 +62,24 @@ export function startDrawers(ctx, redraw) {
   const help = () => `<section>${[PLAN[1], PLAN[0], PLAN[2]].map(g => `<h3>${g.group}</h3><div>${g.rows.map(r => `<details><summary>${r.what}</summary><p><b>${r.do}</b> ${r.self}</p></details>`).join('')}</div>`).join('')}</section>`;
 
   // ---- Settings ----
-  // The picture for Display. The one that was chosen when the drawer opened stands first, so none of them moves when another one is pressed.
-  // And the video for Display 2.
-  let first = [], adding = '', trouble = '', kind = 'photo'; const file = Object.assign(document.createElement('input'), { type: 'file', hidden: true }), FIELD = { photo: 'display', video: 'display2' }; box.append(file);
-  const pickFor = type => { kind = type; file.accept = type === 'photo' ? 'image/*' : 'video/*,.mp4,.mkv'; file.click(); };
-  function pictures(show) {
-    const off = show.lock || adding ? ' disabled' : '', list = type => Object.values(show.files).filter(f => f.type === type && (!isPlaceholder(f) || f.id === show[FIELD[type]])).sort((a, b) => first.includes(b.id) - first.includes(a.id) || titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' }));
-    const shot = (f, type) => { const name = titleOf(f), video = type === 'video'; return `<button class="shot" aria-pressed="${f.id === show[FIELD[type]]}" data-${FIELD[type]}="${f.id}" title="${esc(name)}" aria-label="${esc(name)}"${off}>${icon(video ? 'video' : 'photos')}${thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}${video ? `<small>${esc(name)}</small>` : ''}</button>`; }, plus = (job, name) => `<button class="shot add" data-gear="${job}" aria-label="${name}" title="${name}"${off}>${icon('plus')}</button>`;
-    const says = type => kind !== type ? '' : adding ? `<p>${esc(adding)}</p>` : trouble ? `<p class="tag">${icon('warn')} ${esc(trouble)}</p>` : '';
-    return `<section><h3>Display</h3><div class="shots">${list('photo').map(f => shot(f, 'photo')).join('')}${plus('picture', 'Add a picture for Display')}</div>${says('photo')}</section>
-    <section><h3>Display 2, a video that loops</h3><div class="shots"><button class="shot none" aria-pressed="${!show.display2}" data-display2=""${off}>None</button>${list('video').map(f => shot(f, 'video')).join('')}${plus('film', 'Add a video for Display 2')}</div>${says('video')}</section>`;
+  // The displays, in their order, and + for one more: a picture or a video from the library, or a file. With only one there is nothing to take out.
+  let picking = false, adding = '', trouble = ''; const file = Object.assign(document.createElement('input'), { type: 'file', hidden: true, accept: 'image/*,video/*,.mp4,.mkv' }); box.append(file);
+  const FACES = ['photo', 'video'], choices = show => FACES.flatMap(type => Object.values(show.files).filter(f => f.type === type && !isPlaceholder(f) && !show.displays.includes(f.id)).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })));
+  function displays(show) {
+    const off = show.lock || adding ? ' disabled' : '', shows = f => `${icon(f.type === 'video' ? 'video' : 'photos')}${thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}`, several = show.displays.length > 1, open = picking && !off;
+    const mine = show.displays.map(id => { const f = show.files[id], name = displayName(show, id); return `<div class="shot" title="${esc(titleOf(f))}">${shows(f)}${several ? `<small>${name}</small><button class="square" data-unface="${id}" aria-label="Take out ${name}" title="Take out ${name}"${off}>${icon('close')}</button>` : ''}</div>`; }).join('');
+    const more = open ? `<div class="shots pick"><button class="shot add" data-gear="faceFile">${icon('plus')}<small>File</small></button>${choices(show).map(f => `<button class="shot" data-face="${f.id}" title="${esc(titleOf(f))}">${shows(f)}<small>${esc(titleOf(f))}</small></button>`).join('')}</div>` : '';
+    return `<section><h3>Display</h3><div class="shots">${mine}<button class="shot add" data-gear="face" aria-label="Add a picture or a video" title="Add a picture or a video" aria-expanded="${!!open}"${off}>${icon(open ? 'close' : 'plus')}</button></div>${more}${adding ? `<p>${esc(adding)}</p>` : trouble ? `<p class="tag">${icon('warn')} ${esc(trouble)}</p>` : ''}</section>`;
   }
+  const faces = change => { picking = false; trouble = ''; state.edit(show => { change(show); show.displays = show.displays.filter(id => FACES.includes(show.files[id]?.type)); tellDisplays(show); }); };
   file.addEventListener('change', async () => {
-    const [f] = file.files, type = kind; file.value = ''; if (!f || state.locked) return; adding = `Adding ${f.name}`; trouble = ''; redraw(); const { only } = state; state.only = ''; const ids = await state.addFiles([f]).catch(() => []); state.only ||= only; adding = '';
-    const id = ids.find(x => state.show.files[x]?.type === type); if (id) state.edit(show => { show[FIELD[type]] = id; }); else trouble = state.failures.at(-1)?.why || (type === 'photo' ? 'That isn’t a picture' : 'That isn’t a video'); redraw();
+    const [f] = file.files; file.value = ''; if (!f || state.locked) return; adding = `Adding ${f.name}`; picking = false; trouble = ''; redraw(); const { only } = state; state.only = ''; const ids = await state.addFiles([f]).catch(() => []); state.only ||= only; adding = '';
+    const id = ids.find(x => FACES.includes(state.show.files[x]?.type)); if (id) faces(show => { if (!show.displays.includes(id)) show.displays.push(id); }); else trouble = state.failures.at(-1)?.why || 'That isn’t a picture or a video'; redraw();
   });
   function settings() {
     const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show), later = laterFiles(show).length;
     return `${mine()}<section><h3>Fade out</h3><div class="r"><input type="range" id="fadeFor" min="1" max="15" step="1" aria-label="Seconds to fade out at Pause and when you play another item"${show.lock ? ' disabled' : ''}><output></output></div></section>
-    ${pictures(show)}
+    ${displays(show)}
     <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>${onlinePart ? `<section><div class="r"><h3>Sync files automatically</h3><span class="gap"></span>${lever('autoSync', '', state.autoSync, 'aria-label="Sync files automatically"')}</div></section>` : ''}
     <section><h3>Theme</h3><div class="seg" role="radiogroup" aria-label="Theme" id="themes">${Object.entries(THEMES).map(([id, name]) => `<button role="radio" aria-checked="${theme.now === id}" data-theme="${id}">${name}</button>`).join('')}</div></section>
     ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy && !state.busy.quiet || !('showDirectoryPicker' in window) })}</div></section>`}
@@ -120,7 +119,7 @@ export function startDrawers(ctx, redraw) {
   // ---- presses ----
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   const jobs = {
-    close, mine: async () => { const to = await askText(`Name of ${THIS}`, me.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (to !== null) link.rename(to); }, picture: () => pickFor('photo'), film: () => pickFor('video'), again: look, sound: () => ctx.say('testSound'), clear: async () => {
+    close, mine: async () => { const to = await askText(`Name of ${THIS}`, me.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (to !== null) link.rename(to); }, face: () => { trouble = ''; if (!picking && !choices(state.show).length) return file.click(); picking = !picking; }, faceFile: () => file.click(), again: look, sound: () => ctx.say('testSound'), clear: async () => {
       const { s } = ctx, n = s?.doneIds?.filter(id => partOf(ctx.show, id)).length || 0, on = s && s.state !== 'waiting' && (partOf(ctx.show, s.currentId)?.name || s.gone?.name || 'The item'); if ((n || on) && await ask('Start from the top?', [['yes', 'Start from the top', 'go'], ['no', 'Cancel']], [...(on ? [warns(`“${esc(on)}” stops`)] : []), `<li>${n ? `Takes away ${count(n, 'tick')} and goes` : 'Goes'} back to item 01</li>`]) !== 'yes') return;
       ctx.say('startOver'); cleared = true; setTimeout(() => { cleared = false; redraw(); }, 3000); }, door: () => letThemIn(redraw), reset, default: keep, update, ears: () => ctx.ears.choose(), noEars: () => ctx.ears.forget(),
     usb: () => state.backup().catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The backup', why: error.message }]; } }), stop: () => state.stop(), seen: () => { state.failures = []; }, download: () => tried(state.download()), desk: () => state.job('download'),
@@ -141,8 +140,8 @@ export function startDrawers(ctx, redraw) {
   }
   box.addEventListener('click', async e => {
     e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.part) { tab = d.part; inside.scrollTop = 0; return redraw(); }
-    if (d.display) { state.edit(show => { if (show.files[d.display]) show.display = d.display; }); return redraw(); }
-    if (d.display2 !== undefined) { state.edit(show => { show.display2 = show.files[d.display2]?.type === 'video' ? d.display2 : null; }); return redraw(); }
+    if (d.face) { faces(show => { if (!show.displays.includes(d.face)) show.displays.push(d.face); }); return redraw(); }
+    if (d.unface) { faces(show => { if (show.displays.length > 1) show.displays = show.displays.filter(id => id !== d.unface); }); return redraw(); }
     if (d.get) { tried(state.download([d.get])); return redraw(); }
     if (d.one) { const on = b.getAttribute('aria-checked') !== 'true', x = link.relay?.list?.find(x => x.id === d.one); ctx.say('phones', { id: d.one, on }); if (x) x.on = on; return redraw(); }
     if (d.called) { const x = link.relay?.list?.find(x => x.id === d.called), to = x && await askText(`Name of this ${signFor(x.kind)}`, x.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (typeof to === 'string') { ctx.say('phones', { id: d.called, name: clean(to) }); const now = link.relay?.list?.find(x => x.id === d.called); if (now) now.name = clean(to); } return redraw(); }

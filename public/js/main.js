@@ -4,14 +4,14 @@ import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
 import { Mirror } from './mirror.js';
-import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, slideTo, resetWays, songWays, tick } from './screen.js';
+import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, slideTo, faceWays, resetWays, songWays, tick } from './screen.js';
 import { $, $$, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
 export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   build(ctx.phone); ctx.mirror = new Mirror($('#film'), ctx.state); const { state, link } = ctx, say = ctx.say; let editor = null, drawers = null, v = null;
   ctx.say = (order, extra) => {
-    const theirs = turned[order]; if (theirs && Date.now() - theirs.at < 1200 && theirs.by) return; // two people press Speech or Display at the same moment: both want it, so the second press doesn't take it back
+    const theirs = turned[order]; if (theirs && Date.now() - theirs.at < 1200 && theirs.by && !(extra && 'which' in extra)) return; // two people press Speech or Display at the same moment: both want it, so the second press doesn't take it back. One that was chosen in the menu of Display is meant as it says
     if (theirs) theirs.mine = Date.now(); if (['next', 'choose', 'pick', 'play'].includes(order)) ctx.choseAt = Date.now(); if (['next', 'choose', 'pick'].includes(order) && extra?.id) ctx.looked = extra.id; if (['next', 'pick', 'play', 'space', 'resume', 'goBack'].includes(order)) ctx.startedAt = Date.now(); if (order !== 'phones') ctx.saidAt = Date.now(); return say(order, extra); // so that this device knows its own presses from those of others
   };
   const turned = { quiet: { at: 0 }, black: { at: 0 } }, notice = s => { for (const [k, x] of Object.entries(turned)) { const on = s ? !!s[k] : undefined; if (x.on !== undefined && on !== undefined && on !== x.on) { x.at = Date.now(); x.by = Date.now() - Math.max(x.mine || 0, ctx.startedAt || 0) > 1500; } x.on = on; } };
@@ -98,19 +98,19 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     menu.style.cssText = `max-height:${high}px;left:${Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + scrollX}px;top:${(above ? r.top - 6 - high : r.bottom + 6) + scrollY}px`; const now2 = menu.querySelector('.msong[aria-checked=true]') || menu.querySelector('[aria-checked=true]'); now2?.scrollIntoView({ block: 'nearest' }); if (!e?.detail) (now2 || menu.querySelector('button'))?.focus({ preventScroll: true });
   }
   addEventListener('resize', () => { closeWays(); if (!SHEETS.includes(menu?.id)) closeMenu(); });
-  // What the song that is on does at its end, or what Reset media brings back. It opens at its button, also over the sheet of a phone, which stays open under it. For a video there is only one thing to choose, so that is a press.
+  // What the song that is on does at its end, what Reset media brings back, or which display guests see. It opens at its button, also over the sheet of a phone, which stays open under it. For a video there is only one thing to choose, so that is a press.
   let ways = null, gone = null; const closeWays = back => { if (!ways) return; const { by } = ways; ways.remove(); ways = null; by.setAttribute('aria-expanded', 'false'); if (back === true) by.focus({ preventScroll: true }); };
-  const inWays = b => b.id === 'again' ? resetWays(v.atSong) : songWays(v.ways.song), waysOf = b => `${ctx.s?.currentId} ${ctx.s?.trackId} ${b.id === 'again' ? v.part?.id : ''}`;
+  const inWays = b => b.id === 'black' ? faceWays(ctx) : b.id === 'again' ? resetWays(v.atSong) : songWays(v.ways.song), waysOf = b => b.id === 'black' ? 'faces' : `${ctx.s?.currentId} ${ctx.s?.trackId} ${b.id === 'again' ? v.part?.id : ''}`;
   function drawWays() { if (!ways) return; const { by } = ways; if (by.disabled || !by.checkVisibility() || !by.matches('.more') || ways.of !== waysOf(by)) { const { left, right, top, bottom } = ways.getBoundingClientRect(); gone = { left, right, top, bottom, at: performance.now() }; return closeWays(); } put(ways, inWays(by)); }
   // It went away with its song. A press that was already on its way to it would land on the wave of another song.
   addEventListener('click', e => { if (gone && e.detail && performance.now() - gone.at < 400 && e.clientX >= gone.left && e.clientX <= gone.right && e.clientY >= gone.top && e.clientY <= gone.bottom) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   const keep = (b, e) => b.matches('.more') ? openWays(b, e) : ctx.say('keep', { on: !v.ways.song, one: true }), again = (b, e) => b.matches('.more') ? openWays(b, e) : reset(), reset = (song = false) => { const id = v?.part?.id; ctx.looked = null; if (id) ctx.say('moveTo', { at: 0, reset: id, ...(song ? { song } : {}) }); };
   function openWays(b, e) {
     const mine = ways?.by === b; closeWays(); if (mine) return; if (menu && !SHEETS.includes(menu.id)) closeMenu();
-    ways = document.createElement('div'); ways.className = 'menu'; ways.id = 'ways'; ways.by = b; ways.of = waysOf(b); ways.setAttribute('role', 'menu'); put(ways, inWays(b)); $('#page').append(ways); b.setAttribute('aria-expanded', 'true');
-    const r = b.getBoundingClientRect(), fixed = !!b.closest('#dock'), h = ways.offsetHeight, w = ways.offsetWidth, end = fixed ? $('#dock .presses').getBoundingClientRect().top : getComputedStyle($('#dock')).position === 'fixed' ? $('#dock').getBoundingClientRect().top : innerHeight, above = r.top - 6 - h, below = r.bottom + 6, beside = above < 8 && below + h > end - 4, under = above < 8 || !!b.closest('.bar') && below + h <= end - 4; // beside it where there is no room, so Pause is never covered
+    ways = document.createElement('div'); ways.className = `menu${b.id === 'black' ? ' faces' : ''}`; ways.id = 'ways'; ways.by = b; ways.of = waysOf(b); ways.setAttribute('role', 'menu'); put(ways, inWays(b)); $('#page').append(ways); b.setAttribute('aria-expanded', 'true');
+    const r = b.getBoundingClientRect(), fixed = !!b.closest('#dock'); if (b.id === 'black') ways.style.maxHeight = `${r.top - 14}px`; const h = ways.offsetHeight, w = ways.offsetWidth, end = fixed ? $('#dock .presses').getBoundingClientRect().top : getComputedStyle($('#dock')).position === 'fixed' ? $('#dock').getBoundingClientRect().top : innerHeight, above = r.top - 6 - h, below = r.bottom + 6, beside = above < 8 && below + h > end - 4, under = above < 8 || !!b.closest('.bar') && below + h <= end - 4; // beside it where there is no room, so Pause is never covered
     const top = !beside ? under ? below : above : Math.max(8, Math.min((r.top + r.bottom - h) / 2, end - h - 8)), left = !beside ? Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) : r.left - w - 6 >= 8 ? r.left - w - 6 : r.right + 6;
-    ways.style.cssText = `position:${fixed ? 'fixed' : 'absolute'};left:${left + (fixed ? 0 : scrollX)}px;top:${top + (fixed ? 0 : scrollY)}px`; if (!e?.detail) (ways.querySelector('[aria-checked=true]') || ways.querySelector('button:not(:disabled)')).focus({ preventScroll: true });
+    ways.style.cssText += `;position:${fixed ? 'fixed' : 'absolute'};left:${left + (fixed ? 0 : scrollX)}px;top:${top + (fixed ? 0 : scrollY)}px`; if (!e?.detail) (ways.querySelector('[aria-checked=true]') || ways.querySelector('button:not(:disabled)')).focus({ preventScroll: true });
   }
   // On a phone the line, repeat and volume of what is on open in the bar at the bottom, right above its name, wherever the page is scrolled to. The background moves up for them. They leave their place empty, so the page doesn't move.
   function mainSheet() { const mine = menu?.id === 'mainSheet'; if (menu) closeMenu(); if (mine) return; menu = $('#mainSheet'); const box = $('#controls'); box.style.minHeight = `${box.offsetHeight}px`; menu.append($('.time')); menu.hidden = false; menu.classList.add('menu'); $('#dName').setAttribute('aria-expanded', 'true'); }
@@ -133,17 +133,18 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     lock, phones: () => { const on = !phonesOn(ctx); ctx.say('phones', { on }); if (ctx.link.relay) ctx.link.relay.allowed = on; draw(); }, keep, round: () => ctx.say('keep', { on: !v.ways.item, one: false }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
     // The arrow of the preview. What was looked at isn't next any more, so Next follows the tentative again.
     pBack: () => { ctx.looked = null; draw(); return ctx.say('cancel'); },
-    again,
+    again, black: openWays,
     bgNow: backgrounds, dName: mainSheet, event: events, bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
   };
   let picked = -9999; // when a file was chosen in its list
   $('#page').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; // Space must never press the button that was clicked last
-    if (ctx.wait?.() && (d.say || d.key || ['mute', 'soundOn', 'loud', 'bedMute'].includes(b.id))) return;
+    if (ctx.wait?.() && (d.say || d.key || d.face !== undefined || ['mute', 'soundOn', 'loud', 'bedMute'].includes(b.id))) return;
     // A file: the first press chooses it, and the second one in the same place plays it. A double click is one press.
     if (d.say && b.closest('.card')) { if (d.say === 'choose') picked = performance.now(); else if (e.detail && performance.now() - picked < 400) return; }
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.reset) { closeWays(!e.detail); return reset(d.reset === 'song'); }
+    if (d.face !== undefined) { closeWays(!e.detail); const { display2 } = ctx.show; return ctx.say('black', { on: !!d.face, which: d.face || null, second: !!d.face && d.face === display2 }); } // second: for a projector window from before
     if (d.way) { closeWays(!e.detail); const older = !('song' in ctx.s) && v.ways.song === 'endless'; return ctx.say('keep', d.way === 'off' ? { on: false, one: !older } : { on: true, one: true, how: d.way }); } // a laptop with an older version ends an endless item only by the button at the top
     if (d.bg) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (d.event) { closeMenu(!e.detail); return toEvent(d.event); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b, e);

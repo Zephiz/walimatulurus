@@ -5,7 +5,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { LONG_SONG, RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, filesOfBed, filmIn, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
+import { LONG_SONG, RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, displayName, filesOfBed, filmIn, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, tellDisplays, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -311,7 +311,7 @@ export class State extends EventTarget {
     const files = { ...theirs.files };
     for (const [id, f] of Object.entries(this.show.files)) if (!files[id] || !this.missing.has(id)) files[id] = theirs.files[id] ? { ...f, key: theirs.files[id].key, category: theirs.files[id].category || f.category } : f; // the key belongs to the order
     const { backgrounds } = this.show; for (const b of theirs.bare ? backgrounds : []) for (const id of filesOfBed(b)) if (this.show.files[id]) files[id] = this.show.files[id];
-    for (const k of ['display', 'display2']) if (this.show[k] && !theirs[k]) { theirs[k] = this.show[k]; files[theirs[k]] ||= this.show.files[theirs[k]]; }
+    if (!theirs.displays.length) { theirs.displays = [...this.show.displays]; for (const id of theirs.displays) files[id] ||= this.show.files[id]; tellDisplays(Object.assign(theirs, { files })); }
     this.show = { ...theirs, files, unsent: false, ...(theirs.bare ? { backgrounds } : {}) }; delete this.show.bare; this.theirs = null; // an order that an older version wrote says nothing about them
     await this.look();
     await store.markShared(theirs.changed); const when = theirs.changed;
@@ -440,9 +440,7 @@ export class State extends EventTarget {
     if (store.onlinePart && this.folder && !this.locked) if (this.folderReady && this.folderGone) add(false, '', `The folder “${this.folder.name}” can’t be found. Start Google Drive`); else if (!this.folderReady) add(false, '', `New files in “${this.folder.name}” don’t come in yet. In Offline files, press “Get new files”`);
     const bare = all.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => calledIn(this.show, p)).join(', ')}: the picture is missing. The song plays without it`);
     const dark = all.filter(p => filmIn(p, this.show.files) && this.cant.has(p.picture)); if (dark.length) add(false, '', `${dark.map(p => calledIn(this.show, p)).join(', ')}: the laptop can’t show the video over the songs. Replace it with an MP4 (H.264)`);
-    if (this.show.display2 && this.cant.has(this.show.display2)) add(false, '', 'The laptop can’t show the video for Display 2. Replace it with an MP4 (H.264)');
-    if (this.show.display && this.missing.has(this.show.display)) add(false, '', 'The picture for Display is missing. Choose it again in Settings');
-    if (this.show.display2 && this.missing.has(this.show.display2)) add(false, '', 'The video for Display 2 is missing. Choose it again in Settings');
+    for (const id of this.show.displays) { const name = displayName(this.show, id); if (this.cant.has(id)) add(false, '', `The laptop can’t show the video of ${name}. Replace it with an MP4 (H.264)`); else if (this.missing.has(id)) add(false, '', `The file of ${name} is missing. Choose it again in Settings`); }
     const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. Open the item, then replace it`);
     add(!!s?.ready, 'The projector window is open', 'The projector window isn’t open yet');
     if (s?.ready && !s.master) add(false, '', 'The sound is off. Press the speaker sign beside the volume');

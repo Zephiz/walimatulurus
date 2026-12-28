@@ -15,7 +15,7 @@ export const ordersOf = player => ({
   resume: () => player.resume(),
   fadeOut: ({ seconds }) => player.fadeOut(seconds),
   goBack: () => player.goBack(),
-  black: ({ on, second }) => player.setBlack(on ?? !player.black, second),
+  black: ({ on, which, second }) => player.setBlack(on ?? !player.black, which ?? (second === undefined ? null : player.show?.[second ? 'display2' : 'display'])), // second: from a page of the version before
   keep: ({ on, one, how, back = on === undefined }) => player.setKeep(on ?? !(one === false ? player.rounds : player.song === 'repeat'), one, how, back), // one: the song. how: 'repeat' or 'endless'. back: the key R
   quiet: ({ on }) => player.setQuiet(on ?? !player.quiet),
   speech: ({ value }) => player.setSpeech(value),

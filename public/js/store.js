@@ -33,14 +33,14 @@ async function readJson(dir, name) {
 export async function loadShow() {
   const dir = await root();
   const [a, b] = [await readJson(dir, 'show.json'), await readJson(dir, 'show-before.json')];
-  const kept = a?.parts ? a : b?.parts ? b : null, show = cleanShow(kept || emptyShow()); if (!kept || kept.knows >= 2) return show;
+  const kept = a?.parts ? a : b?.parts ? b : null, show = cleanShow(kept || emptyShow()); if (!kept || kept.knows >= 3) return show;
   const seen = await loadOnline(); return seen?.id === show.id ? keepUnseen(show, seen) : show; // another tab that is still open here has the version before, and saved it
 }
 
 let saving = Promise.resolve();
 export function saveShow(show) {
   show.changed = new Date().toISOString();
-  const text = JSON.stringify({ ...show, knows: 2 }, null, 1); // knows: an older version leaves this out
+  const text = JSON.stringify({ ...show, knows: 3 }, null, 1); // knows: an older version leaves this out
   saving = saving.catch(() => {}).then(async () => {
     const dir = await root();
     const last = await readJson(dir, 'show.json');
@@ -111,7 +111,7 @@ export async function missingFiles(show) {
   return missing;
 }
 
-export const usedFiles = show => new Set([show.display, show.display2, ...show.backgrounds.flatMap(filesOfBed), ...allParts(show).flatMap(p => [p.video, p.picture, ...p.songs, ...p.photos])].filter(Boolean));
+export const usedFiles = show => new Set([...show.displays, ...show.backgrounds.flatMap(filesOfBed), ...allParts(show).flatMap(p => [p.video, p.picture, p.face, ...p.songs, ...p.photos])].filter(Boolean));
 
 export const dropFile = async f => { const dir = await mediaDir(); for (const name of [diskName(f), partName(f)]) await dir.removeEntry(name).catch(() => {}); };
 // Removes files that the show doesn't know any more. Never one that is needed or on now. True when there was one.
