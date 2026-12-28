@@ -552,17 +552,18 @@ export class Player extends EventTarget {
   }
   // An item goes back to its beginning. One that plays goes on playing from there. Any other waits for Play, as if it had not been on yet. song: only to the beginning of the song that is on, so the ones before it count as played. "Back to" can still bring its place back.
   reset(id, song = false) {
+    const asked = performance.now(), since = asked - (this.resetAt ?? -9999), first = !song && this.resetSong === id && since < 4500 && this.undo?.id === id ? this.undo : null; // first the song and then the whole item: the place before the first press counts
     if (this.on?.part.id === id && this.state === 'playing') {
-      const slot = this.on, { times } = this, now = this.position(slot), old = slot.tracks.slice(0, this.upOf(slot)).reduce((s, t) => s + t.to - t.from, 0), at = song && old ? Math.round(old * 100) / 100 + 0.02 : 0; if (slot.held || performance.now() - (this.resetAt ?? -9999) < 1000 && !(this.resetSong && !song)) return; this.resetAt = performance.now(); this.resetSong = song; this.problem = null; if (this.undo?.id !== id || Math.abs(now - at) > 3) this.undo = { id, at: now, name: slot.part.name }; // pressed twice: the place before the first press counts
+      const slot = this.on, { times } = this, now = this.position(slot), old = slot.tracks.slice(0, this.upOf(slot)).reduce((s, t) => s + t.to - t.from, 0), at = song && old ? Math.round(old * 100) / 100 + 0.02 : 0; if (slot.held || since < 1000 && !first) return; this.resetAt = asked; this.resetSong = song ? id : null; this.problem = null; if (!first && (this.undo?.id !== id || Math.abs(now - at) > 3)) this.undo = { id, at: now, name: slot.part.name }; // pressed twice: the place before the first press counts
       if (!song && !isPick(id)) { this.takeBack(id); this.countTimes(id, true); this.untold = { id, was: times, now: this.times }; } // it begins now
       const list = tracksToPlay(this.part(id) || slot.part, this.show.files); if (!song && this.part(id) && (list.length !== slot.tracks.length || list.some((t, i) => t.id !== slot.tracks[i].id || t.from !== slot.tracks[i].from || t.to !== slot.tracks[i].to))) return void this.play(id, 0.01); // its songs were changed since it began, so it is loaded again
       return void this.moveTo(at, false, this.seekTime);
     }
-    const at = song ? this.songAt(id) : 0;
+    const at = song ? this.songAt(id) : 0; if (song) { this.resetAt = asked; this.resetSong = id; }
     if (this.on?.part.id === id && this.state === 'paused') {
       const heard = this.bed.on, calm = this.quiet; this.fadeOut(); if (this.leaving) this.leaving.stopping = false; // Play doesn't have to wait until it is gone
       if (heard) { this.quiet = calm; this.bed.start(0.6); } // the background was on already, so it stays
-    } else if (this.state === 'waiting' && this.from?.id === id && Math.abs(this.from.at - at) > 0.1) { this.undo = { id, at: this.from.at, name: this.part(id)?.name }; this.from = this.half = null; } else return;
+    } else if (this.state === 'waiting' && this.from?.id === id && Math.abs(this.from.at - at) > 0.1) { this.undo = first || { id, at: this.from.at, name: this.part(id)?.name }; this.from = this.half = null; } else return;
     this.doneIds = this.doneIds.filter(x => x !== id); this.problem = null; if (at) { this.from = { id, at, ready: true }; this.half = isPick(id) ? null : id; } else this.takeBack(id); this.choose(id);
   }
   // Where the song begins that is on, or that the item stands in, counted from the beginning of the item. A little later, so it is never the end of the one before.
