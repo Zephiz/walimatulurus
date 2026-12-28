@@ -16,7 +16,8 @@ export function newPart(kind, name) {
     start: 0, end: null, volume: 1,
     fadeIn: kind === 'music' ? 1 : 0, fadeOut: kind === 'video' ? 1 : 3,
     atEnd: 'stop', photoSeconds: null, time: null,
-    cover: false, // guests see the Display while this video plays: only the team watches it
+    cover: false, face: null, // cover: guests see a display while this video plays, and only the team watches the video. face: which picture or video that is. null: the one that is chosen in Settings
+    ways: {}, // what a song does at its end, by its id: 'repeat' or 'endless'. The only song of an item is endless by atEnd
     wait: false, // "Always wait for me": Autoplay never starts it
   };
 }
@@ -85,9 +86,9 @@ export const categoryFor = f => f?.category || (f?.type === 'video' ? FILMS : ''
 const OWN_FOLDERS = ['videos', 'songs', 'photos', 'karaoke', 'music'];
 export function folderCategory(path) { const at = path?.split('/').slice(0, -1).at(-1) || ''; return OWN_FOLDERS.includes(at.toLowerCase()) ? '' : cleanCategory(at.replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '')); }
 
-// display: the picture that guests see whenever there is nothing else to see. display2: a video that can be chosen instead when somebody presses Display. It goes round without its sound.
+// displays: pictures and videos, in their order. Each can be chosen when somebody presses Display. current: the one that guests see whenever there is nothing else to see, such as with a song that has no picture. null: the first one. A video goes round without its sound. display and display2: the same in the words of the version before, which knows one picture and one video.
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', run: RUNS.at(-1).id, parts: [], others: {}, backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, display: null, display2: null, quietTo: SPEECH_MOST, bedQuiet: SPEECH_MOST, fade: 3, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', run: RUNS.at(-1).id, parts: [], others: {}, backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, displays: [], current: null, display: null, display2: null, quietTo: SPEECH_MOST, bedQuiet: SPEECH_MOST, fade: 3, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -151,12 +152,12 @@ export function cleanShow(raw) {
     base.atEnd = AT_END[p.atEnd] ? p.atEnd : 'stop';
     base.photoSeconds = num(p.photoSeconds, 2, 120, null);
     base.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : null;
-    base.wait = p.wait === true; base.cover = p.cover === true; base.category = cleanCategory(p.category);
+    base.wait = p.wait === true; base.cover = p.cover === true; base.face = base.cover && base.kind === 'video' && p.face !== base.video && (has(p.face, 'photo') || has(p.face, 'video')) ? p.face : null; base.ways = Object.fromEntries(Object.entries(p.ways && typeof p.ways === 'object' ? p.ways : {}).filter(([, way]) => WAYS.includes(way))); tidyWays(base); base.category = cleanCategory(p.category);
     into.push(base);
   } return into; };
   if (RUNS.some(r => r.id === raw.run)) show.run = raw.run; clean(raw.parts, show.parts, true);
   for (const { id } of RUNS) if (id !== show.run && Array.isArray(raw.others?.[id])) show.others[id] = clean(raw.others[id], [], false);
-  if (has(raw.restPicture, 'photo')) show.restPicture = raw.restPicture; if (has(raw.display, 'photo')) show.display = raw.display; if (has(raw.display2, 'video')) show.display2 = raw.display2;
+  if (has(raw.restPicture, 'photo')) show.restPicture = raw.restPicture; const face = id => has(id, 'photo') || has(id, 'video'); show.displays = [...new Set((Array.isArray(raw.displays) && raw.displays.length ? raw.displays : [has(raw.display, 'photo') && raw.display, has(raw.display2, 'video') && raw.display2]).filter(face))].slice(0, 30); show.current = show.displays.includes(raw.current) ? raw.current : null; tellDisplays(show);
   // An older version knows one background only: its music, and one picture. That is the first one here.
   if (!Array.isArray(raw.backgrounds)) Object.assign(show.backgrounds[0], { songs: show.backup.songs, volume: show.backup.volume, photos: show.restPicture ? [show.restPicture] : [] });
   else {
@@ -177,11 +178,21 @@ export function cleanShow(raw) {
 // The first background, in the words of the older version.
 function mirror(show) { const [first] = show.backgrounds; show.backup.songs = [...first?.songs || []]; show.backup.volume = first?.volume ?? 0.6; show.restPicture = first?.photos[0] || null; }
 
+// The displays, in the words of the version before. And what a page of that version changed in them.
+export function tellDisplays(show) { const main = mainDisplay(show), first = type => show.files[main]?.type === type ? main : show.displays?.find(id => show.files[id]?.type === type) || null; if (!show.displays?.includes(show.current)) show.current = null; show.display = first('photo'); show.display2 = first('video'); }
+function olderDisplays(show, top) {
+  const list = [...show.displays || []]; for (const k of ['display', 'display2']) if (Object.hasOwn(top, k) && top[k] !== show[k]) { const to = top[k], was = list.indexOf(to); if (was >= 0) list.splice(was, 1); const i = list.indexOf(show[k]); if (i >= 0) list.splice(i, 1, ...(to ? [to] : [])); else if (to) k === 'display' ? list.unshift(to) : list.push(to); } return list;
+}
+// Which one it is, in words: with only one there is no number.
+// The one that guests see whenever there is nothing else to see.
+export const mainDisplay = show => show.displays?.includes(show.current) ? show.current : show.displays?.[0] ?? null;
+export const displayName = (show, id) => show.displays.length > 1 ? `Display ${show.displays.indexOf(id) + 1}` : 'Display';
+
 // A file that was deleted from the show may still lie in the shared folder. It is remembered here, so that no laptop brings it back by itself. name: how it is called there. first: how it was called when it came, because its id is made of that.
 export function markDeleted(show, f) { if (f) show.deleted = [...(show.deleted || []).filter(x => x.id !== f.id), { id: f.id, name: f.path?.split('/').pop() || f.name, first: f.name, size: f.size }]; }
 
 // ---- the default: how the show was when somebody pressed "Make this the default" ----
-const KEEPS = ['run', 'parts', 'others', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'display', 'display2', 'quietTo', 'bedQuiet', 'fade'];
+const KEEPS = ['run', 'parts', 'others', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'displays', 'current', 'display', 'display2', 'quietTo', 'bedQuiet', 'fade'];
 export function snapshot(show, at = new Date().toISOString()) { const s = structuredClone(Object.fromEntries(KEEPS.map(k => [k, show[k]]))); for (const f of Object.values(s.files)) f.thumb = null; mirror(s); return { at, ...s }; }
 // Needed by the show or by its default, so it is never deleted.
 export const needs = (show, id) => !!(show.files[id] || show.def?.files[id]);
@@ -261,8 +272,15 @@ export function after(parts, id) {
 export const canLoop = part => part.kind === 'music' && part.songs.length === 1;
 // Changes the songs of a part. Start belongs to the first song and End to the last one, so they go when that song goes.
 export function songsOf(part, change) {
-  const was = [...part.songs]; change(part.songs); if (was[0] !== part.songs[0]) part.start = 0; if (was.at(-1) !== part.songs.at(-1)) part.end = null;
+  const was = [...part.songs], only = endless(part) ? was[0] : null; change(part.songs); if (was[0] !== part.songs[0]) part.start = 0; if (was.at(-1) !== part.songs.at(-1)) part.end = null;
+  if (only && !canLoop(part)) { part.ways = { ...part.ways, [only]: 'endless' }; part.atEnd = 'stop'; } tidyWays(part); // with a second song, the first one stays endless
 }
+// What each song of an item does at its end, until somebody presses next: 'repeat', 'endless' or null.
+const WAYS = ['repeat', 'endless'];
+export const wayOf = (part, id) => part?.kind === 'video' ? null : part?.ways?.[id] || (part && endless(part) && part.songs[0] === id ? 'endless' : null);
+export function setWay(part, id, way) { if (endless(part)) part.atEnd = 'stop'; const { [id]: _, ...ways } = part.ways || {}; part.ways = way ? { ...ways, [id]: way } : ways; tidyWays(part); }
+// Only songs that are still in it. And the only song of an item is endless in the words that every version knows.
+function tidyWays(part) { part.ways = Object.fromEntries(Object.entries(part.ways || {}).filter(([id]) => part.kind !== 'video' && part.songs.includes(id))); if (canLoop(part) && part.ways[part.songs[0]] === 'endless') { part.ways = {}; part.atEnd = 'endless'; } }
 export const endless = part => part.atEnd === 'endless' && canLoop(part);
 export const repeats = part => part.atEnd === 'repeat' || part.atEnd === 'endless';
 // An endless song is kept in memory in full. A longer one would take gigabytes, so it starts again at its end instead.
@@ -270,7 +288,7 @@ export const LONG_SONG = 900;
 // The places where a song jumps back. Those that the old version found count until the new ones are there.
 export const jumpsOf = file => file?.turns || file?.loop || null;
 // Songs that should play without an end, and nobody looked for their loops yet.
-export const toLoop = show => [...new Set(allParts(show).filter(endless).map(p => p.songs[0]))].filter(id => show.files[id] && !show.files[id].turns && show.files[id].duration <= LONG_SONG);
+export const toLoop = show => [...new Set(allParts(show).flatMap(p => p.songs.filter(id => wayOf(p, id) === 'endless')))].filter(id => show.files[id] && !show.files[id].turns && show.files[id].duration <= LONG_SONG);
 
 // What happens when a part reaches its end. next: the one that Autoplay may start, or null.
 // goes: somebody pressed the repeat sign, on or off, for this time only.
@@ -316,7 +334,7 @@ function pickPart(show, fileId) {
   const part = Object.assign(newPart({ video: 'video', song: 'music', photo: 'photos' }[f.type], titleOf(f)), { id: pickId(f.id), list: listOf(f) });
   if (f.type === 'photo') return Object.assign(part, { photos: [f.id], atEnd: 'silence' });
   if (f.type === 'video') part.video = f.id; else part.songs = [f.id];
-  const same = f.karaoke ? null : show.parts.find(p => tracksOf(p).length === 1 && tracksOf(p)[0] === f.id); if (same) for (const k of ['start', 'end', 'volume', 'fadeIn', 'fadeOut', 'picture', 'cover']) part[k] = same[k];
+  const same = f.karaoke ? null : show.parts.find(p => tracksOf(p).length === 1 && tracksOf(p)[0] === f.id); if (same) for (const k of ['start', 'end', 'volume', 'fadeIn', 'fadeOut', 'picture', 'cover', 'face']) part[k] = same[k];
   return part;
 }
 // A part of the day, the background music, or a file from a list.
@@ -379,7 +397,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'fade', 'showKey', 'noCats', 'lock', 'def', 'reset', 'display', 'display2'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'fade', 'showKey', 'noCats', 'lock', 'def', 'reset', 'displays', 'current', 'display', 'display2'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {};
@@ -416,7 +434,7 @@ export function keepStarts(show, ...lists) {
 // What changed between two versions of the show, part by part, so a phone and the laptop never overwrite each other's work.
 export function diffShow(before, now) {
   const noFiles = Object.keys(before.files).filter(id => !now.files[id]); if (noFiles.length) { before = structuredClone(before); for (const id of noFiles) takeOut(before, id); } // the other side takes a deleted file out itself, of the items as they are there
-  const open = runOf(now).id, d = { v: 3, in: open, top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} }; // v: 2 is written by a page that knows all backgrounds, 3 by one that also knows Display 2, videos over songs and items that guests don't see. in: the event that was open, to which the order belongs
+  const open = runOf(now).id, d = { v: 4, in: open, top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} }; // v: 2 is written by a page that knows all backgrounds, 3 by one that also knows Display 2, videos over songs and items that guests don't see, 4 by one that knows more than two displays. in: the event that was open, to which the order belongs
   if (runOf(before).id !== open) d.run = open;
   for (const k of TOP) if (text(before[k]) !== text(now[k])) d.top[k] = now[k];
   const beds = diffBeds(before.backgrounds, now.backgrounds); if (beds) d.beds = beds;
@@ -451,19 +469,22 @@ export const onlyFound = (d, base) => !d.run && !d.orders && !d.beds && !Object.
 export const mergePart = (was, mine, now, files) => { const c = changedIn(was, mine); return !now ? mine : c ? blend(now, c, files) : now; };
 // Display 2, a video as the picture of songs and "Guests see Display": a page that doesn't know them leaves them out of what it saves. was: the show in which they still are.
 export function keepUnseen(show, was) {
-  if (!show.display2 && was.display2 && show.files[was.display2]) show.display2 = was.display2; const before = new Map(allParts(was).map(p => [p.id, p]));
-  for (const p of allParts(show)) { const old = before.get(p.id); if (!old) continue; if (p.kind === 'music' && p.songs?.length && !p.picture && was.files[old.picture]?.type === 'video' && old.kind === 'music' && show.files[old.picture]) p.picture = old.picture; if (p.kind === 'video' && old.cover && old.video === p.video) p.cover = true; }
+  if (!show.display2 && was.display2 && show.files[was.display2]) show.display2 = was.display2; if (show.displays && was.displays) { if (!show.current && show.display === was.display) ({ current: show.current } = was); for (const id of was.displays) if (show.files[id] && !show.displays.includes(id) && id !== was.display) show.displays.push(id); tellDisplays(show); } const before = new Map(allParts(was).map(p => [p.id, p]));
+  for (const p of allParts(show)) { const old = before.get(p.id); if (!old) continue; if (p.kind === 'music' && p.songs?.length && !p.picture && was.files[old.picture]?.type === 'video' && old.kind === 'music' && show.files[old.picture]) p.picture = old.picture; if (p.kind === 'video' && old.cover && old.video === p.video) p.cover = true; if (p.cover && !p.face) p.face = show.files[old.face] ? old.face : null; if (old.ways && !Object.keys(p.ways || {}).length) { p.ways = { ...old.ways }; tidyWays(p); } }
   return show;
 }
 export function applyDiff(show, d) {
   const out = structuredClone(show), old = allParts(show), older = !(d?.v >= 2), blind = !(d?.v >= 3); // blind: from a page that doesn't know what keepUnseen keeps. older: from a page that knows one background only. It never takes away what it can't show
+  const two = !(d?.v >= 4), faces = two && d?.top ? olderDisplays(out, d.top) : null; // two: from a page that knows one picture and one video for Display
   for (const k of TOP) if (d?.top && Object.hasOwn(d.top, k)) out[k] = d.top[k];
+  if (faces) { out.displays = faces; if (d.top.display && d.top.display !== show.display) out.current = d.top.display; } if (two && d?.top?.def?.parts && out.def) out.def = { ...structuredClone(out.def), displays: [...out.displays], current: out.current, files: { ...out.def.files, ...Object.fromEntries(out.displays.filter(id => out.files[id] && !out.def.files?.[id]).map(id => [id, out.files[id]])) } };
   if (d?.beds) applyBeds(out, d.beds); else if (d?.top && (d.top.backup || 'restPicture' in d.top)) olderBed(out, d.top);
   if (older && d?.top?.reset && Array.isArray(out.def?.backgrounds)) out.backgrounds = structuredClone(out.def.backgrounds);
   for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, turns: f?.turns || out.files[id]?.turns || null, shape: f?.shape || out.files[id]?.shape || null, loud: hasLoud(f) ? f.loud : out.files[id]?.loud ?? null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke, category: out.files[id].category } : {}) };
   for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : k === 'category' ? m[k] || '' : m[k]; // the key of a song, the karaoke mark and the category travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) {
     if (blind && (out.display2 === id || out.files[id]?.type === 'video' && allParts(out).some(p => p.kind === 'music' && p.picture === id))) continue; // that page believes that nobody uses it
+    if (two && out.displays.includes(id) && ![show.display, show.display2].includes(id)) continue; // the same
     if (older && out.backgrounds.some(b => filesOfBed(b).includes(id))) { const f = out.files[id], real = isPlaceholder(f) && Object.values(out.files).find(x => x.type === f.type && !isPlaceholder(x) && placeholderFor(x, { [id]: f })); if (!real) continue; swapFile({ parts: [], backgrounds: out.backgrounds }, id, real.id); }
     markDeleted(out, out.files[id]); takeOut(out, id); delete out.files[id];
   }
@@ -502,28 +523,28 @@ export function placeholderFor(file, files) {
 export const sameName = (a, b) => { const bare = f => wordsOf(titleOf(f).replace(/\(.*?\)/g, ' ')).filter(w => !COMMON.has(w)).join(' '); return !!bare(a) && bare(a) === bare(b); };
 // Puts one file everywhere another one was used.
 export function swapFile(show, from, to) {
-  const names = [], sw = id => id === from ? to : id; if (show.display === from) { show.display = to; names.push('Display'); }
+  const names = [], sw = id => id === from ? to : id; if (show.displays?.includes(from)) { names.push(displayName(show, from)); show.displays = [...new Set(show.displays.map(sw))]; if (show.current) show.current = sw(show.current); tellDisplays(show); }
   for (const b of show.backgrounds || []) if (filesOfBed(b).includes(from)) { names.push(bedName(b)); b.video = sw(b.video); b.songs = [...new Set(b.songs.map(sw))]; b.photos = [...new Set(b.photos.map(sw))]; }
   for (const p of allParts(show)) {
     if (!uses(p, from)) continue; names.push(calledIn(show, p));
     if (p.video === from || p.songs.includes(from)) { p.start = 0; p.end = null; }
-    p.video = sw(p.video); p.picture = sw(p.picture); p.songs = [...new Set(p.songs.map(sw))]; p.photos = [...new Set(p.photos.map(sw))];
+    p.video = sw(p.video); p.picture = sw(p.picture); if (p.face) p.face = sw(p.face); if (p.ways?.[from]) p.ways = Object.fromEntries(Object.entries(p.ways).map(([id, way]) => [sw(id), way])); p.songs = [...new Set(p.songs.map(sw))]; p.photos = [...new Set(p.photos.map(sw))];
   }
   return names;
 }
 // Where a file is used, by name. And taking it out everywhere: the items stay, and those that have nothing else say what they miss.
 export const bedName = bed => /^background/i.test(bed.name) ? bed.name : `Background ${bed.name}`;
-const uses = (p, id) => [p.video, p.picture, ...p.songs, ...p.photos].includes(id);
+const uses = (p, id) => [p.video, p.picture, p.face, ...p.songs, ...p.photos].includes(id);
 // An item of an event that isn't open says which one that is.
 export function calledIn(show, p) { const run = show.parts.includes(p) ? null : RUNS.find(r => show.others?.[r.id]?.includes(p)); return run ? `${p.name} (${run.name})` : p.name; }
-export const usedIn = (show, id) => [...allParts(show).filter(p => uses(p, id)).map(p => calledIn(show, p)), ...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), ...(show.display === id ? ['Display'] : [])];
+export const usedIn = (show, id) => [...allParts(show).filter(p => uses(p, id)).map(p => calledIn(show, p)), ...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), ...(show.displays?.includes(id) ? [displayName(show, id)] : [])];
 // The same for a list of files, in a few words: "05 Dulang masuk" for one place, and "01, 05" for more.
 // Every song and every video sounds about equally loud: a loud one is played softer, down to EVEN. One that is softer than that stays as it is, because a file can't be played louder than it was made. loud: how loud the whole file is, in LUFS.
 const EVEN = -16, hasLoud = f => Number.isFinite(f?.loud);
 export const evenOf = f => hasLoud(f) ? Math.min(1, 10 ** ((EVEN - f.loud) / 20)) : 1;
 const numbered = i => String(i + 1).padStart(2, '0');
 export function placesOf(show, id) {
-  const at = show.parts.flatMap((p, i) => uses(p, id) ? [i] : []), beds = [...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), ...(show.display === id ? ['Display'] : [])], all = [...at.map(i => `${numbered(i)} ${show.parts[i].name}`), ...beds];
+  const at = show.parts.flatMap((p, i) => uses(p, id) ? [i] : []), beds = [...show.backgrounds.filter(b => filesOfBed(b).includes(id)).map(bedName), ...(show.displays?.includes(id) ? [displayName(show, id)] : [])], all = [...at.map(i => `${numbered(i)} ${show.parts[i].name}`), ...beds];
   return { short: all.length === 1 ? all[0] : [at.map(numbered).join(', '), beds.join(', ')].filter(Boolean).join(' · '), all, other: all.length ? [] : RUNS.filter(r => (show.others?.[r.id] || []).some(p => uses(p, id))).map(r => r.name) }; // other: the events that use it, when this one doesn't
 }
 // Where a new item with a planned time belongs: the place with the fewest items on the wrong side of it, and there right before the next later one.
@@ -534,9 +555,10 @@ export function placeByTime(parts, time) {
   parts.forEach((p, i) => { if (p.time) wrong += late(p.time) <= t ? -1 : 1; if (wrong <= least) { least = wrong; place = i + 1; } }); return place;
 }
 export function takeOut(show, id) {
-  if (show.display === id) show.display = null;
+  if (show.displays?.includes(id)) { show.displays = show.displays.filter(x => x !== id); tellDisplays(show); }
   for (const b of show.backgrounds || []) { if (b.video === id) b.video = null; for (const k of ['songs', 'photos']) if (b[k].includes(id)) b[k] = b[k].filter(x => x !== id); }
   for (const p of allParts(show)) if (uses(p, id)) {
+    if (p.face === id) p.face = null; // guests see the usual display then, and never the video
     if (p.video === id) Object.assign(p, { kind: 'music', video: null, start: 0, end: null, fadeIn: 1, fadeOut: 3 });
     songsOf(p, list => list.splice(0, list.length, ...list.filter(x => x !== id)));
     if (p.kind === 'photos') picturesOf(p, p.photos.filter(x => x !== id)); else if (p.picture === id) p.picture = null; // a picture that has lost its song stays, and says so
