@@ -563,7 +563,7 @@ export class Player extends EventTarget {
     const at = song ? this.songAt(id) : 0; let { again } = this; if (song) { this.resetAt = asked; this.resetSong = id; }
     if (this.on?.part.id === id && this.state === 'paused') {
       const heard = this.bed.on, calm = this.quiet, due = this.bedAt; again = this.wishes(); this.fadeOut(); if (this.leaving) this.leaving.stopping = false; // Play doesn't have to wait until it is gone
-      if (heard || due) this.quiet = calm; if (heard) this.bed.start(0.6); else this.bedAt = due; // the background was on already, so it stays. One that was about to come still comes
+      if (heard || due && this.bed.sounds) this.quiet = calm; if (heard) this.bed.start(0.6); else this.bedAt = due; // the background was on already, so it stays. One that was about to come still comes
     } else if (this.state === 'waiting' && this.from?.id === id && Math.abs(this.from.at - at) > 0.1) { this.undo = first || { id, at: this.from.at, name: this.part(id)?.name }; this.from = this.half = null; } else return;
     this.doneIds = this.doneIds.filter(x => x !== id); this.problem = null; if (at) { this.from = { id, at, ready: true }; this.half = isPick(id) ? null : id; } else this.takeBack(id); this.choose(id); this.again = again?.id === id ? again : null;
   }
@@ -757,7 +757,7 @@ export class Player extends EventTarget {
     const id = slot.part.kind === 'video' ? slot.part.video : slot.tracks[slot.track]?.id, silent = isOut(error), far = silent || this.streams(slot) || !!this.away?.has(id);
     if (slot !== this.on) {
       if (slot === this.leaving || slot.used) return; // start() sees it itself
-      slot.clear(); if (far) { clearTimeout(this.again); this.again = setTimeout(() => this.show && this.prepare(), 5000); } else this.missing.add(id); // the internet may be back in a moment
+      slot.clear(); if (far) { clearTimeout(this.retry); this.retry = setTimeout(() => this.show && this.prepare(), 5000); } else this.missing.add(id); // the internet may be back in a moment
       return this.changed();
     }
     if (slot.changing) return;
