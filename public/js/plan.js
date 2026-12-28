@@ -3,7 +3,7 @@
 export const PLAN = [
   { group: 'The day changes', rows: [
     { what: 'The MC starts early, or the order changes', do: 'Press that item, then Play now. Any item can go next.', self: 'Your order stays as it was. The item you left can be picked up again.' },
-    { what: 'A speech runs long', do: 'Press Repeat beside the line, or R, so the song doesn’t run out.', self: 'No new item starts by itself.' },
+    { what: 'A speech runs long', do: 'Press Loop under the line, or R, so the song doesn’t run out.', self: 'No new item starts by itself.' },
     { what: 'The day runs late or early', do: 'Start the next item when it is time. When it asks, press Move, and the times after it move along.', self: 'It asks when an item starts more than 10 minutes late or early. The times you planned come back with “Original times”.' },
     { what: 'Someone speaks while music plays', do: 'Press Speech (Q). Press it again after the speech.', self: 'The music gets quieter. When you press Play, the next item starts at normal volume.' },
     { what: 'There is a gap, or someone is late', do: 'Nothing. The background comes in after an item. If it is silent, press ▶ beside Background (M).', self: 'It goes round until you press Play.' },
@@ -32,6 +32,6 @@ export const PLAN = [
 
 export const BEFORE = [
   { group: 'Bring', rows: ['Two laptops, both with the finished show and both checked', 'USB stick with the backup', 'Both chargers and an extension cable', 'Two screen cables (HDMI) and any adapter the laptops need', 'Two sound cables, and an adapter for a phone', 'A phone on which “Download all” was pressed, and a small torch'] },
-  { group: 'The day before, at the venue', rows: ['Play every item once on the real projector and speakers', 'Set the loudest and the quietest item from the back of the hall', 'Practise three things: Reset media, Pause with the background, and changing to the second laptop', 'Make sure two people can run the show'] },
+  { group: 'The day before, at the venue', rows: ['Play every item once on the real projector and speakers', 'Set the loudest and the quietest item from the back of the hall', 'Practise three things: Reset, Pause with the background, and changing to the second laptop', 'Make sure two people can run the show'] },
   { group: 'One hour before', rows: ['In Windows: Do not disturb on, updates paused, sleep set to Never', 'In Offline files, press “Download all” on both laptops', 'Close every other program, and turn off phone calls on the laptop', 'Press the gear and look at the checks. Everything must have a tick', 'Agree on one hand signal with the MC that means “play now”', 'Turn on “Lock for event”, so nothing can be changed by accident'] },
 ];

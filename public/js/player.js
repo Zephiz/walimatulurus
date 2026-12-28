@@ -613,7 +613,7 @@ export class Player extends EventTarget {
   // Two buttons, and the item itself stays as it is. Beside the line (one): the song that is on, or the video. Repeat begins it again at its end. Endless loop goes back inside the song, so that it has no end. It counts until it is turned off, another song is chosen or another item starts.
   // At the top: the whole item begins again at its end, or not this time. An older page knows only Repeat for the song.
   // back: with the key R the song goes back to what it did before, so an endless one becomes endless again and never runs out by a nervous double press.
-  setKeep(on, one = true, how = 'repeat', back = false) { const slot = this.on; if (!slot) return; if (one) { const now = this.song; if (on && now !== 'repeat') this.before = this.one; this.one = !on ? back && now === 'repeat' && this.one !== undefined ? this.before : null : how === 'endless' && slot.part.kind !== 'video' && slot.tracks.length ? 'endless' : 'repeat'; } else this.keep = !!on === goesRound(slot.part) ? null : !!on; if (one) slot.deafAt = undefined; this.changed(); }
+  setKeep(on, one = true, how = 'repeat') { const slot = this.on; if (!slot) return; if (slot.part.kind === 'video') one = false; on ??= !(one ? this.song : this.rounds); if (one) this.one = !on ? null : how === 'endless' && slot.tracks.length ? 'endless' : 'repeat'; else this.keep = !!on === goesRound(slot.part) ? null : !!on; if (one) slot.deafAt = undefined; this.changed(); }
   // What the song does: 'repeat', 'endless' or null. An item with one song can be endless by itself.
   get song() { return !this.on ? null : this.one !== undefined ? this.one : wayOf(this.on.part, this.on.tracks[this.upOf(this.on)]?.id); }
   get loops() { return !!this.song; }

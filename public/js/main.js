@@ -4,14 +4,13 @@ import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
 import { Mirror } from './mirror.js';
-import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, touchedSongs, viewTo, faceWays, tick, turnOf } from './screen.js';
+import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, touchedSongs, viewTo, faceWays, tick } from './screen.js';
 import { $, $$, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
 export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   build(ctx.phone); ctx.mirror = new Mirror($('#film'), ctx.state); const { state, link } = ctx, say = ctx.say; let editor = null, drawers = null, v = null;
   ctx.say = (order, extra) => {
-    if (ctx.turn && !ctx.turn.sent) { if (order === 'keep') { clearTimeout(ctx.turn.timer); ctx.turn = null; } else sendTurn(); } // Loop, and at once the next song: it was meant for the one before
     const theirs = turned[order]; if (theirs && Date.now() - theirs.at < 1200 && theirs.by && !(extra && 'which' in extra)) return; // two people press Speech or Display at the same moment: both want it, so the second press doesn't take it back. One that was chosen in the menu of Display is meant as it says
     if (theirs) theirs.mine = Date.now(); if (['next', 'choose', 'pick', 'play'].includes(order)) ctx.choseAt = Date.now(); if (['next', 'choose', 'pick'].includes(order) && extra?.id) ctx.looked = extra.id; if (['next', 'pick', 'play', 'space', 'resume', 'goBack'].includes(order)) ctx.startedAt = Date.now(); if (order !== 'phones') ctx.saidAt = Date.now(); return say(order, extra); // so that this device knows its own presses from those of others
   };
@@ -114,15 +113,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   function drawWays() { if (!ways) return; const { by } = ways; if (by.disabled || !by.checkVisibility() || !by.matches('.more') || ways.of !== waysOf(by)) { const { left, right, top, bottom } = ways.getBoundingClientRect(); gone = { left, right, top, bottom, at: performance.now() }; return closeWays(); } put(ways, inWays(by)); }
   // It went away with its song. A press that was already on its way to it would land on the wave of another song.
   addEventListener('click', e => { if (gone && e.detail && performance.now() - gone.at < 400 && e.clientX >= gone.left && e.clientX <= gone.right && e.clientY >= gone.top && e.clientY <= gone.bottom) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  // Repeat, in one button. The one where the pressing stops counts, so nobody hears the ones in between.
-  function keep() { const { steps, to, of } = turnOf(ctx, v), next = steps[(steps.indexOf(to) + 1) % steps.length]; clearTimeout(ctx.turn?.timer); ctx.turn = { of, to: next, timer: setTimeout(sendTurn, 500) }; draw(); }
-  function sendTurn() {
-    const { now, to } = turnOf(ctx, v), { song, item } = v.ways; if (!ctx.turn || ctx.turn.sent) return; if (to === now || !ctx.s) { ctx.turn = null; return draw(); } ctx.turn.sent = performance.now(); setTimeout(draw, 2600);
-    if (to === 'endless' || to === 'repeat') return ctx.say('keep', { on: true, one: true, how: to });
-    if (song) ctx.say('keep', { on: false, one: 'song' in ctx.s || song !== 'endless' }); if (!!item !== (to === 'item')) ctx.say('keep', { on: to === 'item', one: false }); // a projector window from before ends an endless item only by Repeat item
-  }
-  // Reset: the song that is on, and pressed again the whole item. A nervous double press counts once.
-  let resetAt = -9999; const again = () => { const id = v?.part?.id, now = performance.now(), song = v.back === 'song'; if (!id || now - resetAt < 350) return; resetAt = now; ctx.backAt = song ? { of: v.backOf, at: now } : null; ctx.looked = null; ctx.say('moveTo', { at: 0, reset: id, ...(song ? { song } : {}) }); draw(); if (song) setTimeout(draw, 4050); };
+  const back = song => { const id = v?.part?.id; ctx.looked = null; if (id) ctx.say('moveTo', { at: 0, reset: id, ...(song ? { song } : {}) }); };
   function openWays(b, e) {
     const mine = ways?.by === b; closeWays(); if (mine) return; if (menu && !SHEETS.includes(menu.id)) closeMenu();
     ways = document.createElement('div'); ways.className = `menu${b.id === 'black' ? ' faces' : ''}`; ways.id = 'ways'; ways.by = b; ways.of = waysOf(b); ways.setAttribute('role', 'menu'); put(ways, inWays(b)); $('#page').append(ways); b.setAttribute('aria-expanded', 'true');
@@ -148,10 +139,10 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
 
   // ---- presses ----
   const presses = {
-    lock, phones: () => { const on = !phonesOn(ctx); ctx.say('phones', { on }); if (ctx.link.relay) ctx.link.relay.allowed = on; draw(); }, keep, full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
+    lock, phones: () => { const on = !phonesOn(ctx); ctx.say('phones', { on }); if (ctx.link.relay) ctx.link.relay.allowed = on; draw(); }, keep: () => ctx.say('keep', { on: !v.ways.song, one: true, how: 'endless' }), round: () => ctx.say('keep', { on: !v.ways.item, one: false }), full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
     // The arrow of the preview. What was looked at isn't next any more, so Next follows the tentative again.
     pBack: () => { ctx.looked = null; draw(); return ctx.say('cancel'); },
-    again, black: openWays,
+    again: () => back(v.many), againItem: () => back(false), black: openWays,
     bgNow: backgrounds, dName: mainSheet, event: events, bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
   };
   // The songs in the preview. A press on the wave of the one that is on moves inside it, like the timeline does.
