@@ -111,14 +111,14 @@ function drawPlayer(ctx, v) {
   // What is in the middle: what guests see, or a card with the song.
   const picture = !peek && (!!ctx.own && !!s?.black || live && (real.kind !== 'music' || !!real.picture) || !!s?.still && live || mode === 'fading' && part && (part.kind !== 'music' || !!part.picture)), card = !picture, seen = $('#seen');
   // While Display is on, guests see that picture. Here the item stays in view, because somebody may read the words of a song from its video. A small picture shows what guests see.
-  const big = !!document.fullscreenElement || $('#stage').classList.contains('whole'), under = picture && live && !ctx.own && !!s.black && !s.still, film = picture && live && !ctx.own && !s.still && real.kind === 'video' && (under || ctx.phone && big) && files[real.video] || null, shot = under && !film ? thumbOf(files[real.photos[s.photo] ?? real.photos[0] ?? real.picture]) : null, sees = shot || ctx.link.picture;
+  const big = !!document.fullscreenElement || $('#stage').classList.contains('whole'), reads = live && real.kind === 'video' && (real.cover || real.fill), under = picture && live && !ctx.own && (s.still ? reads && !!real.cover : !!s.black), film = picture && live && !ctx.own && (!s.still || reads) && real.kind === 'video' && (under || ctx.phone && big) && files[real.video] || null, shot = under && !film ? thumbOf(files[real.photos[s.photo] ?? real.photos[0] ?? real.picture]) : null, sees = shot || ctx.link.picture;
   ctx.mirror?.show(film && { f: film, at: (real.start || 0) + s.position, when: ctx.link.statusAt, plays: s.state === 'playing' && !s.held });
   if (ctx.phone) $('#own').hidden = !ctx.own || card; seen.hidden = !picture || !!ctx.own || !sees || !!film; if (sees && !seen.hidden && seen.src !== sees) seen.src = sees; seen.alt = shot ? 'The item that is on' : 'What guests see now';
   $('#card').hidden = !card; if (card) put($('#card'), cardOf(ctx, peek ? { ...v, part: peek, real: peek, live: false } : v, length ? place : -1));
   const tiny = $('#tiny'); tiny.hidden = !card && !film && !shot || !!ctx.own || !wall || !ctx.link.picture; $('#stage').classList.toggle('under', !!film || !!shot); if (!tiny.hidden) { const i = $('img', tiny); if (i.src !== ctx.link.picture) i.src = ctx.link.picture; }
   $('#weak').hidden = !s?.weak;
   // The last half minute, and what comes after it.
-  const left = length - at, last = live && part && !goes && s.state === 'playing' && length > 40 && left <= 30, ends = $('#ends');
+  const left = length - at, comes = live && part && part.songs.slice(part.songs.indexOf(s.trackId) + 1).some(id => wayOf(part, id)), last = live && part && !goes && !comes && s.state === 'playing' && length > 40 && left <= 30, ends = $('#ends');
   ends.hidden = !last; if (last) words(ends, `Ends in ${clock(left)}, then ${chosen ? 'it waits for you' : soft && part.atEnd !== 'silence' ? 'the background' : 'silence'}`);
 
   const song = part && !fading && files[live ? s.trackId : tracksOf(part)[0]], k = song?.key || 0, sung = wall && (k && tuned.add(song.id), tuned.has(song?.id) || show.showKey && (isSung(part, song) || !!song && song.type !== 'photo' && isPick(part.id))), dis = off ? ' disabled' : '';
@@ -174,7 +174,7 @@ function drawDock(ctx, v) {
   put(n, `${icon(!up ? 'skip' : show ? 'photos' : 'play')}<span>${!up ? 'Next' : show ? 'Show now' : 'Play now'}</span><small>${esc(goesTo?.name || 'Last item')}</small>`);
   n.dataset.say = live || up ? 'next' : 'choose'; n.dataset.extra = !goesTo ? '{}' : JSON.stringify({ id: goesTo.id, ...(live || up ? { go: !!up } : {}) });
   const sp = $('#speech'); sp.disabled = off || !live && !s?.bed; sp.setAttribute('aria-pressed', String(!!s?.quiet)); const b = $('#black'), face = faceNow(ctx), several = facesOf(ctx).length > 1; b.disabled = off; b.setAttribute('aria-pressed', String(!!s?.black)); b.classList.toggle('more', several);
-  if (several) { for (const a of ['data-say', 'data-extra']) b.removeAttribute(a); b.setAttribute('aria-haspopup', 'menu'); } else { b.dataset.say = 'black'; b.dataset.extra = JSON.stringify({ on: !s?.black }); b.removeAttribute('aria-haspopup'); }
+  if (several) { for (const a of ['data-say', 'data-extra']) b.removeAttribute(a); b.setAttribute('aria-haspopup', 'menu'); } else { b.dataset.say = 'black'; const [one] = facesOf(ctx); b.dataset.extra = JSON.stringify({ on: !s?.black, ...(s && !('face' in s) && one && one === ctx.show.display2 ? { second: true } : {}) }); b.removeAttribute('aria-haspopup'); }
   put(b, `${icon('display')}<span>${several && face ? displayName(ctx.show, face) : 'Display'}${several ? icon('down') : ''}</span>`);
   // An item that started late or early. The music goes on, and the question waits.
   const times = timesNow(ctx), ask = !off && asks(ctx.show.parts, times), asked = $('#late'), below = !phone && innerWidth < 1024, bar = $('#dock'); if (below !== (asked.parentNode === bar) && !phone) below ? bar.prepend(asked) : $('#controls .keys').before(asked); // in a narrow window only the bar is always in view

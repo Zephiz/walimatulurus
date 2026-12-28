@@ -1,5 +1,5 @@
 // What the laptop page and the phone page share: they draw the same screen, and the same presses do the same things.
-import { KEYS_MOST, RUNS, SPEECH_MOST, bedAt, bedOf, bedsInOrder, dayTime, isPick, openRun, partOf, partsOf, pickId, runOf } from './logic.js';
+import { KEYS_MOST, RUNS, SPEECH_MOST, bedAt, bedOf, bedsInOrder, dayTime, openRun, partOf, partsOf, pickId, runOf } from './logic.js';
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
@@ -64,15 +64,18 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   for (const type of ['input', 'change']) $('#page').addEventListener(type, e => slides[e.target.id]?.[type]?.(Number(e.target.value)));
 
   // ---- the picture over the whole screen ----
-  const stage = $('#stage'), whole = on => { if (!on && filled) { shut = filled; filled = null; } stage.classList.toggle('whole', on); draw(); };
+  const stage = $('#stage'), whole = on => { if (!on && (filled || fills())) { shuts(filled || fills()); filled = null; } stage.classList.toggle('whole', on); draw(); };
   // An item can say that its video, with the words of the song, fills the screen of every device that follows the laptop. It goes with the item. Somebody who closes it before that has closed it until the item is over.
-  let filled = null, shut = null;
+  // A photo from the list only changes what guests see. shut: it stays closed over a bad connection and a reload too, until that item is over.
+  let filled = null, shut = sessionStorage.getItem('shut'), typedAt = 0; const shuts = id => { shut = id; id ? sessionStorage.setItem('shut', id) : sessionStorage.removeItem('shut'); };
+  const fills = () => { const { s, own } = ctx, p = ctx.phone && !own && s?.ready && s.state !== 'waiting' && ctx.show && partOf(ctx.show, s.currentId); return p && p.kind === 'video' && p.fill ? p.id : null; };
+  for (const type of ['input', 'focusin']) document.addEventListener(type, e => { if (e.target.matches?.('input:not([type=range]),textarea,select')) typedAt = performance.now(); });
   function fillScreen() {
-    const { s, own } = ctx, p = ctx.phone && !own && s?.ready && !s.still && s.state !== 'waiting' && ctx.show && partOf(ctx.show, s.currentId), id = p && p.kind === 'video' && p.fill ? p.id : null; if (shut !== id) shut = null; if (filled && filled !== id) { filled = null; stage.classList.remove('whole'); }
-    if (!id || filled || shut || document.fullscreenElement || stage.classList.contains('whole') || document.activeElement?.matches?.('input:not([type=range]),textarea,select')) return; filled = id; stage.classList.add('whole');
+    const id = fills(); if (shut && shut !== id && ctx.s?.ready && ctx.show) shuts(null); if (filled && filled !== id) { filled = null; stage.classList.remove('whole'); }
+    if (!id || filled || shut || document.fullscreenElement || stage.classList.contains('whole') || performance.now() - typedAt < 8000 && document.activeElement?.matches?.('input:not([type=range]),textarea,select')) return; filled = id; if ($('.menu')) dispatchEvent(new Event('closemenus')); document.activeElement?.blur?.(); stage.classList.add('whole'); // not while somebody types
   }
   async function full() { if (document.fullscreenElement) return document.exitFullscreen(); if (stage.classList.contains('whole')) return whole(false); try { await stage.requestFullscreen({ navigationUI: 'hide' }); } catch { whole(true); } } // an iPhone can't do it, so the picture covers the page there
-  document.addEventListener('fullscreenchange', () => draw());
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && fills()) shuts(fills()); draw(); }); // closed there too
 
   // ---- the day and the lists of files, one of them at a time ----
   // On a phone the page scrolls. A list opens where it was left, and its bar stays where it is.

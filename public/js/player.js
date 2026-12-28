@@ -2,12 +2,12 @@
 // so the show carries on even if the control window is reloaded or closed.
 import { LoopMedia, decodeSong, sound, wakeSound } from './loop-player.js';
 import { every } from './beat.js';
-import { Bed } from './bed.js';
+import { Bed, Pair } from './bed.js';
 import { Tuner, isLed } from './key.js';
 import { Net, ahead } from './net.js';
 import { answered, elsewhere, forgotten, original, started, timesOf } from './late.js';
 import { isOut, through } from './out.js';
-import { BACKUP, LONG_SONG, after, bedAt, bedOf, bedSpeechOf, endAction, endless, evenOf, fileOf, fadesOf, goesRound, isPick, jumpsOf, mainDisplay, partOf, speechOf, SPEECH_MOST, photoAt, runOf, runWith, titleOf, tracksToPlay, wayOf, partLength, partProblem } from './logic.js';
+import { BACKUP, LONG_SONG, after, bedAt, bedOf, bedSpeechOf, canLoop, endAction, endless, evenOf, fileOf, fadesOf, goesRound, isPick, jumpsOf, mainDisplay, partOf, speechOf, SPEECH_MOST, photoAt, runOf, runWith, titleOf, tracksToPlay, wayOf, partLength, partProblem } from './logic.js';
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 // When the sound output fails, the browser reports the error and never answers play(). So the error counts as the answer.
@@ -67,10 +67,10 @@ export class Player extends EventTarget {
     this.hushed = this.bedHushed = null; this.quiet = false; // quieter while someone speaks. hushed: how loud the item is then, and bedHushed the background, when it was set during this speech
     this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false; this.run = null; this.lasts = {}; this.times = this.untold = null; // times: how far the planned times have moved this evening
     this.background = true; this.bedAt = 0; this.bedPick = null; this.half = null; // the background, when it may begin by itself, and the one that somebody chose. half: the item that was on when the window was closed
-    this.rest.innerHTML = '<img class="display" alt=""><div class="behind"></div><div class="behind"></div><div class="behind"></div>'; this.curtain.innerHTML = '<img class="display" alt=""><div class="behind"></div><div class="behind"></div>'; this.displays = [this.rest, this.curtain].map(x => x.querySelector('.display')); const places = new Map(), low = f => f.type === 'video' && this.small(f.id);
-    const [under, ...rest] = this.rest.querySelectorAll('.behind'), bedIn = (box, more = {}) => new Bed({ box, source: f => this.source(f, low(f)), say: () => this.changed(), allow, fixed, ...more });
+    this.rest.innerHTML = '<img class="display" alt=""><div class="pair"></div><div class="behind"></div><div class="behind"></div>'; this.curtain.innerHTML = '<img class="display" alt=""><div class="pair"></div><div class="pair"></div>'; this.displays = [this.rest, this.curtain].map(x => x.querySelector('.display')); const places = new Map(), low = f => f.type === 'video' && this.small(f.id);
+    const rest = [...this.rest.querySelectorAll('.behind')], bedIn = (box, more = {}) => new Bed({ box, source: f => this.source(f, low(f)), say: () => this.changed(), allow, fixed, ...more });
     this.beds = rest.map(box => bedIn(box, { places })); this.bed = this.beds[0]; // two, so that one can go over into the other
-    this.under = bedIn(under); this.films = [...this.curtain.querySelectorAll('.behind')].map(box => bedIn(box)); this.film = this.films[0]; this.face = null; // under: the first display when it is a video, behind everything. films: the display that somebody chose, in front of everything. Two, so that one can go over into the other. face: which one that is
+    [this.under, this.front, this.films] = [this.rest, ...this.curtain.querySelectorAll('.pair')].map(x => { const box = x === this.rest ? x.querySelector('.pair') : x; box.innerHTML = '<div class="behind"></div><div class="behind"></div>'; return new Pair([...box.children].map(b => bedIn(b))); }); this.filmOff = this.face = null; // under and front: the main display when it is a video, behind everything and in front of everything. films: another one that somebody chose, before all of that. face: which one guests see while Display is on
     net.spare.push(() => this.spare); net.addEventListener('change', () => { if (this.show) this.prepare(); this.changed(); });
     this.beat(true);
   }
@@ -85,27 +85,24 @@ export class Player extends EventTarget {
   bedDuck(volume) { return !this.quiet || !volume ? 1 : this.bedHushed === null ? Math.min(1, bedSpeechOf(this.show) / volume) : this.bedHushed / volume; }
 
   // ---- the displays: the main one is what guests see whenever there is nothing else to see, and each can be chosen with Display. An item can have one of its own ----
-  // The main one stands behind everything, and once more in front of everything. Another one takes its place only when it is ready.
+  // The main one stands behind everything, and once more in front of everything: a picture in both images, a video in both pairs. Another one takes its place only when it is ready.
   async setDisplay() {
-    const id = mainDisplay(this.show), file = this.show.files[id]?.type === 'photo' ? this.show.files[id] : null, show = (id, url) => { const old = this.display?.url; this.display = id && { id, url }; for (const img of this.displays) if (url) img.src = url; else img.removeAttribute('src'); if (old && old !== url) URL.revokeObjectURL(old); };
-    if (!file) return void (this.wants = null, this.display && show(null)); if (this.display?.id === id) return void (this.wants = null); if (this.wants === id) return; this.wants = id; let url = null;
-    try { url = await this.source(file, false); if (!url) throw new Error('missing'); const img = new Image(); img.src = url; await img.decode(); if (this.wants !== id) throw new Error('changed'); show(id, url); } catch { if (url) URL.revokeObjectURL(url); } if (this.wants === id) this.wants = null; // when it can't be shown now, it is tried again the next time the show comes in
+    const id = mainDisplay(this.show), file = this.show.files[id], show = (id, url) => { const old = this.display?.url; this.display = id && { id, url }; for (const img of this.displays) if (url) img.src = url; else img.removeAttribute('src'); if (old && old !== url) URL.revokeObjectURL(old); };
+    if (!file) return void (this.wants = null, this.display && show(null)); if (this.display?.id === id || file.type !== 'photo' && !this.display) return void (this.wants = null); if (this.wants === id) return; this.wants = id; let url = null;
+    if (file.type !== 'photo') { while (this.wants === id && !(this.under.full && this.under.top.film === id && (!this.black || this.front.full && this.front.top.film === id))) await wait(200); if (this.wants === id) { show(null); this.wants = null; } return; } // the picture stays behind the video until that has come in
+    try { url = await this.source(file, false); if (!url) throw new Error('missing'); const img = new Image(); img.src = url; await img.decode(); if (this.wants !== id) throw new Error('changed'); show(id, url); this.setFaces(); } catch { if (url && this.display?.url !== url) URL.revokeObjectURL(url); } if (this.wants === id) this.wants = null; // when it can't be shown now, it is tried again the next time the show comes in
   }
 
-  // A display as a silent background: a video that goes round, or a picture. The main one, as a picture, needs none.
+  // A display as a silent background: a video that goes round, or a picture.
   faceOf(id) { const f = this.show?.files[id]; return f && !this.missing.has(id) ? { id, video: f.type === 'video' ? id : null, photos: f.type === 'photo' ? [id] : [], songs: [], volume: 0 } : null; }
-  plain(id) { return id === mainDisplay(this.show) && this.show.files[id]?.type === 'photo'; }
   // One of the list, or the one of an item that is on.
   canShow(id) { return !!this.faceOf(id) && (this.show.displays.includes(id) || this.slots.some(s => s.part?.face === id)); }
-  // The one that somebody presses for next is loaded before that, but not from the internet: the one of the next item, a second one, or the main one when it is a video.
+  // What lies in front of the main one is there only while somebody has chosen it. The one that may be pressed for next is loaded before that, but not from the internet: the one of the next item, or a second one.
   setFaces() {
-    const list = this.show?.displays || [], files = this.show?.files || {}, main = mainDisplay(this.show), of = id => id && !this.plain(id) ? this.faceOf(id) : null; if (this.face ? !this.canShow(this.face) : this.black) this.face = this.black && [main, ...list].find(id => this.faceOf(id)) || null; this.soon = this.soonFace;
-    this.under.away = this.away; this.under.take(of(main), files, this.missing); this.under.show(!!this.under.bg); const up = of(this.face), ready = [this.soon, ...list].map(of).find(b => b && !this.away?.has(b.id)) || null;
-    if (!up) { for (const b of this.films) { b.away = this.away; if (this.black) b.show(false); if (b.shown) b.set(b.bg, files, this.missing); else b.take(b === this.film ? ready : null, files, this.missing); } return; }
-    const was = this.film; if (was.bg?.id === up.id) { was.away = this.away; was.set(up, files, this.missing); return was.show(true); }
-    // Another one is chosen: the old one stays under it until it has come in.
-    const next = this.films.find(b => b !== was); this.film = next; next.away = this.away; next.take(up, files, this.missing); next.box.style.zIndex = 1; was.box.style.zIndex = 0; next.show(true); clearTimeout(this.filmOff);
-    const from = performance.now(), look = () => { if (this.film !== next) return; if (was.shown && !next.box.classList.contains('on') && performance.now() - from < 5000) return void setTimeout(look, 100); setTimeout(() => this.film === next && was.show(false), was.shown && next.box.classList.contains('on') ? 1300 : 0); }; look();
+    const list = this.show?.displays || [], files = this.show?.files || {}, main = mainDisplay(this.show), film = files[main]?.type === 'video' ? this.faceOf(main) : null, of = id => id && id !== main ? this.faceOf(id) : null, go = (pair, bg, ready = null) => pair.go(bg, ready, files, this.missing, this.away);
+    if (this.face ? !this.canShow(this.face) : this.black) this.face = this.black && [main, ...list].find(id => this.faceOf(id)) || null; this.soon = this.soonFace;
+    if (film || !main || this.display?.id === main) { go(this.under, film); go(this.front, film && (this.black || !this.away?.has(main)) ? film : null); } // a video stays until the picture that comes after it is there
+    const up = of(this.face); if (up || !this.filmOff) go(this.films, up, [this.soon, ...list].map(of).find(b => b && !this.away?.has(b.id)));
   }
   get soonFace() { const p = this.show && this.covers && this.part(this.nextId); return p && p.cover && p.face || null; }
   // The main one, as a video, is there twice. What guests see goes on from the same second when it comes to the front or goes back.
@@ -120,6 +117,7 @@ export class Player extends EventTarget {
     for (const s of this.slots) for (const id of Object.keys(s.files)) if (!show.files[id] && this.show?.files[id]) s.files[id].key = this.show.files[id].key; // a file that was deleted plays on in its key
     // Another event was opened. What plays goes on, and each event goes on where it was. lasts: the last item of the events that aren't open.
     if (other) { this.lasts[this.run] = this.lastId; this.lastId = this.lasts[run] ?? null; delete this.lasts[run]; this.ahead = this.plan = null; if (!isPick(this.from?.id)) this.from = null; if (!isPick(this.nextId)) { this.nextId = null; this.chosen = false; } }
+    const main = mainDisplay(show); if (this.black && this.show && this.face === mainDisplay(this.show) && this.face !== main && !(this.auto && this.on?.part?.face)) this.face = main; // another one was made the current one while guests see it
     this.run = run; this.show = show; this.missing = missing; this.away = away; for (const b of this.beds) b.away = away; if (show.background !== this.background) this.setBackground(show.background); this.setTheBed(); this.setDisplay(); this.setFaces();
     if (this.plan && !this.part(this.plan)) this.plan = null; const stands = this.part(this.nextId);
     if (!stands || partProblem(stands, show.files, missing)) this.chosen = false; // its only file may have been deleted
@@ -128,7 +126,7 @@ export class Player extends EventTarget {
     this.prune(this.on);
     if (this.on?.part) { // volume, fades and what happens at the end can change while it plays
       const fresh = this.part(this.on.part.id);
-      if (fresh) for (const k of ['name', 'note', 'volume', 'fadeOut', 'atEnd', 'cover', 'face', 'ways']) this.on.part[k] = fresh[k]; if (fresh && this.auto && this.black && this.hides(this.on.part) && this.face !== (this.on.part.face || mainDisplay(show))) this.setBlack(true, this.on.part.face, true); if (fresh && this.hides(this.on.part) !== !!this.on.hides) { this.on.hides = !this.on.hides; if (this.on.hides) { if ((!this.black || this.on.part.face) && !this.still) this.setBlack(true, this.on.part.face, true); } else if (this.auto) this.setBlack(false); }
+      if (fresh) { for (const k of ['name', 'note', 'volume', 'fadeOut', 'atEnd', 'cover', 'face']) this.on.part[k] = fresh[k]; const alone = endless(fresh) && canLoop(this.on.part); this.on.part.ways = alone ? {} : Object.fromEntries(this.on.part.songs.map(id => [id, wayOf(fresh, id)]).filter(([, way]) => way)); if (endless(fresh) && !alone) this.on.part.atEnd = 'stop'; } if (fresh && this.auto && this.black && this.hides(this.on.part) && this.face !== (this.on.part.face || main)) this.setBlack(true, this.on.part.face, true); if (fresh && this.hides(this.on.part) !== !!this.on.hides) { this.on.hides = !this.on.hides; if (this.on.hides) { if ((!this.black || this.on.part.face) && !this.still) this.setBlack(true, this.on.part.face, true); } else if (this.auto) this.setBlack(false); }
       this.volumes(); this.tune(this.on); if (this.on.loop) { const f = show.files[this.on.tracks[this.on.track]?.id]; if (f) this.on.loop.setJumps(jumpsOf(f)); }
     }
     this.prepare(); this.changed();
@@ -571,9 +569,10 @@ export class Player extends EventTarget {
   // id: which one. Without it the main one. A video that isn't the main one begins at its beginning every time guests get to see it.
   // auto: an item that guests don't see put it there, and it goes with that item. kept: it came while something played, so Pause and Play leave it.
   setBlack(on, id = null, auto = false) {
-    const main = mainDisplay(this.show), was = this.film.shown ? this.film.film : null; if (!on) this.kept = false; else if (!this.black || this.state === 'playing') this.kept = auto || this.state === 'playing'; this.auto = !!on && auto; this.black = !!on; this.face = !on ? null : this.canShow(id) ? id : main; clearTimeout(this.filmOff);
-    if (this.face && !this.plain(this.face)) { this.setFaces(); const { film } = this; if (this.face === main) this.meet(this.under, film); else if (film.film !== was && film.video.currentTime) film.video.currentTime = 0; }
-    else { if (was && was === this.under.film) this.meet(this.film, this.under); this.filmOff = setTimeout(() => { for (const b of this.films) b.show(false); this.setFaces(); }, this.black ? 0 : 500); } // when all of it goes, the main one isn't seen for a moment
+    if (on && this.canShow(id) && !this.show.displays.includes(id)) auto = true; // the display of an item goes with that item, also when somebody has chosen it again
+    const main = mainDisplay(this.show), was = this.films.top.shown ? this.films.top.film : null, before = this.black; if (!on) this.kept = false; else if (!this.black || this.state === 'playing') this.kept = auto || this.state === 'playing'; this.auto = !!on && auto; this.black = !!on; this.face = !on ? null : this.canShow(id) ? id : main; clearTimeout(this.filmOff); this.filmOff = null;
+    if (on !== before) on ? this.meet(this.under.top, this.front.top) : this.meet(this.front.top, this.under.top);
+    if (this.black) { this.setFaces(); const { top } = this.films; if (this.face !== main && top.film && top.film !== was && top.video.currentTime) top.video.currentTime = 0; } else this.filmOff = setTimeout(() => { this.filmOff = null; this.setFaces(); }, 500); // when all of it goes, the main one isn't seen for a moment
     this.curtain.classList.toggle('on', this.black); this.changed();
   }
   // Songs play on under one that somebody chose instead of the main one. Only what guests have to see takes it away.
@@ -581,12 +580,13 @@ export class Player extends EventTarget {
   stays(part) { return this.second && !this.auto && part?.kind === 'music'; }
   // "Guests see Display": a video that only the team watches, such as the words that somebody plays along with.
   hides(part) { return this.covers && part?.kind === 'video' && !!part.cover; }
+  get ownFace() { const p = this.on?.part; return p && this.hides(p) && p.face && this.canShow(p.face) ? p.face : null; }
   uncovers(part) { return this.black && !this.kept && !this.stays(part) && !this.hides(part); }
   unhide() { if (this.auto && !this.on) this.setBlack(false); }
   // Two buttons, and the item itself stays as it is. Beside the line (one): the song that is on, or the video. Repeat begins it again at its end. Endless loop goes back inside the song, so that it has no end. It counts until it is turned off, another song is chosen or another item starts.
   // At the top: the whole item begins again at its end, or not this time. An older page knows only Repeat for the song.
   // back: with the key R the song goes back to what it did before, so an endless one becomes endless again and never runs out by a nervous double press.
-  setKeep(on, one = true, how = 'repeat', back = false) { const slot = this.on; if (!slot) return; if (one) { const now = this.song; if (on && now !== 'repeat') this.before = this.one; this.one = !on ? back && now === 'repeat' ? this.before : null : how === 'endless' && slot.part.kind !== 'video' && slot.tracks.length ? 'endless' : 'repeat'; } else this.keep = !!on === goesRound(slot.part) ? null : !!on; if (one) slot.deafAt = undefined; this.changed(); }
+  setKeep(on, one = true, how = 'repeat', back = false) { const slot = this.on; if (!slot) return; if (one) { const now = this.song; if (on && now !== 'repeat') this.before = this.one; this.one = !on ? back && now === 'repeat' && this.one !== undefined ? this.before : null : how === 'endless' && slot.part.kind !== 'video' && slot.tracks.length ? 'endless' : 'repeat'; } else this.keep = !!on === goesRound(slot.part) ? null : !!on; if (one) slot.deafAt = undefined; this.changed(); }
   // What the song does: 'repeat', 'endless' or null. An item with one song can be endless by itself.
   get song() { return !this.on ? null : this.one !== undefined ? this.one : wayOf(this.on.part, this.on.tracks[this.on.track]?.id); }
   get loops() { return !!this.song; }
@@ -644,7 +644,7 @@ export class Player extends EventTarget {
       if (slot.part) slot.media.volume = this.volumeOf(slot);
       if (t === 1) { slot.ramp = null; r.done?.(); }
     }
-    const { open } = this; for (const b of this.beds) b.tick(now, step, this.master, this.bedDuck(b.volume), open); for (const b of this.films) b.tick(now, step, 0, 1, true); this.under.tick(now, step, 0, 1, open && !this.black && !this.still && !this.slots.some(s => s.box.classList.contains('on') && s.box.classList.contains('has-picture')) && !(this.background && this.bed.pictured));
+    const { open } = this; for (const b of this.beds) b.tick(now, step, this.master, this.bedDuck(b.volume), open); for (const b of this.films.beds) b.tick(now, step, 0, 1, true); for (const b of this.front.beds) b.tick(now, step, 0, 1, (this.black || !!this.filmOff) && !this.films.full); for (const b of this.under.beds) b.tick(now, step, 0, 1, open && !this.black && !this.still && !this.slots.some(s => s.box.classList.contains('on') && s.box.classList.contains('has-picture')) && !(this.background && this.bed.pictured));
     if (this.bedAt && now >= this.bedAt && !this.starting) { this.bedAt = 0; if (this.state !== 'playing') this.bed.start(this.state === 'paused' ? 2 : 3); }
     if (this.state === 'paused') this.cover(); const slot = this.on, wanted = slot ? this.duckOf() : 1;
     if (slot && slot.duck !== wanted) { slot.duck = wanted > slot.duck ? Math.min(wanted, slot.duck + step * 1.3) : Math.max(wanted, slot.duck - step * 1.3); slot.media.volume = this.volumeOf(slot); }
@@ -771,7 +771,7 @@ export class Player extends EventTarget {
       overId: this.overId ?? null, photo: slot?.photo ?? -1, trackId: slot?.tracks[slot.track]?.id ?? null, key: slot ? this.keyOf(slot) : 0, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, plan: this.plan, planned: this.show ? this.planned() : null, lastId: this.lastId ?? null, run: this.run, lasts: this.lasts, goes: this.goes, loops: this.loops, rounds: this.rounds, song: this.song, held: !!slot?.held, keep: this.keep === true, black: this.black, second: !!this.face && this.face === this.show?.display2, face: this.face, quiet: this.quiet, master: this.master, muted: this.muted, loud: this.level(), level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
       background: this.background, bedVolume: this.bed.volume, bedMuted: !!this.bed.mute, speech: this.hushed ?? Math.min(speechOf(this.show), this.master), bedSpeech: this.bedHushed ?? Math.min(bedSpeechOf(this.show), this.bed.volume), bed: this.bed.on ? { id: this.bed.id, name: this.bed.name && titleOf({ name: this.bed.name }), sound: this.bed.media.volume } : null,
       bg: this.bed.bg && { id: this.bed.bg.id, name: this.bed.bg.name, song: this.bed.up, at: Math.round(this.bed.at * 10) / 10, long: Math.round(this.bed.long * 10) / 10, hand: !!this.bedPick, stands: this.bed.stands, seen: this.background && this.bed.pictured && (slot ? !slot.box.classList.contains('on') || !slot.box.classList.contains('has-picture') : !this.leaving?.box.classList.contains('has-picture')) && !this.still }, still: this.still && { id: this.still.id, name: this.still.name },
-      problem: this.problem || (this.bed.problem ? { part: BACKUP, text: this.bed.problem } : null), note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, weak: this.net.weak && !!this.away?.size, low: !!slot?.low, undo: this.back, doneIds: this.doneIds, times: this.timesNow, starting: this.starting && this.starting.ask === this.asked ? this.starting.id : null, from: !slot && this.from?.id === this.nextId ? this.from : null, using: [...new Set([...(this.display ? [this.display.id] : []), ...[...this.beds, this.under, ...this.films].flatMap(b => b.using), ...(this.still ? [fileOf(this.still.id)] : []), ...this.slots.filter(s => s.part && (s === this.on || s === this.leaving || s.used)).flatMap(s => Object.keys(s.files))])],
+      problem: this.problem || (this.bed.problem ? { part: BACKUP, text: this.bed.problem } : null), note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, weak: this.net.weak && !!this.away?.size, low: !!slot?.low, undo: this.back, doneIds: this.doneIds, times: this.timesNow, starting: this.starting && this.starting.ask === this.asked ? this.starting.id : null, from: !slot && this.from?.id === this.nextId ? this.from : null, using: [...new Set([...(this.display ? [this.display.id] : []), ...[...this.beds, ...this.under.beds, ...this.front.beds, ...this.films.beds].flatMap(b => b.using), ...(this.still ? [fileOf(this.still.id)] : []), ...this.slots.filter(s => s.part && (s === this.on || s === this.leaving || s.used)).flatMap(s => Object.keys(s.files))])],
       gone: [slot, this.leaving].map(s => s?.part).find(p => p && !this.part(p.id)) ?? null, // it is on now, but not in the order any more
       blocked: this.blocked, missing: [...this.missing], fading: this.leaving?.stopping && this.leaving.ramp ? { id: this.leaving.part.id, name: this.leaving.part.name, position: this.position(this.leaving), left: Math.max(0, this.leaving.ramp.ms * (1 - (performance.now() - this.leaving.ramp.start) / this.leaving.ramp.ms)) / 1000 } : null, chosen: !!this.chosen, justEnded: this.state === 'waiting' && performance.now() - (this.endedAt ?? -9999) < 1000, changedShow: this.show?.changed ?? null,
     };

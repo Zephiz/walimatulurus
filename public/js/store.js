@@ -34,7 +34,7 @@ export async function loadShow() {
   const dir = await root();
   const [a, b] = [await readJson(dir, 'show.json'), await readJson(dir, 'show-before.json')];
   const kept = a?.parts ? a : b?.parts ? b : null, show = cleanShow(kept || emptyShow()); if (!kept || kept.knows >= 3) return show;
-  const seen = await loadOnline(); return seen?.id === show.id ? keepUnseen(show, seen) : show; // another tab that is still open here has the version before, and saved it
+  const seen = await loadOnline(); return seen?.id === show.id ? keepUnseen(show, seen, kept.knows !== 2) : show; // another tab that is still open here has the version before, and saved it
 }
 
 let saving = Promise.resolve();

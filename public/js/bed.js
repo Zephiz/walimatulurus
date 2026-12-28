@@ -143,3 +143,30 @@ export class Bed {
     const list = open && this.shown && !this.film && !this.loading && this.photo && now - this.photoAt > EACH ? this.photos : []; if (list.length > 1) this.turnTo(list[(list.indexOf(this.photo) + 1) % list.length]);
   }
 }
+
+// Two layers in one place, so that one display goes over into another. The old one stays until the new one has come in, and an empty place shows what lies behind it.
+const COMES = 1300, MOST = 5000; // how long one takes to come in or to go away, and how long the old one waits for the new one
+export class Pair {
+  constructor(beds) { this.beds = beds; [this.top] = beds; this.free = new Map(beds.map(b => [b, 0])); this.since = this.inAt = 0; this.ready = null; }
+  get other() { return this.beds.find(b => b !== this.top); }
+  get here() { return this.top.shown && this.top.box.classList.contains('on'); }
+  // Nothing behind it can be seen any more.
+  get full() { if (!this.here) return false; this.inAt ||= performance.now(); return performance.now() - this.inAt > COMES; }
+  // bg: what has to be seen, or null. ready: what is loaded meanwhile, for the press that may come.
+  go(bg, ready, files, missing, away) {
+    const { top, other } = this; for (const b of this.beds) b.away = away; this.ready = bg || !ready ? null : { bg: ready, files, missing };
+    if (bg && top.bg?.id !== bg.id) { this.top = other; other.take(bg, files, missing); other.box.style.zIndex = 1; top.box.style.zIndex = 0; } else if (bg) top.set(bg, files, missing);
+    if (!bg) for (const b of this.beds) this.hide(b); else if (top !== this.top || !this.top.shown) { this.since = performance.now(); this.inAt = 0; this.top.show(true); }
+    this.settle();
+  }
+  hide(b) { if (!b.shown) return; this.free.set(b, b.box.classList.contains('on') ? performance.now() + COMES : 0); b.show(false); }
+  // Takes the old one away when nobody can see it any more.
+  settle() {
+    clearTimeout(this.timer); const now = performance.now(), { top, other, ready } = this, later = ms => { this.timer = setTimeout(() => this.settle(), ms); }, free = b => { const left = this.free.get(b) - now; if (left > 0) later(left + 10); return left <= 0; };
+    if (top.shown) {
+      if (other.shown && !this.full) { if (this.here || now - this.since < MOST) return later(100); this.hide(other); } else if (other.shown) { other.show(false); this.free.set(other, 0); }
+      if (free(other) && other.bg) other.take(null, {}, new Set()); return;
+    }
+    if (!free(top) || !free(other)) return; if (other.bg) other.take(null, {}, new Set()); if (ready || top.bg) top.take(ready?.bg || null, ready?.files || {}, ready?.missing || new Set());
+  }
+}

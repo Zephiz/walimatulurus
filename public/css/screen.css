@@ -493,8 +493,8 @@ body[data-choose] .sRow{min-height:2.75rem;padding:0 .625rem}body[data-choose] .
 body.phone #late{max-width:40rem;margin:0 auto .5rem;background:var(--surface)}
 /* Which of the two Displays guests see, while Display is on */
 /* Display with more than one to choose from */
-.menu.faces{overflow:auto;min-width:15rem;max-width:min(22rem,calc(100vw - 1rem))}.menu.faces > button{padding:.3125rem .75rem .3125rem .3125rem;text-align:left}.faces .tile{flex:none;width:4rem;height:2.25rem}.faces .words{flex:1}.faces small{font-size:.8125rem;color:var(--soft)}.faces [aria-checked=true] small{color:inherit}.menu.faces svg.i:last-child{flex:none;margin-left:auto}
-#black.more span{display:inline-flex;align-items:center;justify-content:center;gap:.25rem;white-space:nowrap}#black.more span svg.i{width:.875rem;height:.875rem}
+.menu.faces{overflow:auto;min-width:15rem;max-width:min(22rem,calc(100vw - 1rem))}.menu.faces > button{padding:.3125rem .75rem .3125rem .3125rem;text-align:left}.faces .tile{flex:none;width:4rem;height:2.25rem}.faces .words{flex:1}.faces small{font-size:.8125rem;color:var(--soft)}.faces [aria-checked=true] small{color:inherit}.menu.faces > button > svg.i:last-child{flex:none;margin-left:auto}
+#black.more span{display:inline-flex;align-items:center;justify-content:center;gap:.25rem;white-space:nowrap}#black.more span svg.i{width:.875rem;height:.875rem}body.phone #black{position:relative}body.phone #black.more span svg.i{position:absolute;top:.3125rem;right:.3125rem}@media (max-width:23.5rem){body.phone #black.more span{font-size:.8125rem;letter-spacing:-.01em}}
 @media (max-width:47.99rem){.square#round span{display:none}}@media (min-width:48rem){.square#round{display:flex;align-items:center;gap:.5rem;width:auto;padding:0 .875rem;font-weight:600}}
 @media (min-width:64rem) and (max-width:78rem){.bar #round:not(.square) span{display:none}}
 @media (min-width:64rem) and (max-width:100rem){.bar:has(#pBack:not([hidden])) #round:not(.square) span{display:none}}@media (min-width:72.01rem) and (max-width:84rem){.bar :is(#round,#again){padding:0 .625rem;gap:.375rem}}
@@ -512,7 +512,7 @@ body.phone #late{max-width:40rem;margin:0 auto .5rem;background:var(--surface)}
 @media (min-width:64rem) and (max-height:45rem){body:not(.phone) #late{padding-block:.125rem;margin-bottom:0}body:not(.phone) #controls:has(#late:not([hidden])){flex:0 1 auto;min-height:0;overflow-y:auto}body:not(.phone) #late p span{display:inline;margin-left:.5rem}}
 /* The display of an open item, chosen like the ones in Settings, and what each song does at its end */
 .shot .take{position:absolute;inset:0;display:grid;place-items:center;color:inherit}.shot.on{border-color:var(--a);box-shadow:0 0 0 .125rem var(--a)}.shot.on small{color:var(--a)}
-#fFaces{margin-top:0}#fTop #fAdd.one{display:grid}.photo.lent > svg.i{bottom:1.75rem}
+#fFaces{margin-top:0}#fTop #fAdd.one{display:grid}.photo.lent > svg.i{bottom:1.75rem}@media (pointer:coarse){.photo.lent:has(.grip) > span{left:2.375rem;padding-left:.375rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 .square.way{width:3.5rem;flex:none;display:flex;align-items:center;justify-content:center;gap:.375rem}.square.way > svg.i:last-child{width:.875rem;height:.875rem}
 .menu.songways svg.i{width:1.25rem;height:1.25rem}.menu.songways button > :last-child:is(svg){margin-left:auto}
 #fLoop{display:grid;gap:.5rem}

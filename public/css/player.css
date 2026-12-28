@@ -5,6 +5,7 @@
 .display{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.display:not([src]){visibility:hidden}
 .behind{position:absolute;inset:0;background:#000;opacity:0;transition:opacity 1.2s linear}
 .behind.on{opacity:1}
+.pair{position:absolute;inset:0;isolation:isolate}
 .behind video,.behind img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .behind video:not([src]),.behind img:not([src]){visibility:hidden}
 .behind img{opacity:0;transition:opacity 1.6s linear}
