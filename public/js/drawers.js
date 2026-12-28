@@ -12,10 +12,10 @@ import { $, $$, FACES, ask, askCode, askText, esc, faceFiles, faceOf, fileWords,
 const offlineVersion = location.port === '8722', count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, some = (list, n = 5) => `${list.slice(0, n).map(esc).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`;
 const day = at => `${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`, warns = text => `<li class="warns">${icon('warn')}<span>${text}</span></li>`;
 const key = (job, text, { sign = '', off = false, cls = '' } = {}) => `<button class="key ${cls}" data-gear="${job}"${off ? ' disabled' : ''}>${sign ? icon(sign) : ''}<span>${text}</span></button>`;
-const TABS = [['checks', 'Checks', 'check'], ['help', 'Something wrong?', 'help'], ['settings', 'Settings', 'gear']];
+const TABS = [['settings', 'Settings', 'gear'], ['checks', 'Checks', 'check'], ['help', 'Something wrong?', 'help']];
 
 export function startDrawers(ctx, redraw) {
-  const { state, link, phone } = ctx, box = document.createElement('aside'); box.className = 'drawer'; box.hidden = true; $('#page').append(box); let which = null, tab = 'checks', version = '', note = '', updating = false, cleared = false, from = null;
+  const { state, link, phone } = ctx, box = document.createElement('aside'); box.className = 'drawer'; box.hidden = true; $('#page').append(box); let which = null, tab = 'settings', version = '', note = '', updating = false, cleared = false, from = null;
   box.innerHTML = `<div class="bar"><h2></h2><span class="gap"></span><button class="square bare" data-gear="close" aria-label="Close">${icon('close')}</button></div><div class="tabs" role="tablist">${TABS.map(([id, name, sign]) => `<button class="tab" role="tab" data-part="${id}">${icon(sign)}${name}</button>`).join('')}</div><div class="in"></div>`;
   const inside = $('.in', box), here = THIS, says = () => ctx.s, hasLaptop = () => !!link.box && link.room?.open;
   // A laptop changes its version only when somebody presses the button. A phone gets the newest one each time it is opened, but as an app it can stay open for days. So both look by themselves whether there is a newer one, and say so. ahead: that one. looked: there was an answer.
@@ -25,7 +25,7 @@ export function startDrawers(ctx, redraw) {
   ownVersion().then(redraw).then(peek); setInterval(peek, 300000); addEventListener('online', peek); document.addEventListener('visibilitychange', peek);
 
   function open(what, at = null) {
-    if (which === what && !at) return close(); which = what; tab = at || 'checks'; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Checks and settings' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null; picking = false; trouble = '';
+    if (which === what && !at) return close(); which = what; tab = at || (ahead && !state.show?.lock ? 'checks' : 'settings'); box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Settings and checks' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null; picking = false; trouble = '';
     for (const [id, x] of [['#gear', 'gear'], ['#offlineKey', 'offline']]) $(id)?.setAttribute('aria-expanded', String(x === what)); if (what === 'gear') { look(); peek(); } redraw(); if (from && from !== document.body) $('[data-gear=close]', box).focus({ preventScroll: true }); // opened with the keyboard
   }
   function close() { if (!which) return; which = null; box.hidden = true; for (const id of ['#gear', '#offlineKey']) $(id)?.setAttribute('aria-expanded', 'false'); from?.focus?.({ preventScroll: true }); from?.blur?.(); }
@@ -42,7 +42,7 @@ export function startDrawers(ctx, redraw) {
   if (onlinePart) watchDoor(() => which === 'gear', redraw);
 
   function draw() {
-    const news = !!ahead && !state.show?.lock, gear = $('#gear'); if (gear.classList.contains('news') !== news) { gear.classList.toggle('news', news); gear.setAttribute('aria-label', `Checks, help and settings${news ? '. New update available' : ''}`); gear.title = news ? 'New update available' : ''; } // not while it is locked for the event
+    const news = !!ahead && !state.show?.lock, gear = $('#gear'); if (gear.classList.contains('news') !== news) { gear.classList.toggle('news', news); gear.setAttribute('aria-label', `Settings, checks and help${news ? '. New update available' : ''}`); gear.title = news ? 'New update available' : ''; } // not while it is locked for the event
     if (!which || !state.show) return; for (const b of $$('.tab', box)) b.setAttribute('aria-selected', String(b.dataset.part === tab));
     if (which === 'offline') return put(inside, offline()); const html = { checks, help, settings }[tab](); put(inside, html); for (const el of inside.querySelectorAll('[data-fade]')) { const v = el.dataset.fade === 'all' ? longestFade(state.show) : state.show[el.dataset.fade]; setSlide(el, v); words(el.nextElementSibling, `${v && Math.max(0.1, Math.round(v * 10) / 10)} s`); }
   }

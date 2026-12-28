@@ -107,7 +107,7 @@ test('when a file can’t be saved in the folder, it is told once and left alone
   for (let i = 0; i < 4; i++) { await later(2); await nudge(); await wait(1500); } assert.equal(await desk.evaluate(() => window.tries), 1); assert.doesNotMatch(await spoken(), /couldn’t be saved/); await later(25); await soon('and tried again after half an hour', () => desk.evaluate(() => window.tries === 2), 20000);
 });
 test('when the browser asks for the folder again, Checks says that new files don’t come in', async () => {
-  await laptop.addInitScript(() => { FileSystemDirectoryHandle.prototype.queryPermission = async () => 'prompt'; }); await desk.reload(); await desk.waitForSelector('body[data-app=laptop]'); await desk.click('#gear'); await until('it stands there', async () => /New files in “drive” don’t come in yet/.test(await desk.innerText('.drawer')), 15000); await desk.click('.drawer [data-gear=close]');
+  await laptop.addInitScript(() => { FileSystemDirectoryHandle.prototype.queryPermission = async () => 'prompt'; }); await desk.reload(); await desk.waitForSelector('body[data-app=laptop]'); await desk.click('#gear'); await desk.click('.drawer [data-part=checks]'); await until('it stands there', async () => /New files in “drive” don’t come in yet/.test(await desk.innerText('.drawer')), 15000); await desk.click('.drawer [data-gear=close]');
   await put('Music/Not yet.mp3', join(extra, 'New one.mp3')); for (let i = 0; i < 4; i++) { await nudge(); await wait(1000); } assert.equal(await fileOf('Not yet'), undefined);
 });
 test('nothing went wrong on any page', () => assert.deepEqual(errors, []));
