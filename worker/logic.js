@@ -16,7 +16,7 @@ export function newPart(kind, name) {
     start: 0, end: null, volume: 1,
     fadeIn: kind === 'music' ? 1 : 0, fadeOut: kind === 'video' ? 1 : 3,
     atEnd: 'stop', photoSeconds: null, time: null,
-    cover: false, face: null, // cover: guests see a display while this video plays, and only the team watches the video. face: which picture or video that is. null: the one that is chosen in Settings
+    cover: false, fill: false, face: null, // cover: guests see a display while this video plays, and only the team watches the video. face: which picture or video that is. null: the one that is chosen in Settings
     ways: {}, // what a song does at its end, by its id: 'repeat' or 'endless'. The only song of an item is endless by atEnd
     wait: false, // "Always wait for me": Autoplay never starts it
   };
@@ -152,7 +152,7 @@ export function cleanShow(raw) {
     base.atEnd = AT_END[p.atEnd] ? p.atEnd : 'stop';
     base.photoSeconds = num(p.photoSeconds, 2, 120, null);
     base.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : null;
-    base.wait = p.wait === true; base.cover = p.cover === true; base.face = base.cover && base.kind === 'video' && p.face !== base.video && (has(p.face, 'photo') || has(p.face, 'video')) ? p.face : null; base.ways = Object.fromEntries(Object.entries(p.ways && typeof p.ways === 'object' ? p.ways : {}).filter(([, way]) => WAYS.includes(way))); tidyWays(base); base.category = cleanCategory(p.category);
+    base.wait = p.wait === true; base.cover = p.cover === true; base.fill = p.fill === true; base.face = base.cover && base.kind === 'video' && p.face !== base.video && (has(p.face, 'photo') || has(p.face, 'video')) ? p.face : null; base.ways = Object.fromEntries(Object.entries(p.ways && typeof p.ways === 'object' ? p.ways : {}).filter(([, way]) => WAYS.includes(way))); tidyWays(base); base.category = cleanCategory(p.category);
     into.push(base);
   } return into; };
   if (RUNS.some(r => r.id === raw.run)) show.run = raw.run; clean(raw.parts, show.parts, true);
@@ -469,8 +469,8 @@ export const onlyFound = (d, base) => !d.run && !d.orders && !d.beds && !Object.
 export const mergePart = (was, mine, now, files) => { const c = changedIn(was, mine); return !now ? mine : c ? blend(now, c, files) : now; };
 // Display 2, a video as the picture of songs and "Guests see Display": a page that doesn't know them leaves them out of what it saves. was: the show in which they still are.
 export function keepUnseen(show, was) {
-  if (!show.display2 && was.display2 && show.files[was.display2]) show.display2 = was.display2; if (show.displays && was.displays) { if (!show.current && show.display === was.display) ({ current: show.current } = was); for (const id of was.displays) if (show.files[id] && !show.displays.includes(id) && id !== was.display) show.displays.push(id); tellDisplays(show); } const before = new Map(allParts(was).map(p => [p.id, p]));
-  for (const p of allParts(show)) { const old = before.get(p.id); if (!old) continue; if (p.kind === 'music' && p.songs?.length && !p.picture && was.files[old.picture]?.type === 'video' && old.kind === 'music' && show.files[old.picture]) p.picture = old.picture; if (p.kind === 'video' && old.cover && old.video === p.video) p.cover = true; if (p.cover && !p.face) p.face = show.files[old.face] ? old.face : null; if (old.ways && !Object.keys(p.ways || {}).length) { p.ways = { ...old.ways }; tidyWays(p); } }
+  if (!show.display2 && was.display2 && show.files[was.display2]) show.display2 = was.display2; if (show.displays && was.displays) { if (!show.current && show.display === was.display) ({ current: show.current } = was); for (const id of was.displays) if (show.files[id] && !show.displays.includes(id) && id !== was.display) show.displays.push(id); if (show.display === was.display) show.displays = [...was.displays.filter(id => show.displays.includes(id)), ...show.displays.filter(id => !was.displays.includes(id))]; tellDisplays(show); } const before = new Map(allParts(was).map(p => [p.id, p]));
+  for (const p of allParts(show)) { const old = before.get(p.id); if (!old) continue; if (p.kind === 'music' && p.songs?.length && !p.picture && was.files[old.picture]?.type === 'video' && old.kind === 'music' && show.files[old.picture]) p.picture = old.picture; if (p.kind === 'video' && old.cover && old.video === p.video) p.cover = true; if (p.kind === 'video' && old.fill && old.video === p.video) p.fill = true; if (p.cover && !p.face) p.face = show.files[old.face] ? old.face : null; if (old.ways && !Object.keys(p.ways || {}).length) { p.ways = { ...old.ways }; tidyWays(p); } }
   return show;
 }
 export function applyDiff(show, d) {
@@ -501,7 +501,7 @@ export function applyDiff(show, d) {
   for (const b of out.backgrounds) if (b.from && !allParts(out).some(p => p.id === b.from) && !old.some(p => p.id === b.from)) b.from = bedOf(show, b.id)?.from ?? null;
   keepStarts(out, ...RUNS.map(r => partsOf(show, r.id))); if (!d?.in && d?.top?.def) out.def = { ...structuredClone(d.top.def), run: runOf(out).id, others: structuredClone(out.others) }; // a page that knows one event only
   if (older && d?.top?.def && !Array.isArray(d.top.def.backgrounds)) out.def = { ...structuredClone(out.def), backgrounds: structuredClone(out.backgrounds), files: { ...out.files, ...d.top.def.files } };
-  if (blind) { keepUnseen(out, show); if (d?.top?.def?.parts && out.def?.parts) out.def = keepUnseen(structuredClone(out.def), out); }
+  if (blind) keepUnseen(out, show); if (two && d?.top?.def?.parts && out.def?.parts) out.def = keepUnseen(structuredClone(out.def), out);
   return cleanShow({ ...out, unsent: true });
 }
 
