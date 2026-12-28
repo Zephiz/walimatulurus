@@ -51,7 +51,8 @@ export class LoopMedia {
   }
   // How many seconds it went back in all, since somebody last chose the place. So the photos of a slideshow go on, although the song goes back.
   get back() { if (this.stopped) return this.far; const now = this.ctx.currentTime; return (this.pieces.findLast(x => x.when <= now) || this.pieces[0])?.far ?? this.far; }
-  set currentTime(at) { this.far = 0; this.at = Math.max(0, Math.min(at, this.buffer.duration - 0.05)); if (!this.stopped) { this.quiet(); this.begin(); } }
+  set currentTime(at) { this.put(at, this.back); }
+  put(at, far = 0) { this.far = far; this.at = Math.max(0, Math.min(at, this.buffer.duration - 0.05)); if (!this.stopped) { this.quiet(); this.begin(); } }
   async play() {
     if (this.ctx.state !== 'running') await Promise.race([this.ctx.resume(), new Promise(ok => setTimeout(ok, 1200))]);
     if (this.ctx.state !== 'running') throw new DOMException('Sound is not allowed yet', 'NotAllowedError');

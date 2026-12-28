@@ -1,7 +1,7 @@
 // The phone plays the show itself while no laptop does. It is the same player as on the big screen.
 // What is pressed here stays on this phone: the show itself never changes by it.
 import { bedOf } from './logic.js';
-import { wakeSound } from './loop-player.js';
+import { sound, wakeSound } from './loop-player.js';
 import { mediaKeys, ordersOf } from './orders.js';
 import { Player } from './player.js';
 import { addressOf, contentOf, lacking } from './store.js';
@@ -51,7 +51,8 @@ export class Own extends EventTarget {
   }
   // An iPhone lets each player make sound only after it was touched once by a press.
   unlock() {
-    wakeSound(); if (this.open || !APPLE) return; this.open = true; const p = this.player;
+    if (APPLE) sound(); wakeSound(); if (this.open || !APPLE) return; // what plays endless songs has to begin in a press there too
+    this.open = true; const p = this.player;
     for (const s of p.slots) if (s !== p.on && s !== p.leaving) { s.clear(); s.video.load(); s.audio.load(); } for (const b of p.beds) if (!b.on) { b.audio.load(); if (b.video.getAttribute('src')) b.video.load(); } p.prepare();
   }
 }
