@@ -333,7 +333,7 @@ export class Player extends EventTarget {
   // From a list. When nothing is on it starts at once. Otherwise it goes next, so a wrong press never cuts anything off.
   pick(id) { if (this.on?.part.id === id) return; if (this.state === 'waiting' && !this.starting && !this.leaving?.stopping) return this.play(id); this.choose(id); }
   unchoose() {
-    if (this.leaving?.stopping) return this.keepPlaying();
+    if (this.leaving?.stopping && this.leaving.ramp) return this.keepPlaying(); // only while it fades. One that is silent already stays away
     if (!this.chosen && !isPick(this.nextId)) return;
     this.callOff(); if (this.chosen) this.plan = null; this.chosen = false; this.nextId = this.planned();
     this.prepare(); this.changed();
@@ -546,8 +546,7 @@ export class Player extends EventTarget {
     const slot = this.on; if (!slot || this.state === 'waiting') { this.quiet = false; return this.bed.stop(Math.max(1, seconds)); }
     const back = { id: slot.part.id, at: this.position(slot), name: slot.part.name };
     const silent = this.state === 'paused' || slot.held; slot.bed = this.bed.on; slot.calm = this.quiet; this.bed.stop(Math.max(1, seconds));
-    this.finish(silent ? 0.5 : seconds); this.undo = back;
-    if (this.leaving) this.leaving.stopping = !silent;
+    slot.stopping = !silent; this.finish(silent ? 0.5 : seconds); this.undo = back; // stopping comes first, so no page hears “Ready” before “Fading out”
     this.changed();
   }
   // An item goes back to its beginning. One that plays goes on playing from there. Any other waits for Play, as if it had not been on yet. song: only to the beginning of the song that is on, so the ones before it count as played. "Back to" can still bring its place back.
@@ -610,9 +609,8 @@ export class Player extends EventTarget {
   get ownFace() { const p = this.on?.part; return p && this.hides(p) && p.face && this.canShow(p.face) ? p.face : null; }
   uncovers(part) { return this.black && !this.kept && !this.stays(part) && !this.hides(part); }
   unhide() { if (this.auto && !this.on) this.setBlack(false); }
-  // Two buttons, and the item itself stays as it is. Beside the line (one): the song that is on, or the video. Repeat begins it again at its end. Endless loop goes back inside the song, so that it has no end. It counts until it is turned off, another song is chosen or another item starts.
-  // At the top: the whole item begins again at its end, or not this time. An older page knows only Repeat for the song.
-  // back: with the key R the song goes back to what it did before, so an endless one becomes endless again and never runs out by a nervous double press.
+  // Two buttons, and the item itself stays as it is. Loop (one) is for the song that is on: it goes back inside itself, so that it has no end, until it is turned off, another song is chosen or another item starts. Repeat is for the whole item, also a video: it begins again at its end, or not this time.
+  // An older page can still ask for 'repeat' for one song: that begins it again at its end. Without on it is the other way round, as with the key R.
   setKeep(on, one = true, how = 'repeat') { const slot = this.on; if (!slot) return; if (slot.part.kind === 'video') one = false; on ??= !(one ? this.song : this.rounds); if (one) this.one = !on ? null : how === 'endless' && slot.tracks.length ? 'endless' : 'repeat'; else this.keep = !!on === goesRound(slot.part) ? null : !!on; if (one) slot.deafAt = undefined; this.changed(); }
   // What the song does: 'repeat', 'endless' or null. An item with one song can be endless by itself.
   get song() { return !this.on ? null : this.one !== undefined ? this.one : wayOf(this.on.part, this.on.tracks[this.upOf(this.on)]?.id); }
