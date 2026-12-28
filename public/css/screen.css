@@ -290,7 +290,7 @@ input[type=time]::-webkit-calendar-picker-indicator{cursor:pointer}
 .drawer .tabs{padding:.625rem .75rem;border-bottom:1px solid var(--thin)}
 .drawer .in{flex:1;overflow:auto;overscroll-behavior:contain;padding:1rem;display:grid;gap:1.25rem;align-content:start;grid-template-columns:minmax(0,1fr);scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
 .drawer section{display:grid;gap:.625rem;grid-template-columns:minmax(0,1fr)}.drawer section + section{border-top:1px solid var(--thin);padding-top:1.125rem}
-.drawer h3{font-size:1rem}#fades{gap:0}#fades > .fader{margin:-.375rem 0}
+.drawer h3{font-size:1rem}#fades{gap:0}#fades > .fader{margin:-.375rem 0}#fades .pair{margin-top:.625rem}
 .drawer p{overflow-wrap:anywhere}
 .drawer .pair{display:flex;flex-wrap:wrap;gap:.5rem}.drawer .pair .key{flex:1 1 auto}
 .checks{display:grid;gap:.5rem;align-content:start}.checks.old{color:var(--soft)}.checks.old:empty{min-height:18.875rem}.checks.old svg.i{color:var(--soft)}.checks li{display:flex;gap:.625rem;align-items:flex-start;line-height:1.35}.checks svg.i{color:var(--a);margin-top:.0625rem}.checks .bad svg.i{color:var(--warn);--hole:var(--surface)}

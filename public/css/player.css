@@ -8,16 +8,16 @@
 .layers{position:absolute;inset:0;isolation:isolate}
 .behind video,.behind img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .behind video:not([src]),.behind img:not([src]){visibility:hidden}
-.behind img{opacity:0;transition:opacity 1.6s linear}
+.behind img{opacity:0;transition:opacity var(--turns,1.6s) linear}
 .behind img.on{opacity:1}
-.still{width:100%;height:100%;object-fit:contain;background:#000;opacity:0;transition:opacity .8s linear}
+.still{width:100%;height:100%;object-fit:contain;background:#000;opacity:0;transition:opacity var(--shows,.8s) linear}
 .still.on{opacity:1}
 .slot{opacity:0;transition:opacity 1s linear}
 .slot.on.has-picture{opacity:1;background:#000}
 .slot :is(video,img,canvas){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .slot canvas[hidden]{display:none}
 .slot video:not([src]),.slot img:not([src]){visibility:hidden}
-.slot img{opacity:0;transition:opacity 1.2s linear}
+.slot img{opacity:0;transition:opacity var(--turns,.8s) linear}
 .slot img.on{opacity:1}
-.curtain{background:#000;opacity:0;pointer-events:none;transition:opacity .4s linear;z-index:9}
+.curtain{background:#000;opacity:0;pointer-events:none;transition:opacity var(--shows,.8s) linear;z-index:9}
 .curtain.on{opacity:1}
