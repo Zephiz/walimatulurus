@@ -469,6 +469,7 @@ function blend(old, { of, day, turned, ...p }, files) {
   const out = { ...old, ...p, ...(turned ? { ways: Object.fromEntries(Object.entries({ ...old.ways, ...turned }).filter(([, way]) => way)) } : {}) }, gone = id => id && !files[id], lost = list => list?.length && list.every(gone);
   if ('kind' in p && (gone(p.video) || lost(p.songs) || lost(p.photos))) for (const k of [...WHAT, ...CUT]) out[k] = old[k]; // its file was replaced here: keep the new one
   else if (of && text(of) !== text(tracksOf(out))) for (const k of CUT) out[k] = old[k];
+  if (out.atEnd === 'endless' && out.songs?.length && !canLoop(out) && (endless(old) || old.atEnd !== 'endless')) { out.ways = { ...out.ways, [out.songs.includes(old.songs[0]) ? old.songs[0] : out.songs[0]]: 'endless' }; out.atEnd = endless(old) ? 'stop' : old.atEnd; } // Loop here, and a second song from another device at the same time: the first song keeps its Loop
   return out;
 }
 // While the show is locked for the event only this still counts: the lock itself, the switches, the volumes and the key for a singer. And facts that a device found out about a file that is already here.
