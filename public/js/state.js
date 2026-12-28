@@ -337,13 +337,13 @@ export class State extends EventTarget {
     const list = (ids || this.toDownload.map(f => f.id)).filter(id => this.away.has(id) && this.show.files[id]?.online), all = !ids;
     if (this.getting) { if (quiet) return null; if (this.getting.quiet) { this.getting.quiet = false; this.failures = []; if (all) localStorage.setItem('downloading', 'yes'); } for (const id of list) { this.getting.over.delete(id); if (!this.getting.list.includes(id)) this.getting.list.push(id); } return this.progress(); }
     if (!quiet) await this.makeWay(); if (this.busy || !list.length) return null;
-    const g = this.getting = { list, over: new Set(), going: new Map(), waits: false, quiet }, out = { came: 0, net: false, signIn: false, failed: [] }, { signal } = this.soft = new AbortController(), halt = () => this.stopped || g.quiet && (signal.aborted || !this.calm); let later = [], since = Date.now(), wake = null, end = false; if (!quiet) this.failures = []; this.stopped = false; this.progress();
+    const g = this.getting = { list, over: new Set(), going: new Map(), waits: false, quiet }, out = { came: 0, net: false, signIn: false, failed: [] }, { signal } = this.soft = new AbortController(), halt = () => this.stopped || g.quiet && (signal.aborted || !this.calm); let later = [], since = Date.now(), told = 0, wake = null, end = false; if (!quiet) this.failures = []; this.stopped = false; this.progress();
     if (all) localStorage.setItem('downloading', 'yes');
     if (all && !this.remote && navigator.userActivation?.isActive) { if (this.folder) { if (!this.folderReady) await this.needFolder().catch(() => {}); } else if (window.showDirectoryPicker) await this.connectFolder().catch(() => {}); } // no folder chosen: the files still go onto this laptop
     navigator.storage.persist?.().catch(() => {}); if (!quiet) try { wake = await navigator.wakeLock.request('screen'); } catch { /* the screen may go dark, and then it waits */ }
     const one = async (id, f, asked) => {
       try {
-        const { thumb } = await store.download(f, { onProgress: done => { since = Date.now(); this.begun.set(id, done * f.size); this.progress(); }, onAsked: asked, stopped: () => halt() || end, gentle: () => g.quiet || !this.calm, using: this.using, show: this.remote ? this.show : null });
+        const { thumb } = await store.download(f, { onProgress: done => { since = Date.now(); this.begun.set(id, done * f.size); if (since - told > 200) { told = since; this.progress(); } }, onAsked: asked, stopped: () => halt() || end, gentle: () => g.quiet || !this.calm, using: this.using, show: this.remote ? this.show : null });
         if (thumb && !this.remote && this.show.files[id]) this.show.files[id].thumb = thumb; g.over.add(id); out.came++; this.full = false; this.arrived(id);
       } catch (error) {
         if (error.message === 'stopped') return; if (error.net) { later.push(id); if (g.quiet) out.net = end = true; return; }
