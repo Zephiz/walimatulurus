@@ -720,7 +720,7 @@ export class Player extends EventTarget {
 
   // ---- telling the control window, and remembering the place ----
   remember() {
-    const p = this.on ? { id: this.on.part.id, at: Math.max(0, this.position() - 1), name: this.on.part.name } : this.from && { ...this.from, name: this.part(this.from.id)?.name };
+    const p = this.on ? { id: this.on.part.id, at: Math.max(0, this.position() - 1), name: this.on.part.name } : this.from?.ready ? { ...this.from, name: this.part(this.from.id)?.name } : null;
     try { localStorage.setItem(this.where, JSON.stringify({ on: p, undo: this.undo || null, nextId: this.nextId, plan: this.plan, lastId: this.lastId, run: this.run, lasts: this.lasts, doneIds: this.doneIds, times: this.times, master: this.muted ?? this.master, loud: this.loud, bed: this.bedPick, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
   }
   recall(last = null) { // last: where another device was that played the show
