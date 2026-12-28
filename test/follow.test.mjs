@@ -71,6 +71,12 @@ test('photos under Display stay in view as well, and a song keeps its card', asy
   await play('Photo slideshow'); await say('black', { on: true }); await until('the photo', async () => await tablet.isVisible('#tiny') && /thumb|data:|blob:/.test(await tablet.getAttribute('#seen', 'src')) && !(await film(tablet)).shown); assert.notEqual(await tablet.getAttribute('#seen', 'src'), await tablet.getAttribute('#tiny img', 'src'));
   await play('Cake'); await until('the card', async () => await tablet.isVisible('#card') && !(await film(tablet)).shown); await say('black', { on: false }); await until('off', async () => !(await status()).black);
 });
+test('a projector window from before the update doesn’t keep the line to the phones, and the page says to open it again', async () => {
+  const holder = () => desk.evaluate(async () => (await navigator.locks.query()).held.find(l => l.name === 'wedding-relay')?.clientId), before = await holder(); assert.ok(before, 'the projector window has the line');
+  await big.evaluate(() => { const send = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function (m) { if (m?.type === 'status') { m = structuredClone(m); delete m.status.face; } return send.call(this, m); }; });
+  await until('it says so', async () => /The projector window is from before the update/.test(await text(desk, '#warn'))); await until('the page of the laptop took the line', async () => { const now = await holder(); return now && now !== before; }); await until('the tablet still follows', async () => /Projector on/.test(await text(tablet, '#where')) && await tablet.isEnabled('#play'), 12000);
+  const now = await holder(); await wait(3000); assert.equal(await holder(), now, 'and it stays there');
+});
 test('a laptop that is opened while another one is on the projector follows it at once, and the one on the projector never follows itself', async () => {
   await other.goto(at); await until('it follows', () => path(other) === '/phone.html', 9000); await desk.reload(); await desk.waitForSelector('#list .row'); await listen(desk); await wait(3500); assert.equal(path(desk), '/'); assert.doesNotMatch(await text(desk, '#warn'), /Another laptop/);
   // A line of its own from before, that the server still holds for a while, is no other laptop.

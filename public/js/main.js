@@ -72,7 +72,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   for (const type of ['input', 'focusin']) document.addEventListener(type, e => { if (e.target.matches?.('input:not([type=range]),textarea,select')) typedAt = performance.now(); });
   function fillScreen() {
     const id = fills(); if (shut && shut !== id && ctx.s?.ready && ctx.show) shuts(null); if (filled && filled !== id) { filled = null; stage.classList.remove('whole'); }
-    if (!id || filled || shut || document.fullscreenElement || stage.classList.contains('whole') || performance.now() - typedAt < 8000 && document.activeElement?.matches?.('input:not([type=range]),textarea,select')) return; filled = id; if ($('.menu')) dispatchEvent(new Event('closemenus')); document.activeElement?.blur?.(); stage.classList.add('whole'); // not while somebody types
+    if (!id || filled || shut || document.fullscreenElement || stage.classList.contains('whole') || performance.now() - typedAt < 8000 && document.activeElement?.matches?.('input:not([type=range]),textarea,select')) return; filled = id; for (let i = 0; i < 2 && $('.menu'); i++) dispatchEvent(new Event('closemenus')); document.activeElement?.blur?.(); stage.classList.add('whole'); // not while somebody types
   }
   async function full() { if (document.fullscreenElement) return document.exitFullscreen(); if (stage.classList.contains('whole')) return whole(false); try { await stage.requestFullscreen({ navigationUI: 'hide' }); } catch { whole(true); } } // an iPhone can't do it, so the picture covers the page there
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && fills()) shuts(fills()); draw(); }); // closed there too
