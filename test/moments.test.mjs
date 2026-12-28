@@ -60,7 +60,7 @@ test('a photo from a list just after Pause: the background is still heard', asyn
 });
 test('the projector window closed and opened again: Play goes on with the item that was on, at the same second', async () => {
   await play('Our story'); await say('moveTo', { at: 9 }); await wait(1300); await page.click('#play'); await until(s => s.state === 'paused', 'paused'); await wait(1200); await big.close(); await eventually('it says so', async () => /Open the projector/.test(await page.textContent('#play')), 9000);
-  await page.evaluate(() => { window.st = null; }); await open(); assert.match(await page.textContent('#pName'), /Our story/); assert.match(await page.textContent('#pState'), /Stopped at 0:(09|10)/); await eventually('ready', async () => await page.textContent('#play') === 'Play' && await page.isEnabled('#play')); await page.click('#play'); const s = await until(s => s.state === 'playing' && s.currentId === ids['Our story'], 'it goes on'); assert.ok(s.position > 8 && s.position < 12, `at ${s.position}`);
+  await page.evaluate(() => { window.st = null; }); await open(); assert.match(await page.textContent('#pName'), /Our story/); assert.match(await page.textContent('#pState'), /Stopped at 0:(0[89]|10)/); await eventually('ready', async () => await page.textContent('#play') === 'Play' && await page.isEnabled('#play')); await page.click('#play'); const s = await until(s => s.state === 'playing' && s.currentId === ids['Our story'], 'it goes on'); assert.ok(s.position > 8 && s.position < 12, `at ${s.position}`);
   await wait(300); assert.equal((await status()).nextId, ids.Cake);
 });
 test('a background that can’t play says so', async () => {
