@@ -1,7 +1,7 @@
 // The two drawers at the side: Offline files, and what is behind the gear: the checks, help when something is wrong, and the settings.
 import { THIS, THERE, There } from './device.js';
 import { askDoor, doorNews, letThemIn, watchDoor, wrongToday } from './door.js';
-import { FADES, allFades, allParts, displayName, fileSize, isPlaceholder, laterFiles, longestFade, mainDisplay, mostFade, partOf, resetNews, tellDisplays, titleOf, usualFades } from './logic.js';
+import { FADES, allFades, allParts, displayName, fileSize, isPlaceholder, laterFiles, limitSpeech, longestFade, mainDisplay, mostFade, partOf, resetNews, speechMost, tellDisplays, titleOf, usualFades } from './logic.js';
 import { NAME_MOST, clean, me } from './me.js';
 import { PLAN } from './plan.js';
 import { THEMES, theme } from './theme.js';
@@ -25,7 +25,7 @@ export function startDrawers(ctx, redraw) {
   ownVersion().then(redraw).then(peek); setInterval(peek, 300000); addEventListener('online', peek); document.addEventListener('visibilitychange', peek);
 
   function open(what, at = null) {
-    if (which === what && !at) return close(); which = what; tab = at || (ahead && !state.show?.lock ? 'checks' : 'settings'); box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Settings and checks' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null; picking = false; trouble = '';
+    if (which === what && !at) return close(); which = what; tab = at || 'settings'; box.hidden = false; from = document.activeElement; $('h2', box).textContent = what === 'gear' ? 'Settings and checks' : 'Offline files'; $('.tabs', box).hidden = what !== 'gear'; inside.scrollTop = 0; inside.kept = null; picking = false; trouble = '';
     for (const [id, x] of [['#gear', 'gear'], ['#offlineKey', 'offline']]) $(id)?.setAttribute('aria-expanded', String(x === what)); if (what === 'gear') { look(); peek(); } redraw(); if (from && from !== document.body) $('[data-gear=close]', box).focus({ preventScroll: true }); // opened with the keyboard
   }
   function close() { if (!which) return; which = null; box.hidden = true; for (const id of ['#gear', '#offlineKey']) $(id)?.setAttribute('aria-expanded', 'false'); from?.focus?.({ preventScroll: true }); from?.blur?.(); }
@@ -44,7 +44,7 @@ export function startDrawers(ctx, redraw) {
   function draw() {
     const news = !!ahead && !state.show?.lock, gear = $('#gear'); if (gear.classList.contains('news') !== news) { gear.classList.toggle('news', news); gear.setAttribute('aria-label', `Settings, checks and help${news ? '. New update available' : ''}`); gear.title = news ? 'New update available' : ''; } // not while it is locked for the event
     if (!which || !state.show) return; for (const b of $$('.tab', box)) b.setAttribute('aria-selected', String(b.dataset.part === tab));
-    if (which === 'offline') return put(inside, offline()); const html = { checks, help, settings }[tab](); put(inside, html); for (const el of inside.querySelectorAll('[data-fade]')) { const v = el.dataset.fade === 'all' ? longestFade(state.show) : state.show[el.dataset.fade]; setSlide(el, v); words(el.nextElementSibling, `${v && Math.max(0.1, Math.round(v * 10) / 10)} s`); }
+    if (which === 'offline') return put(inside, offline()); const html = { checks, help, settings }[tab](); put(inside, html); for (const el of inside.querySelectorAll('[data-fade]')) { const v = el.dataset.fade === 'all' ? longestFade(state.show) : state.show[el.dataset.fade]; setSlide(el, v); words(el.nextElementSibling, `${v && Math.max(0.1, Math.round(v * 10) / 10)} s`); } const limit = $('#speechMost', inside); if (limit) { const v = Math.round(speechMost(state.show) * 100); setSlide(limit, v); words(limit.nextElementSibling, `${v}%`); }
   }
 
   // ---- Checks ----
@@ -53,7 +53,7 @@ export function startDrawers(ctx, redraw) {
     return `${phone && !hasLaptop() ? '' : `<section><div class="r"><h3>${phone ? now ? There : off ? link.outWords : Date.now() - askedAt > 6000 ? `${There} didn’t answer` : `Checking ${THERE}…` : !list.length ? 'Checking…' : bad.length ? count(bad.length, 'thing to fix', 'things to fix') : 'All ready'}</h3><span class="gap"></span><button class="little" data-gear="again">Check again</button></div>
       <ul class="checks${now || off ? '' : ' old'}">${[...bad, ...list.filter(x => x.ok)].map(x => `<li class="${x.ok || !now ? '' : 'bad'}">${icon(!now ? 'clock' : x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul></section>`}
     <section><div class="pair">${key('sound', 'Play a test sound', { sign: 'volume', off: !ctx.can })}${key('clear', cleared ? 'Cleared' : 'Start from the top', { sign: cleared ? 'tick' : 'up', off: !ctx.can })}</div></section>
-    ${!version ? '' : `<section><h3>Version ${esc(version)}</h3>${note || !ahead && looked ? `<p>${esc(note || 'You have the newest version')}</p>` : ahead ? `<p class="tag">${icon('download')} New update available</p>` : ''}<p>Don’t update on the wedding day</p><div class="pair">${key('update', 'Get the newest version', { off: updating, cls: ahead ? 'go' : '' })}</div></section>`}
+    ${!version ? '' : `<section><h3>Version ${esc(version)}</h3>${ahead ? `<p class="tag">${icon('download')} New update available</p>` : looked ? '<p>You have the newest version</p>' : ''}</section>`}
     ${onlinePart && doorNews() ? `<section><h3>Signing in</h3><p>${wrongToday() ? `${count(wrongToday(), 'wrong password')} today` : 'They can try again now'}</p>${wrongToday() ? `<div class="pair">${key('door', 'Let them try again')}</div>` : ''}</section>` : ''}
     <section><h3>If the laptop fails</h3><div class="pair"><a class="key" href="/backup-plan.html" target="_blank">${icon('note')}<span>Open and print the backup plan</span></a></div></section>`;
   }
@@ -87,13 +87,19 @@ export function startDrawers(ctx, redraw) {
   let fades = false, shape = null; const fader = (k, says) => `<input type="range" id="fade-${k}" data-fade="${k}" min="0" max="${mostFade(k)}" step="${mostFade(k) > 5 ? 0.5 : 0.1}" aria-label="${says}, seconds"${state.show.lock ? ' disabled' : ''}><output></output>`;
   function settings() {
     const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show), later = laterFiles(show).length;
-    return `${mine()}<section id="fades"><div class="fader"><h3><button class="opens" data-gear="fades" aria-expanded="${fades}">Fades${icon('down')}</button></h3>${fader('all', 'All fades together')}</div>${fades ? `<div>${Object.entries(FADE_NAMES).map(([k, [name, says]]) => `<label class="fader"><span>${name}</span>${fader(k, says)}</label>`).join('')}</div><div class="pair">${key('fadesBack', 'Reset to default', { sign: 'back', off: show.lock || Object.entries(usualFades(show)).every(([k, v]) => show[k] === v) })}</div>` : ''}</section>
+    // In the order of how often they are needed and how much depends on them: first what is used at the event, then what is done before it, last what is set once.
+    return `${!ahead ? '' : `<section id="newer"><h3>New update available</h3>${note ? `<p>${esc(note)}</p>` : ''}<p>Don’t update on the wedding day</p><div class="pair">${key('update', 'Get the newest version', { sign: 'download', off: updating, cls: 'go' })}</div></section>`}
     ${displays(show)}
-    <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>${onlinePart ? `<section><div class="r"><h3>Sync files automatically</h3><span class="gap"></span>${lever('autoSync', '', state.autoSync, 'aria-label="Sync files automatically"')}</div></section>` : ''}
+    <section id="limit"><label class="fader"><h3>Speech sound limit</h3><input type="range" id="speechMost" min="0" max="100" step="5" aria-label="The loudest that music can be during a speech, percent"><output></output></label></section>
+    <section id="fades"><div class="fader"><h3><button class="opens" data-gear="fades" aria-expanded="${fades}">Fades${icon('down')}</button></h3>${fader('all', 'All fades together')}</div>${fades ? `<div>${Object.entries(FADE_NAMES).map(([k, [name, says]]) => `<label class="fader"><span>${name}</span>${fader(k, says)}</label>`).join('')}</div><div class="pair">${key('fadesBack', 'Reset to default', { sign: 'back', off: show.lock || Object.entries(usualFades(show)).every(([k, v]) => show[k] === v) })}</div>` : ''}</section>
+    ${phones()}
+    ${ctx.ears.settings()}
+    ${phone ? '' : `<section><h3>Default</h3>${show.def ? `<p>${news || later ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news && !later || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>`}
+    ${onlinePart ? `<section><div class="r"><h3>Sync files automatically</h3><span class="gap"></span>${lever('autoSync', '', state.autoSync, 'aria-label="Sync files automatically"')}</div></section>` : ''}
+    ${phone ? '' : `<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy && !state.busy.quiet || !('showDirectoryPicker' in window) })}</div></section>${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then right click this zip, choose Extract All and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}`}
+    ${mine()}
     <section><h3>Theme</h3><div class="seg" role="radiogroup" aria-label="Theme" id="themes">${Object.entries(THEMES).map(([id, name]) => `<button role="radio" aria-checked="${theme.now === id}" data-theme="${id}">${name}</button>`).join('')}</div></section>
-    ${phone ? '' : `${phones()}<section><h3>USB stick</h3><p>${usb ? `Saved ${day(usb.when)}, ${count(usb.files, 'file')}, ${fileSize(usb.bytes)}` : 'Not saved yet'}</p>${usb && usb.changed !== show.changed ? `<p class="tag">${icon('warn')} The show has changed since then</p>` : ''}<div class="pair">${key('usb', 'Save to a USB stick', { sign: 'download', off: !show.parts.length || state.busy && !state.busy.quiet || !('showDirectoryPicker' in window) })}</div></section>`}
-    ${ctx.ears.settings()}${phone ? '' : `<section><h3>Default</h3>${show.def ? `<p>${news || later ? `Saved ${day(show.def.at)}` : 'This is the default'}</p>` : ''}<div class="pair">${key('reset', 'Reset to default', { sign: 'back', off: !news || show.lock })}${key('default', 'Make this the default', { sign: 'tick', off: show.lock || show.def && !news && !later || !show.parts.length })}</div>${show.lock ? `<small>${icon('lock')} Locked for the event</small>` : ''}</section>`}
-    ${phone ? '' : `${offlineVersion ? '' : `<section><h3>For a laptop without internet</h3><p>Save a USB stick first. Then right click this zip, choose Extract All and open “Start wedding show”.</p><div class="pair"><a class="key" href="/offline.zip" download>${icon('download')}<span>Download the software</span></a></div></section>`}`}`;
+    <section><div class="r"><h3>Show key for karaoke</h3><span class="gap"></span>${lever('keyOn', '', show.showKey, 'aria-label="Show key for karaoke"')}</div></section>`;
   }
   const waits = () => state.busy && !state.busy.quiet ? 'Files are still being copied' : '';
   // On the laptop only. What a reset takes out and puts back is told first, by name. It deletes no file.
@@ -138,13 +144,13 @@ export function startDrawers(ctx, redraw) {
   }
   // Only when there really is a newer one, and it would stop something, somebody is asked.
   async function newest(tell) {
-    const got = await online(); if (got.version && got.version === version) return 'You have the newest version';
+    const got = await online(); if (got.version && got.version === version) { ahead = ''; return ''; }
     const s = says(), stops = [s && (s.state !== 'waiting' || s.bed) && (!phone || ctx.own) && warns(phone ? `What plays on ${THIS} stops` : 'Guests see or hear something now. It stops, and the projector has to be opened again'), state.show.lock && warns('Locked for the event')].filter(Boolean);
     if (got.version && stops.length) { tell(''); if (await ask('Update now?', [['yes', 'Update', 'bad'], ['no', 'Cancel']], stops) !== 'yes') return ''; tell('Getting it…'); }
     const worker = navigator.serviceWorker?.controller || (await navigator.serviceWorker?.getRegistration())?.active, way = new MessageChannel(); // a page that was opened with Ctrl + F5 has no controller
     const answer = worker ? await new Promise(ok => { way.port1.onmessage = m => ok(m.data); setTimeout(() => ok({ error: 'time' }), 60000); worker.postMessage('update', [way.port2]); }) : { error: 'none' };
     if (answer.version && answer.version !== version) { if (!phone) link.say('close'); setTimeout(() => location.reload(), 600); return 'Updated. Opening it now.'; }
-    return answer.version ? 'You have the newest version' : answer.error === 'signed-out' ? 'Sign in again first: open this address in a new tab' : 'No newer version could be fetched. Check the internet.';
+    if (answer.version) ahead = ''; return answer.version ? '' : answer.error === 'signed-out' ? 'Sign in again first: open this address in a new tab' : 'No newer version could be fetched. Check the internet.';
   }
   box.addEventListener('click', async e => {
     e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.part) { tab = d.part; inside.scrollTop = 0; return redraw(); }
@@ -160,7 +166,8 @@ export function startDrawers(ctx, redraw) {
     if (b.id === 'autoSync') { state.autoSync = !state.autoSync; return redraw(); }
     if (b.id === 'keyOn') { state.edit(show => { show.showKey = !show.showKey; }, true); return redraw(); } if (d.gear) { await jobs[d.gear](); redraw(); }
   });
-  box.addEventListener('input', e => { const { fade } = e.target.dataset, v = Number(e.target.value); if (!fade) return; if (fade !== 'all') return state.edit(show => { show[fade] = v; }); if (!shape || FADES.some(k => state.show[k] !== shape.now[k])) shape = { was: Object.fromEntries(FADES.map(k => [k, state.show[k]])) }; shape.now = allFades(shape.was, v); state.edit(show => Object.assign(show, shape.now)); });
+  let before = null; box.addEventListener('change', e => { if (e.target.id === 'speechMost') before = null; }); // the limit for a speech, and how it was before its slider moved
+  box.addEventListener('input', e => { const { fade } = e.target.dataset, v = Number(e.target.value); if (e.target.id === 'speechMost') { const { speechMost, quietTo, bedQuiet } = state.show; before ||= { speechMost, quietTo, bedQuiet }; return state.edit(show => limitSpeech(show, v / 100, before), true); } if (!fade) return; if (fade !== 'all') return state.edit(show => { show[fade] = v; }); if (!shape || FADES.some(k => state.show[k] !== shape.now[k])) shape = { was: Object.fromEntries(FADES.map(k => [k, state.show[k]])) }; shape.now = allFades(shape.was, v); state.edit(show => Object.assign(show, shape.now)); });
   document.addEventListener('pointerdown', e => { if (which && !box.contains(e.target) && !e.target.closest('#gear,#offlineKey,dialog,.menu,#warn')) { close(); redraw(); } });
   addEventListener('keydown', e => { if (e.key === 'Escape' && which && !$('dialog[open]')) { e.stopImmediatePropagation(); close(); redraw(); } }, true);
   return { open, close, draw, key: turn, get on() { return which; } };

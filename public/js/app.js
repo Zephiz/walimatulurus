@@ -4,7 +4,7 @@ import { KEYS } from './keys.js';
 import { KeepUp } from './keep-up.js';
 import { Link } from './link.js';
 import { timesThen } from './late.js';
-import { NOT_HERE, SPEECH_MOST, isPick, isPlaceholder, runOf } from './logic.js';
+import { NOT_HERE, isPick, isPlaceholder, runOf, speechMost } from './logic.js';
 import { line, start } from './main.js';
 import { startRelay } from './relay.js';
 import { State } from './state.js';
@@ -73,7 +73,7 @@ const jobs = {
 const page = start(ctx, { warns, jobs, after: v => v && projector() });
 
 // ---- the keyboard, and a clicker ----
-let wanted = null; const volume = step => { if (!ctx.can) return; if (ctx.s.muted) return step > 0 && page.turnSound(true); const low = ctx.s.quiet && !!ctx.s.master, was = low ? ctx.s.speech : link.status.master; wanted = Math.min(low ? SPEECH_MOST : 1, Math.max(0, Math.round(((wanted ?? was) * 100 + step) / 5) * 5 / 100)); low ? page.talk(wanted) : link.say('master', { value: wanted }); clearTimeout(volume.timer); volume.timer = setTimeout(() => { wanted = null; }, 700); };
+let wanted = null; const volume = step => { if (!ctx.can) return; if (ctx.s.muted) return step > 0 && page.turnSound(true); const low = ctx.s.quiet && !!ctx.s.master, was = low ? ctx.s.speech : link.status.master; wanted = Math.min(low ? speechMost(ctx.show) : 1, Math.max(0, Math.round(((wanted ?? was) * 100 + step) / 5) * 5 / 100)); low ? page.talk(wanted) : link.say('master', { value: wanted }); clearTimeout(volume.timer); volume.timer = setTimeout(() => { wanted = null; }, 700); };
 document.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !state.show || page.editor.dragging || $('dialog[open]')) return;
   if (e.target.matches?.('input:not([type=range]),textarea,select')) return;

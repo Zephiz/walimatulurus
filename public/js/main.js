@@ -1,5 +1,5 @@
 // What the laptop page and the phone page share: they draw the same screen, and the same presses do the same things.
-import { KEYS_MOST, RUNS, SPEECH_MOST, bedAt, bedOf, bedsInOrder, dayTime, openRun, partOf, partsOf, pickId, runOf } from './logic.js';
+import { KEYS_MOST, RUNS, bedAt, bedOf, bedsInOrder, dayTime, openRun, partOf, partsOf, pickId, runOf, speechMost } from './logic.js';
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
@@ -51,8 +51,8 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   function muteBed() { const { s } = ctx; if (!ctx.can) return; clearTimeout(sent.get('bedVolume')?.timer); s.bedMuted = !s.bedMuted; ctx.say('bedVolume', { value: s.bedVolume, mute: s.bedMuted }); draw(); }
   let seeking = 0, bedSeeking = 0; const seekDone = () => { clearInterval(seeking); seeking = 0; slideTo(null); draw(); };
   // During a speech the two volume sliders set how loud the item and the background are then, never above 20%. What a slider was for when the finger came down stays, also when the speech ends meanwhile.
-  const held = {}, under = id => held[id] ??= !!ctx.s?.quiet && (id !== 'master' || !!ctx.s.master), most = (id, v) => { const el = $(`#${id}`); if (v > SPEECH_MOST * 100) { v = el.value = SPEECH_MOST * 100; fill(el); } return v / 100; };
-  const talk = (id, order, v) => { const value = most(id, v); if (ctx.s) { ctx.s[order] = value; if (id === 'bedVol') ctx.s.bedMuted = false; } soon(order, { value }); draw(); }, keepTalk = (k, v) => ctx.own || state.edit(show => { show[k] = Math.min(SPEECH_MOST, v / 100); }, true);
+  const held = {}, under = id => held[id] ??= !!ctx.s?.quiet && (id !== 'master' || !!ctx.s.master), most = (id, v) => { const el = $(`#${id}`), top = Math.round(speechMost(ctx.show) * 100); if (v > top) { v = el.value = top; fill(el); } return v / 100; };
+  const talk = (id, order, v) => { const value = most(id, v); if (ctx.s) { ctx.s[order] = value; if (id === 'bedVol') ctx.s.bedMuted = false; } soon(order, { value }); draw(); }, keepTalk = (k, v) => ctx.own || state.edit(show => { show[k] = Math.min(speechMost(show), v / 100); }, true);
   const louder = value => { ctx.say('speech', { value }); keepTalk('quietTo', value * 100); }; // the keys + and -
   const slides = {
     seek: { input: v => { clearInterval(seeking); slideTo(v); draw(); }, change: v => { ctx.say('moveTo', { at: v }); const from = Date.now(); clearInterval(seeking); seeking = setInterval(() => { if (Math.abs(ctx.position() - v) < 1.5 || Date.now() - from > 2500) seekDone(); }, 100); } }, // the line stays under the finger until the player is there
@@ -117,7 +117,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   function openWays(b, e) {
     const mine = ways?.by === b; closeWays(); if (mine) return; if (menu && !SHEETS.includes(menu.id)) closeMenu();
     ways = document.createElement('div'); ways.className = `menu${b.id === 'black' ? ' faces' : ''}`; ways.id = 'ways'; ways.by = b; ways.of = waysOf(b); ways.setAttribute('role', 'menu'); put(ways, inWays(b)); $('#page').append(ways); b.setAttribute('aria-expanded', 'true');
-    const r = b.getBoundingClientRect(), fixed = !!b.closest('#dock'); if (b.id === 'black') ways.style.maxHeight = `${r.top - 14}px`; const h = ways.offsetHeight, w = ways.offsetWidth, end = fixed ? $('#dock .presses').getBoundingClientRect().top : getComputedStyle($('#dock')).position === 'fixed' ? $('#dock').getBoundingClientRect().top : innerHeight, above = r.top - 6 - h, below = r.bottom + 6, beside = above < 8 && below + h > end - 4, under = above < 8 || !!b.closest('.bar') && below + h <= end - 4; // beside it where there is no room, so Pause is never covered
+    const r = b.getBoundingClientRect(), fixed = !!b.closest('#dock'); if (b.id === 'black') { ways.style.maxHeight = `${r.top - 14}px`; if (!ctx.phone) { ways.classList.add('slim'); ways.style.width = `${Math.max(r.width, 120)}px`; } } const h = ways.offsetHeight, w = ways.offsetWidth, end = fixed ? $('#dock .presses').getBoundingClientRect().top : getComputedStyle($('#dock')).position === 'fixed' ? $('#dock').getBoundingClientRect().top : innerHeight, above = r.top - 6 - h, below = r.bottom + 6, beside = above < 8 && below + h > end - 4, under = above < 8 || !!b.closest('.bar') && below + h <= end - 4; // beside it where there is no room, so Pause is never covered
     const top = !beside ? under ? below : above : Math.max(8, Math.min((r.top + r.bottom - h) / 2, end - h - 8)), left = !beside ? Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) : r.left - w - 6 >= 8 ? r.left - w - 6 : r.right + 6;
     ways.style.cssText += `;position:${fixed ? 'fixed' : 'absolute'};left:${left + (fixed ? 0 : scrollX)}px;top:${top + (fixed ? 0 : scrollY)}px`; if (!e?.detail) (ways.querySelector('[aria-checked=true]') || ways.querySelector('button:not(:disabled)')).focus({ preventScroll: true });
   }

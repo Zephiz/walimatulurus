@@ -7,7 +7,7 @@ import { Tuner, isLed } from './key.js';
 import { Net, ahead } from './net.js';
 import { answered, elsewhere, forgotten, original, started, timesOf } from './late.js';
 import { isOut, through } from './out.js';
-import { BACKUP, LONG_SONG, after, bedAt, bedOf, bedSpeechOf, canLoop, endAction, endless, evenOf, fileOf, fadesOf, goesRound, isPick, jumpsOf, mainDisplay, partOf, speechOf, SPEECH_MOST, photoAt, photoTime, runOf, runWith, titleOf, tracksToPlay, wayOf, partLength, partProblem } from './logic.js';
+import { BACKUP, LONG_SONG, after, bedAt, bedOf, bedSpeechOf, canLoop, endAction, endless, evenOf, fileOf, fadesOf, goesRound, isPick, jumpsOf, mainDisplay, partOf, speechMost, speechOf, photoAt, photoTime, runOf, runWith, titleOf, tracksToPlay, wayOf, partLength, partProblem } from './logic.js';
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 // When the sound output fails, the browser reports the error and never answers play(). So the error counts as the answer.
@@ -113,6 +113,7 @@ export class Player extends EventTarget {
   // A press counts at once. For a few seconds an older saved copy, still on its way, can't undo it.
   hold(what, value) { (this.held ||= new Map()).set(what, { value, at: performance.now() }); }
   async setShow(show, missing, away = new Set()) {
+    if (this.show && speechMost(show) !== speechMost(this.show)) { this.hushed = this.bedHushed = null; for (const k of ['quietTo', 'bedQuiet']) this.held?.delete(k); } // another limit counts at once, also in the middle of a speech
     for (const [k, h] of this.held || []) if (performance.now() - h.at > 3000) this.held.delete(k); else if (k === 'bedVolume') { const b = bedOf(show, h.value.id); if (b) b.volume = h.value.value; } else if (['background', 'quietTo', 'bedQuiet'].includes(k)) show[k] = h.value; else if (show.files[k]) show.files[k].key = h.value;
     const run = runOf(show).id, other = !!this.run && this.run !== run, ids = this.show?.parts.map(p => p.id) || [], at = ids.indexOf(this.lastId); if (at >= 0) this.ahead = ids.slice(at + 1);
     for (const s of this.slots) for (const id of Object.keys(s.files)) if (!show.files[id] && this.show?.files[id]) s.files[id].key = this.show.files[id].key; // a file that was deleted plays on in its key
@@ -619,7 +620,7 @@ export class Player extends EventTarget {
   get goes() { return this.loops || this.rounds; }
   setQuiet(on) { this.quiet = !!on && (!!this.on || this.bed.on); this.changed(); }
   // How loud music is while somebody speaks. It is remembered for the next speech.
-  setSpeech(v, bed = false) { v = Math.min(SPEECH_MOST, Math.max(0, Number(v) || 0)); const k = bed ? 'bedQuiet' : 'quietTo'; if (this.quiet) this[bed ? 'bedHushed' : 'hushed'] = v; if (bed) this.muteBed(false); if (this.show) this.show[k] = v; this.hold(k, v); this.changed(); }
+  setSpeech(v, bed = false) { v = Math.min(speechMost(this.show), Math.max(0, Number(v) || 0)); const k = bed ? 'bedQuiet' : 'quietTo'; if (this.quiet) this[bed ? 'bedHushed' : 'hushed'] = v; if (bed) this.muteBed(false); if (this.show) this.show[k] = v; this.hold(k, v); this.changed(); }
   setBedVolume(v) { v = Math.min(1, Math.max(0, Number(v) || 0)); this.bed.volume = v; this.muteBed(false); const b = bedOf(this.show, this.bed.bg?.id); if (b) { b.volume = v; this.hold('bedVolume', { id: b.id, value: v }); } this.changed(); }
   // Only the background is silent. It plays on, and its volume stays as it was.
   muteBed(on, seconds = 0) { if (!!on === !!this.bed.mute) return; for (const b of this.beds) b.hush(!!on, seconds); this.changed(); }
