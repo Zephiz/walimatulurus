@@ -1,6 +1,6 @@
 // The phone plays the show itself while no laptop does. It is the same player as on the big screen.
 // What is pressed here stays on this phone: the show itself never changes by it.
-import { bedOf } from './logic.js';
+import { bedOf, mainDisplay } from './logic.js';
 import { sound, wakeSound } from './loop-player.js';
 import { mediaKeys, ordersOf } from './orders.js';
 import { Player } from './player.js';
@@ -37,10 +37,12 @@ export class Own extends EventTarget {
   // The order, or what is on this phone, may have changed.
   async update() {
     if (!this.on || !this.state.show) return; const { away } = this.state, show = this.show, gone = lacking(show, away), key = JSON.stringify([show, [...away], [...gone]]); if (key === this.kept) return; this.kept = key;
-    await this.player.setShow(structuredClone(show), gone, new Set(away)); if (!this.ready) { this.ready = true; this.player.recall(this.last); this.last = null; } this.dispatchEvent(new Event('status'));
+    await this.player.setShow(structuredClone(show), gone, new Set(away)); this.sameFace(); if (!this.ready) { this.ready = true; this.player.recall(this.last); this.last = null; } this.dispatchEvent(new Event('status'));
   }
   // Display or Video in the preview. Here the display comes over the video, and it goes with that item.
   face(on) { const { player } = this, part = player?.on?.part; if (!part || on === player.black) return; navigator.vibrate?.(15); this.touch(); player.setBlack(on, part.cover ? part.face : null, true); }
+  // The item got another display while this one shows it.
+  sameFace() { const p = this.player, part = p.on?.part; if (p.black && p.auto && part?.cover && p.face !== (p.canShow(part.face) ? part.face : mainDisplay(p.show))) p.setBlack(true, part.face, true); }
   // The key was changed in Prepare, for everyone.
   forget(id) { delete this.mine.keys[id]; }
   get status() { return this.ready ? { ...this.player.status(), ready: true } : null; }

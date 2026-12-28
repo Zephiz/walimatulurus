@@ -98,7 +98,7 @@ let sliding = null, bedSliding = null; // the place that a finger is moving to, 
 let view = 'display'; try { if (localStorage.getItem('preview') === 'songs') view = 'songs'; } catch { /* the first time */ }
 // Display or Video: the same for a video while guests see the display. It begins with the video every time, because somebody may read the words of a song from it. filmOf: the item with that switch. guestsOf: the item whose display somebody wants to see here instead.
 let filmOf = null, guestsOf = null;
-export const viewTo = (to, own) => { if (filmOf) return void (own ? own.face(to === 'display') : guestsOf = to === 'display' ? filmOf : null); if (to === 'video') return; view = to; shownSong = ''; try { localStorage.setItem('preview', to); } catch { /* the device is full: it counts until the page closes */ } };
+export const viewTo = (to, own) => { if (filmOf) return void (own ? own.face(to === 'display') : guestsOf = to === 'display' ? filmOf : null); if (to === 'video') return void (guestsOf = null); view = to; shownSong = ''; try { localStorage.setItem('preview', to); } catch { /* the device is full: it counts until the page closes */ } };
 // The list of songs in the preview goes along with the show, but never under the finger of somebody who looks for a song in it.
 let shownSong = '', touchedAt = -9999, songsMoved = -9999; export const touchedSongs = () => { touchedAt = performance.now(); }, choseSong = () => { touchedAt = -1; }, songsStill = () => performance.now() - songsMoved > 400;
 let choice = null, theirs = 0; // since when an item stands ready that somebody else chose, on another device

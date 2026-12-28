@@ -72,7 +72,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   for (const type of ['input', 'focusin']) document.addEventListener(type, e => { if (e.target.matches?.('input:not([type=range]),textarea,select')) typedAt = performance.now(); });
   function fillScreen() {
     const id = fills(); if (shut && shut !== id && ctx.s?.ready && ctx.show) shuts(null); if (filled && filled !== id) { filled = null; stage.classList.remove('whole'); }
-    if (!id || filled || shut || document.fullscreenElement || stage.classList.contains('whole') || performance.now() - typedAt < 8000 && document.activeElement?.matches?.('input:not([type=range]),textarea,select')) return; filled = id; for (let i = 0; i < 2 && $('.menu'); i++) dispatchEvent(new Event('closemenus')); document.activeElement?.blur?.(); stage.classList.add('whole'); // not while somebody types
+    if (!id || filled || shut || document.fullscreenElement || stage.classList.contains('whole') || performance.now() - typedAt < 8000 && document.activeElement?.matches?.('input:not([type=range]),textarea,select')) return; filled = id; for (let i = 0; i < 2 && $('.menu'); i++) dispatchEvent(new Event('closemenus')); document.activeElement?.blur?.(); viewTo('video'); stage.classList.add('whole'); // not while somebody types
   }
   async function full() { if (document.fullscreenElement) return document.exitFullscreen(); if (stage.classList.contains('whole')) return whole(false); try { await stage.requestFullscreen({ navigationUI: 'hide' }); } catch { whole(true); } } // an iPhone can't do it, so the picture covers the page there
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && fills()) shuts(fills()); draw(); }); // closed there too
@@ -155,7 +155,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     // A file: the first press chooses it, and the second one in the same place plays it. A double click is one press.
     if (d.say && b.closest('.card')) { if (d.say === 'choose') picked = performance.now(); else if (e.detail && performance.now() - picked < 400) return; }
     if (b.closest('.psong')) { if (b.closest('.psong.on') && v.live || e.detail && !songsStill()) return; choseSong(); }
-    if (d.view) { viewTo(d.view, ctx.own); return draw(); }
+    if (d.view) { if (ctx.own) turned.black.mine = Date.now(); viewTo(d.view, ctx.own); return draw(); }
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.reset) { closeWays(!e.detail); return reset(d.reset === 'song'); }
     if (d.face !== undefined) { closeWays(!e.detail); const { display2 } = ctx.show; return ctx.say('black', { on: !!d.face, which: d.face || null, second: !!d.face && d.face === display2 }); } // second: for a projector window from before
