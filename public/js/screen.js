@@ -96,7 +96,9 @@ const tuned = new Set(); // songs whose key was changed: the buttons stay, also 
 let sliding = null, bedSliding = null; // the place that a finger is moving to, in the item and in the background
 // Display or Songs: what the preview shows of an item that has both. Each device has its own, and guests see the display either way.
 let view = 'display'; try { if (localStorage.getItem('preview') === 'songs') view = 'songs'; } catch { /* the first time */ }
-export const viewTo = to => { view = to; shownSong = ''; try { localStorage.setItem('preview', to); } catch { /* the device is full: it counts until the page closes */ } };
+// Display or Video: the same for a video while guests see the display. It begins with the video every time, because somebody may read the words of a song from it. filmOf: the item with that switch. guestsOf: the item whose display somebody wants to see here instead.
+let filmOf = null, guestsOf = null;
+export const viewTo = (to, own) => { if (filmOf) return void (own ? own.face(to === 'display') : guestsOf = to === 'display' ? filmOf : null); if (to === 'video') return; view = to; shownSong = ''; try { localStorage.setItem('preview', to); } catch { /* the device is full: it counts until the page closes */ } };
 // The list of songs in the preview goes along with the show, but never under the finger of somebody who looks for a song in it.
 let shownSong = '', touchedAt = -9999, songsMoved = -9999; export const touchedSongs = () => { touchedAt = performance.now(); }, choseSong = () => { touchedAt = -1; }, songsStill = () => performance.now() - songsMoved > 400;
 let choice = null, theirs = 0; // since when an item stands ready that somebody else chose, on another device
@@ -115,10 +117,13 @@ function drawPlayer(ctx, v) {
 
   // What is in the middle: what guests see, or a card with the song.
   const big = !!document.fullscreenElement || $('#stage').classList.contains('whole'), both = !!part && (live || mode === 'fading') && !peek && !big && real.kind !== 'video' && real.songs.length > 0 && !!(real.picture || real.photos.length), songsOn = both && view === 'songs';
-  $('#views').hidden = !both; $('#stage').classList.toggle('both', both); $('#stage').classList.toggle('songsOn', songsOn); for (const b of $('#views').children) b.setAttribute('aria-checked', String(b.dataset.view === view)); words($('#views span'), real?.songs.length > 1 ? 'Songs' : 'Song');
+  // Guests see the display while a video plays: the words of a song, or what somebody plays along with. A phone that plays by itself is its own projector, so there the display really comes over the video.
+  const split = live && !peek && real.kind === 'video' && !!files[real.video] && (ctx.own ? !s.still && (!!real.cover || !!s.black) : s.still ? !!real.cover : !!s.black); if (s && guestsOf !== s.currentId) guestsOf = null; filmOf = split ? s.currentId : null;
+  const face = split && (ctx.own ? !!s.black : !!guestsOf), other = $('#views').children[1], seg = both || split && !big, shows = split ? face ? 'display' : 'video' : view; $('#views').hidden = !seg; $('#stage').classList.toggle('both', seg); $('#stage').classList.toggle('songsOn', songsOn);
+  other.dataset.view = split ? 'video' : 'songs'; put(other, `${icon(split ? 'video' : 'music')}<span>${split ? 'Video' : real?.songs.length > 1 ? 'Songs' : 'Song'}</span>`); for (const b of $('#views').children) b.setAttribute('aria-checked', String(b.dataset.view === shows));
   const picture = !songsOn && !peek && (!!ctx.own && !!s?.black || live && (real.kind !== 'music' || !!real.picture) || !!s?.still && live || mode === 'fading' && part && (part.kind !== 'music' || !!part.picture)), card = !picture, seen = $('#seen');
   // While Display is on, guests see that picture. Here the item stays in view, because somebody may read the words of a song from its video. A small picture shows what guests see.
-  const reads = live && real.kind === 'video' && (real.cover || real.fill), under = picture && live && !ctx.own && (s.still ? reads && !!real.cover : !!s.black), film = picture && live && !ctx.own && (!s.still || reads) && real.kind === 'video' && (under || ctx.phone && big) && files[real.video] || null, shot = under && !film ? thumbOf(files[real.photos[s.photo] ?? real.photos[0] ?? real.picture]) : null, sees = shot || ctx.link.picture;
+  const reads = live && real.kind === 'video' && (real.cover || real.fill), under = picture && live && !ctx.own && !face && (s.still ? reads && !!real.cover : !!s.black), film = picture && live && !face && !ctx.own && (!s.still || reads) && real.kind === 'video' && (under || ctx.phone && big) && files[real.video] || null, shot = under && !film ? thumbOf(files[real.photos[s.photo] ?? real.photos[0] ?? real.picture]) : null, sees = shot || ctx.link.picture;
   ctx.mirror?.show(film && { f: film, at: (real.start || 0) + s.position, when: ctx.link.statusAt, plays: s.state === 'playing' && !s.held });
   if (ctx.phone) $('#own').hidden = !ctx.own || card; seen.hidden = !picture || !!ctx.own || !sees || !!film; if (sees && !seen.hidden && seen.src !== sees) seen.src = sees; seen.alt = shot ? 'The item that is on' : 'What guests see now';
   const songs = part ? sections(real, files) : [], heardNow = songs.length > 1 && songs.findLast(x => x.from <= place + 0.05);

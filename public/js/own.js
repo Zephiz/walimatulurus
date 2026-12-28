@@ -39,6 +39,8 @@ export class Own extends EventTarget {
     if (!this.on || !this.state.show) return; const { away } = this.state, show = this.show, gone = lacking(show, away), key = JSON.stringify([show, [...away], [...gone]]); if (key === this.kept) return; this.kept = key;
     await this.player.setShow(structuredClone(show), gone, new Set(away)); if (!this.ready) { this.ready = true; this.player.recall(this.last); this.last = null; } this.dispatchEvent(new Event('status'));
   }
+  // Display or Video in the preview. Here the display comes over the video, and it goes with that item.
+  face(on) { const { player } = this, part = player?.on?.part; if (!part || on === player.black) return; navigator.vibrate?.(15); this.touch(); player.setBlack(on, part.cover ? part.face : null, true); }
   // The key was changed in Prepare, for everyone.
   forget(id) { delete this.mine.keys[id]; }
   get status() { return this.ready ? { ...this.player.status(), ready: true } : null; }
