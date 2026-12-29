@@ -125,11 +125,11 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     ways.style.cssText += `;position:${fixed ? 'fixed' : 'absolute'};left:${left + (fixed ? 0 : scrollX)}px;top:${top + (fixed ? 0 : scrollY)}px`; if (!e?.detail) (ways.querySelector('[aria-checked=true]') || ways.querySelector('button:not(:disabled)')).focus({ preventScroll: true });
   }
   // On a phone the line, repeat and volume of what is on open in the bar at the bottom, right above its name, wherever the page is scrolled to. The background moves up for them.
-  function mainSheet() { const mine = menu?.id === 'mainSheet'; if (menu) closeMenu(); if (mine) return; menu = $('#mainSheet'); menu.append($('.time')); menu.hidden = false; menu.classList.add('menu'); $('#dName').setAttribute('aria-expanded', 'true'); shorter(true); }
+  function mainSheet() { const mine = menu?.id === 'mainSheet'; if (menu) closeMenu(); if (mine) return; menu = $('#mainSheet'); shorter(true); menu.append($('.time')); menu.hidden = false; menu.classList.add('menu'); $('#dName').setAttribute('aria-expanded', 'true'); }
   // The card ends at its picture meanwhile, so it has no empty place. It gets that place back when no finger is down and the page stands still. What somebody looks at below it stays where it is, and a press that was on its way there doesn't count.
   let spot = null, rolled = -9999; addEventListener('scroll', () => { rolled = performance.now(); }, { passive: true }); // spot: where the page was before, and where it was put
   function shorter(on) {
-    const player = $('#player'), root = document.documentElement; if (player.classList.contains('brief') === on) return; const was = scrollY, top = () => $('#run').getBoundingClientRect().top, y = top(), above = (on ? $('#controls') : stage).getBoundingClientRect().bottom <= 0;
+    const player = $('#player'), root = document.documentElement; if (player.classList.contains('brief') === on) return; const was = scrollY, top = () => $('#run').getBoundingClientRect().top, y = top(), above = stage.getBoundingClientRect().bottom <= 0;
     root.style.overflowAnchor = 'none'; player.classList.toggle('brief', on); const to = !on && spot && Math.abs(spot.at - was) < 2 ? spot.was : above ? was + top() - y : was; if (Math.abs(to - scrollY) >= 1) scrollTo({ top: to, behavior: 'instant' }); spot = on ? { was, at: scrollY } : null; moved = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => { root.style.overflowAnchor = ''; }));
   }
   function longer() { if (menu?.id === 'mainSheet') return; if (fingerOn(document.documentElement)) return whenFree(longer); if (performance.now() - rolled < 150) return void setTimeout(longer, 100); shorter(false); }
