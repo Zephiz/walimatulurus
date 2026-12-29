@@ -75,7 +75,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     const id = fills(); if (shut && shut !== id && ctx.s?.ready && ctx.show) shuts(null); if (filled && filled !== id) { filled = null; stage.classList.remove('whole'); }
     if (!id || filled || shut || document.fullscreenElement || stage.classList.contains('whole') || performance.now() - typedAt < 8000 && document.activeElement?.matches?.('input:not([type=range]),textarea,select,option')) return; filled = id; for (let i = 0; i < 2 && $('.menu'); i++) dispatchEvent(new Event('closemenus')); document.activeElement?.blur?.(); viewTo('video'); stage.classList.add('whole'); // not while somebody types
   }
-  async function full() { if (document.fullscreenElement) return document.exitFullscreen(); if (stage.classList.contains('whole')) return whole(false); try { await stage.requestFullscreen({ navigationUI: 'hide' }); } catch { whole(true); } } // an iPhone can't do it, so the picture covers the page there
+  async function full() { if (document.fullscreenElement) return document.exitFullscreen(); if (stage.classList.contains('whole')) return whole(false); if (menu?.id === 'mainSheet') closeMenu(); try { await stage.requestFullscreen({ navigationUI: 'hide' }); } catch { whole(true); } } // an iPhone can't do it, so the picture covers the page there
   document.addEventListener('fullscreenchange', e => { if (e.target === stage && !document.fullscreenElement && fills()) shuts(fills()); draw(); }); // closed there too
 
   // ---- the day and the lists of files, one of them at a time ----
@@ -97,7 +97,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   }
   // The song that is on can change while the menu is open.
   function sameMenu() { const list = menu?.id === 'bedSheet' ? $('.songs', menu) : menu?.firstChild; if (!['bgMenu', 'bedSheet'].includes(menu?.id)) return; const { show } = ctx, now = bedNow(show), top = list?.scrollTop; inMenu(show, now); const fresh = menu.id === 'bedSheet' ? $('.songs', menu) : menu.firstChild; if (fresh && fresh !== list) fresh.scrollTop = top; if (menu.id === 'bgMenu') fit(menu, $('#bgNow')); }
-  let menu = null; const SHEETS = ['bedSheet', 'mainSheet'], opener = () => $({ eventMenu: '#event', mainSheet: '#dName' }[menu?.id] || '#bgNow'), closeMenu = back => { const b = opener(); if (SHEETS.includes(menu?.id)) { menu.hidden = true; menu.classList.remove('menu'); if (menu.id === 'mainSheet') { $('#controls').prepend($('.time')); $('#controls').style.minHeight = ''; } } else menu?.remove(); menu = null; b.setAttribute('aria-expanded', 'false'); if (back === true) b.focus({ preventScroll: true }); };
+  let menu = null; const SHEETS = ['bedSheet', 'mainSheet'], opener = () => $({ eventMenu: '#event', mainSheet: '#dName' }[menu?.id] || '#bgNow'), closeMenu = back => { const b = opener(); if (SHEETS.includes(menu?.id)) { menu.hidden = true; menu.classList.remove('menu'); if (menu.id === 'mainSheet') { $('#controls').prepend($('.time')); setTimeout(longer); } } else menu?.remove(); menu = null; b.setAttribute('aria-expanded', 'false'); if (back === true) b.focus({ preventScroll: true }); };
   // A menu is always exactly as wide as its button, and stands right at it, also when the button gets another size while it is open.
   const fit = (list, b) => { const r = b.getBoundingClientRect(), to = [`${r.width}px`, `${r.left + (list.style.position === 'fixed' ? 0 : scrollX)}px`]; if (!r.width) return; if (list.style.width !== to[0]) [list.style.width] = to; if (list.style.left !== to[1]) [, list.style.left] = to; };
   function backgrounds(b, e) {
@@ -124,8 +124,15 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     const top = !beside ? under ? below : above : Math.max(8, Math.min((r.top + r.bottom - h) / 2, end - h - 8)), left = !beside ? Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) : r.left - w - 6 >= 8 ? r.left - w - 6 : r.right + 6;
     ways.style.cssText += `;position:${fixed ? 'fixed' : 'absolute'};left:${left + (fixed ? 0 : scrollX)}px;top:${top + (fixed ? 0 : scrollY)}px`; if (!e?.detail) (ways.querySelector('[aria-checked=true]') || ways.querySelector('button:not(:disabled)')).focus({ preventScroll: true });
   }
-  // On a phone the line, repeat and volume of what is on open in the bar at the bottom, right above its name, wherever the page is scrolled to. The background moves up for them. They leave their place empty, so the page doesn't move.
-  function mainSheet() { const mine = menu?.id === 'mainSheet'; if (menu) closeMenu(); if (mine) return; menu = $('#mainSheet'); const box = $('#controls'); box.style.minHeight = `${box.offsetHeight}px`; menu.append($('.time')); menu.hidden = false; menu.classList.add('menu'); $('#dName').setAttribute('aria-expanded', 'true'); }
+  // On a phone the line, repeat and volume of what is on open in the bar at the bottom, right above its name, wherever the page is scrolled to. The background moves up for them.
+  function mainSheet() { const mine = menu?.id === 'mainSheet'; if (menu) closeMenu(); if (mine) return; menu = $('#mainSheet'); menu.append($('.time')); menu.hidden = false; menu.classList.add('menu'); $('#dName').setAttribute('aria-expanded', 'true'); shorter(true); }
+  // The card ends at its picture meanwhile, so it has no empty place. It gets that place back when no finger is down and the page stands still. What somebody looks at below it stays where it is, and a press that was on its way there doesn't count.
+  let spot = null, rolled = -9999; addEventListener('scroll', () => { rolled = performance.now(); }, { passive: true }); // spot: where the page was before, and where it was put
+  function shorter(on) {
+    const player = $('#player'), root = document.documentElement; if (player.classList.contains('brief') === on) return; const was = scrollY, top = () => $('#run').getBoundingClientRect().top, y = top(), above = (on ? $('#controls') : stage).getBoundingClientRect().bottom <= 0;
+    root.style.overflowAnchor = 'none'; player.classList.toggle('brief', on); const to = !on && spot && Math.abs(spot.at - was) < 2 ? spot.was : above ? was + top() - y : was; if (Math.abs(to - scrollY) >= 1) scrollTo({ top: to, behavior: 'instant' }); spot = on ? { was, at: scrollY } : null; moved = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => { root.style.overflowAnchor = ''; }));
+  }
+  function longer() { if (menu?.id === 'mainSheet') return; if (fingerOn(document.documentElement)) return whenFree(longer); if (performance.now() - rolled < 150) return void setTimeout(longer, 100); shorter(false); }
 
   // ---- the event: each has its own run of show, and the files are the same ----
   function events(b, e) {
