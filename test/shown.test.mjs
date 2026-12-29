@@ -17,7 +17,7 @@ before(async () => {
 after(() => app?.stop());
 
 test('each item says only how long it is, also one that goes on without an end', async () => {
-  assert.equal(await end('Our story'), '0:20'); assert.equal(await end('Cake'), '0:03', 'only the part between Start and End'); assert.equal(await end('Thank you'), '0:06'); assert.match(await end('Last song'), /^0:30/); assert.equal(await end('First dance'), '0:30', 'endless'); assert.equal(await signs('First dance'), 0, 'no sign for it'); assert.match(await end('Guests arrive'), /Ready/);
+  assert.match(await end('Our story'), /^Next\s+0:20$/, 'the one that comes next says so'); assert.equal(await end('Cake'), '0:03', 'only the part between Start and End'); assert.equal(await end('Thank you'), '0:06'); assert.match(await end('Last song'), /^0:30/); assert.equal(await end('First dance'), '0:30', 'endless'); assert.equal(await signs('First dance'), 0, 'no sign for it'); assert.match(await end('Guests arrive'), /Ready/);
   assert.equal(await under('Our story'), 'Lights down first'); assert.equal(await under('Thank you'), 'Video', 'the length isn’t said twice'); await page.click('[data-edit=arrange]'); await until('also while the list is changed', async () => /^0:03 · Song 3$/.test(await under('Cake'))); await done(page);
 });
 test('a file says where it is used', async () => {
