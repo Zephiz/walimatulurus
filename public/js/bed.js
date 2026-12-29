@@ -6,20 +6,31 @@ const EACH = 8000; // how long one of several photos stays
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 // How quiet it is in this moment, on the way from one level to another. Into a speech and out of it, it arrives at till, a time. Without that it follows a slider quickly.
 export const nearer = (from, to, step, now, till) => from === to ? to : till !== null ? now >= till ? to : from + (to - from) * step * 1000 / (till - now + step * 1000) : to > from ? Math.min(to, from + step * 1.3) : Math.max(to, from - step * 1.3);
+// The full video has arrived on this device while guests see its lighter copy, without sound. It gets ready behind it, at the same second, and then takes its place.
+// make: what every video here needs. still: whether it is wanted yet. take: it is the one now.
+export async function finer(old, url, make, still, take) {
+  const el = make(old.cloneNode()), drop = x => { x.pause(); x.remove(); x.removeAttribute('src'); x.load(); }, until = async (ok, ms) => { for (const from = performance.now(); !ok(); await wait(30)) if (el.error || !still() || performance.now() - from > ms) return false; return still(); };
+  el.muted = el.loop = true; el.src = url; old.before(el); const can = () => !el.seeking && el.readyState > 2;
+  if (!await until(() => el.readyState > 0, 10000)) return drop(el), false;
+  const to = el.currentTime = (old.currentTime + 0.5) % (el.duration || 1); if (!await until(can, 10000)) return drop(el), false;
+  if (!old.paused) { await until(() => old.paused || old.currentTime >= to - 0.03, 800); await el.play().catch(() => {}); if (!await until(can, 3000)) return drop(el), false; }
+  if (!still()) return drop(el), false; take(el); drop(old); return true;
+}
 
 export class Bed {
   // box: its picture, behind everything else. source: the address of a file. say: something changed. places: where each background was, so it goes on from there.
   constructor({ box, source, say, places = new Map(), allow = 'Click once on the projector window to allow sound', fixed = false }) {
     this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = through(new Audio()); this.audio.preload = 'auto';
-    this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.video = through(box.querySelector('video')); this.images = [...box.querySelectorAll('img')]; this.video.muted = true;
+    this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.images = [...box.querySelectorAll('img')];
+    this.wire = el => { through(el); el.addEventListener('error', () => { if (el !== this.video || !el.getAttribute('src')) return; if (isOut(el.error)) return this.again(el); this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); el.addEventListener('loadeddata', () => { if (el === this.video) this.say(); }); return el; }; this.video = this.wire(box.querySelector('video')); this.video.muted = true;
     this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.far = false; this.dry = this.swapped = 0; this.open = 1; this.takes = 0; this.songTime = 1; this.seekTime = 0.3; this.showTime = 0.8; this.hop = null; this.away = this.cue = this.getting = null; this.still(); // far: its video comes from the internet. dry: since when that isn't fast enough. away: the files that aren't on this device. cue: { id, at }, where a song that isn't heard yet has to begin. getting: { id } of the song that is being fetched
     this.audio.addEventListener('ended', () => this.on && !this.own && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && !this.own && (isOut(this.audio.error) ? this.again(this.audio) : this.failed()));
-    this.video.addEventListener('error', () => { if (!this.video.getAttribute('src')) return; if (isOut(this.video.error)) return this.again(this.video); this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); this.video.addEventListener('loadeddata', () => this.say());
   }
   // hush: Mute, for the background alone. It plays on, and goes away and comes back in a moment.
   hush(on, seconds = 0) { this.mute = on; this.takes = seconds; if (!seconds || this.level < 0.03) this.open = on ? 0 : 1; this.volumes(); }
   still() { this.on = this.wanted = this.going = false; this.level = 0; this.ramp = this.hop = null; this.duck = 1; this.problem = null; }
   get media() { return this.own ? this.video : this.audio; }
+  get heard() { return this.own && (this.on || this.level > 0 && !!this.ramp); } // the sound of its video
   // Is there something to hear, or to see?
   get sounds() { return this.own ? !!this.film : this.songs.length > 0; }
   get coming() { return !!this.film || !!this.loading; } // a picture is on its way
@@ -65,6 +76,11 @@ export class Bed {
     }
     if (!film) { const list = this.photos; if (!list.length) { if (this.photo && turn === this.look) this.clear(); } else if (!list.includes(this.photo)) await this.turnTo(list[0]); }
     this.show(this.shown); this.say();
+  }
+  // The same while guests see it. One with its own sound waits until it isn't seen.
+  async refine() {
+    this.refines = true; const { film, look } = this, still = () => look === this.look && film === this.film && !this.heard, url = await this.source(this.files[film]).catch(() => null), here = !!url && !url.startsWith('/');
+    const took = here && still() && await finer(this.video, url, this.wire, still, el => { this.video = el; this.urls.set(film, url); this.far = false; }).catch(() => false); if (here && !took) URL.revokeObjectURL(url); this.refines = false;
   }
   async turnTo(id) {
     const now = ++this.look; this.loading = id; const url = this.urls.get(id) || await this.source(this.files[id]).catch(() => null); if (now !== this.look) { if (url && this.urls.get(id) !== url) URL.revokeObjectURL(url); return; }
@@ -145,10 +161,10 @@ export class Bed {
     const heardTo = this.mute ? 0 : 1; if (this.open !== heardTo) this.open = this.takes ? heardTo ? Math.min(1, this.open + step / this.takes) : Math.max(0, this.open - step / this.takes) : heardTo;
     const r = this.ramp, wanted = this.on ? loud : this.duck; if (r) { const t = Math.min(1, (now - r.start) / r.ms); this.level = r.from + (r.to - r.from) * t; if (t === 1) { this.ramp = null; r.done?.(); } }
     this.duck = nearer(this.duck, wanted, step, now, till);
-    this.volumes(master); const heard = this.own && (this.on || this.level > 0 && !!this.ramp), run = heard || open && this.shown; // starting it also makes a browser that saves data fetch it
+    this.volumes(master); const { heard } = this, run = heard || open && this.shown; // starting it also makes a browser that saves data fetch it
     if (this.film && this.video.getAttribute('src')) { if (!heard && !this.video.muted) this.video.muted = true; if (run && this.video.paused && !this.trying) { this.trying = true; this.video.play().catch(() => {}).finally(() => setTimeout(() => { this.trying = false; }, 500)); } else if (!run && !this.video.paused) this.video.pause(); }
     this.dry = run && this.film && this.far && this.video.getAttribute('src') && this.video.readyState < 3 ? this.dry || now : 0;
-    if (this.film && this.far && this.away && !this.away.has(this.film) && (!run || this.stands) && now - this.swapped > 10000) { this.swapped = now; const at = this.video.currentTime; this.clear(); this.picture(at); } // it has arrived on this device: from now on without the internet
+    if (this.film && this.far && this.away && !this.away.has(this.film) && now - this.swapped > 10000) { if (!run || this.stands) { this.swapped = now; const at = this.video.currentTime; this.clear(); this.picture(at); } else if (!heard && !this.refines && this.pictured) { this.swapped = now; this.refine(); } } // it has arrived on this device: from now on without the internet
     if (this.shown && this.film && this.pictured && !this.box.classList.contains('on')) this.box.classList.add('on');
     const list = open && this.shown && !this.film && !this.loading && this.photo && now - this.photoAt > EACH ? this.photos : []; if (list.length > 1) this.turnTo(list[(list.indexOf(this.photo) + 1) % list.length]);
   }

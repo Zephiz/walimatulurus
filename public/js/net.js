@@ -1,7 +1,7 @@
 // How the internet does. Videos start in full quality. When they keep stopping it is weak, and the smaller copies play.
 // It is strong again only after it has been fast enough for a while, so the picture never jumps back and forth.
 import { every } from './beat.js';
-import { mediaUrl } from './store.js';
+import { heavy, mediaUrl } from './store.js';
 
 const LOOK = 5000, SECONDS = 1.5, ROOM = 1.6, CALM = 180000; // a piece that lasts 1.5 seconds at 1.6 times the speed the video needs
 // Seconds that are loaded ahead of the place now.
@@ -26,9 +26,9 @@ export class Net extends EventTarget {
     this.good = good ? this.good + 1 : 0; if (this.good >= this.need) this.strong();
   }
   strong() { if (!this.weak) return; this.weak = false; this.strongAt = performance.now(); this.end?.(); this.dispatchEvent(new Event('change')); }
-  // Is the full video fast enough now? It asks for one piece of it, and stops when that takes too long.
+  // Is the full video fast enough now? It asks for one piece of it, and stops when that takes too long. A big one always streams as its smaller copy, so it is never asked to be faster than the biggest that streams in full.
   async fast(f) {
-    const size = Math.round(Math.min(f.size, 8e6, Math.max(4e5, f.size / (f.duration || 1) * ROOM * SECONDS))), stop = new AbortController(), timer = setTimeout(() => stop.abort(), (SECONDS + 0.4) * 1000);
+    const rate = heavy(f) && f.small ? 6e6 / 8 : f.size / (f.duration || 1), size = Math.round(Math.min(f.size, 8e6, Math.max(4e5, rate * ROOM * SECONDS))), stop = new AbortController(), timer = setTimeout(() => stop.abort(), (SECONDS + 0.4) * 1000);
     try { const r = await fetch(mediaUrl(f), { headers: { Range: `bytes=0-${size - 1}` }, cache: 'no-store', signal: stop.signal }); if (r.status === 404) return true; if (!r.ok) return false; return (await r.arrayBuffer()).byteLength > 0; } finally { clearTimeout(timer); }
   }
 }

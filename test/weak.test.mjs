@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { shots } from './help.mjs';
-import { film as id, go, net, other } from './slow.mjs';
+import { film as id, go, net, other, third } from './slow.mjs';
 
 let app, page, big, say, status, wait, until, run;
 before(async () => { ({ app, page, big, say, status, wait, until, run } = await go(8767)); });
@@ -54,10 +54,23 @@ test('the film that was downloaded plays in full from the laptop, also on weak i
 test('a video that is too big to stream starts as its smaller copy on the projector laptop, and goes over to the full one when it is downloaded', async () => {
   const lasts = d => page.evaluate(async ([id, d]) => { const show = await S.loadShow(); show.files[id].duration = d; await S.saveShow(show); }, [other, d]); // shorter means more for each second, so it counts as a big one
   assert.equal(await page.evaluate(id => S.getFile({ id, ext: 'mp4', size: 1 }), other), null, 'it isn’t on this laptop'); net.rate = 5e6; await lasts(22); await say('reload'); await wait(700); net.asked.length = 0; await say('play', { id: `file:${other}` });
-  let s = await until(s => s.state === 'playing' && s.currentId === `file:${other}` && s.position > 0.5, 'it plays'); assert.deepEqual([s.low, !!s.weak, s.problem], [true, false, null]); assert.ok(net.asked.length && net.asked.every(a => a.file !== other || a.kind === 'small'), 'the big one isn’t asked for');
+  let s = await until(s => s.state === 'playing' && s.currentId === `file:${other}` && s.position > 0.5, 'it plays', 15000); assert.deepEqual([s.low, !!s.weak, s.problem], [true, false, null]); assert.ok(net.asked.length && net.asked.every(a => a.file !== other || a.kind === 'small'), 'the big one isn’t asked for');
   await big.evaluate(() => { seen.length = 0; }); const r = await run([other]); assert.deepEqual(r.said, []); await say('reload'); s = await until(s => !s.low && s.state === 'playing' && s.currentId === `file:${other}`, 'in full', 15000); await wait(400);
   assert.ok(await big.evaluate(() => [...document.querySelectorAll('.slot.on video')].some(v => v.src.startsWith('blob:') && v.videoWidth === 1280 && !v.paused)), 'from this laptop'); const all = await big.evaluate(() => seen), i = all.findIndex(x => x.wide === 1280); assert.ok(i > 0 && all[i].show === 1 && all[i].t - all[i - 1].t < 250 && Math.abs(all[i].at - all[i - 1].at) < 0.5, `from the same second: ${JSON.stringify(all.slice(Math.max(0, i - 1), i + 1))}`);
   await say('fadeOut', { seconds: 0.3 }); await until(s => s.state !== 'playing', 'it ends'); await lasts(70); await say('reload'); net.rate = Infinity;
+});
+test('a display, and the picture of songs, go over to the full video while guests see them', async () => {
+  const set = (id, more) => page.evaluate(async ([id, more]) => { const show = await S.loadShow(); await S.dropFile(show.files[id]); show.files[id].duration = more.long; show.displays = more.display ? [id] : []; show.current = more.display ? id : null; show.parts.find(p => p.name === 'Song').picture = more.display ? null : id; await S.saveShow(show); }, [id, more]);
+  // Every 20 ms: the video that is in front there, and whether guests see it.
+  const look = box => big.evaluate(box => { clearInterval(window.eye); window.saw = []; window.eye = setInterval(() => { const b = document.querySelector(box), v = b && [...b.querySelectorAll('video[src]')].at(-1); if (v) saw.push({ at: v.currentTime, wide: v.videoWidth, show: Number(getComputedStyle(b).opacity), data: v.readyState, t: performance.now(), here: v.src.startsWith('blob:') }); }, 20); }, box);
+  const over = async (id, what) => {
+    await big.waitForFunction(() => saw.at(-1)?.wide === 640 && saw.at(-1).show === 1 && saw.at(-1).at > 1, null, { timeout: 9000 }); const r = await run([id]); assert.deepEqual(r.said, []); await say('reload'); await big.waitForFunction(() => saw.at(-1)?.here && saw.at(-1).wide === 1280, null, { timeout: 20000 }); await wait(500);
+    const all = await big.evaluate(() => saw), i = all.findIndex(x => x.here); assert.ok(all.slice(i - 10, i + 15).every(x => x.show === 1 && x.data >= 2), `${what}: always a picture: ${JSON.stringify(all.slice(i - 3, i + 4))}`); assert.ok(Math.abs(all[i].at - all[i - 1].at) < 0.5, `${what}: the same second: ${JSON.stringify(all.slice(i - 1, i + 1))}`); assert.ok(all.at(-1).at > all[i].at, `${what}: it moves`);
+    assert.equal(await big.evaluate(() => [...document.querySelectorAll('video[src]')].filter(v => v.src.includes('/small/')).length), 0, 'nothing of the smaller one is left');
+  };
+  net.rate = 5e6; await set(other, { long: 22, display: true }); await say('reload'); await look('.rest .layers .behind.on'); await over(other, 'the display');
+  await set(third, { long: 22 }); await say('reload'); await wait(700); await say('play', { id: await page.evaluate(async () => (await S.loadShow()).parts.find(p => p.name === 'Song').id) }); await until(s => s.state === 'playing' && s.position > 0.5, 'the song'); await say('keep', { on: true, one: true, how: 'endless' }); await look('.slot.on'); await over(third, 'the picture'); const s = await status(); assert.deepEqual([s.state, s.problem], ['playing', null]);
+  await say('fadeOut', { seconds: 0.3 }); await until(s => s.state !== 'playing', 'it ends'); await page.evaluate(async () => { const show = await S.loadShow(); show.displays = []; show.current = null; for (const f of Object.values(show.files)) if (f.type === 'video') f.duration = 70; show.parts.find(p => p.name === 'Song').picture = null; await S.saveShow(show); }); await say('reload'); net.rate = Infinity;
 });
 test('Download on a single file, in Offline files', async () => {
   await page.reload(); await page.waitForSelector('body[data-app]'); await page.click('#offlineKey'); const song = page.locator('.drawer .files li', { has: page.locator('use[href="#i-music"]') }).locator('[data-get]'); await song.first().waitFor(); assert.equal(await song.count(), 1); assert.match(await song.getAttribute('aria-label'), /^Download Song 4$/); await page.screenshot({ path: join(shots, 'weak-offline.png') });

@@ -2,7 +2,7 @@
 // so the show carries on even if the control window is reloaded or closed.
 import { LoopMedia, decodeSong, sound, wakeSound } from './loop-player.js';
 import { every } from './beat.js';
-import { Bed, Pair, nearer } from './bed.js';
+import { Bed, Pair, finer, nearer } from './bed.js';
 import { Tuner, isLed } from './key.js';
 import { Net, ahead } from './net.js';
 import { answered, elsewhere, forgotten, original, started, timesOf } from './late.js';
@@ -196,8 +196,14 @@ export class Player extends EventTarget {
     const { video: v, token } = slot; slot.film = true; v.muted = v.loop = true; v.src = url;
     v.addEventListener('loadeddata', () => { if (token !== slot.token || !slot.film || !v.videoWidth) return; if (slot === this.on && this.still && this.stillAt > slot.startedAt) { slot.under = true; return; } slot.box.classList.add('has-picture'); if (slot === this.on && slot.box.classList.contains('on')) this.dropStill(1); }, { once: true });
   }
+  // The full one has arrived on this device meanwhile.
+  async refine(slot) {
+    slot.refined = performance.now(); const id = slot.part.picture, { token } = slot, still = () => token === slot.token && slot.film, url = await this.source(this.show.files[id] || slot.files[id], false).catch(() => null), here = !!url && !url.startsWith('/');
+    const took = here && still() && await finer(slot.video, url, slot.watch, still, el => { slot.video = el; slot.urls.set(id, url); }).catch(() => false); if (here && !took) URL.revokeObjectURL(url);
+  }
   // It moves while its songs do.
   turns(slot) {
+    if (slot === this.on && slot.urls.get(slot.part?.picture)?.startsWith('/') && this.away && !this.away.has(slot.part.picture) && slot.video.readyState > 2 && !(performance.now() - slot.refined < 40000)) this.refine(slot);
     const v = slot.video, runs = slot === this.on ? this.state === 'playing' && !slot.held : slot === this.leaving; if (!runs) return v.paused || v.pause(); if (!v.paused || slot.asks || v.readyState < 2) return;
     slot.asks = true; v.play().catch(() => {}).finally(() => { slot.asks = false; });
   }
@@ -368,8 +374,8 @@ export class Player extends EventTarget {
   // The second press of two, when the part before it ended by itself in between.
   confirms(ms) { return !!this.chosen && this.endedItself && performance.now() - this.chosenAt >= ms; }
 
-  play(id = this.nextId, at = 0, back = false) {
-    const now = this.starting; if (!at && this.state === 'waiting' && this.from?.id === id) at = this.from.at; // it was stopped there, with the window that was closed
+  play(id = this.nextId, at = null, back = false) {
+    const now = this.starting; at ??= this.state === 'waiting' && this.from?.id === id ? this.from.at : 0; // without a place it goes on where it was stopped, with the window that was closed. 0 is its beginning
     if (now?.id === id && now.at === at && now.ask === this.asked) return now.work; // pressed again while it loads
     if (!at && this.on?.part.id === id && this.state === 'playing') return;
     const mine = this.starting = { id, at, back };
