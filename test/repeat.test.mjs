@@ -17,7 +17,7 @@ before(async () => {
 });
 after(() => app?.stop());
 
-const held = async () => await page.getAttribute('#keep', 'aria-pressed') === 'true', round = async () => await page.getAttribute('#round', 'aria-pressed') === 'true', shown = () => page.evaluate(() => [...document.querySelectorAll('.mine button, .reps button')].filter(b => b.checkVisibility()).map(b => b.title));
+const held = async () => await page.getAttribute('#keep', 'aria-pressed') === 'true', round = async () => await page.getAttribute('#round', 'aria-pressed') === 'true', shown = () => page.evaluate(() => [...document.querySelectorAll('.mine button, .reps button')].filter(b => b.checkVisibility()).map(b => b.innerText.trim()));
 const song = async id => { await eventually(async () => await held() === !!(await status()).song, 'the button says what the song does'); if (await held() !== (id !== 'off')) await page.click('#keep'); }, item = async on => { await eventually(async () => await round() === (await status()).rounds, 'the button says what the item does'); if (await round() !== on) await page.click('#round'); };
 test('Loop: the song that plays goes on past its end, until it is turned off, another song is chosen or another item starts', async () => {
   await play(ids.Cake); await eventually(async () => String(await shown()) === 'Restart song,Repeat song,Loop song', 'an item with one song has three buttons'); assert.equal(await held(), false); await page.click('#keep'); await until(s => s.song === 'endless' && s.loops && !s.rounds, 'on'); await eventually(held, 'lit'); assert.equal(await round(), false, 'the item itself doesn’t');
