@@ -321,6 +321,8 @@ export function endAction(part, goes = null) { return (goes ?? repeats(part)) ? 
 // The id holds the one that YouTube uses, as numbers and letters that every version accepts: a page from before shows it too, only it can't play it.
 const TUBE = /^yt([0-9a-f]{22})$/;
 export const isTube = f => TUBE.test(typeof f === 'string' ? f : f?.id || '');
+// Is this file seen somewhere without its sound: as a display, in a background or as the picture of songs? A video of YouTube can't take its place there, because it can only be played as it is.
+export const isShown = (show, id) => !!show.displays?.includes(id) || show.backgrounds.some(b => filesOfBed(b).includes(id)) || allParts(show).some(p => p.picture === id || p.face === id || p.photos.includes(id));
 export const tubeOf = id => { const m = TUBE.exec(id || ''); return m && String.fromCharCode(...m[1].match(/../g).map(x => parseInt(x, 16))); };
 export const tubeIdOf = video => /^[\w-]{11}$/.test(video) ? `yt${[...video].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')}` : null;
 // loud: YouTube makes everything about equally loud by itself, at -14. Here it goes down to the level of the other files.
@@ -650,7 +652,7 @@ export function putIn(part, files, ids, missing = new Set()) {
     const type = files[id]?.type;
     if (type === 'video' && (part.kind === 'video' || !part.songs.length && !part.photos.length)) Object.assign(part, { category: part.category || categoryFor(files[id]), kind: 'video', video: id, start: 0, end: null }, part.kind === 'video' ? {} : { fadeIn: 0, fadeOut: 1, picture: null });
     else if (type === 'song' && part.kind !== 'video') { if (!part.songs.length || part.songs.some(x => isPlaceholder(files[x]))) { part.start = 0; part.end = null; } songsOf(part, list => put(list, id)); }
-    else if (type === 'video' && part.songs.length) Object.assign(part, { kind: 'music', photos: [], picture: id, photoSeconds: null }); // songs are in it already: the video goes round without its sound while they play
+    else if (type === 'video' && part.songs.length && !isTube(id)) Object.assign(part, { kind: 'music', photos: [], picture: id, photoSeconds: null }); // songs are in it already: the video goes round without its sound while they play
     else if (type === 'photo' && part.kind !== 'video') { const all = part.kind === 'photos' ? part.photos : part.picture && !filmIn(part, files) ? [part.picture] : []; put(all, id); picturesOf(part, all); }
     else extra.push(id);
   }
@@ -660,7 +662,7 @@ export function putIn(part, files, ids, missing = new Set()) {
 export function putInBed(bed, files, ids, missing = new Set()) {
   let out = null; const gone = goneIn(files, missing), put = (list, id) => { if (list.includes(id)) return; const i = list.findIndex(gone); if (i >= 0) list[i] = id; else list.push(id); };
   for (const id of ids) { const type = files[id]?.type;
-    if (type === 'song') put(bed.songs, id); else if (type === 'photo') { if (bed.video) out = 'video'; bed.video = null; put(bed.photos, id); } else if (type === 'video') { if (bed.photos.length) out = 'photos'; bed.photos = []; bed.video = id; } }
+    if (type === 'song') put(bed.songs, id); else if (type === 'photo') { if (bed.video) out = 'video'; bed.video = null; put(bed.photos, id); } else if (type === 'video' && !isTube(id)) { if (bed.photos.length) out = 'photos'; bed.photos = []; bed.video = id; } }
   return out;
 }
 // The video that goes round without its sound while the songs of an item play.

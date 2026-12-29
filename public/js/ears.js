@@ -1,9 +1,10 @@
 // Checking a song, a video or a photo while the show goes on: in headphones on the laptop, or on the phone itself. Guests hear nothing of it. A song stands in a strip, a video and a photo are seen in full size.
 // It never plays before it is sure where the sound comes out. Without headphones it asks first, because then it comes out of the guests' speakers.
-import { clock, keyText } from './logic.js';
+import { clock, isTube, keyText } from './logic.js';
 import { inKey } from './key.js';
 import { besides, canChoose, find, hallOf, isKept, keep, kept, outputs, ready, realOnes, route, through, usual } from './out.js';
-import { thumbOf } from './store.js';
+import { thumbOf, tubeThumb } from './store.js';
+import { Tube } from './tube.js';
 import { $, ask, esc, fileWords, icon, put, setSlide, words } from './ui.js';
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms)), LOUD = 0.8;
@@ -11,9 +12,10 @@ export const strip = '<section id="ear" aria-label="Listen before it plays" hidd
 
 export function startEars(ctx, redraw) {
   const { state, phone } = ctx, song = through(new Audio()), film = through(document.createElement('video')); film.playsInline = true; song.preload = film.preload = 'auto';
+  const web = document.createElement('div'); web.className = 'tube'; // the place for a video of YouTube. It is never moved while one is in it, because that would open it again
   let now = null, alone = false, sure = false, heard = null, url = null, sliding = null, list = []; // now: { id, el }, or { id, photo, src }. A video can be mute here. alone: only the person here hears it. sure: somebody said that guests may hear it. list: the outputs of this laptop
   const tuning = {}, file = id => state.show?.files[id], warns = text => `<li class="warns">${icon('warn')}<span>${esc(text)}</span></li>`;
-  const quiet = () => phone ? !ctx.own : alone;
+  const quiet = () => phone ? !ctx.own : alone && !now?.web, isFilm = () => !!now?.el && now.el !== song;
 
   // ---- where it comes out ----
   const look = async () => { list = await outputs(); return list; };
@@ -56,8 +58,11 @@ export function startEars(ctx, redraw) {
   // The answer to that. use: guests get the speakers that Windows uses, or the ones they hear now. Otherwise they keep theirs.
   async function hall(use) { await look(); const h = ctx.s?.hall, was = kept(); if (!h || !was.ears) return; const one = use && realOnes(list).find(d => d.name === h.want); if (use && !one) return; keep({ ears: was.ears, last: one ? { id: one.id, name: one.name } : was.last, beside: besides(list, find(list, was.ears)).map(d => d.name).filter(x => x !== (one || was.last)?.name) }); redraw(); }
   // The question before anything is heard. While the projector is on, the speakers of the laptop are the guests' speakers.
-  async function may(film) {
-    if (phone) return true; const { ears } = kept(), was = alone; if (ears && await connect()) return true; if (was) { stop(); ctx.editor?.stopListening(); } await route(''); if (!ctx.s?.ready || sure) return true;
+  async function may(film, tube) {
+    if (phone) return true; if (tube) { // its sound goes where Windows wants it, and never into the headphones that were chosen here
+      if (!ctx.s?.ready || sure) return true; const said = await ask('Guests will hear this too', [['silent', 'Without sound', 'go'], ['yes', 'Play it'], ['no', 'Cancel']], kept().ears ? [warns('YouTube can’t play in the headphones')] : []); if (said === 'yes') sure = true; return said === 'silent' ? said : said === 'yes';
+    }
+    const { ears } = kept(), was = alone; if (ears && await connect()) return true; if (was) { stop(); ctx.editor?.stopListening(); } await route(''); if (!ctx.s?.ready || sure) return true;
     const gone = ears && named(list) && !find(list, ears), lines = [...(gone ? [warns(`“${ears.name}” isn’t connected`)] : []), ...(canChoose && !ears && await granted() !== 'granted' ? ['<li>For headphones, press Allow when the browser asks for the microphone</li>'] : [])];
     const said = await ask('Guests will hear this too', [...(canChoose ? [['choose', 'Choose headphones', 'go'], ['yes', 'Play it']] : [['yes', 'Play it', 'go']]), ...(film ? [['silent', 'Without sound']] : []), ['no', 'Cancel']], lines);
     if (said === 'silent') return said; if (said === 'choose') return choose(); sure = said === 'yes'; return sure;
@@ -69,9 +74,9 @@ export function startEars(ctx, redraw) {
 
   // ---- what is being listened to ----
   const lost = () => { stop(); ask('Nothing can be heard there now', [['no', 'OK', 'go']], [alone ? '<li>Connect the headphones again, then press once more</li>' : '<li>Press once more</li>']); };
-  function stop() { if (!now) return; const { el } = now; clearInterval(now.timer); now = null; sliding = null; if (el) { el.pause(); el.removeAttribute('src'); el.load(); } if (url) URL.revokeObjectURL(url); url = null; draw(); }
+  function stop() { if (!now) return; const { el } = now; clearInterval(now.timer); now = null; sliding = null; if (el?.web) el.close(); else if (el) { el.pause(); el.removeAttribute('src'); el.load(); } if (url) URL.revokeObjectURL(url); url = null; draw(); }
   async function hear(id) {
-    if (now?.id === id) return stop(); const f = file(id); if (!f) return; if (f.type === 'photo') return see(id); const said = await may(f.type === 'video'); if (!said) return; stop(); ctx.editor.stopListening(); const mine = now = { id, el: f.type === 'video' ? film : song, busy: true }, { el } = mine; el.muted = said === 'silent'; redraw();
+    if (now?.id === id) return stop(); const f = file(id); if (!f) return; if (f.type === 'photo') return see(id); const tube = isTube(id), said = await may(f.type === 'video', tube); if (!said) return; stop(); ctx.editor.stopListening(); const mine = now = { id, web: tube, el: tube ? new Tube(web) : f.type === 'video' ? film : song, busy: true }, { el } = mine; if (tube) web.style.backgroundImage = `url("${tubeThumb(f, true)}")`; el.muted = said === 'silent'; redraw(); if (tube) $('#ear').scrollIntoView({ block: 'nearest' });
     const at = await state.source(id); if (now !== mine) { if (at?.startsWith('blob:')) URL.revokeObjectURL(at); return; } if (!at) return stop();
     url = at.startsWith('blob:') ? at : null; el.src = at; el.volume = loud(); const right = await inKey(tuning, el, f.key || 0); if (now !== mine) return; if (!right) return lost(); await play(); if (now !== mine) return;
     mine.timer = setInterval(() => { el.volume = loud(); draw(); }, 200);
@@ -79,25 +84,25 @@ export function startEars(ctx, redraw) {
   // A photo makes no sound, so nothing is asked and nothing stops it.
   async function see(id) { stop(); const mine = now = { id, photo: true }; redraw(); const at = await state.source(id); if (now !== mine) { if (at?.startsWith('blob:')) URL.revokeObjectURL(at); return; } url = at?.startsWith('blob:') ? at : null; mine.src = at; draw(); }
   const photos = () => [...document.querySelectorAll('#cards [data-hear]')].map(b => b.dataset.hear), go = by => { const all = photos(), i = all.indexOf(now?.id); if (now?.photo && all.length > 1) see(all[(Math.max(0, i) + by + all.length) % all.length]); };
-  async function mute() { const mine = now; if (!mine?.el) return; if (mine.el.muted && !quiet()) { const said = await may(); if (!said || now !== mine) return; } mine.el.muted = !mine.el.muted; draw(); }
+  async function mute() { const mine = now; if (!mine?.el) return; if (mine.el.muted && !quiet()) { const said = await may(true, mine.web); if (!said || said === 'silent' || now !== mine) return; } mine.el.muted = !mine.el.muted; draw(); }
   function full() { const box = $('#ear'); if (document.fullscreenElement) return document.exitFullscreen(); if (box.classList.contains('whole')) return box.classList.remove('whole'); return box.requestFullscreen({ navigationUI: 'hide' }).catch(() => box.classList.add('whole')); }
   const loud = () => phone ? 1 : alone ? LOUD : ctx.s?.muted ?? ctx.s?.master ?? LOUD;
-  async function play() { const mine = now; if (!mine) return; if (!await ready(mine.el) || now !== mine) return mine === now ? lost() : undefined; if (mine.el.ended) mine.el.currentTime = 0; await mine.el.play().catch(() => now === mine && stop()); mine.busy = false; draw(); }
+  async function play() { const mine = now; if (!mine) return; if (!await ready(mine.el) || now !== mine) return mine === now ? lost() : undefined; if (mine.el.ended) mine.el.currentTime = 0; await mine.el.play().catch(error => { if (now !== mine) return; stop(); if (error.says) ask(error.says, [['no', 'OK', 'go']]); }); mine.busy = false; draw(); }
   async function press() {
     const mine = now; if (!mine?.el) return; if (!mine.el.paused) { mine.el.pause(); return draw(); }
-    if (!quiet() && !mine.el.muted) { const said = await may(mine.el === film); if (!said) return; if (now !== mine) return now ? undefined : hear(mine.id); if (said === 'silent') mine.el.muted = true; } play(); // the headphones may have been chosen just now, or the show has begun meanwhile
+    if (!quiet() && !mine.el.muted) { const said = await may(mine.el !== song, mine.web); if (!said) return; if (now !== mine) return now ? undefined : hear(mine.id); if (said === 'silent') mine.el.muted = true; } play(); // the headphones may have been chosen just now, or the show has begun meanwhile
   }
   const seek = (at, done) => { if (!now?.el) return; sliding = done ? null : at; if (done) now.el.currentTime = at; draw(); };
 
   // ---- on the screen ----
   function draw() {
     const box = $('#ear'), f = now && file(now.id), playing = ctx.s?.state === 'playing' ? ctx.s.currentId : ctx.s?.bed ? 'background' : null;
-    if (playing && playing !== heard) { sure = false; if (!quiet() && now?.el) if (now.el === film) film.muted = true; else stop(); } heard = playing; if (!ctx.s?.ready) sure = false; // the show starts, so listening over the guests' speakers stops. A video is still seen, without its sound
+    if (playing && playing !== heard) { sure = false; if (!quiet() && now?.el) if (isFilm()) now.el.muted = true; else stop(); } heard = playing; if (!ctx.s?.ready) sure = false; // the show starts, so listening over the guests' speakers stops. A video is still seen, without its sound
     if (now && (!f || phone && ctx.own && !now.photo)) return stop(); if (!box) return; const large = !!now && now.el !== song; box.classList.toggle('fullview', large); if (!large) { box.classList.remove('whole'); if (document.fullscreenElement === box) document.exitFullscreen(); } box.hidden = !now; if (!now) { put($('#earPic'), ''); return; }
-    for (const [id, sign, on] of [['earClose', 'close', true], ['earFull', 'full', large && !phone], ['earMute', now.el?.muted ? 'muted' : 'volume', now.el === film], ['earPrev', 'left', now.photo && photos().length > 1], ['earNext', 'left', now.photo && photos().length > 1]]) { put($(`#${id}`), icon(sign)); $(`#${id}`).hidden = !on; } $('#earMute').setAttribute('aria-pressed', !!now.el?.muted); $('#earPlay').hidden = $('#ear > .r').hidden = !now.el;
+    for (const [id, sign, on] of [['earClose', 'close', true], ['earFull', 'full', large && !phone], ['earMute', now.el?.muted ? 'muted' : 'volume', isFilm()], ['earPrev', 'left', now.photo && photos().length > 1], ['earNext', 'left', now.photo && photos().length > 1]]) { put($(`#${id}`), icon(sign)); $(`#${id}`).hidden = !on; } $('#earMute').setAttribute('aria-pressed', !!now.el?.muted); $('#earPlay').hidden = $('#ear > .r').hidden = !now.el;
     if (now.photo) { const all = photos(), n = all.indexOf(now.id) + 1; box.classList.remove('film'); words($('#earName'), fileWords(f).title); put($('#earSign'), ''); put($('#earSays'), n && all.length > 1 ? `${n} of ${all.length}` : ''); return put($('#earPic'), `${thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}${now.src ? `<img src="${esc(now.src)}" alt="">` : ''}`); }
-    const { el } = now, w = fileWords(f), length = f.duration || el.duration || 0, at = sliding ?? Math.min(el.currentTime, length), pic = $('#earPic'); box.classList.toggle('film', el === film);
-    if (el === film) { if (film.parentElement !== pic) { pic.kept = null; pic.replaceChildren(film); film.poster = thumbOf(f) || ''; } } else put(pic, icon('music')); words($('#earName'), w.title);
+    const { el } = now, w = fileWords(f), length = f.duration || el.duration || 0, at = sliding ?? Math.min(el.currentTime, length), pic = $('#earPic'); box.classList.toggle('film', el !== song);
+    if (now.web) { if (web.parentElement !== pic) { pic.kept = null; pic.replaceChildren(web); } } else if (el === film) { if (film.parentElement !== pic) { pic.kept = null; pic.replaceChildren(film); film.poster = thumbOf(f) || ''; } } else put(pic, icon('music')); words($('#earName'), w.title);
     const aloud = !phone && !quiet() && ctx.s?.ready && !el.muted; put($('#earSign'), large ? '' : icon(aloud ? 'volume' : 'ears')); put($('#earSays'), [aloud ? '<span class="tag">Guests hear this</span>' : '', esc(w.more), f.key ? `Key ${keyText(f.key)}` : ''].filter(Boolean).join(' · '));
     put($('#earPlay'), icon(el.paused && !now.busy ? 'play' : 'pause')); $('#earPlay').setAttribute('aria-label', el.paused && !now.busy ? 'Play' : 'Pause'); setSlide($('#earSeek'), Math.round(at), Math.max(1, Math.round(length))); $('#earSeek').setAttribute('aria-valuetext', clock(at)); put($('#earTime'), `${clock(at)} <span>/ ${clock(length)}</span>`);
   }

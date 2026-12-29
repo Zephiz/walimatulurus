@@ -1,6 +1,6 @@
 // The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
-import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, onlyFound, partProblem } from './logic.js';
+import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, isTube, noChange, onlyFound, partProblem } from './logic.js';
 import { THERE, This } from './device.js';
 import { me } from './me.js';
 import { Room, Sent } from './room.js';
@@ -88,7 +88,7 @@ export class RemoteState extends State {
   // Without internet the phone opens the order as it saw it last.
   async load() { const copy = await store.loadCopy().catch(() => null); if (!copy || this.show) return; this.base = structuredClone(copy); this.show = copy; this.away = this.notHere(); await this.look(); this.fire(); }
   // Which files are on this phone.
-  notHere() { return new Set(Object.keys(this.show.files).filter(id => !this.here.has(id))); }
+  notHere() { return new Set(Object.keys(this.show.files).filter(id => !this.here.has(id) && !isTube(id))); }
   async look() {
     if (!this.show) return; const ids = Object.keys(this.show.files), away = await store.missingFiles(this.show).catch(() => new Set(ids));
     this.here = new Set(ids.filter(id => !away.has(id))); this.away = this.notHere(); this.begun = await store.begun(this.toDownload); await this.lookTaken(); this.sweep();

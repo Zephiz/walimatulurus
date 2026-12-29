@@ -1,5 +1,5 @@
 // Small helpers and the icons, shared by the laptop screens and the phone page.
-import { clock, dayTime, isPlaceholder, nameParts, partLength, titleOf, tracksOf } from './logic.js';
+import { clock, dayTime, isPlaceholder, isTube, nameParts, partLength, titleOf, tracksOf } from './logic.js';
 import { timeNow } from './late.js';
 import { thumbOf } from './store.js';
 
@@ -58,7 +58,7 @@ export const oneLine = text => text.trim().replace(/\s*\n\s*/g, ' · ');
 // How long an item lasts, once through.
 export function lasts(part, files) { const long = partLength(part, files); return long > 0 ? clock(long) : ''; }
 // What can be a display: every picture and every video, without those that are there already (out).
-export const FACES = ['photo', 'video'], faceFiles = (show, out) => FACES.flatMap(type => Object.values(show.files).filter(f => f.type === type && !isPlaceholder(f) && !out.includes(f.id)).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })));
+export const FACES = ['photo', 'video'], faceFiles = (show, out) => FACES.flatMap(type => Object.values(show.files).filter(f => f.type === type && !isPlaceholder(f) && !isTube(f) && !out.includes(f.id)).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })));
 export const faceOf = f => `${icon(f.type === 'video' ? 'video' : 'photos')}${thumbOf(f) ? `<img src="${esc(thumbOf(f))}" alt="">` : ''}`;
 // The small line under the name of an item: its song, or its note, or how much is in it. long: also its length, where that doesn't stand elsewhere.
 export function under(part, files, long = true) {

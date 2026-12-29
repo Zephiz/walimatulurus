@@ -5,7 +5,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { LONG_SONG, RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, displayName, filesOfBed, filmIn, isPlaceholder, keepStarts, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, tellDisplays, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, usesOf } from './logic.js';
+import { LONG_SONG, RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, displayName, filesOfBed, filmIn, isPlaceholder, isTube, keepStarts, keepTube, lend, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, tellDisplays, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, tubeFile, usesOf } from './logic.js';
 
 
 export class State extends EventTarget {
@@ -21,6 +21,7 @@ export class State extends EventTarget {
     this.taken = []; this.takenHere = new Map(); // files that this device has and another one deleted: { f, uses }. And the ones that were deleted here, with the time
     this.news = []; this.seenIds = null; this.seenIn = null; // files that came in while this page was open, and that nobody here added. seenIds: every file that this page has seen
     this.only = ''; // the category that the lists show now. What is added then belongs to it
+    this.lent = new Map(); // videos of YouTube that were found or are on now, without being in the show
     this.looping = null; this.deaf = new Set(); // endless music: the song that is being looked at, and the ones that can't be read
   }
   fire() { this.lookNew(); this.dispatchEvent(new Event('change')); }
@@ -62,7 +63,7 @@ export class State extends EventTarget {
   // A film that was added on a phone may be one that this laptop can't play. Each file is opened once, while nothing plays.
   async testFiles() {
     if (this.testing || !this.show || this.busy || this.link.on && this.link.status.state !== 'waiting') return;
-    const known = store.playsHere(), used = store.usedFiles(this.show), all = Object.values(this.show.files).filter(x => x.type !== 'photo'), f = [...all.filter(x => used.has(x.id)), ...all].find(x => !(x.id in known) && (this.late.get(x.id) || 0) < Date.now() && !this.missing.has(x.id)); if (!f) return;
+    const known = store.playsHere(), used = store.usedFiles(this.show), all = Object.values(this.show.files).filter(x => x.type !== 'photo' && !isTube(x)), f = [...all.filter(x => used.has(x.id)), ...all].find(x => !(x.id in known) && (this.late.get(x.id) || 0) < Date.now() && !this.missing.has(x.id)); if (!f) return;
     this.testing = true; const ok = await store.testFile(f).catch(() => null); this.testing = false;
     if (ok === null) this.late.set(f.id, Date.now() + 300000); this.cant = new Set(store.cantPlay()); this.fire();
   }
@@ -72,6 +73,13 @@ export class State extends EventTarget {
   heard(bed) { return bed ? soundsOf(bed).filter(id => !this.lost(id)) : []; }
   seen(bed) { return !!bed && [bed.video, ...bed.photos].some(id => id && !this.lost(id)); }
   get problems() { return this.show.parts.map(p => ({ part: p, text: this.problem(p) })).filter(x => x.text); }
+
+  // ---- videos of YouTube ----
+  // list: { id, name, duration } of each. They can be drawn and played by their id, and they are in no list.
+  borrow(list) { for (const x of list || []) { if (this.lent.has(x?.id)) continue; const f = tubeFile(x); if (f) this.lent.set(f.id, f); } while (this.lent.size > 300) this.lent.delete(this.lent.keys().next().value); }
+  lendTo(show) { if (show) for (const f of this.lent.values()) lend(show, f); return show; }
+  // Now it belongs to the show, and stands in Videos.
+  keepTube(id) { const f = this.lent.get(id); if (!f || this.locked) return false; this.mine(id); this.quietly(() => this.edit(show => keepTube(show, { ...structuredClone(f), category: this.only }))); return true; }
 
   // Every change goes through here: it is shown at once, saved, and sent to the big screen.
   // locked: this change is also allowed while the show is locked for the event.
@@ -219,7 +227,7 @@ export class State extends EventTarget {
   // Takes a file out of the show. The file itself goes when the big screen has no more use for it.
   async forget(id) {
     if (this.locked) return;
-    const f = this.show.files[id]; if (!f) return; this.goesHere([id]); markDeleted(this.show, f); delete this.show.files[id]; this.missing.delete(id);
+    const f = this.show.files[id]; if (!f) return; this.lent.delete(id); this.goesHere([id]); markDeleted(this.show, f); delete this.show.files[id]; this.missing.delete(id);
     const has = ({ part, bed }) => bed ? filesOfBed(bed).length : part.video || part.picture || part.songs.length || part.photos.length, bin = this.bin?.filter(has); if (bin) { takeOut({ parts: bin.flatMap(r => r.part || []), backgrounds: bin.flatMap(r => r.bed || []) }, id); this.bin = this.bin.filter(r => has(r) || !bin.includes(r)); } // an item that was removed can still be put back, as long as something is left in it
     (this.leftover ||= []).push(f); await this.save(); this.tidy();
   }
@@ -372,7 +380,7 @@ export class State extends EventTarget {
     this.busy = { text: g.waits ? 'Waiting for the internet' : `Downloading ${this.show.files[g.going.keys().next().value]?.name || ''}${n > 1 ? ` (${Math.min(n, g.over.size + 1)} of ${n})` : ''}`, done: here / all, canStop: true, quiet: g.quiet }; this.fire();
   }
   // The same original files, in the shared Google Drive folder.
-  get notInFolder() { return this.show && this.folder && store.onlinePart ? Object.values(this.show.files).filter(f => !f.path && !this.away.has(f.id)) : []; }
+  get notInFolder() { return this.show && this.folder && store.onlinePart ? Object.values(this.show.files).filter(f => !f.path && !isTube(f) && !this.away.has(f.id)) : []; }
   // only: the ids of a few files. quiet: nobody asked for it. Then only files that never had a place there are saved.
   async toFolder(quiet = false, only = null) {
     if (!this.folder || !this.folderReady) return; if (!quiet) await this.makeWay(); const { signal } = this.soft = new AbortController();
@@ -402,7 +410,7 @@ export class State extends EventTarget {
 
   // The shape of each song, drawn on the screens. It is found once, also for songs that are only online, and kept with the song for all of them.
   async findShapes(first = null) {
-    if (this.shaping || !this.show || this.link.on && this.link.status.state === 'playing' && !first) return; const all = Object.values(this.show.files).filter(f => f.type !== 'photo' && !f.shape && f.duration < 2400 && !this.shapeless?.has(f.id));
+    if (this.shaping || !this.show || this.link.on && this.link.status.state === 'playing' && !first) return; const all = Object.values(this.show.files).filter(f => f.type !== 'photo' && !isTube(f) && !f.shape && f.duration < 2400 && !this.shapeless?.has(f.id));
     const f = first ? all.find(x => x.id === first) : all.find(x => !this.away.has(x.id) && x.size < 6e7) || all.find(x => x.type === 'song' && x.online && x.size < 15e6 && !this.missing.has(x.id)); if (!f || this.missing.has(f.id) || this.away.has(f.id) && f.size > 15e6) return;
     this.shaping = f.id; try { const shape = await shapeOf(await this.bytes(f.id)); this.edit(show => { if (show.files[f.id]) show.files[f.id].shape = shape; }, true); } catch { (this.shapeless ||= new Set()).add(f.id); } this.shaping = null; this.fire();
   }
@@ -437,6 +445,7 @@ export class State extends EventTarget {
     add(!!all.length && !bad.length, 'Every item has its files', all.length ? `${bad.map(b => calledIn(this.show, b.part)).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No items added yet');
     if (this.show.background || full) add(full && !broken.length, `The background${beds.length > 1 ? 's are' : ' is'} ready`, !full ? 'The background is still empty. Press the pencil and open it at the end of the list' : `${broken.map(b => b.name).join(', ')}: a file of the background is missing or can’t play. Press the pencil and open it at the end of the list`);
     if (store.onlinePart) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Offline files, press “Download all”`);
+    const web = all.filter(p => isTube(p.video)); if (web.length) add(false, '', `${web.map(p => calledIn(this.show, p)).join(', ')}: ${web.length === 1 ? 'it plays' : 'they play'} from YouTube, so the internet has to be there`);
     if (store.onlinePart && this.folder && !this.locked) if (this.folderReady && this.folderGone) add(false, '', `The folder “${this.folder.name}” can’t be found. Start Google Drive`); else if (!this.folderReady) add(false, '', `New files in “${this.folder.name}” don’t come in yet. In Offline files, press “Get new files”`);
     const bare = all.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => calledIn(this.show, p)).join(', ')}: the picture is missing. The song plays without it`);
     const dark = all.filter(p => filmIn(p, this.show.files) && this.cant.has(p.picture)); if (dark.length) add(false, '', `${dark.map(p => calledIn(this.show, p)).join(', ')}: the laptop can’t show the video over the songs. Replace it with an MP4 (H.264)`);

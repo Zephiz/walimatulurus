@@ -1,14 +1,15 @@
 // Changing the show: the order of the run of show, one open item or background with its Save button, and files that come in.
 import { LoopMedia, decodeSong, sound } from './loop-player.js';
 import { smooth } from './loop.js';
-import { KEYS_MOST, LONG_SONG, allParts, bedOf, bedsInOrder, categoriesOf, categoryFor, categoryNamed, clock, dayTime, displayName, dropCategory, endless, fileCategories, fileSize, filesOfBed, filmIn, goesRound, inCategory, isPlaceholder, isSung, jumpsOf, mainDisplay, keyText, lists as listsOf, nameParts, nameWith, newBed, newPart, partOf, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, setWay, shapeList, songsOf, startOf, titleOf, tracksOf, usedIn, runOf, runWith, wayOf } from './logic.js';
+import { KEYS_MOST, LONG_SONG, allParts, bedOf, bedsInOrder, categoriesOf, categoryFor, categoryNamed, clock, dayTime, displayName, dropCategory, endless, fileCategories, fileSize, filesOfBed, filmIn, goesRound, inCategory, isPlaceholder, isShown, isSung, isTube, jumpsOf, mainDisplay, keyText, lists as listsOf, nameParts, nameWith, newBed, newPart, partOf, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, setWay, shapeList, songsOf, startOf, titleOf, tracksOf, usedIn, runOf, runWith, wayOf } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
 import { ready, through } from './out.js';
 import { moved, timeNow } from './late.js';
 import { MORE, act, catTag, choices, library, timesNow, waySign } from './screen.js';
-import { HERE, onlinePart, thumbOf } from './store.js';
+import { HERE, onlinePart, thumbOf, tubeThumb } from './store.js';
+import { Tube } from './tube.js';
 import { $, $$, FACES, ask, askText, bedLine, bedTile, esc, faceFiles, faceOf, fileWords, icon, itemWords, lasts, lever, put, setLever, setSlide, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
 
 const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*', still: 'image/*,video/*,.mp4,.mkv' }; // still: what guests see while songs play
@@ -34,7 +35,9 @@ export function startEditor(ctx, redraw) {
   function toItem() { if (library.day) return; ctx.openTab('day'); }
   function goalOff() { if (!goal) return; library.cat = goal.cat; goal = null; }
   // What a press on a file in the lists does for the open item: take the place of another one, go into it, or nothing when it is there already.
-  const has = id => mode === 'edit' && !!draft && used(draft).includes(id), takes = f => has(f.id) ? 'has' : !swaps() ? draft.video && !back() && f.type === 'video' ? 'swap' : 'add' : goal.types.includes(f.type) ? 'swap' : ''; // an item holds many songs or one video
+  const has = id => mode === 'edit' && !!draft && used(draft).includes(id), takes = f => has(f.id) ? 'has' : isTube(f) && !webs() ? '' : !swaps() ? draft.video && !back() && f.type === 'video' ? 'swap' : 'add' : goal.types.includes(f.type) ? 'swap' : ''; // an item holds many songs or one video
+  // Can a video of YouTube go into what is open? It needs an item of its own.
+  const webs = () => mode !== 'edit' || !back() && (swaps() ? goal.types.includes('video') : !draft.songs.length && !draft.photos.length);
   let hint = null; // { at, text }: one line inside the open item, at the place where it belongs
 
   // ---- going in and out ----
@@ -50,7 +53,7 @@ export function startEditor(ctx, redraw) {
     close(to); return true;
   }
   let from = 0, early = 0; // from: where the page of a phone was. early: a double press on + is one press, so the second one does nothing in the form
-  function close(to) { if (goal && !library.day) { library.day = true; library.query = $('#search').value = ''; $('#noSearch').hidden = true; } goalOff(); stopListening(); closeMenu(); choosing(false); const id = draft?.id; draft = was = null; form.innerHTML = ''; setMode(to); redraw(); if (ctx.phone && to) scrollTo(0, from); if (to && id) show(id); }
+  function close(to) { if (goal && !library.day) { library.day = true; library.query = $('#search').value = ''; $('#noSearch').hidden = true; } goalOff(); stopListening(); closeMenu(); choosing(false); noWeb(); const id = draft?.id; draft = was = null; form.innerHTML = ''; setMode(to); redraw(); if (ctx.phone && to) scrollTo(0, from); if (to && id) show(id); }
   function save(to = 'arrange') {
     if (state.locked) return false; if (hint?.at === 'fOops' && !hint.read && Date.now() - hint.made < 800) { hint.read = true; return false; } // this very press changed a time in another way than it was typed: that is read first
     for (const c of coming) if (c.draft === draft) c.saved = draft.id; // a file for it is still coming in, and goes into it then
@@ -106,7 +109,7 @@ export function startEditor(ctx, redraw) {
   // ---- one open item ----
   const field = (id, name, value, more = '') => `<label><span class="lab">${name}</span><input class="text" id="${id}" value="${esc(value)}" autocomplete="off" ${more}></label>`;
   function build() {
-    const b = back(); form.innerHTML = `<div class="${b ? 'two' : 'trio'}">${field('fName', b ? 'Name' : 'Item name', draft.name, `maxlength="${b ? 40 : 80}" spellcheck="false" enterkeyhint="done"`)}${b ? `<label><span class="lab">Starts at item</span><select class="text" id="fFrom"></select></label>` : `<label id="fCatBox"></label>` + field('fTime', 'Planned time', draft.time || '', 'type="time"')}</div><p class="hint" id="fTwice" hidden></p>
+    noWeb(); const b = back(); form.innerHTML = `<div class="${b ? 'two' : 'trio'}">${field('fName', b ? 'Name' : 'Item name', draft.name, `maxlength="${b ? 40 : 80}" spellcheck="false" enterkeyhint="done"`)}${b ? `<label><span class="lab">Starts at item</span><select class="text" id="fFrom"></select></label>` : `<label id="fCatBox"></label>` + field('fTime', 'Planned time', draft.time || '', 'type="time"')}</div><p class="hint" id="fTwice" hidden></p>
       <div id="fTop"><div class="pics" id="fPics" data-sort="photos"></div><div id="fAdd"></div></div>${b ? '' : `<div class="shots pick" id="fFaces" hidden></div>${lever('fFill', `${icon('full')}<span>Lyrics fill the other screens</span>`, draft.fill)}`}${b ? '<div class="songs" id="sBox"><div class="songsHead" id="sHead"></div><div id="sRows" data-sort="songs"></div></div>' : ''}<div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
         <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span></div>${b ? '' : '<div id="fLoop"></div>'}</div><p class="hint" id="fSwap" hidden></p>
       ${b ? '' : '<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p>'}<div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this ${b ? 'background' : 'item'}"><output id="fLoud"></output></div>${b ? '' : `
@@ -185,7 +188,7 @@ export function startEditor(ctx, redraw) {
   }
 
   // ---- listening here, before the show ----
-  const song = through(new Audio()), { ears } = ctx, allowed = () => ears.may(); let ear = null, url = null, join = null, joinTurn = 0; // ear: { el, index }
+  const song = through(new Audio()), { ears } = ctx, allowed = async () => { const tube = draft?.kind === 'video' && isTube(draft.video), said = await ears.may(tube, tube); hushed = said === 'silent'; return said; }; let hushed = false, ear = null, url = null, join = null, joinTurn = 0; // ear: { el, index }
   const tuning = {}, tune = (el, id) => inKey(tuning, el, keyFor(id));
   // On a phone that plays by itself, the two would be heard at once.
   const hush = () => { if (ctx.own && ctx.s) ctx.say('park'); };
@@ -201,10 +204,10 @@ export function startEditor(ctx, redraw) {
     } catch (error) { console.warn(error); if (join === mine) stopJoin(); } if (mode === 'edit') fill();
   }
   async function listen(from = draft.start, nth = 0) {
-    const p = draft; stopListening(); ears.stop(); hush(); const el = p.kind === 'video' ? $('#fFilm video') : song; if (!el) return; const mine = ear = { el, index: nth, list: [...tracksOf(p)], busy: true };
+    const p = draft; stopListening(); ears.stop(); hush(); const el = p.kind === 'video' ? web || $('#fFilm video') : song; if (!el) return; if (el === web) web.muted = hushed; const mine = ear = { el, index: nth, list: [...tracksOf(p)], busy: true };
     const start = async (index, sec) => {
       mine.index = index; mine.busy = true; const id = mine.list[index]; if (el === song || !el.src) { if (el.held !== id) { const at = await state.source(id); if (ear !== mine) return; if (!at) return stopListening(); if (el === song) { if (url) URL.revokeObjectURL(url); url = at; } el.src = at; el.held = id; } }
-      el.currentTime = sec; el.volume = loud(p); if (!await tune(el, id) || !await ready(el)) return ear === mine && stopListening(); if (ear === mine) await el.play().catch(() => ear === mine && stopListening()); mine.busy = false;
+      el.currentTime = sec; el.volume = loud(p); if (!await tune(el, id) || !await ready(el)) return ear === mine && stopListening(); if (ear === mine) await el.play().catch(error => { if (ear !== mine) return; stopListening(); if (error.says) { hint = { at: 'fSwap', text: error.says }; fill(); } }); mine.busy = false;
     };
     let begin = p.start; mine.timer = setInterval(() => {
       if (ear !== mine) return; const list = tracksOf(p); if (draft !== p || list[mine.index] !== mine.list[mine.index]) return stopListening(); const lastOne = mine.index === list.length - 1, end = lastOne && p.end ? p.end : Infinity; el.volume = loud(p); if (!mine.index && !held && p.start !== begin) { begin = p.start; if (el.currentTime < begin) el.currentTime = begin; }
@@ -220,7 +223,11 @@ export function startEditor(ctx, redraw) {
   setInterval(() => { const el = film(), f = el && file(el.held); if (!f || el.paused || el.readyState > 2 || el.seeking && el.readyState > 1) { if (stood && f && Date.now() - stood > 700) state.net.stopped(f); stood = 0; return; } stood ||= Date.now(); if (Date.now() - stood > 2500) state.net.slow(f); }, 250);
   state.net.addEventListener('change', async () => { const el = film(), f = el && file(el.held); weak(); if (!f?.small) return; const from = await state.source(f.id); if (el !== film() || !from || el.getAttribute('src') === from) return; const sec = el.currentTime, on = !el.paused; el.src = from; el.currentTime = sec; if (on) el.play().catch(() => {}); });
   const weak = () => { const w = $('#fFilm .pill'); if (w) w.hidden = !(state.net.weak && film()); };
+  // web: a video of YouTube in the open item. It is fetched when somebody listens to it, and until then its picture is there.
+  let web = null; const noWeb = () => { web?.close(); web = null; };
   function drawFilm(id) {
+    if (web && web.of !== id) { noWeb(); $('#fFilm').innerHTML = ''; } if (web) return;
+    if (isTube(id)) { const box = $('#fFilm'); box.hidden = false; box.innerHTML = '<div class="tube"></div>'; box.firstChild.style.backgroundImage = `url("${tubeThumb(file(id), true)}")`; web = new Tube(box.firstChild); web.of = id; box.firstChild.addEventListener('click', () => $('#listen').click()); return; }
     const box = $('#fFilm'), el = $('video', box); box.hidden = !id; if (!id) { if (el) box.innerHTML = ''; return; } if (el?.held === id) { if (el.paused && !ear && el.readyState && el.from !== draft.start) { el.from = draft.start; el.currentTime = draft.start; } return; }
     box.innerHTML = `<video playsinline preload="metadata" poster="${esc(thumbOf(file(id)))}"></video><p class="pill weak" hidden>Weak internet</p>`; const v = through($('video', box)); v.held = id; v.from = draft.start; state.source(id).then(from => { if (!from || v !== $('#fFilm video')) return; if (from.startsWith('/')) v.dataset.far = 'yes'; v.src = from; v.currentTime = v.from; weak(); }); v.addEventListener('click', () => $('#listen').click());
   }
@@ -255,7 +262,7 @@ export function startEditor(ctx, redraw) {
     if (id && p.kind === 'video') Object.assign(p, { video: id, start: 0, end: null }); else if (id) { songsOf(p, list => { list[to.replace] = id; }); p.songs = [...new Set(p.songs)]; }
     else if (other && tracksOf(p).length === 1) Object.assign(p, files[other].type === 'video' ? { kind: 'video', video: other, songs: [], photos: [], picture: null, start: 0, end: null, fadeIn: 0 } : { kind: 'music', video: null, songs: [other], start: 0, end: null }); return {};
   }
-  function tooMany(left, p) { state.failures.push(...left.map(id => ({ name: file(id).name, why: p.kind === 'video' ? 'This item has a video. An item holds many songs or one video.' : 'It doesn’t fit in this item. It is in the lists.' }))); state.fire(); }
+  function tooMany(left, p) { state.failures.push(...left.map(id => ({ name: file(id).name, why: isTube(id) ? 'A video of YouTube needs an item of its own. It is in Videos.' : p.kind === 'video' ? 'This item has a video. An item holds many songs or one video.' : 'It doesn’t fit in this item. It is in the lists.' }))); state.fire(); }
   const swapWords = out => out === 'video' ? 'The photos take the place of the video' : 'The video takes the place of the photos';
   // Files that are in the library already, or have just come in, go where they were put.
   async function use(ids, to) {
@@ -315,7 +322,7 @@ export function startEditor(ctx, redraw) {
   const some = used => `${used.slice(0, 6).map(n => `“${n}”`).join(', ')}${used.length > 6 ? ` and ${used.length - 6} more` : ''}`;
   // Replace was pressed for one file: with another one from its list, or with a new one.
   async function swapOut(id) {
-    const f = file(id), used = usedIn(state.show, id); if (!f || state.locked || !used.length) return; const type = { song: 'music', photo: 'photos', video: 'videos' }[f.type], others = listsOf(state.show)[type].filter(x => x.id !== id && !isPlaceholder(x) && !gone(x.id));
+    const f = file(id), used = usedIn(state.show, id); if (!f || state.locked || !used.length) return; const type = { song: 'music', photo: 'photos', video: 'videos' }[f.type], others = listsOf(state.show)[type].filter(x => x.id !== id && !isPlaceholder(x) && !gone(x.id) && !(isTube(x) && isShown(state.show, id)));
     const asked = ask(`Replace “${fileWords(f).title}”`, [...(others.length ? [['yes', 'Replace', 'go', true]] : []), ['new', 'New file', others.length ? '' : 'go'], ['no', 'Cancel']], [...(isOn(id) ? [warns('It is on now')] : []), `<li>In ${esc(some(used))}</li>`, ...(others.length ? [`<li class="others" role="radiogroup" aria-label="Files">${others.map(x => { const w = fileWords(x), t = thumbOf(x); return `<label><input type="radio" name="other" value="${x.id}"><span class="tile">${icon({ song: 'music', photo: 'photos', video: 'video' }[x.type])}${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : ''}</span><span class="words"><b>${esc(w.title)}</b><small>${esc([w.length, w.more].filter(Boolean).join(' · '))}</small></span></label>`; }).join('')}</li>`] : [])]), box = $('dialog.ask:last-of-type');
     box.classList.add('swaps'); box.addEventListener('change', () => { box.querySelector('[value=yes]').disabled = false; }); const said = await asked, to = box.querySelector('[name=other]:checked')?.value;
     if (said === 'new') pick({ song: FILES.songs, video: FILES.video, photo: FILES.photos }[f.type], { swap: id }); else if (said === 'yes' && to) { swapped(id, to); redraw(); }
@@ -381,7 +388,7 @@ export function startEditor(ctx, redraw) {
     if (performance.now() < early) return; const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
     const d = b.dataset;
     if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { if (e.detail) answered = { x: e.clientX, y: e.clientY, at: performance.now(), job: d.job }; await jobs[d.job](d.taken); return redraw(); }
-    if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.rename) return rename(d.rename); if (d.put && swaps()) { const { replace } = goal; if (turned()) { use([d.put], { replace }); toItem(); } return; } if (d.put) return mode === 'edit' ? use([d.put], 'draft').then(redraw) : open(null, d.put);
+    if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.rename) return rename(d.rename); if (d.put && isTube(d.put)) state.keepTube(d.put); if (d.put && swaps()) { const { replace } = goal; if (turned()) { use([d.put], { replace }); toItem(); } return; } if (d.put) return mode === 'edit' ? use([d.put], 'draft').then(redraw) : open(null, d.put);
     if (b.id === 'addFiles') return library.choose ? pick(FILES.songs, 'draft') : pick('', null);
     if (mode !== 'edit') return; if (d.songs) return songPress(d.songs); if (d.tick) return change(p => { p.songs = p.songs.includes(d.tick) ? p.songs.filter(id => id !== d.tick) : [...p.songs, d.tick]; }); if (d.cutsong) return change(p => { p.songs.splice(Number(d.cutsong), 1); }); if (d.more) return openMenu(b, Number(d.more)); if (d.songway) return change(p => { const id = tracksOf(p)[Number(d.songway)], on = wayOf(p, id), at = p.atEnd; setWay(p, id, on ? null : 'endless'); if (on && at === 'endless' && loopedFrom) p.atEnd = loopedFrom; else if (!on && p.atEnd === 'endless') loopedFrom = at; }); if (d.asface) { facing = false; return use([d.asface], { face: true }); } if (d.add === 'still' && (facing || $('#fFaces').dataset.any === 'yes')) { facing = !facing; fill(); return facing && $('#fFaces').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } if (d.add === 'still' || d.add === 'faceFile') return pick(FILES.still, { face: true }); if (d.out) return change(p => { stopListening(); if (p.songs.includes(d.out)) cutSong(p, p.songs.indexOf(d.out)); }); if (d.add) return openFrom(b, { songs: 'song', video: 'video', photos: 'photo' }[d.add]); if (d.drop && back()) return change(p => { if (p.video) p.video = null; else p.photos.splice(Number(d.drop), 1); }); if (d.drop && draft.kind === 'video') return change(p => { p.cover = false; p.face = null; }); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
     if (b.id === 'fRepeat') return change(p => { p.atEnd = goesRound(p) ? 'stop' : 'repeat'; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; }); if (b.id === 'fFill') return change(p => { p.fill = !p.fill; });
@@ -459,7 +466,7 @@ export function startEditor(ctx, redraw) {
   let heard = null; // what guests hear, or what this phone plays by itself
   return {
     sortFile,
-    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, get tab() { return back() ? 'Background' : at() < 0 && !runWith(state.show, draft.id) ? 'New item' : 'Item'; }, get holds() { return draft ? draft.songs.length + draft.photos.length + !!draft.video + !!draft.picture : 0; }, has, rows, open, arrange, leave, escape, take, stopListening, takes, get aims() { return !!goal && !library.day; }, cuts: f => mode === 'edit' && !swaps() && f.type === 'song' && !!draft?.songs.includes(f.id),
+    get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, get tab() { return back() ? 'Background' : at() < 0 && !runWith(state.show, draft.id) ? 'New item' : 'Item'; }, get holds() { return draft ? draft.songs.length + draft.photos.length + !!draft.video + !!draft.picture : 0; }, has, rows, open, arrange, leave, escape, take, stopListening, takes, get aims() { return !!goal && !library.day; }, get webs() { return webs(); }, cuts: f => mode === 'edit' && !swaps() && f.type === 'song' && !!draft?.songs.includes(f.id),
     draw() {
       const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard && !ears.alone) stopListening(); heard = now; // the show starts, so listening here stops: both come out of the same speakers. In headphones it goes on
       if (state.locked && mode === 'arrange') { setMode(null); } if (mode === 'edit' && !menu && !held) fill(); else drawNews();

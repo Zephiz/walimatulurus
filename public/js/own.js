@@ -32,7 +32,7 @@ export class Own extends EventTarget {
   get show() {
     const { show } = this.state, { background = show.background, beds = {}, speech, bedSpeech, keys } = this.mine, files = { ...show.files };
     for (const [id, key] of Object.entries(keys)) if (files[id]) files[id] = { ...files[id], key };
-    return { ...show, background, files, ...(speech ? { quietTo: speech.value } : {}), ...(bedSpeech ? { bedQuiet: bedSpeech.value } : {}), backgrounds: show.backgrounds.map(b => beds[b.id] && b.volume === beds[b.id].was ? { ...b, volume: beds[b.id].value } : b) }; // when the show itself gets another volume, that one counts
+    return this.state.lendTo({ ...show, background, files, ...(speech ? { quietTo: speech.value } : {}), ...(bedSpeech ? { bedQuiet: bedSpeech.value } : {}), backgrounds: show.backgrounds.map(b => beds[b.id] && b.volume === beds[b.id].was ? { ...b, volume: beds[b.id].value } : b) }); // when the show itself gets another volume, that one counts
   }
   // The order, or what is on this phone, may have changed.
   async update() {

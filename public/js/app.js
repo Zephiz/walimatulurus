@@ -13,15 +13,15 @@ import { $, ask, esc, icon, put } from './ui.js';
 if (DEVICE !== 'laptop' && location.search !== '?laptop') location.replace('/phone.html');
 
 const link = new Link(), state = new State(link); let told = '', drag = false; // why the projector window didn't open, or that it opened on this display
-const ctx = { phone: false, state, link, own: null, get show() { return state.show; }, get s() { return link.on ? link.status : null; }, get can() { return !!this.s?.ready; }, position() { return this.s?.position ?? 0; }, bedAt() { return this.s?.bg?.at ?? 0; }, say: (order, extra) => !link.on && ['choose', 'cancel'].includes(order) ? stand(extra?.id) : link.say(order, extra), place, stand };
+const ctx = { phone: false, state, link, own: null, get show() { return state.show; }, get s() { return link.on ? link.status : null; }, get can() { return !!this.s?.ready; }, position() { return this.s?.position ?? 0; }, bedAt() { return this.s?.bg?.at ?? 0; }, say: (order, extra) => !link.on && ['choose', 'cancel'].includes(order) ? stand(extra?.id, extra?.lend) : link.say(order, extra), place, stand };
 // Where the show was when the projector window closed. The player wrote it down there, and goes on from the same place.
 function place() { try { const w = JSON.parse(localStorage.getItem('wedding-show-where')); return w.show === state.show.id && Date.now() - w.when < 12 * 3600e3 ? w : null; } catch { return null; } }
 
 // An item that is chosen before the projector is on stands ready, and the projector opens there. The place is written down where the player reads it when it opens. on: what was on when the projector closed stays known, so that it can still go on from its second. Without an id: a file that was chosen isn't next any more.
-function stand(id) {
+function stand(id, lend = null) {
   const w = place() || { show: state.show.id, run: runOf(state.show).id, on: null, lastId: null, doneIds: [], times: timesThen(state.show.id, null), when: Date.now() }, on = w.on || w.stood || null;
   if (!id) id = w.day || null; else if (isPick(id)) { if (!isPick(w.nextId)) w.day = w.on ? w.on.id : w.nextId; } else delete w.day;
-  Object.assign(w, { on: on && (!id || on.id === id) ? on : null, stood: on, nextId: id, plan: id && !isPick(id) ? id : null }); try { localStorage.setItem('wedding-show-where', JSON.stringify(w)); } catch { /* the disk is full: it stays as it was */ } page.draw();
+  Object.assign(w, { on: on && (!id || on.id === id) ? on : null, stood: on, nextId: id, plan: id && !isPick(id) ? id : null, lent: [...(w.lent || []).filter(x => x.id !== lend?.id), ...(lend ? [lend] : [])].slice(-10) }); try { localStorage.setItem('wedding-show-where', JSON.stringify(w)); } catch { /* the disk is full: it stays as it was */ } page.draw();
 }
 
 // Another laptop is on the projector. A page that was just opened here follows it then, the way a phone does. Somebody who pressed "Use this laptop" stays here, so that a second laptop can take over.

@@ -4,7 +4,7 @@ import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
 import { Mirror } from './mirror.js';
-import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, followAgain, touchedSongs, viewTo, faceWays, tick, wentBack } from './screen.js';
+import { askedNow, build, dayHits, draw as paint, found, lentOf, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, followAgain, touchedSongs, viewTo, faceWays, tick, wentBack } from './screen.js';
 import { $, $$, AGAIN, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, takes, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
@@ -22,9 +22,10 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   for (const [id, when] of [['#runBox', () => moved], ['#cards', e => Math.max(moved, shifted[$$('#cards .card').indexOf(e.target.closest('.card'))] ?? -9999)]]) $(id).addEventListener('click', e => { if (e.detail && performance.now() - when(e) < 300) { e.preventDefault(); e.stopPropagation(); } }, true);
   $('#late').addEventListener('click', e => { if (e.detail && askedNow()) { e.preventDefault(); e.stopPropagation(); } }, true);
   // The same when a file comes or goes by itself, or the line above them does: only the places where another file stands now, not one that comes at the end. After a press on another tab the person looks again.
-  let cards = [], high = 0, opened = '', told = false, shift = false; const lined = () => { const came = !!state.news.length, late = !!$('#news [data-say=late]'); if (came !== told || late !== shift) { told = came; shift = late; moved = performance.now(); } const now = $$('#cards .card').map(x => x.dataset.file), news = $('#news').offsetHeight, list = `${library.day}|${library.which}|${library.query}|${editor.mode}`; if (list !== opened) { if (opened.split('|')[0] !== String(library.day) || !came) moved = -9999; shifted = []; } else now.forEach((id, i) => { if (i < cards.length && cards[i] !== id || news !== high) shifted[i] = performance.now(); }); cards = now; high = news; opened = list; };
+  let cards = [], high = 0, opened = '', told = false, shift = false; const lined = () => { const came = !!state.news.length, late = !!$('#news [data-say=late]'); if (came !== told || late !== shift) { told = came; shift = late; moved = performance.now(); } const now = $$('#cards .card').map(x => x.dataset.file), news = $('#news').offsetHeight, list = `${library.day}|${library.which}|${library.query}|${editor.mode}|${library.tube?.asked}|${library.tube?.busy}`; if (list !== opened) { if (opened.split('|')[0] !== String(library.day) || !came) moved = -9999; shifted = []; } else now.forEach((id, i) => { if (i < cards.length && cards[i] !== id || news !== high) shifted[i] = performance.now(); }); cards = now; high = news; opened = list; };
   function draw() {
     const there = !!ctx.show; $('#deck').hidden = !there || ctx.opening?.(); $('#gear').hidden = !there; for (const x of ctx.phone ? [] : $$('#lock,#phones')) x.hidden = !there; warned(); if (!there) return after(null);
+    for (const list of [ctx.s?.lent, !ctx.s && ctx.place?.()?.lent, library.tube?.list?.map(lentOf)]) if (list) state.borrow(list); state.lendTo(state.show); // videos of YouTube that aren't in the show
     notice(ctx.s); if (ctx.s) loudest(ctx.s); fillScreen(); v = paint(ctx, editor); if (ctx.phone && !!v.many !== many) { many = !!v.many; if (performance.now() - begun > 3000) moved = performance.now(); } sameMenu(); drawWays(); editor.draw(); lined(); ears.draw(); drawers.draw(); after(v); if (ctx.phone) { if (ctx.opening?.()) $('#dock').hidden = true; guard(); }
   }
   const ears = ctx.ears = startEars(ctx, () => draw()); editor = ctx.editor = startEditor(ctx, () => draw()); drawers = startDrawers(ctx, () => draw());
@@ -82,7 +83,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // On a phone the page scrolls. A list opens where it was left, and its bar stays where it is.
   const field = $('#search'), left = {}, run = $('#run'), placeOf = () => library.day ? 'day' : library.which;
   function openTab(which, keep = '') { // keep: what was typed in the search
-    const y = ctx.phone ? scrollY : 0, top = ctx.phone ? run.getBoundingClientRect().top + y : 0; left[placeOf()] = y > top ? y : 0; library.day = which === 'day'; if (!library.day) library.which = which; library.query = field.value = keep; $('#noSearch').hidden = !keep;
+    const y = ctx.phone ? scrollY : 0, top = ctx.phone ? run.getBoundingClientRect().top + y : 0; left[placeOf()] = y > top ? y : 0; library.day = which === 'day'; if (!library.day) library.which = which; library.query = field.value = keep; $('#noSearch').hidden = !keep; library.tube = null;
     draw(); if (ctx.phone) { if (y > top) scrollTo(0, Math.max(top, left[placeOf()] || 0)); } else if (!library.day) $('#lib').scrollTop = 0;
   }
   ctx.openTab = openTab; ctx.noSearch = () => { if (library.query || library.cat) { library.query = field.value = library.cat = ''; $('#noSearch').hidden = true; draw(); } };
@@ -174,7 +175,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     if (d.say && b.closest('.card')) { if (d.say === 'choose') picked = performance.now(); else if (e.detail && performance.now() - picked < 400) return; }
     if (b.closest('.mine')) { if (e.detail && b.closest('#stage')) { if (b.closest('.psong') && !songsStill() && !(sameAs(e) && nexted.id === b.id && later())) return; if (['again', 'skipSong'].includes(b.id)) nowAs(b.id, e); } followAgain(); } else if (b.closest('.psong')) { if (b.closest('.psong.on') && v.live || e.detail && !songsStill()) return; choseSong(); }
     if (d.view) { if (ctx.own) turned.black.mine = Date.now(); viewTo(d.view, ctx.own); return draw(); }
-    if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
+    if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.keeps) { state.keepTube(d.keeps); return draw(); } if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.face !== undefined) { closeWays(!e.detail); const { display2 } = ctx.show; return ctx.say('black', { on: !!d.face, which: d.face || null, second: !!d.face && d.face === display2 }); } // second: for a projector window from before
     if (d.bg) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (d.event) { closeMenu(!e.detail); return toEvent(d.event); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } const job = d.press || b.id; if (Object.hasOwn(presses, job)) return presses[job](b, e);
@@ -185,26 +186,39 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   $('#cat').addEventListener('change', e => { library.cat = e.target.value; e.target.blur(); if (!ctx.phone) $('#runBox').scrollTop = $('#lib').scrollTop = 0; draw(); });
   let choosing = 0; $('#cat').addEventListener('focus', e => { clearTimeout(choosing); if (!ctx.phone) choosing = setTimeout(() => e.target.blur(), 15000); });
   $('#cards').addEventListener('change', e => { const id = e.target.dataset.sortFile, v = e.target.value; if (!id) return; e.target.value = e.target.querySelector('[selected]')?.value ?? ''; e.target.blur(); editor.sortFile(id, v); });
+  // ---- YouTube, in the place of the files ----
+  // Only a press or Enter looks something up, never a letter: a day has 100 searches. The same words again show the same list.
+  async function askTube() {
+    const words = field.value.replace(/\s+/g, ' ').trim(), was = library.tube; if (!words) return field.focus(); if (was && was.asked === words && (was.busy || was.list)) return; const mine = library.tube = { asked: words, list: null, busy: true, error: '' }; field.blur(); if (!was) ears.stop(); draw(); toTop();
+    let list = null, error = ''; try {
+      const r = await fetch(`/tube?${new URLSearchParams({ q: words })}`), text = await r.text(); if (r.redirected || r.status === 401) error = 'Sign in again to search YouTube'; else if (!r.ok) error = text || 'YouTube doesn’t answer. Try again in a moment'; else list = JSON.parse(text);
+    } catch { error = navigator.onLine ? 'YouTube doesn’t answer. Try again in a moment' : 'No internet'; }
+    if (library.tube !== mine) return; Object.assign(mine, { list, error, busy: false }); if (error) mine.asked = ''; draw();
+  }
+  function toTop() { if (!ctx.phone) return void ($('#lib').scrollTop = 0); const top = run.getBoundingClientRect().top; if (top < 0) scrollTo(0, scrollY + top); }
+  const tubeOpen = () => !!library.tube && !library.day; // Back keeps the words for the search in the files, and x clears them
+  function tubeBack(clear = false) { library.tube = null; ears.stop(); if (clear === true) { library.query = field.value = ''; $('#noSearch').hidden = true; } draw(); toTop(); }
+  Object.assign(jobs, { tube: askTube, tubeGo: askTube, tubeBack: () => tubeBack(), tubeOff: () => tubeBack(true) });
   jobs.inFiles = () => { const q = library.query; openTab(library.which, q); };
   let away = false, timer = 0; const letGo = () => { clearTimeout(timer); if (!ctx.phone) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; timer = setTimeout(() => { away = false; }, 5000); } }, 6000); };
   field.addEventListener('input', () => { library.query = field.value; $('#noSearch').hidden = !field.value; letGo(); draw(); }); field.addEventListener('focus', () => { away = false; letGo(); if (ctx.phone) requestAnimationFrame(() => { const top = run.getBoundingClientRect().top; if (top > 0) scrollTo(0, scrollY + top); }); }); // on a phone the keyboard takes the lower half, so what is found goes above it
   document.addEventListener('pointerdown', () => { away = false; }, true);
     // Enter takes the first one that was found: it comes next, and never starts by itself.
-  const enter = () => { if (!library.query.trim() || editor.mode || !ctx.can) return; if (library.day) { const hits = dayHits(ctx.show), p = ctx.show.parts.find(p => hits.has(p.id) && !state.problem(p)); if (p) ctx.say('choose', { id: p.id }); return; } const hit = found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
-  field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); if (!ctx.phone) enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (field.value) presses.noSearch(); else field.blur(); } });
+  const enter = () => { if (tubeOpen()) return void askTube(); if (!library.query.trim() || editor.mode || !ctx.can) return; if (library.day) { const hits = dayHits(ctx.show), p = ctx.show.parts.find(p => hits.has(p.id) && !state.problem(p)); if (p) ctx.say('choose', { id: p.id }); return; } const hit = found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
+  field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); if (!ctx.phone || tubeOpen()) enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (tubeOpen()) { field.blur(); tubeBack(); } else if (field.value) presses.noSearch(); else field.blur(); } });
   // away: it let go in the middle of a word, or a list was only just opened. So the next letter belongs to it, and never to the show.
   const typed = e => { if (!away) return false; if (e.key === 'Enter' && library.query) { away = false; e.preventDefault(); enter(); return true; } if (e.key.length !== 1 || e.key === ' ') return false; field.focus(); return true; };
   function listOpened() { clearTimeout(timer); if (ctx.phone) return; away = true; timer = setTimeout(() => { away = false; }, 10000); }
 
   // Esc closes or clears what is open. Only when there is nothing of that kind it belongs to the show.
-  function escape() { if (ears.on) { ears.stop(); return true; } if (editor.escape()) return true; if (!library.query) return false; presses.noSearch(); field.blur(); away = false; return true; }
+  function escape() { if (ears.on) { ears.stop(); return true; } if (tubeOpen()) { tubeBack(); return true; } if (editor.escape()) return true; if (!library.query) return false; presses.noSearch(); field.blur(); away = false; return true; }
 
   // ---- the Back of a phone closes what is open, and only then leaves the page ----
   let spare = false;
-  const layer = () => $('dialog[open]') || $('.menu') || ears.large || stage.classList.contains('whole') || drawers.on || editor.mode;
+  const layer = () => $('dialog[open]') || $('.menu') || ears.large || stage.classList.contains('whole') || drawers.on || tubeOpen() || editor.mode;
   function guard() { if (!spare && layer()) { spare = true; history.pushState({ spare: true }, ''); } }
   async function goBack() {
-    spare = false; const box = $('dialog[open]'); if (box) box.close(); else if ($('.menu')) dispatchEvent(new Event('closemenus')); else if (ears.large) ears.stop(); else if (stage.classList.contains('whole')) whole(false); else if (drawers.on) drawers.close(); else if (library.choose || editor.aims) { editor.escape(); guard(); } else if (editor.mode === 'edit') await editor.leave('arrange'); else if (editor.mode) await editor.leave(null); draw();
+    spare = false; const box = $('dialog[open]'); if (box) box.close(); else if ($('.menu')) dispatchEvent(new Event('closemenus')); else if (ears.large) ears.stop(); else if (stage.classList.contains('whole')) whole(false); else if (drawers.on) drawers.close(); else if (tubeOpen()) { tubeBack(); guard(); } else if (library.choose || editor.aims) { editor.escape(); guard(); } else if (editor.mode === 'edit') await editor.leave('arrange'); else if (editor.mode) await editor.leave(null); draw();
   }
   if (ctx.phone) { addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
 

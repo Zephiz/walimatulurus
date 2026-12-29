@@ -28,7 +28,8 @@ export function hallOf(list, { ears, last, beside }) {
 
 // ---- the sound of this window ----
 let to = ''; const all = [];
-async function lead(x) { if ((typeof x.sinkId === 'string' ? x.sinkId : '') === to) return true; if (!x.setSinkId) return !to; try { await x.setSinkId(to); return true; } catch (error) { console.warn(error); return false; } }
+async function lead(x) { if (x.web) return true; if ((typeof x.sinkId === 'string' ? x.sinkId : '') === to) return true; if (!x.setSinkId) return !to; try { await x.setSinkId(to); return true; } catch (error) { console.warn(error); return false; } }
+// web: the sound of YouTube comes out of its own frame, and no page can lead that anywhere. It goes where Windows wants it.
 // Everything that makes sound here is led through this, once.
 export function through(x) { all.push(new WeakRef(x)); if (to) lead(x); return x; }
 export async function route(id) { to = id; const live = all.map(r => r.deref()).filter(Boolean); all.splice(0, all.length, ...live.map(x => new WeakRef(x))); return (await Promise.all(live.map(lead))).every(Boolean); }
