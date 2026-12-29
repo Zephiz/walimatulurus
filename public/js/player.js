@@ -566,15 +566,22 @@ export class Player extends EventTarget {
       const list = tracksToPlay(this.part(id) || slot.part, this.show.files); if (!song && this.part(id) && (list.length !== slot.tracks.length || list.some((t, i) => t.id !== slot.tracks[i].id || t.from !== slot.tracks[i].from || t.to !== slot.tracks[i].to))) return void this.play(id, 0.01); // its songs were changed since it began, so it is loaded again
       return void this.moveTo(at, false, this.seekTime);
     }
-    const at = to ?? (song ? this.songAt(id) : 0); let { again } = this; if (song) { this.resetAt = asked; this.resetSong = id; }
+    const at = to ?? (song ? this.songAt(id) : 0), kept = to !== null && this.resetSong === id && this.undo?.id === id ? this.undo : first; let { again } = this; if (song) { this.resetAt = asked; this.resetSong = id; }
     if (this.on?.part.id === id && this.state === 'paused') {
       const heard = this.bed.on, calm = this.quiet, due = this.bedAt; again = this.wishes(); this.fadeOut(); if (this.leaving) this.leaving.stopping = false; // Play doesn't have to wait until it is gone
       if (heard || due && this.bed.sounds) this.quiet = calm; if (heard) this.bed.start(0.6); else this.bedAt = due; // the background was on already, so it stays. One that was about to come still comes
-    } else if (this.state === 'waiting' && this.from?.id === id && Math.abs(this.from.at - at) > 0.1) { this.undo = first || { id, at: this.from.at, name: this.part(id)?.name }; this.from = this.half = null; } else return;
-    this.doneIds = this.doneIds.filter(x => x !== id); this.problem = null; if (at) { this.from = { id, at, ready: true }; this.half = isPick(id) ? null : id; } else this.takeBack(id); this.choose(id); this.again = again?.id === id ? again : null;
+    } else if (this.state === 'waiting' && this.from?.id === id && Math.abs(this.from.at - at) > 0.1) { this.undo = kept || { id, at: this.from.at, name: this.part(id)?.name }; this.from = this.half = null; } else return;
+    this.doneIds = this.doneIds.filter(x => x !== id); this.problem = null; if (at) { this.from = { id, at, ready: true }; this.half = isPick(id) ? null : id; } else if (to === null) this.takeBack(id); this.choose(id); this.again = again?.id === id ? again : null;
   }
   // The next song, or the one before. An item that waits in a later song stands at the beginning of that one then, and still waits. One that came on meanwhile stays as it is.
-  toSong(id, at) { if (this.on) return void (this.on.part.id === id && this.moveTo(at)); if (this.state === 'waiting' && this.from?.id === id) this.reset(id, true, at); }
+  // no: which song of the item it is. The player knows best where that begins, because its start or end can have been changed since it began. at: the same, for the page.
+  toSong(id, at, no) {
+    const slot = this.on, part = this.part(id), list = slot ? slot.tracks : part ? tracksToPlay(part, this.show.files) : []; if (slot && slot.part.id !== id) return;
+    if (list[no]) at = no ? Math.round(list.slice(0, no).reduce((s, t) => s + t.to - t.from, 0) * 100) / 100 + 0.02 : 0;
+    if (slot && !(slot.held && this.state === 'paused')) return void this.moveTo(at);
+    if (!slot && this.starting?.id === id && this.starting.ask === this.asked) return void this.play(id, at); // Play was pressed, and it is still loading
+    if (slot || this.state === 'waiting' && this.from?.id === id) this.reset(id, true, at);
+  }
   // What was pressed for the item that is on, and which one was chosen to come after it. track: the song that Loop belongs to.
   wishes() { const slot = this.on; return { id: slot.part.id, keep: this.keep, one: this.one, track: slot.tracks[this.upOf(slot)]?.id, next: this.chosen && this.nextId !== slot.part.id ? this.nextId : null }; }
   // Where the song begins that is on, or that the item stands in, counted from the beginning of the item. A little later, so it is never the end of the one before.
@@ -829,7 +836,7 @@ export class Player extends EventTarget {
     const slot = this.on;
     return {
       state: this.state, currentId: slot?.part.id ?? null, position: this.position(), length: this.length(), track: slot ? this.upOf(slot) : 0, tracks: slot ? slot.tracks.length : 0,
-      shows: slot && { kind: slot.part.kind, picture: slot.part.picture, video: slot.part.video, songs: slot.part.songs, photos: slot.part.photos }, // what was loaded: the list may say something newer by now
+      shows: slot && { kind: slot.part.kind, picture: slot.part.picture, video: slot.part.video, songs: slot.part.songs, photos: slot.part.photos, start: slot.part.start, end: slot.part.end }, // what was loaded: the list may say something newer by now
       overId: this.overId ?? null, photo: slot?.photo ?? -1, trackId: slot?.tracks[this.upOf(slot)]?.id ?? null, key: slot ? this.keyOf(slot, this.upOf(slot)) : 0, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, plan: this.plan, planned: this.show ? this.planned() : null, lastId: this.lastId ?? null, run: this.run, lasts: this.lasts, goes: this.goes, loops: this.loops, rounds: this.rounds, song: this.song, held: !!slot?.held, keep: this.keep === true, black: this.black, second: !!this.face && this.face === this.show?.display2, face: this.face, quiet: this.quiet, fades: 2, again: !slot && this.again?.id === this.nextId ? this.again : null, master: this.master, muted: this.muted, loud: this.level(), level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
       background: this.background, bedVolume: this.bed.volume, bedMuted: !!this.bed.mute, speech: this.hushed ?? Math.min(speechOf(this.show), this.master), bedSpeech: this.bedHushed ?? Math.min(bedSpeechOf(this.show), this.bed.volume), bed: this.bed.on ? { id: this.bed.id, name: this.bed.name && titleOf({ name: this.bed.name }), sound: this.bed.media.volume } : null,
       bg: this.bed.bg && { id: this.bed.bg.id, name: this.bed.bg.name, song: this.bed.up, at: Math.round(this.bed.at * 10) / 10, long: Math.round(this.bed.long * 10) / 10, hand: !!this.bedPick, stands: this.bed.stands, seen: this.background && this.bed.pictured && (slot ? !slot.box.classList.contains('on') || !slot.box.classList.contains('has-picture') : !this.leaving?.box.classList.contains('has-picture')) && !this.still }, still: this.still && { id: this.still.id, name: this.still.name },

@@ -140,9 +140,9 @@ input[type=range]:disabled{--slide:var(--quiet);cursor:default}
 /* as wide as the volume of the item */
 body:not(.phone) .bed #bedLoud{gap:.375rem}body:not(.phone) #bedMute{margin:0}body:not(.phone) #bedMute svg.i{width:1.25rem;height:1.25rem}body:not(.phone) .bed #bedSays{font-size:.9375rem;min-width:2.5rem}body:not(.phone) #masterSays{min-width:2.5rem;font-size:.9375rem;text-align:right}
 @container keys (min-width:32rem){.bed{display:flex;align-items:center;gap:.75rem}.bed .r{display:contents}.bed .chosen#bgNow{flex-grow:1.35}.bed .mini,.bed #bgSkip{margin-inline:-.25rem}}
-/* while nobody hears or sees it: what it is, the next song and its button. In a narrow window it keeps its two rows, so nothing above it moves */
-@container keys (min-width:32rem){body:not(.phone) .bed.calm .low{display:none}}
 @container keys (min-width:32rem) and (max-width:36rem){.bed #bedLine:not([hidden]) ~ #bedLoud{flex-basis:9.75rem}}
+/* the small words at the name of the background: with less room the word Background goes first, and what it does stays */
+body:not(.phone) #bgNow small::first-letter{text-transform:uppercase}@container keys (min-width:32rem) and (max-width:37rem){body:not(.phone) #bgNow small{font-size:.71875rem}}@container keys (min-width:32rem) and (max-width:35.5rem){body:not(.phone) #bgNow small span{display:none}}@container keys (min-width:32rem) and (max-width:40rem){body:not(.phone) #bgNow small.more span{display:none}}@container keys (min-width:32rem) and (max-width:44rem){body:not(.phone) #bgNow small.most span{display:none}}
 /* what isn't heard now is grey: the item, or the background */
 .idle{--slide:var(--quiet)}.idle :is(#pTime,#masterSays,#mute,#loud,#bedMute):not(.off),.bed.idle #bgNow .titled b{color:var(--soft)}.idle .wave .p{fill:var(--quiet)}
 :is(#mute,#loud,#bedMute).spoken svg.i{color:var(--a)}
@@ -332,12 +332,14 @@ dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:
 /* a low player: the title, the waves and the note still fit */
 @media (min-width:64rem){#player .stage{container:stage/size}}
 @container stage (max-height:16.5rem){#card:has(.wave) .thumb{width:min(10.5rem,40%)}#card{padding:.75rem 1.25rem 3.25rem;gap:.5rem}#card .cap{font-size:1.375rem}#card .words small{font-size:.875rem}.wave{height:2.5rem}#card:has(~ #tiny:not([hidden])) .head{min-height:4.875rem}}
-@container stage (max-height:11.5rem){.wave{display:none}#card{padding-bottom:2.75rem}}
+@container stage (max-height:12.5rem){#card:has(.thumb):has(.note) .wave{display:none}}@container stage (max-height:11.5rem){.wave,#card > .inside{display:none}#card{padding-bottom:2.75rem}}
 /* the buttons over the player never cover the note */
 @media (min-width:64rem){.stage:has(#under:not(:empty)) #card{align-content:start;padding-bottom:3.5rem}#card .note span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}}
 @container stage (max-height:26rem){.stage:has(#under:not(:empty)) #card:has(.note){gap:.625rem}#card:has(.note):has(~ #low > #under:not(:empty)) .wave{height:2.5rem}#card:has(.wave):has(.note):has(~ #low > #under:not(:empty)) .thumb{width:min(10.5rem,40%)}}
-@container stage (max-height:19.5rem){#card:has(.note):has(~ #low > #under:not(:empty)){padding-top:.75rem;gap:.5rem}#card:has(.note):has(~ #low > #under:not(:empty)) .wave{display:none}}
-@container stage (max-height:14rem){#card:has(.wave) .thumb{width:8rem}#card:has(.thumb):has(.note) .wave{display:none}#card:has(~ #low > #under:not(:empty)) .wave{display:none}#tiny{width:5rem;top:.5rem}#card:has(~ #tiny:not([hidden])) .head{min-height:3.5rem;padding-right:5.5rem}#card .note span{white-space:nowrap}}
+/* the wave stays also while the background plays, with a note: it takes the room that is left. Only the names of several songs go without it in a very low window */
+@container stage (max-height:19.5rem){#card:has(.note):has(~ #low > #under:not(:empty)){padding-top:.75rem;gap:.5rem}#card:has(> .inside):has(.note):has(~ #low > #under:not(:empty)){grid-template-rows:auto minmax(1.25rem,2.5rem) auto}#card:has(.note):has(~ #low > #under:not(:empty)) > .inside{height:100%;min-height:0}#card:has(.note):has(~ #low > #under:not(:empty)) > .inside .wave{height:100%}#card:has(.note):has(~ #low > #under:not(:empty)) .part .wave{height:1.5rem}}
+@container stage (max-height:17.5rem){#card:has(.note):has(~ #low > #under:not(:empty)) .part .wave{display:none}}@container stage (max-height:16rem){#card:has(~ #low > #under:not(:empty)) .note span{-webkit-line-clamp:2}}
+@container stage (max-height:14rem){#card:has(.wave) .thumb{width:8rem}#card:has(~ #low > #under:not(:empty)) .part .wave{display:none}#tiny{width:5rem;top:.5rem}#card:has(~ #tiny:not([hidden])) .head{min-height:3.5rem;padding-right:5.5rem}#card .note span{white-space:nowrap}}
 
 @media (max-width:63.99rem){
   #page{padding:.875rem .75rem 1.5rem;gap:.625rem}
@@ -580,7 +582,7 @@ body.phone #late{max-width:40rem;margin:0 auto .5rem;background:var(--surface)}
 .psong{border-radius:var(--r2);min-width:0}.psong > button{display:flex;align-items:center;gap:.625rem;width:100%;min-height:2.875rem;padding:.125rem .75rem .125rem .5rem;border-radius:var(--r2);text-align:left}.psong > button:disabled{opacity:1;cursor:default}
 .psong .no{flex:none;width:1.5rem;display:grid;place-items:center;color:var(--soft);font-size:.875rem;font-variant-numeric:tabular-nums}.psong > button > svg.i{flex:none;width:1.125rem;height:1.125rem;color:var(--soft)}.psong .no svg.i{width:1rem;height:1rem;color:var(--a)}
 .psong .tWords{flex:1;min-width:0;display:grid;line-height:1.25}.psong .tWords :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.psong b{font-weight:600}.psong small{color:var(--soft);font-size:.8125rem}.psong .n{font-size:.875rem;color:var(--soft);font-variant-numeric:tabular-nums}
-.psong.on{background:var(--on)}.psong.on > button{color:var(--a);cursor:default}.psong .inside{padding:0 .75rem .5rem}.psong .inside .wave{display:block;width:100%;height:2.75rem}.inside[data-from],.part button[data-from]{cursor:pointer}
+:is(.psong,.part) > button:disabled{pointer-events:none}/* so a press there still reaches the page, which may know what it was meant for */.psong.on{background:var(--on)}.psong.on > button{color:var(--a);cursor:default}.psong .inside{padding:0 .75rem .5rem}.psong .inside .wave{display:block;width:100%;height:2.75rem}.inside[data-from],.part button[data-from]{cursor:pointer}
 @media (hover:hover){.psong:not(.on) > button:not(:disabled):hover{background:var(--hover)}}
 
 /* The song under a finger that moves the line. */

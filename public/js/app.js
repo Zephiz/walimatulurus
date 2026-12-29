@@ -53,8 +53,9 @@ function warns() {
   if (bad.length) list.push(line(bad.length === 1 ? `<b>${esc(bad[0].part.name)}</b>: ${esc(bad[0].text)}` : `<b>${bad.length} items can’t play</b>: ${esc(bad.slice(0, 3).map(x => x.part.name).join(', '))}${bad.length > 3 ? ' and more' : ''}`, { more: show.lock ? '' : little(`open="${bad[0].part.id}"`, `${icon('pencil')}Open${bad.length > 1 ? ' the first' : ''}`) }));
   return list;
 }
+// The sign is only calm while the projector window fills its screen. That counts with one screen too: at the hall that means the laptop doesn't see the projector.
 function projector() {
-  const s = ctx.s, b = $('#projector'), good = s?.ready && (s.fullscreen || !s.twoScreens), text = !s ? 'Projector <span>off</span>' : s.ready && !good ? 'Put projector <span>back</span>' : 'Projector'; if (s?.ready) told = '';
+  const s = ctx.s, b = $('#projector'), good = s?.ready && s.fullscreen, text = !s ? 'Projector <span>off</span>' : s.ready && !good ? 'Put projector <span>back</span>' : 'Projector'; if (s?.ready) told = '';
   const left = state.toDownload.length, k = $('#offlineKey'); put(k, `${icon('download')}<span class="t">Offline <span>files</span></span>${left ? `<small class="tag">${left} left</small>` : ''}`); k.title = left ? `${left} ${left === 1 ? 'file isn’t' : 'files aren’t'} on this laptop yet` : '';
   b.className = `link${good ? '' : ' bad'}`; b.disabled = !!good; b.dataset.do = !s ? 'open' : s.ready ? 'putBack' : 'fill'; b.title = !s ? 'Open the projector' : s.ready ? '' : screen.isExtended ? 'Fill the projector' : 'Show the small window'; put(b, `${icon('laptop')}<span class="t">${text}</span><i class="dot"></i>`);
 }
@@ -68,7 +69,7 @@ const jobs = {
     told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; drag = how === 'same'; page.draw();
   },
   useHall: () => ctx.ears.hall(true), keepHall: () => ctx.ears.hall(false), showOuts: () => ctx.ears.names(), noEars: () => ctx.ears.forget(),
-  files: () => page.drawers.open('offline'), fill: () => { if (!screen.isExtended) link.find()?.focus(); link.fill(); }, putBack: async () => { if (await link.putBack() === false) { state.failures = [{ name: 'Projector', why: 'Click the projector window twice to fill the screen.' }]; state.fire(); } },
+  files: () => page.drawers.open('offline'), fill: () => { if (!screen.isExtended) link.find()?.focus(); link.fill(); }, putBack: async () => { if (ctx.s?.unplugged && !ctx.s.twoScreens) { state.failures = [{ name: 'Projector', why: 'No second display found. Check the cable, then choose Extend in Windows (Windows key + P).' }]; return state.fire(); } if (await link.putBack() === false) { state.failures = [{ name: 'Projector', why: 'Click the projector window twice to fill the screen.' }]; state.fire(); } },
 };
 const page = start(ctx, { warns, jobs, after: v => v && projector() });
 

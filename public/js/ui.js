@@ -18,11 +18,16 @@ function focused(el) { const b = document.activeElement; if (!b?.matches('button
 export function onlyCloses(e) { if (!e.target.closest('#list,#cards,#beds')) return; const no = c => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', no, { capture: true, once: true }); const over = () => { for (const t of ['pointerup', 'pointercancel']) removeEventListener(t, over, true); setTimeout(() => removeEventListener('click', no, true), 80); }; for (const t of ['pointerup', 'pointercancel']) addEventListener(t, over, true); } // a finger that scrolls ends with pointercancel, and the press after it counts
 // A nervous double press is one press. The second one often lands on what has just come to that place: Done instead of the pencil, or the bin of the row above.
 // detail: the second press of a double click or a double tap. A switch, the speaker sign, Speech and Display would go on and off again.
-// Restart song is another button as soon as it says Previous song, so there the second press counts when it isn't a nervous one.
+// Restart song is Previous song right after a press on it, so for that one only the time counts: also for a finger, for the keyboard, and for a key that is held down. AGAIN: a press that comes sooner after the one before is a nervous one.
+export const AGAIN = 350; let taker = null; export const takes = fn => { taker = fn; }; // takes: a page that knows what a press in this place was meant for
 let pressed = '', pressedAt = -9999; addEventListener('click', e => {
-  const b = e.target.closest?.('button,a,summary'); if (!e.detail || !b) return; const back = b.matches('#again,[data-press=again]'), name = back ? 'again' : nameOf(b), now = performance.now();
-  if (e.detail > 1 && !(back && pressed === 'again' && now - pressedAt > 350) && (name !== pressed || b.matches('#speech,#black,#keep,#again,#againItem,#round,#mute,#bedMute,[data-press],[role=switch]'))) { e.preventDefault(); return e.stopImmediatePropagation(); } pressed = name; pressedAt = now;
+  const no = () => { e.preventDefault(); e.stopImmediatePropagation(); }; if (taker?.(e)) return no(); const b = e.target.closest?.('button,a,summary'); if (!b) return;
+  if (b.matches('#again,[data-press=again]')) { const now = performance.now(), soon = pressed === 'again' ? now - pressedAt < AGAIN : e.detail > 1; pressed = 'again'; pressedAt = now; return soon && e.isTrusted ? no() : undefined; }
+  if (!e.detail) return; const name = nameOf(b);
+  if (e.detail > 1 && (name !== pressed || b.matches('#speech,#black,#keep,#againItem,#round,#mute,#bedMute,[data-press],[role=switch]'))) return no(); pressed = name;
 }, true);
+// A key that is held down presses a button once.
+addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter' && document.activeElement?.matches('button,a,summary')) e.preventDefault(); }, true);
 function release() { clearTimeout(letGo); held = null; if (late.size || waiting.size) setTimeout(() => { if (held) return; for (const [el, html] of [...late]) put(el, html); const all = [...waiting]; waiting.clear(); for (const fn of all) fn(); }); }
 addEventListener('pointerdown', e => { release(); held = e.target; if (!held.matches?.('input[type=range]')) letGo = setTimeout(release, 1500); }, true); // never longer than this, so the page can't stand still. A slider is held as long as the finger is on it
 addEventListener('pointerup', () => { clearTimeout(letGo); letGo = setTimeout(release, 120); }, true); // the click comes just after it

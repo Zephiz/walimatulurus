@@ -43,7 +43,7 @@ export class Link extends EventTarget {
     const { screens, current } = await this.screens();
     const other = screens.find(s => s !== current && !(s.left === current?.left && s.top === current?.top));
     const w = this.find(); if (!w) return false;
-    if (other) { w.moveTo(other.availLeft, other.availTop); w.resizeTo(other.availWidth, other.availHeight); await new Promise(ok => setTimeout(ok, 350)); }
+    if (other) { w.moveTo(other.availLeft, other.availTop); w.resizeTo(other.availWidth, other.availHeight); await new Promise(ok => setTimeout(ok, 350)); } else w.focus();
     return this.fill();
   }
   // After this page was closed and opened again, the browser may no longer let it reach the big screen window.

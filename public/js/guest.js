@@ -99,8 +99,8 @@ setup.addEventListener('click', enter); setup.disabled = false; // a click befor
 stage.addEventListener('dblclick', () => document.documentElement.requestFullscreen().catch(() => {}));
 stage.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', stayAwake);
-// Esc means "cancel" here. Without this the browser would leave the full screen in front of everyone. Holding it down still does.
-document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) { unplugged = false; navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } tell(); });
+// Esc means "cancel" here. Without this the browser would leave the full screen in front of everyone. Holding it down still does. On a laptop with one screen the controls are under this window, so there Esc brings them back.
+document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) { unplugged = false; if (screen.isExtended) navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } tell(); });
 // Keys and clickers also work when this window has the focus.
 addEventListener('keydown', e => {
   if (!ready || e.ctrlKey || e.altKey || e.metaKey || ['F11', 'F12'].includes(e.key)) return;
