@@ -1,5 +1,6 @@
 // Keeps the show and its files on this laptop, in the browser's own storage, so the show runs without internet.
-import { RUNS, allParts, applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, keepFades, keepUnseen, needs, partsOf, runOf, soundsOf, tracksOf } from './logic.js';
+import { RUNS, allParts, applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, isTube, keepFades, keepUnseen, needs, partsOf, runOf, soundsOf, tracksOf, tubeOf } from './logic.js';
+import { tubeUrl } from './tube.js';
 
 const FOLDER = 'wedding-show';
 const MAX_PHOTO = 2560;
@@ -73,13 +74,15 @@ export const saveOnline = async show => writeTo(await root(), 'show-online.json'
 // The localhost version has no internet part.
 export const onlinePart = location.port !== '8722';
 export const mediaUrl = f => `/media/${f.id}.${f.ext}`;
+export const tubeThumb = (f, big = false) => `/tube/${tubeOf(f.id)}.jpg${big ? '?big' : ''}`; // the picture of a video on YouTube
 export const smallUrl = f => `/small/${f.id}.mp4`; // the smaller copy of a video, for slow internet
 export const heavy = f => f?.type === 'video' && f.duration > 0 && f.size * 8 / f.duration > 6e6; // more than many devices can stream without stopping. The smaller copy plays then, also on the projector, as long as the file isn't on the device itself
 export const streamUrl = (f, low) => low && f.small ? smallUrl(f) : mediaUrl(f);
 export const HERE = location.pathname === '/phone.html' ? 'phone' : 'laptop';
-export const thumbOf = f => f?.thumb || (f?.online && f.type !== 'song' ? `/thumb/${f.id}` : '');
+export const thumbOf = f => isTube(f) ? onlinePart ? tubeThumb(f) : '' : f?.thumb || (f?.online && f.type !== 'song' ? `/thumb/${f.id}` : '');
 // Files that can't play now: not on this laptop, and not online either.
-export const lacking = (show, away) => new Set([...away].filter(id => !(show.files[id]?.online && onlinePart && navigator.onLine)));
+// A video of YouTube is never on a device, so it needs the internet every time.
+export const lacking = (show, away) => new Set([...[...away].filter(id => !(show.files[id]?.online && onlinePart && navigator.onLine)), ...(navigator.onLine ? [] : Object.keys(show.files).filter(isTube))]);
 
 // Null also when it is only half here, so that the big screen streams it instead.
 const whole = (f, real) => real.size > 0 && (!f.size || f.resized || real.size === f.size);
@@ -88,7 +91,7 @@ export async function getFile(file) {
 }
 
 // Where a file plays from: the copy on this device first. Only a file that isn't here is streamed.
-export async function addressOf(f, low = false) { const blob = await getFile(f); return blob ? URL.createObjectURL(blob) : f.online && onlinePart ? streamUrl(f, low) : null; }
+export async function addressOf(f, low = false) { if (isTube(f)) return tubeUrl(f.id); const blob = await getFile(f); return blob ? URL.createObjectURL(blob) : f.online && onlinePart ? streamUrl(f, low) : null; }
 export async function contentOf(f) { const blob = await getFile(f); if (blob) return blob.arrayBuffer(); const r = await fetch(mediaUrl(f)).catch(() => null); if (!r?.ok) throw new Error('away'); return r.arrayBuffer(); }
 
 // The order as a phone saw it last, so that it can also be opened without internet.
@@ -103,7 +106,7 @@ export const saveTaken = change => navigator.locks.request('wedding-taken', asyn
 export async function missingFiles(show) {
   const missing = new Set();
   const dir = await mediaDir();
-  await Promise.all(Object.values(show.files).map(async f => {
+  await Promise.all(Object.values(show.files).filter(f => !isTube(f)).map(async f => {
     try {
       const real = await (await dir.getFileHandle(diskName(f))).getFile();
       if (!whole(f, real)) missing.add(f.id);
@@ -465,7 +468,7 @@ async function placeFor(dir, f, taken) {
 const pathsOf = files => new Map(files.filter(f => f.path).map(f => [f.path.toLowerCase(), f.id]));
 // Puts every file that isn't there yet in the shared folder. One that can't be saved doesn't stop the others. only: the ids of a few files.
 export async function putFiles(show, dir, onProgress = () => {}, stopped = () => false, only = null) {
-  const list = Object.values(show.files).filter(f => !only || only.has(f.id)), all = list.reduce((a, f) => a + f.size, 0) || 1, taken = pathsOf(Object.values(show.files)); let lies = null;
+  const list = Object.values(show.files).filter(f => !isTube(f) && (!only || only.has(f.id))), all = list.reduce((a, f) => a + f.size, 0) || 1, taken = pathsOf(Object.values(show.files)); let lies = null;
   // It may lie there already, with another name or in another folder.
   const twin = async (f, blob) => { lies ||= (await Promise.all((await listFolder(dir)).map(x => x.handle.getFile().then(file => ({ path: x.path, file }), () => null)))).filter(Boolean); for (const { path, file } of lies) if (file.size === blob.size && !taken.has(path.toLowerCase()) && await alike(blob, file).catch(() => false)) return path; return null; };
   const out = { copied: 0, paths: {}, newer: [], failed: [] }; let before = 0;
@@ -486,7 +489,7 @@ export const writeOrder = (show, dir) => writeTo(dir, ORDER, JSON.stringify(show
 export async function saveBackup(show, folder, onProgress = () => {}, onStart = () => {}) {
   const used = usedFiles(show), copy = structuredClone(show), taken = new Map(), paths = {}, jobs = [], lines = [], skipped = [];
   for (const f of Object.values(copy.files)) {
-    const here = await getFile(f); if (!here && !used.has(f.id)) { delete copy.files[f.id]; skipped.push(f); continue; } // only in a list, and not on this laptop
+    if (isTube(f)) continue; const here = await getFile(f); if (!here && !used.has(f.id)) { delete copy.files[f.id]; skipped.push(f); continue; } // only in a list, and not on this laptop
     if (!here) throw new Error(`“${f.name}” isn’t on this laptop yet. ${f.online ? 'Press “Download all” in Offline files first.' : 'Add it again.'} The backup that was on the stick is still there.`);
     let n = 1, path; do path = `${homeOf(f)}/${folderName(f, n++)}`; while (taken.has(path.toLowerCase())); taken.set(path.toLowerCase(), f.id); paths[f.id] = path;
     jobs.push({ f, home: homeOf(f), name: path.split('/').pop() });
@@ -495,7 +498,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
   const runs = RUNS.filter(r => partsOf(show, r.id).length), named = runs.length > 1 ? r => `${r.name} ` : () => '', beds = show.backgrounds.map((b, n) => ({ name: bedName(b), sounds: soundsOf(b), i: runs.length > 1 ? n : show.parts.length + n, event: runs.length > 1 ? 'Background ' : '' }));
   for (const { part, i, event, head } of [...(runs.length ? runs : [runOf(show)]).flatMap(r => partsOf(show, r.id).map((part, i) => ({ part, i, event: named(r), head: !i && runs.length > 1 ? r.name : null }))), ...beds.map(b => ({ part: b, i: b.i, event: b.event, head: b === beds[0] && runs.length > 1 ? 'Background' : null }))]) {
     if (head) lines.push(...(lines.length ? [''] : []), head);
-    const ids = (part.sounds || tracksOf(part)).filter(id => show.files[id]);
+    const ids = (part.sounds || tracksOf(part)).filter(id => show.files[id] && !isTube(id));
     ids.forEach((id, n) => jobs.push({ f: show.files[id], plain: true, name: event + copyName(i + 1, part, show.files[id], n, ids.length) }));
     if (!part.sounds || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note.replace(/\s*\n\s*/g, ' / ')})` : ''}`);
   }
@@ -513,7 +516,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
   const keepNames = new Set(['00 Running order.txt', ...jobs.filter(j => j.plain).map(j => j.name)]);
   for (const name of await Array.fromAsync(plain.keys())) if (!keepNames.has(name)) await plain.removeEntry(name); // this folder's own old copies, only now that the new ones are there
   await writeTo(plain, '00 Running order.txt', `${show.name}\r\n\r\n${lines.join('\r\n')}\r\n`);
-  for (const f of Object.values(copy.files)) f.path = paths[f.id];
+  for (const f of Object.values(copy.files)) f.path = paths[f.id] || null;
   await writeOrder(copy, dir); // last, so a half-made backup is never opened
   return { files: jobs.length, bytes: before, skipped };
 }

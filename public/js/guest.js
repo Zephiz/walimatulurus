@@ -7,7 +7,7 @@ import { mediaKeys, ordersOf } from './orders.js';
 import { hallOf, kept, outputs, route, routed } from './out.js';
 import { timesThen } from './late.js';
 import { startRelay } from './relay.js';
-import { addressOf, contentOf, heavy, lacking, loadShow, missingFiles } from './store.js';
+import { addressOf, contentOf, heavy, lacking, loadShow, missingFiles, tubeThumb } from './store.js';
 
 const stage = document.getElementById('stage'), setup = document.getElementById('setup');
 const line = new BroadcastChannel('wedding-show');
@@ -50,6 +50,12 @@ const fit = (el, w, h) => {
   const s = Math.min(W / w, H / h);
   ctx.drawImage(el, (W - w * s) / 2, (H - h * s) / 2, w * s, h * s);
 };
+// The picture of YouTube can't be read by any other page. So the control window shows the one that belongs to the video, with a sign on it.
+const covers = new Map();
+function tubePicture(id) {
+  let img = covers.get(id); if (!img) { covers.set(id, img = new Image()); img.src = tubeThumb({ id }, true); if (covers.size > 20) covers.delete(covers.keys().next().value); } if (img.complete && img.naturalWidth) fit(img, img.naturalWidth, img.naturalHeight);
+  ctx.save(); ctx.globalAlpha *= 0.85; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.roundRect(W / 2 - 42, H / 2 - 30, 84, 60, 16); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(W / 2 - 11, H / 2 - 16); ctx.lineTo(W / 2 + 17, H / 2); ctx.lineTo(W / 2 - 11, H / 2 + 16); ctx.fill(); ctx.restore();
+}
 const seen = el => parseFloat(getComputedStyle(el).opacity) || 0;
 let drawing = false;
 async function drawPreview() {
@@ -67,7 +73,7 @@ async function drawPreview() {
     const slots = player.slots.map(s => ({ s, a: seen(s.box), z: Number(s.box.style.zIndex) || 0 })).filter(x => x.a > 0).sort((a, b) => a.z - b.z);
     for (const { s, a } of slots) {
       ctx.globalAlpha = a; ctx.fillRect(0, 0, W, H);
-      if (!s.frozen.hidden) fit(s.frozen, s.frozen.width, s.frozen.height); else if (s.video.readyState >= 2) fit(s.video, s.video.videoWidth, s.video.videoHeight);
+      if (s.tube) tubePicture(s.part.video); else if (!s.frozen.hidden) fit(s.frozen, s.frozen.width, s.frozen.height); else if (s.video.readyState >= 2) fit(s.video, s.video.videoWidth, s.video.videoHeight);
       for (const img of s.images) { const b = img.complete && img.naturalWidth ? seen(img) : 0; if (b) { ctx.globalAlpha = a * b; fit(img, img.naturalWidth, img.naturalHeight); } }
     }
     const front = seen(player.curtain); ctx.globalAlpha = front; if (front) { ctx.fillRect(0, 0, W, H); shown(); for (const b of [...order(player.front.beds), ...order(player.films.beds)]) behind(b, front); }
@@ -80,7 +86,7 @@ let early = []; // early: what a phone played by itself, told before this window
 let theirs = null; // when the control window or a phone chose the next item
 line.onmessage = ({ data }) => {
   if (data?.to !== 'guest' || !orders[data.order]) return; if (early && data.order === 'played') return void early.push(data);
-  const was = player.chosenAt; Promise.resolve(orders[data.order](data)).then(() => { if (player.chosenAt !== was) theirs = player.chosenAt; tell(); }, error => console.error(error));
+  if (data.lend) player.lend(data.lend); const was = player.chosenAt; Promise.resolve(orders[data.order](data)).then(() => { if (player.chosenAt !== was) theirs = player.chosenAt; tell(); }, error => console.error(error));
 };
 // The control window lends its click, so this window can fill the big screen without being touched.
 addEventListener('message', event => {

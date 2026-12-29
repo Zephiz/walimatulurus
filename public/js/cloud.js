@@ -1,4 +1,5 @@
 // Saves files online, in the team's own private storage behind the password.
+import { isTube } from './logic.js';
 import { mediaUrl, smallUrl } from './store.js';
 const PIECE = 10 * 1024 * 1024, AT_ONCE = 3;
 const pause = ms => new Promise(ok => setTimeout(ok, ms));
@@ -37,4 +38,4 @@ export async function upload(f, data, onProgress = () => {}, stopped = () => fal
   await often(() => ask('POST', `${url}?finish=${encodeURIComponent(id)}`, JSON.stringify({ size: data.size, parts })), stopped);
 }
 export const uploadSmall = (f, data, onProgress, stopped) => upload(f, data, onProgress, stopped, smallUrl(f));
-export const removeOnline = f => f.online ? ask('DELETE', mediaUrl(f)).catch(() => {}) : null;
+export const removeOnline = f => f.online && !isTube(f) ? ask('DELETE', mediaUrl(f)).catch(() => {}) : null;

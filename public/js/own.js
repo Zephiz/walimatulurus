@@ -51,7 +51,7 @@ export class Own extends EventTarget {
     if (!this.ready || !Object.hasOwn(this.orders, order)) return; navigator.vibrate?.(15); this.unlock(); this.touch(); if (STARTS.includes(order)) this.used = true;
     if (order === 'bedVolume' && extra.mute === undefined) { const { id, volume } = bedOf(this.state.show, this.player.bed.bg?.id) || {}; if (id) (this.mine.beds ||= {})[id] = { value: extra.value, was: volume }; } if (['speech', 'bedSpeech'].includes(order)) this.mine[order] = { value: extra.value };
     if (order === 'background') this.mine.background = extra.on; if (order === 'key') this.mine.keys[extra.id] = extra.value;
-    Promise.resolve(this.orders[order](extra)).catch(error => console.error(error));
+    if (extra.lend) this.player.lend(extra.lend); Promise.resolve(this.orders[order](extra)).catch(error => console.error(error));
   }
   // An iPhone lets each player make sound only after it was touched once by a press.
   unlock() {

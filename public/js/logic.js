@@ -316,6 +316,22 @@ export const toLoop = show => [...new Set(allParts(show).flatMap(p => p.songs.fi
 // goes: somebody pressed the repeat sign, on or off, for this time only.
 export function endAction(part, goes = null) { return (goes ?? repeats(part)) ? 'repeat' : 'stop'; }
 
+// ---- videos of YouTube ----
+// They are videos like any other in the lists and in the tentative, but their picture and sound come out of YouTube's own player. No file of them is ever on a device or online, so there is nothing to download and no size.
+// The id holds the one that YouTube uses, as numbers and letters that every version accepts: a page from before shows it too, only it can't play it.
+const TUBE = /^yt([0-9a-f]{22})$/;
+export const isTube = f => TUBE.test(typeof f === 'string' ? f : f?.id || '');
+export const tubeOf = id => { const m = TUBE.exec(id || ''); return m && String.fromCharCode(...m[1].match(/../g).map(x => parseInt(x, 16))); };
+export const tubeIdOf = video => /^[\w-]{11}$/.test(video) ? `yt${[...video].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')}` : null;
+// loud: YouTube makes everything about equally loud by itself, at -14. Here it goes down to the level of the other files.
+export const tubeFile = ({ id, name, duration } = {}) => /^[\w-]{11}$/.test(tubeOf(id) || '') ? { id, type: 'video', name: `${String(name || '').replace(/\.yt$/, '').replace(/\s+/g, ' ').trim().slice(0, 190) || 'YouTube video'}.yt`, ext: 'yt', mime: '', path: null, resized: false, online: true, small: 0, size: 0, duration: Math.min(1e6, Math.max(0, Number(duration) || 0)), key: 0, category: '', loop: null, turns: null, jumps: null, shape: null, loud: -14, width: 1920, height: 1080, thumb: null } : null;
+// A video that is played straight from the search isn't in the show, and that stays so: it can be found by its id, but it is in no list, and it is never saved.
+export function lend(show, f) { if (f && show && !Object.hasOwn(show.files, f.id)) Object.defineProperty(show.files, f.id, { value: f, enumerable: false, configurable: true, writable: true }); }
+// Is it really in the show?
+export const keeps = (show, id) => Object.prototype.propertyIsEnumerable.call(show.files, id);
+// Now it is.
+export function keepTube(show, f) { if (keeps(show, f.id)) return; delete show.files[f.id]; show.files[f.id] = f; }
+
 // ---- the lists: any song, video or photo can be played at any time, outside the order of the day ----
 const PICK = 'file:';
 export const isPick = id => typeof id === 'string' && id.startsWith(PICK);
@@ -328,7 +344,7 @@ export function nameParts(title) { const m = title.match(/^(.+?)\s*[([]([^()[\]]
 // The other way round, for somebody who writes both.
 export const nameWith = (name, details) => { const d = details.replace(/[()[\]]/g, ' ').replace(/\s+/g, ' ').trim(); return d ? `${name} (${d})` : name; };
 // Is a song sung at the event? Then its key can be changed while it plays.
-export const isSung = (part, file) => !!file && (!!file.key || /\b(nyanyi|nyanyian|sing|sings|singer|singing|sung|karaoke|duet)\b/i.test(`${file.name} ${file.category || ''} ${part ? `${part.name} ${part.note}` : ''}`));
+export const isSung = (part, file) => !!file && !isTube(file) && (!!file.key || /\b(nyanyi|nyanyian|sing|sings|singer|singing|sung|karaoke|duet)\b/i.test(`${file.name} ${file.category || ''} ${part ? `${part.name} ${part.note}` : ''}`));
 export const partsWith = (show, id) => allParts(show).filter(p => p.video === id || p.songs.includes(id) || p.photos.includes(id) || p.picture === id);
 const listOf = f => f.type === 'song' ? 'music' : f.type === 'photo' ? 'photos' : 'videos';
 // First the files that are used in the day, in that order. Then the others by name.
@@ -366,7 +382,7 @@ export const partOf = (show, id) => !show || !id ? null : id === BACKUP ? show.b
 export function follower(show, id) {
   if (!isPick(id)) return after(show.parts, id);
   const f = show.files[fileOf(id)], which = f && listOf(f); if (!['music', 'videos'].includes(which)) return null;
-  const list = lists(show)[which], next = list[list.indexOf(f) + 1]; return next ? pickPart(show, next.id) : null;
+  const list = lists(show)[which], at = list.indexOf(f), next = at < 0 ? null : list[at + 1]; return next ? pickPart(show, next.id) : null; // one that is only lent has no place in the list
 }
 
 export function clock(seconds) {
@@ -452,6 +468,7 @@ export function keepStarts(show, ...lists) {
 }
 // What changed between two versions of the show, part by part, so a phone and the laptop never overwrite each other's work.
 export function diffShow(before, now) {
+  [before, now] = [before, now].map(s => ({ ...s, files: { ...s.files } })); // without what is only lent
   const noFiles = Object.keys(before.files).filter(id => !now.files[id]); if (noFiles.length) { before = structuredClone(before); for (const id of noFiles) takeOut(before, id); } // the other side takes a deleted file out itself, of the items as they are there
   const open = runOf(now).id, d = { v: 7, in: open, top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} }; // v: 2 is written by a page that knows all backgrounds, 3 by one that also knows Display 2, videos over songs and items that guests don't see, 4 by one that knows more than two displays, 5 by one that knows five fades, 6 by one that knows seven, and the limit for a speech, 7 by one that knows how many places of a loop count. in: the event that was open, to which the order belongs
   if (runOf(before).id !== open) d.run = open;
@@ -655,11 +672,11 @@ export function picturesOf(part, list) {
 }
 
 // ---- turning files into parts ----
-export const niceName = (name, most = 80) => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, most) || 'New item';
+export const niceName = (name, most = 80) => /\.yt$/.test(name) ? name.slice(0, -3).trim().slice(0, most) || 'YouTube video' : name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, most) || 'New item';
 // The name of a file after somebody typed another title. A placeholder stays one, and the ending stays. A number at the beginning would be taken for the place in a folder, so a mark that nobody sees stands behind it.
 export function renamed(f, title) {
   const t = title.replace(/\u2060/g, '').replace(/\s+/g, ' ').trim().slice(0, 130); if (!t || t === titleOf(f).replace(/\u2060/g, '')) return f.name;
-  return `${isPlaceholder(f) ? 'Placeholder ' : ''}${t.replace(/^(\d{1,3})(?=[-. ])/, '$1\u2060')}${f.name.match(/\.[^.\s]{1,5}$/)?.[0] || `.${f.ext}`}`;
+  return isTube(f) ? `${t}.yt` : `${isPlaceholder(f) ? 'Placeholder ' : ''}${t.replace(/^(\d{1,3})(?=[-. ])/, '$1\u2060')}${f.name.match(/\.[^.\s]{1,5}$/)?.[0] || `.${f.ext}`}`;
 }
 // One part for each video and each song. All photos added together make one slideshow.
 export function partsFrom(files, ids) {

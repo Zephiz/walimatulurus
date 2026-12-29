@@ -2,6 +2,7 @@
 // Videos, music and photos are kept in the private storage of this account, and only someone with the password can reach them.
 import { waitText } from './door-rules.js';
 import { roomOf } from './place.js';
+import { tube } from './tube.js';
 
 const COOKIE = 'wedding_show', DEVICE = 'wedding_device', NAME = 'wedding_name', DAYS = 30;
 const enc = new TextEncoder();
@@ -36,7 +37,7 @@ const full = ip => { const [a, b = ''] = ip.split('::'), x = a.split(':').filter
 const SAFE = {
   'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
   'Strict-Transport-Security': 'max-age=31536000',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com/iframe_api https://www.youtube.com/s/player/; frame-src https://www.youtube.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
 };
 const withSafe = (response, extra = {}) => {
@@ -118,6 +119,7 @@ export default {
     }
     if (!await signedIn(request, env)) return request.headers.get('Sec-Fetch-Dest') === 'document' || url.pathname === '/' ? login(401) : withSafe(new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } }));
     if (/^\/(media|small|thumb)\//.test(url.pathname)) return withSafe(await media(request, env, url).catch(error => { console.error(error); return say('', 502); }));
+    if (/^\/tube(\/|$)/.test(url.pathname)) return withSafe(await tube(request, env, url).catch(error => { console.error(error.message); return say('', 502); })); // videos of YouTube
     if (url.pathname === '/door') { // wrong passwords today, and letting new devices try again
       const door = env.DOOR.get(env.DOOR.idFromName('the-door'));
       if (request.method === 'POST') { if (request.headers.get('Origin') !== url.origin) return withSafe(new Response(null, { status: 403 })); await door.letIn(); }
