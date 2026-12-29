@@ -29,17 +29,17 @@ test('Pause, Reset, Play: Loop, Repeat and the item that was chosen next stay as
   // Another item starts without any of it, and so does this one the next time.
   await play('Last song'); assert.deepEqual([(await status()).song, (await status()).rounds], [null, false]); await play('Guests arrive'); const t = await status(); assert.deepEqual([t.song, t.rounds, t.nextId], [null, true, ids['Our story']]);
   // Another item was chosen in between: nothing is remembered.
-  await play('First dance'); await page.click('#keep'); await until(s => s.song === 'endless', 'Loop'); await pause(); await wait(400); await page.click('#again'); await until(s => s.state === 'waiting', 'waits'); await play('Cake'); await play('First dance'); assert.equal((await status()).song, null);
+  await play('First dance'); await page.click('#keep'); await until(s => s.song === 'endless', 'Loop'); await pause(); await wait(400); await page.click('#againItem'); await until(s => s.state === 'waiting', 'waits'); await play('Cake'); await play('First dance'); assert.equal((await status()).song, null);
 });
 test('Pause, and Reset right after it: the background still comes', async () => {
-  await play('First dance'); await wait(300); await pause(); await wait(500); assert.equal((await status()).bed, null, 'it isn’t there yet'); await page.click('#again'); await until(s => s.state === 'waiting', 'at its beginning'); await until(s => s.bed && s.bed.sound > 0.05, 'the background', 9000);
+  await play('First dance'); await wait(300); await pause(); await wait(500); assert.equal((await status()).bed, null, 'it isn’t there yet'); await page.click('#againItem'); await until(s => s.state === 'waiting', 'at its beginning'); await until(s => s.bed && s.bed.sound > 0.05, 'the background', 9000);
 });
 test('the item that waits fails once, because the speakers were away for a moment: another one can still be chosen', async () => {
   await play('Our story'); await wait(1500); const hit = await big.evaluate(() => { const all = window.sounds.filter(e => e.paused && e.getAttribute('src')); for (const e of all) { Object.defineProperty(e, 'error', { configurable: true, get: () => ({ code: 3, message: 'audio render error: gone' }) }); e.dispatchEvent(new Event('error')); delete e.error; } return all.length; }); assert.ok(hit > 0, 'one was waiting'); await wait(400);
   await say('choose', { id: ids['First dance'] }); await until(s => s.chosen && s.nextId === ids['First dance'], 'chosen'); await say('choose', { id: ids.Cake }); await until(s => s.nextId === ids.Cake, 'and another one'); await wait(700); await play('Cake'); await until(s => s.state === 'waiting', 'it ends', 9000);
 });
 test('Speech goes off with Reset after Pause when the background has nothing to be heard', async () => {
-  const songs = JSON.stringify((await saved(page)).backgrounds[0].songs); await change('show.backgrounds[0].songs = []'); await play('First dance'); await page.click('#speech'); await until(s => s.quiet, 'quiet'); await pause(); await wait(500); await page.click('#again'); await until(s => s.state === 'waiting' && !s.quiet, 'off'); await change(`show.backgrounds[0].songs = ${songs}`);
+  const songs = JSON.stringify((await saved(page)).backgrounds[0].songs); await change('show.backgrounds[0].songs = []'); await play('First dance'); await page.click('#speech'); await until(s => s.quiet, 'quiet'); await pause(); await wait(500); await page.click('#againItem'); await until(s => s.state === 'waiting' && !s.quiet, 'off'); await change(`show.backgrounds[0].songs = ${songs}`);
 });
 test('key R on photos without a song is Repeat, and its button shows it and ends it', async () => {
   await play('Photo slideshow'); await page.keyboard.press('r'); await until(s => s.rounds && !s.song, 'round'); await eventually(() => lit('#round'), 'lit'); assert.equal(await page.isVisible('#keep'), false); await wait(4600); assert.equal((await status()).currentId, ids['Photo slideshow'], 'it went on'); await page.click('#round'); await until(s => !s.goes, 'off'); await until(s => s.state === 'waiting', 'it ends', 7000);
