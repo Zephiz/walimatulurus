@@ -18,9 +18,9 @@ export async function finer(old, url, make, still, take) {
 }
 
 export class Bed {
-  // box: its picture, behind everything else. source: the address of a file. say: something changed. places: where each background was, so it goes on from there.
-  constructor({ box, source, say, places = new Map(), allow = 'Click once on the projector window to allow sound', fixed = false }) {
-    this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = through(new Audio()); this.audio.preload = 'auto';
+  // box: its picture, behind everything else. source: the address of a file. say: something changed. begins: the second where a video begins. places: where each background was, so it goes on from there.
+  constructor({ box, source, say, places = new Map(), allow = 'Click once on the projector window to allow sound', fixed = false, begins = () => 0 }) {
+    this.begins = begins; this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = through(new Audio()); this.audio.preload = 'auto';
     this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.images = [...box.querySelectorAll('img')];
     this.wire = el => { through(el); el.addEventListener('error', () => { if (el !== this.video || !el.getAttribute('src')) return; if (isOut(el.error)) return this.again(el); this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); el.addEventListener('loadeddata', () => { if (el === this.video) this.say(); }); return el; }; this.video = this.wire(box.querySelector('video')); this.video.muted = true;
     this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.far = false; this.dry = this.swapped = 0; this.open = 1; this.takes = 0; this.songTime = 1; this.seekTime = 0.3; this.showTime = 0.8; this.hop = null; this.away = this.cue = this.getting = null; this.still(); // far: its video comes from the internet. dry: since when that isn't fast enough. away: the files that aren't on this device. cue: { id, at }, where a song that isn't heard yet has to begin. getting: { id } of the song that is being fetched
@@ -72,7 +72,7 @@ export class Bed {
   async picture(at = 0) {
     const film = this.usable(this.bg?.video) ? this.bg.video : null, turn = this.look;
     if (film !== this.film) {
-      this.clear(); if (film) { this.film = film; const now = this.look, url = await this.source(this.files[film]).catch(() => null); if (now !== this.look) { if (url) URL.revokeObjectURL(url); return; } if (url) { this.urls.set(film, url); this.far = url.startsWith('/'); this.video.src = url; if (at) this.video.currentTime = at; } else { this.bad.set(film, performance.now()); this.film = null; } }
+      this.clear(); if (film) { this.film = film; const now = this.look, url = await this.source(this.files[film]).catch(() => null); if (now !== this.look) { if (url) URL.revokeObjectURL(url); return; } if (url) { this.urls.set(film, url); this.far = url.startsWith('/'); this.video.src = url; if (at ||= this.begins(film)) this.video.currentTime = at; } else { this.bad.set(film, performance.now()); this.film = null; } }
     }
     if (!film) { const list = this.photos; if (!list.length) { if (this.photo && turn === this.look) this.clear(); } else if (!list.includes(this.photo)) await this.turnTo(list[0]); }
     this.show(this.shown); this.say();

@@ -71,7 +71,7 @@ export class Player extends EventTarget {
     this.rest.innerHTML = '<img class="display" alt=""><div class="layers"></div><div class="behind"></div><div class="behind"></div>'; this.curtain.innerHTML = '<img class="display" alt=""><div class="layers"></div><div class="layers"></div>'; this.displays = [this.rest, this.curtain].map(x => x.querySelector('.display')); const places = new Map(), low = f => f.type === 'video' && this.small(f.id);
     const rest = [...this.rest.querySelectorAll('.behind')], bedIn = (box, more = {}) => new Bed({ box, source: f => this.source(f, low(f)), say: () => this.changed(), allow, fixed, ...more });
     this.beds = rest.map(box => bedIn(box, { places })); this.bed = this.beds[0]; // two, so that one can go over into the other
-    [this.under, this.front, this.films] = [this.rest, ...this.curtain.querySelectorAll('.layers')].map(x => { const box = x === this.rest ? x.querySelector('.layers') : x; box.innerHTML = '<div class="behind"></div><div class="behind"></div>'; return new Pair([...box.children].map(b => bedIn(b))); }); this.filmOff = this.face = null; // under and front: the main display when it is a video, behind everything and in front of everything. films: another one that somebody chose, before all of that. face: which one guests see while Display is on
+    [this.under, this.front, this.films] = [this.rest, ...this.curtain.querySelectorAll('.layers')].map(x => { const box = x === this.rest ? x.querySelector('.layers') : x; box.innerHTML = '<div class="behind"></div><div class="behind"></div>'; return new Pair([...box.children].map(b => bedIn(b, { begins: film => this.filmAt(film) }))); }); this.filmOff = this.face = this.hiddenAt = null; // under and front: the main display when it is a video, behind everything and in front of everything. films: another one that somebody chose, before all of that. face: which one guests see while Display is on
     net.spare.push(() => this.spare); net.addEventListener('change', () => { if (this.show) this.prepare(); this.changed(); });
     this.beat(true);
   }
@@ -108,6 +108,10 @@ export class Player extends EventTarget {
   get soonFace() { const p = this.show && this.covers && this.part(this.nextId); return p && p.cover && p.face || null; }
   // The main one, as a video, is there twice. What guests see goes on from the same second when it comes to the front or goes back.
   meet(a, b) { if (a.film && a.film === b.film && Math.abs(a.video.currentTime - b.video.currentTime) > 0.2) b.video.currentTime = a.video.currentTime; }
+  // The second of this video when it is also the picture of the songs that are on, or null. A display with the same video goes on from there, and what is loaded already is used again.
+  filmAt(film) { const s = this.on; return film && s?.film && s.part.picture === film ? s.video.currentTime : null; }
+  // Display lies over everything, and nothing behind it can be seen. A device that streams shouldn't fetch and unpack two videos at once.
+  get hidden() { return this.hiddenAt !== null && performance.now() - this.hiddenAt > this.veil * 1000 + 100; }
 
   // ---- the show ----
   // A press counts at once. For a few seconds an older saved copy, still on its way, can't undo it.
@@ -201,10 +205,10 @@ export class Player extends EventTarget {
     slot.refined = performance.now(); const id = slot.part.picture, { token } = slot, still = () => token === slot.token && slot.film, url = await this.source(this.show.files[id] || slot.files[id], false).catch(() => null), here = !!url && !url.startsWith('/');
     const took = here && still() && await finer(slot.video, url, slot.watch, still, el => { slot.video = el; slot.urls.set(id, url); }).catch(() => false); if (here && !took) URL.revokeObjectURL(url);
   }
-  // It moves while its songs do.
+  // It moves while its songs do, and while it can be seen.
   turns(slot) {
     if (slot === this.on && slot.urls.get(slot.part?.picture)?.startsWith('/') && this.away && !this.away.has(slot.part.picture) && slot.video.readyState > 2 && !(performance.now() - slot.refined < 40000)) this.refine(slot);
-    const v = slot.video, runs = slot === this.on ? this.state === 'playing' && !slot.held : slot === this.leaving; if (!runs) return v.paused || v.pause(); if (!v.paused || slot.asks || v.readyState < 2) return;
+    const v = slot.video, runs = !this.hidden && (slot === this.on ? this.state === 'playing' && !slot.held : slot === this.leaving); if (!runs) return v.paused || v.pause(); if (!v.paused || slot.asks || v.readyState < 2) return;
     slot.asks = true; v.play().catch(() => {}).finally(() => { slot.asks = false; });
   }
 
@@ -617,7 +621,8 @@ export class Player extends EventTarget {
     if (on && this.canShow(id) && !this.show.displays.includes(id)) auto = true; // the display of an item goes with that item, also when somebody has chosen it again
     const main = mainDisplay(this.show), was = this.films.top.shown ? this.films.top.film : null, before = this.black; if (!on) this.kept = false; else if (!this.black || this.state === 'playing') this.kept = auto || this.state === 'playing'; this.auto = !!on && auto; this.black = !!on; this.face = !on ? null : this.canShow(id) ? id : main; clearTimeout(this.filmOff); this.filmOff = null;
     if (on !== before) on ? this.meet(this.under.top, this.front.top) : this.meet(this.front.top, this.under.top);
-    if (this.black) { this.setFaces(); const { top } = this.films; if (this.face !== main && top.film && top.film !== was && top.video.currentTime) top.video.currentTime = 0; } else this.filmOff = setTimeout(() => { this.filmOff = null; this.setFaces(); }, this.veil * 1000); // when all of it goes, the main one isn't seen for a moment
+    if (before && !on) { const { top } = this.films.top.shown ? this.films : this.front; if (this.filmAt(top.film) !== null && top.video.readyState > 1) this.on.video.currentTime = top.video.currentTime; } // the songs' own video is the same one, so it goes on from there too
+    if (this.black) { this.setFaces(); const first = this.face === main, { top } = first ? this.front : this.films, at = this.filmAt(top.film); if (first ? !before && at !== null : top.film && top.film !== was) { const to = at ?? 0; if (Math.abs(top.video.currentTime - to) > 0.2) top.video.currentTime = to; } } else this.filmOff = setTimeout(() => { this.filmOff = null; this.setFaces(); }, this.veil * 1000); // when all of it goes, the main one isn't seen for a moment
     this.curtain.classList.toggle('on', this.black); this.changed();
   }
   // Songs play on under one that somebody chose instead of the main one. Only what guests have to see takes it away.
@@ -705,7 +710,7 @@ export class Player extends EventTarget {
   length(slot = this.on) { return slot?.part ? partLength(slot.part, slot.files) : 0; }
 
   tick() {
-    const now = performance.now(), step = Math.min(1, (now - (this.last || now)) / 1000); this.last = now;
+    const now = performance.now(), step = Math.min(1, (now - (this.last || now)) / 1000); this.last = now; this.hiddenAt = this.black ? this.hiddenAt ?? now : null;
     for (const slot of this.slots) {
       if (slot.film) this.turns(slot); const r = slot.ramp; if (!r) continue;
       const t = Math.min(1, (now - r.start) / r.ms);
