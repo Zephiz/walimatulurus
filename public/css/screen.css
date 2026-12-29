@@ -81,7 +81,7 @@ output{font-size:.875rem;color:var(--soft);min-width:2.375rem;text-align:right}
 .stage{position:relative;flex:1;min-height:0;background:var(--black);overflow:hidden}
 #seen,#film{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#film{background:var(--black)}
 #own{isolation:isolate}
-#card{position:absolute;inset:0;background:var(--well);display:grid;align-content:center;gap:1.125rem;padding:1.25rem 1.5rem 3.75rem;border-block:1px solid var(--thin)}
+#card{position:absolute;inset:0;background:var(--well);display:grid;align-content:safe center;gap:1.125rem;padding:1.25rem 1.5rem 3.75rem;border-block:1px solid var(--thin)}
 #card .head{display:flex;align-items:center;gap:1.25rem;min-width:0}
 #card .cap{display:block;font-size:1.875rem;font-weight:600;letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #card .words small{font-size:1rem}
@@ -139,7 +139,7 @@ input[type=range]:disabled{--slide:var(--quiet);cursor:default}
 .bed .half{align-items:center;flex:1 1 0;min-width:0;height:2.5rem}.bed .half input{height:1.25rem;min-width:2rem}.bed .half .n{font-size:.8125rem;font-weight:500;line-height:1.15;color:var(--soft);font-variant-numeric:tabular-nums}.bed #bedLine{display:grid;grid-template:2.5rem 0/auto minmax(0,1fr);column-gap:.25rem}.bed #bedLine input{grid-area:1/1/2/3}.bed #bedLine .n{grid-row:2;align-self:start;margin-top:-.75rem}.bed #bedLong:not(:empty)::before{content:"/ "}#bedWave{display:none}.waved #bedWave{display:block;min-width:0;pointer-events:none}.waved #bedWave .wave{display:block;height:1.375rem}.waved #bedSeek{opacity:0}.waved:has(#bedSeek:focus-visible) #bedWave{outline:2px solid var(--a);outline-offset:.25rem;border-radius:.25rem}.bed .waved #bedWave{grid-area:1/1/2/3}.bed .waved #bedSeek{height:2rem}.bed .waved#bedLine .n{margin-top:-.5rem}.bed #bedLoud{display:flex;gap:.5rem}.bed #bedLoud input{flex:1}.bed #bedSays{flex:none;min-width:2.375rem;text-align:right}.bed .low{gap:.875rem}.bed #bedLine:not([hidden]) ~ #bedLoud{flex:0 0 10.5rem}
 /* as wide as the volume of the item */
 body:not(.phone) .bed #bedLoud{gap:.375rem}body:not(.phone) #bedMute{margin:0}body:not(.phone) #bedMute svg.i{width:1.25rem;height:1.25rem}body:not(.phone) .bed #bedSays{font-size:.9375rem;min-width:2.5rem}body:not(.phone) #masterSays{min-width:2.5rem;font-size:.9375rem;text-align:right}
-@container keys (min-width:32rem){.bed{display:flex;align-items:center;gap:.75rem}.bed .r{display:contents}.bed .chosen#bgNow{flex-grow:1.35}.bed .mini,.bed #bgSkip{margin-inline:-.25rem}}
+@container keys (min-width:32rem){.bed{display:flex;align-items:center;gap:.75rem}.bed .r{display:contents}.bed .chosen#bgNow{flex-grow:2.4}.bed .mini,.bed #bgSkip{margin-inline:-.25rem}}
 @container keys (min-width:32rem) and (max-width:36rem){.bed #bedLine:not([hidden]) ~ #bedLoud{flex-basis:9.75rem}}
 /* the small words at the name of the background: with less room the word Background goes first, and what it does stays */
 body:not(.phone) #bgNow small::first-letter{text-transform:uppercase}@container keys (min-width:32rem) and (max-width:37rem){body:not(.phone) #bgNow small{font-size:.71875rem}}@container keys (min-width:32rem) and (max-width:35.5rem){body:not(.phone) #bgNow small span{display:none}}@container keys (min-width:32rem) and (max-width:40rem){body:not(.phone) #bgNow small.more span{display:none}}@container keys (min-width:32rem) and (max-width:44rem){body:not(.phone) #bgNow small.most span{display:none}}
@@ -151,10 +151,10 @@ body:not(.phone) #bgNow small::first-letter{text-transform:uppercase}@container 
 /* ---- the bar with what is on, Play and Next ---- */
 #dock{flex:none;border-top:1px solid var(--thin);background:var(--field);padding:.625rem .875rem .875rem}
 /* Cancel stands above Play now, at its left edge, because it takes back what that one would play. Both rows have the same columns. */
-#dock{--cols:minmax(6.25rem,1.05fr) minmax(4.25rem,.66fr) minmax(4.75rem,.66fr) minmax(0,1.95fr)}#dock:has(#play[data-do]){--cols:minmax(0,1.5fr) minmax(4.25rem,.72fr) minmax(4.75rem,.72fr) minmax(0,1.6fr)}
+#dock{--cols:minmax(6.25rem,1.05fr) minmax(4.25rem,.66fr) minmax(4.75rem,.66fr) minmax(0,1.95fr)}#dock:has(#play[data-do]){--cols:minmax(0,1.5fr) minmax(4.25rem,.72fr) minmax(4.75rem,.72fr) minmax(0,1.6fr)}@media (min-width:75rem){body:not(.phone) #dock{--cols:minmax(6.25rem,1.05fr) minmax(4.25rem,.66fr) minmax(8rem,.66fr) minmax(0,1.95fr)}body:not(.phone) #dock:has(#play[data-do]){--cols:minmax(0,1.5fr) minmax(4.25rem,.72fr) minmax(8rem,.72fr) minmax(0,1.6fr)}}/* so the names of the displays fit under the button */
 #dock .now{display:grid;grid-template-columns:var(--cols);gap:.5rem;padding:0 0 .5rem;white-space:nowrap}body:not(.phone) .now .this{grid-column:1/4}.now > span{display:flex;align-items:center;gap:.75rem;min-width:0;min-height:2.25rem;padding:0 .25rem}.now .then{justify-content:flex-end;gap:.5rem}
-#dName{display:flex;align-items:center;gap:.5rem;padding:0;border:0;background:none;color:inherit;font-weight:600;font-size:1.0625rem;min-width:0;min-height:2rem;text-align:left}#dName:disabled{opacity:1;cursor:default}#dName b{font-weight:600;overflow:hidden;text-overflow:ellipsis}#dName svg.i{flex:none;width:1.125rem;height:1.125rem;color:var(--a)}#dLeft{margin-left:auto;color:var(--a);font-size:1.375rem;line-height:1.1}#dLeft svg.i{width:1.375rem;height:1.375rem}
-#dCancel{min-height:2rem;margin:0 auto 0 -.25rem}#dFrom{min-width:0;flex:0 1 auto}#dFrom span{overflow:hidden;text-overflow:ellipsis}
+#dName{display:flex;align-items:center;gap:.5rem;padding:0;border:0;background:none;color:inherit;font-weight:600;font-size:1.0625rem;min-width:0;min-height:2rem;text-align:left}#dName:disabled{opacity:1;cursor:default}#dName b{font-weight:600;overflow:hidden;text-overflow:ellipsis}#dName svg.i{flex:none;width:1.125rem;height:1.125rem;color:var(--a)}#dLeft{color:var(--a);font-size:1.375rem;line-height:1.1}#dLeft svg.i{width:1.375rem;height:1.375rem}
+#dCancel{min-height:2rem}#dFrom{min-width:0;flex:0 1 auto}#dFrom span{overflow:hidden;text-overflow:ellipsis}
 .presses{display:grid;gap:.5rem;grid-template-columns:var(--cols)}.presses :is(#speech,#black){display:flex;flex-direction:column;justify-content:center;gap:.25rem;padding:0 .375rem;line-height:1.15}
 .presses button{height:auto;min-height:3.625rem;border-radius:.8125rem;min-width:0}
 #play{gap:.75rem;font-size:1.375rem;font-weight:700}#play svg.i{width:1.625rem;height:1.625rem}#play.rest{background:var(--on);color:var(--a);font-size:1.125rem}#play:has(span:not(:empty)){white-space:normal;text-align:center}#dock #play[data-do] span{white-space:normal;line-height:1.15}@media (max-width:72rem){body:not(.phone) #play[data-do] svg.i{display:none}}
@@ -238,7 +238,7 @@ body[data-list=files] #runBox,body[data-list=day] #lib{display:none}body[data-li
 /* ---- what somebody listens to, while the show goes on ---- */
 #ear{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:0 .75rem;padding:.5rem .75rem .625rem;border-top:1px solid var(--on-edge);background:var(--row)}#ear[hidden]{display:none}
 #ear .tile{grid-row:1/3;width:4rem;height:2.75rem;color:var(--a)}#ear.film .tile{width:8rem;height:4.5rem;background:var(--black)}#ear video{width:100%;height:100%;object-fit:contain}
-#earSign{color:var(--a);margin-right:.5rem}#earSign svg.i{width:1.0625rem;height:1.0625rem}#earSays:empty{display:none}#ear .square{margin:-.25rem -.375rem}#ear > .r{grid-column:2/-1;display:flex;align-items:center;gap:.75rem;min-width:0}#ear .n{font-size:.875rem}
+#earSign{color:var(--a);margin-right:.5rem}#earSign svg.i{width:1.0625rem;height:1.0625rem}#earSays:empty{display:none}#ear .square{margin:-.25rem -.375rem}#ear:not(.fullview) > .r{grid-column:2/-1}#ear > .r{display:flex;align-items:center;gap:.75rem;min-width:0}#ear .n{font-size:.875rem}
 .card .press.hear{width:2.5rem;color:var(--soft)}.card .press.hear svg.i{width:1.1875rem;height:1.1875rem}.card .press.hear + .press:not(.add){margin-left:-.5rem}.card .press.hear[aria-pressed=true]{color:var(--a);background:var(--on)}.card .press.hear + .square{margin-left:-.625rem}
 
 /* ---- what is going on, and what needs an answer ---- */
@@ -307,6 +307,7 @@ input[type=time]::-webkit-calendar-picker-indicator{cursor:pointer}
 .drawer .pair{display:flex;flex-wrap:wrap;gap:.5rem}.drawer .pair .key{flex:1 1 auto}
 .checks{display:grid;gap:.5rem;align-content:start}.checks.old{color:var(--soft)}.checks.old:empty{min-height:18.875rem}.checks.old svg.i{color:var(--soft)}.checks li{display:flex;gap:.625rem;align-items:flex-start;line-height:1.35}.checks svg.i{color:var(--a);margin-top:.0625rem}.checks .bad svg.i{color:var(--warn);--hole:var(--surface)}
 .drawer .r{display:flex;align-items:center;gap:.75rem}
+.about{display:grid;place-items:center;flex:none;width:2.75rem;height:2.75rem;margin:-.375rem 0;border-radius:50%;color:var(--soft)}.about svg.i{width:1.25rem;height:1.25rem}.about[aria-expanded=true]{color:var(--a)}#limit h3{display:flex;align-items:center;white-space:nowrap}#limit > p{padding:0 0 .25rem}
 .opens{display:flex;align-items:center;gap:.5rem;width:100%;min-height:2.75rem;font:inherit;color:inherit;text-align:left}.opens svg.i{width:1.125rem;height:1.125rem;color:var(--soft);flex:none}.opens[aria-expanded=true] svg.i{transform:rotate(180deg)}
 .fader{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 2.75rem;align-items:center;gap:.75rem;min-height:2.75rem;font-weight:550;font-size:.9375rem}.fader output{text-align:right;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 details{border-top:1px solid var(--thin)}summary{display:flex;align-items:center;justify-content:space-between;gap:.75rem;cursor:pointer;padding:.75rem .25rem .75rem 0;font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}summary::after{content:'';flex:none;width:.5rem;height:.5rem;border:solid var(--soft);border-width:0 .125rem .125rem 0;transform:rotate(45deg) translate(-.125rem,-.125rem)}details[open]>summary::after{transform:rotate(225deg) translate(-.125rem,-.125rem)}details p{padding:0 0 .875rem;color:var(--soft)}details p b{color:var(--light)}
@@ -334,12 +335,14 @@ dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:
 @container stage (max-height:16.5rem){#card:has(.wave) .thumb{width:min(10.5rem,40%)}#card{padding:.75rem 1.25rem 3.25rem;gap:.5rem}#card .cap{font-size:1.375rem}#card .words small{font-size:.875rem}.wave{height:2.5rem}#card:has(~ #tiny:not([hidden])) .head{min-height:4.875rem}}
 @container stage (max-height:12.5rem){#card:has(.thumb):has(.note) .wave{display:none}}@container stage (max-height:11.5rem){.wave,#card > .inside{display:none}#card{padding-bottom:2.75rem}}
 /* the buttons over the player never cover the note */
-@media (min-width:64rem){.stage:has(#under:not(:empty)) #card{align-content:start;padding-bottom:3.5rem}#card .note span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}}
-@container stage (max-height:26rem){.stage:has(#under:not(:empty)) #card:has(.note){gap:.625rem}#card:has(.note):has(~ #low > #under:not(:empty)) .wave{height:2.5rem}#card:has(.wave):has(.note):has(~ #low > #under:not(:empty)) .thumb{width:min(10.5rem,40%)}}
+@media (min-width:64rem){#card .note span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}}
+@container stage (max-height:26rem){.stage #card.tight:has(.note){gap:.625rem}#card.tight:has(.wave):has(.note) .thumb{width:min(10.5rem,40%)}}
 /* the wave stays also while the background plays, with a note: it takes the room that is left. Only the names of several songs go without it in a very low window */
-@container stage (max-height:19.5rem){#card:has(.note):has(~ #low > #under:not(:empty)){padding-top:.75rem;gap:.5rem}#card:has(> .inside):has(.note):has(~ #low > #under:not(:empty)){grid-template-rows:auto minmax(1.25rem,2.5rem) auto}#card:has(.note):has(~ #low > #under:not(:empty)) > .inside{height:100%;min-height:0}#card:has(.note):has(~ #low > #under:not(:empty)) > .inside .wave{height:100%}#card:has(.note):has(~ #low > #under:not(:empty)) .part .wave{height:1.5rem}}
-@container stage (max-height:17.5rem){#card:has(.note):has(~ #low > #under:not(:empty)) .part .wave{display:none}}@container stage (max-height:16rem){#card:has(~ #low > #under:not(:empty)) .note span{-webkit-line-clamp:2}}
-@container stage (max-height:14rem){#card:has(.wave) .thumb{width:8rem}#card:has(~ #low > #under:not(:empty)) .part .wave{display:none}#tiny{width:5rem;top:.5rem}#card:has(~ #tiny:not([hidden])) .head{min-height:3.5rem;padding-right:5.5rem}#card .note span{white-space:nowrap}}
+/* The wave takes what the name and the note leave, so all of it stands in the middle */
+@container stage (min-height:11.51rem) and (max-height:26rem){#card:has(> .head + .inside + .note:last-child){grid-template-rows:auto minmax(1.25rem,4.5rem) auto}#card > .head + .inside:has(+ .note:last-child){height:100%;min-height:0}#card > .head + .inside:has(+ .note:last-child) .wave{height:100%}}
+@container stage (max-height:19.5rem){#card.tight:has(.note){padding-top:.75rem;gap:.5rem}#card.tight:has(.note) .part .wave{height:1.5rem}}
+@container stage (max-height:22rem){#card.tight:has(> .mine):has(.note) .part .wave{height:1.5rem}}@container stage (max-height:17.5rem){#page #card.tight:has(.note) .part .wave{display:none}}@container stage (max-height:12.5rem){#card:has(.thumb):has(.note) > .inside{display:none}#card:has(.thumb):has(> .head + .inside + .note:last-child){grid-template-rows:auto auto}}@container stage (max-height:16rem){#card.tight .note span{-webkit-line-clamp:2}}
+@container stage (max-height:14rem){#card:has(.wave) .thumb{width:8rem}#card.tight .part .wave{display:none}#tiny{width:5rem;top:.5rem}#card:has(~ #tiny:not([hidden])) .head{min-height:3.5rem;padding-right:5.5rem}#card .note span{white-space:nowrap}}
 
 @media (max-width:63.99rem){
   #page{padding:.875rem .75rem 1.5rem;gap:.625rem}
@@ -480,6 +483,8 @@ body[data-choose] .sRow{min-height:2.75rem;padding:0 .625rem}body[data-choose] .
 #bgMenu button{display:flex;align-items:center;gap:.6875rem;min-height:2.75rem;padding:.25rem .75rem;border-radius:var(--r2);font-weight:600;font-size:.9375rem;text-align:left}#bgMenu .words small{display:block;font-weight:450}#bgMenu button[aria-checked=true]{color:var(--a);background:var(--on)}
 #bgMenu .msong{min-height:2.75rem;padding:.125rem .625rem .125rem .375rem;gap:.375rem}#bgMenu .sWords{display:grid;gap:0;line-height:1.25}#bgMenu .sWords small{font-weight:450}#bgMenu .words{min-width:0}#bgMenu .words :is(b,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.msong .no{width:1.375rem;display:grid;place-items:center;color:var(--a);flex:none}.msong .no svg.i{width:1rem;height:1rem}
 #bgMenu .foot{min-height:3rem;padding-inline:1.125rem;border-top:1px solid var(--border);border-radius:0}
+/* a long name goes on in a second line, and in a narrow menu its artist and its length stand below */
+#bgMenu{container:bgs/inline-size}#bgMenu .sWords b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}@container bgs (max-width:14rem){#bgMenu .top{padding:.25rem}#bgMenu .top > button:not(.msong){padding-inline:.375rem;gap:.5rem}#bgMenu .top .tile{width:2.75rem;height:1.75rem}#bgMenu .msong{padding:.125rem .375rem .125rem .125rem;gap:.25rem}#bgMenu .foot{padding-inline:.75rem;font-size:.875rem;gap:.5rem}}@container bgs (max-width:12rem){#bgMenu .msong .n,#bgMenu .top .tile{display:none}}
 @media (hover:hover){#bgMenu button:hover:not([aria-checked=true],:disabled),button.sRow:hover{background:var(--hover)}}
 @media (max-width:47.99rem){.sWords{display:grid;gap:0;line-height:1.3}.sRow{min-height:3.125rem}body[data-choose] .sRow{min-height:3.25rem}#bgMenu .msong{min-height:3rem}}
 
@@ -524,7 +529,7 @@ body:not(.phone) .time{container:under/inline-size}@container under (max-width:4
 /* A phone gives an item with many songs a higher player, with the display and with the list alike, so nothing below it moves when somebody changes between them. */
 @media (max-width:47.99rem){#player .stage.many:not(:fullscreen,.whole){height:calc(clamp(13.25rem,min(56.25vw,70svh),26rem) + 6.625rem)}#songBox{order:9;flex:1 0 100%}#page .stage.lowKeys:not(:fullscreen,.whole) :is(#seen,#film,#own){inset:0 0 6.625rem;height:calc(100% - 6.625rem)}#page .stage.lowKeys:not(:fullscreen,.whole) #low{min-height:6.625rem}}
 /* the card with these buttons: a low window takes the room from between them, and from the wave */
-@media (min-width:64rem){.stage:not(:has(#under:not(:empty),#ends:not([hidden]))) #card:has(> .mine){padding-bottom:1.25rem}}
+/* The signs at the bottom float over the card, so no place is kept for them. Where one would lie on words, giveRoom in screen.js makes room: the wave gives way, and the name stays where it is. */@media (min-width:48rem){.stage:not(.both) #card{padding-bottom:1.25rem}@container stage (max-height:16.5rem){.stage:not(.both) #card{padding-bottom:.75rem}}}#card.tight{grid-auto-rows:max-content}@container stage (max-height:12.5rem){#page #card.tight:has(> .mine){gap:.25rem}}
 @container stage (max-height:24rem){#card:has(> .mine){gap:.625rem}#card:has(> .mine) .wave{height:3rem}}@container stage (max-height:17rem){#card:has(> .mine){gap:.5rem;padding:.625rem 1rem}#card:has(> .mine) .wave{height:2rem}#page #card:has(> .mine) .head{min-height:0}}@container stage (max-height:14.5rem){#card:has(> .mine) .parts{display:none}}
 /* the list in a low window: the song's name and its buttons, without the wave. The line below shows the place too */
 @media (min-width:48rem){@container stage (max-height:14rem){.psong.on .inside{display:none}}}
@@ -545,6 +550,7 @@ body.phone #late{max-width:40rem;margin:0 auto .5rem;background:var(--surface)}
 /* on the laptop it is as wide as its button: the picture says which one it is, and the name of the file comes under the mouse */
 .menu.faces.slim{min-width:0;max-width:none;padding:.25rem;container:face/inline-size}.menu.faces.slim > button{gap:.375rem;min-height:2.25rem;padding:.25rem .375rem .25rem .25rem;font-size:.875rem;white-space:nowrap}.slim .tile{width:2.25rem;height:1.25rem;border-radius:.25rem}.slim .tile svg.i{width:.875rem;height:.875rem}.menu.slim > button small{display:none}.menu.faces.slim > button > svg.i:last-child{width:.875rem;height:.875rem}
 @container face (max-width:8.375rem){.menu.faces.slim > button > svg.i:last-child{display:none}} /* no room for the tick: the colour says it */
+@container face (max-width:6.75rem){.menu.faces.slim .tile{display:none}.menu.faces.slim > button{justify-content:center;padding:.25rem .125rem}.menu.faces.slim .words{flex:none}}@container face (max-width:4.5rem){.menu.faces.slim > button{font-size:.8125rem}}
 #black.more span{display:inline-flex;align-items:center;justify-content:center;gap:.25rem;white-space:nowrap}#black.more span svg.i{width:.875rem;height:.875rem}body.phone #black{position:relative}body.phone #black.more span svg.i{position:absolute;top:.3125rem;right:.3125rem}@media (max-width:23.5rem){body.phone #black.more span{font-size:.8125rem;letter-spacing:-.01em}}
 @media (min-width:64rem) and (min-height:30.01rem){body.phone #late{grid-column:1/-1;max-width:none;width:100%;margin:0 0 .625rem}}
 @media (max-width:26rem){#late{padding-left:.75rem;padding-right:.5rem;gap:.375rem;font-size:.9375rem}#late .little{padding:0 .625rem}#fAdd .key{padding:0 .375rem;gap:.375rem}}
@@ -594,3 +600,31 @@ body.phone #late{max-width:40rem;margin:0 auto .5rem;background:var(--surface)}
 #fAdd{position:relative}.card .press.in{color:var(--a)}
 /* The small picture of the projector lies in the corner, so the list of songs leaves it room. */
 @media (min-width:48rem){#page .stage:not(.both) #card:has(.psongs):has(~ #tiny:not([hidden])){padding-right:8.25rem}}
+
+/* ---- lists of choices ----
+   On a laptop the list of a category looks like every other menu, and is exactly as wide as its field. A phone opens the list of its system, which is made for a thumb. A browser that can't do this shows its own list. */
+@supports (appearance:base-select){
+  body:not(.phone) select{appearance:base-select;-webkit-appearance:base-select}
+  body:not(.phone) select::picker(select){appearance:base-select;position-area:bottom span-right;width:anchor-size(width);min-width:0;max-width:none;margin:.375rem 0;padding:.375rem;border:1px solid var(--edge);border-radius:.8125rem;background:var(--menu);color:var(--light);box-shadow:0 1rem 2.5rem #000b;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
+  body:not(.phone) select::picker-icon{display:none}
+  body:not(.phone) select.text{display:flex;align-items:center}body:not(.phone) .librow select.text{justify-content:flex-start;text-align:left;text-align-last:left;padding-left:.8125rem}
+  body:not(.phone) select option{display:flex;align-items:center;gap:.6875rem;min-height:2.625rem;padding:.25rem .75rem;border-radius:var(--r2);background:none;color:var(--light);font-weight:600;font-size:.9375rem;line-height:1.25;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer;outline-offset:-.125rem}
+  body:not(.phone) select option::checkmark{display:none}
+  body:not(.phone) select option:checked{background:var(--on);color:var(--a)}
+  body:not(.phone) select option:not(:checked):is(:hover,:focus-visible){background:var(--hover)}
+  body:not(.phone) select option svg.i{width:1.125rem;height:1.125rem;flex:none}
+  /* the small one on the card of a file: its word in the middle of its height, and rows as tight as it is */
+  body:not(.phone) .sorts select.sort{display:flex;align-items:center;text-align:left;white-space:nowrap;overflow:hidden}body:not(.phone) select.sort::picker(select){padding:.25rem}body:not(.phone) select.sort option{gap:.375rem;min-height:2.25rem;padding:.25rem .4375rem;font-size:.8125rem}body:not(.phone) select.sort option svg.i{display:none}
+  body:not(.phone) select hr{border:0;border-top:1px solid var(--border);margin:.25rem .5rem}
+}
+
+/* A photo or a video in full size, beside the show. Full screen fills the whole laptop. On a phone it always fills the page. */
+#run{position:relative}#ear .go{display:none}
+#ear.fullview{position:absolute;inset:0;z-index:7;grid-template:auto minmax(0,1fr) auto/auto minmax(0,1fr) auto auto;gap:0;padding:0;border:0;background:var(--menu)}
+#ear.fullview > .words{grid-area:1/1/2/3;display:flex;align-items:baseline;gap:.625rem;padding:0 .5rem 0 1.25rem;min-width:0}#ear.fullview > .words b{font-size:1.125rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#ear.fullview > .words small{flex:none;font-size:.875rem}
+#ear.fullview > #earFull{grid-area:1/3}#ear.fullview > #earClose{grid-area:1/4}#ear.fullview > :is(#earFull,#earClose){margin:.625rem .375rem .625rem 0}
+#ear.fullview > #earPic{grid-area:2/1/3/-1;position:relative;width:100%;height:100%;border-radius:0;background:var(--black)}#ear.fullview > #earPic :is(img,video){position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain}
+#ear.fullview > #earPlay{grid-area:3/1}#ear.fullview > .r{grid-area:3/2/4/4}#ear.fullview > #earMute{grid-area:3/4}#ear.fullview > :is(#earPlay,#earMute){margin:.5rem .625rem}#ear.fullview > [hidden]{display:none}
+#ear.fullview > .go:not([hidden]){display:grid;grid-area:2/1/3/-1;align-self:center;z-index:1;border-radius:50%;margin:0 .875rem;background:#000a;color:#fff;border:1px solid #fff5}#ear > #earPrev{justify-self:start}#ear > #earNext{justify-self:end}#earNext svg.i{scale:-1 1}
+#ear.fullview:is(.whole,:fullscreen){position:fixed;inset:0;z-index:60;width:100%;height:100%}body.phone #ear.fullview{position:fixed;inset:0;z-index:60;margin:0;border:0;padding-bottom:env(safe-area-inset-bottom)}
+@media (max-width:63.99rem){body:not(.phone) #ear.fullview{position:fixed;inset:0;z-index:60;border:0;border-radius:0}}

@@ -444,7 +444,8 @@ export class State extends EventTarget {
     for (const id of this.show.displays) { const name = displayName(this.show, id); if (this.cant.has(id)) add(false, '', `The laptop can’t show the video of ${name}. Replace it with an MP4 (H.264)`); else if (this.missing.has(id)) add(false, '', `The file of ${name} is missing. Choose it again in Settings`); }
     const held = Object.values(this.show.files).filter(f => isPlaceholder(f) && store.usedFiles(this.show).has(f.id)).length; if (held) add(false, '', `${held} placeholder file${held > 1 ? 's are' : ' is'} still in the show. Open the item, then replace it`);
     add(!!s?.ready, 'The projector window is open', 'The projector window isn’t open yet');
-    if (s?.ready && !s.master) add(false, '', 'The sound is off. Press the speaker sign beside the volume');
+    if (s?.ready && !s.master) add(false, '', 'The sound of songs and videos is off. Press the speaker sign beside their volume');
+    if (s?.ready && s.background && (s.bedMuted || !s.bedVolume)) add(false, '', 'The sound of the background is off. Press the speaker sign beside its volume');
     add(!!s?.fullscreen && s.twoScreens, 'It fills the second display', s?.twoScreens === false || !screen.isExtended ? 'No second display found. Connect it and choose Extend in Windows (Windows key + P)' : 'It doesn’t fill the second display yet');
     let offline = false;
     try { offline = !!await (await caches.open('wedding-show-version')).match('/__now') && !!navigator.serviceWorker?.controller; } catch { /* stays false */ }

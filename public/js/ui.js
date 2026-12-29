@@ -10,7 +10,10 @@ export const icon = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/
 // Writes to the page only when something changed, and waits while a finger is on that piece of the page. A button that is replaced between touching and letting go loses its press.
 let held = null, letGo = 0; const late = new Map(), waiting = new Set();
 export const fingerOn = el => !!held && el.contains(held), whenFree = fn => { waiting.add(fn); };
-export function put(el, html) { if (el.kept === html) { late.delete(el); return; } if (held && el.contains(held)) { late.set(el, html); return; } late.delete(el); el.kept = html; const on = focused(el); el.innerHTML = html; on?.(); }
+// A list of choices that is open now. Its keys are its own: Escape only closes it, and the space bar is not Play. What is drawn new meanwhile waits, else the list would be gone.
+const CAN = CSS.supports('selector(:open)'); export const openList = el => CAN && (el || document).querySelector('select:open');
+addEventListener('keydown', e => { if (openList()) e.stopImmediatePropagation(); }, true);
+export function put(el, html) { if (el.kept === html) { late.delete(el); return; } if (openList(el) || CAN && el.matches('select:open')) { late.set(el, html); return; } if (held && el.contains(held)) { late.set(el, html); return; } late.delete(el); el.kept = html; const on = focused(el); el.innerHTML = html; on?.(); }
 // With the keyboard: the button that was pressed is written again, or another one takes its place. That one has the focus then, so a second Enter never goes to the show. One that is there and can't be pressed now gives the focus to nobody.
 export const nameOf = b => b.id || `${b.className.split(' ')[0]} ${JSON.stringify({ ...b.dataset, extra: undefined })}`;
 function focused(el) { const b = document.activeElement; if (!b?.matches('button,a') || !el.contains(b) || b === el) return null; const all = () => [...el.querySelectorAll('button,a')], n = all().indexOf(b), name = nameOf(b); return () => { const now = all(), same = now.filter(x => nameOf(x) === name); if (same.length && same.every(x => x.disabled)) return; (same.find(x => !x.disabled) || now.slice(0, n + 1).findLast(x => !x.disabled) || now.find(x => !x.disabled))?.focus({ preventScroll: true }); }; }
@@ -29,7 +32,7 @@ let pressed = '', pressedAt = -9999; addEventListener('click', e => {
 // A key that is held down presses a button once.
 addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter' && document.activeElement?.matches('button,a,summary')) e.preventDefault(); }, true);
 function release() { clearTimeout(letGo); held = null; if (late.size || waiting.size) setTimeout(() => { if (held) return; for (const [el, html] of [...late]) put(el, html); const all = [...waiting]; waiting.clear(); for (const fn of all) fn(); }); }
-addEventListener('pointerdown', e => { release(); held = e.target; if (!held.matches?.('input[type=range]')) letGo = setTimeout(release, 1500); }, true); // never longer than this, so the page can't stand still. A slider is held as long as the finger is on it
+addEventListener('pointerdown', e => { const list = openList(); if (list && !list.contains(e.target)) onlyCloses(e); release(); held = e.target; if (!held.matches?.('input[type=range]')) letGo = setTimeout(release, 1500); }, true); // never longer than this, so the page can't stand still. A slider is held as long as the finger is on it
 addEventListener('pointerup', () => { clearTimeout(letGo); letGo = setTimeout(release, 120); }, true); // the click comes just after it
 for (const t of ['click', 'pointercancel']) addEventListener(t, release, true);
 export function words(el, text) { if (el.textContent !== text) el.textContent = text; }
@@ -176,6 +179,8 @@ sheet.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidd
   <symbol id="i-minus" viewBox="0 0 24 24"><path stroke-width="2.500" d="M5 12h14"/></symbol>
   <symbol id="i-add" viewBox="0 0 24 24"><path stroke-width="2.500" d="M5 12h14M12 5v14"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.500A1.500 1.500 0 0 1 4.500 5H9l2.500 3h8A1.500 1.500 0 0 1 21 9.500v8a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.500"/><path d="M12 11v5.500M12 7.500v.010"/></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.500"/><path d="M9.200 9a2.900 2.900 0 1 1 4 2.700c-.800.400-1.200 1-1.200 1.900v.400M12 17.400v.010"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.500"/><path d="M8 12.300l2.800 2.800L16 9.600"/></symbol>
 </svg>`;

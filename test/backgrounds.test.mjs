@@ -41,7 +41,7 @@ test('from its item on the next background is there by itself, and with songs it
 });
 test('a song without a photo of its own shows the picture of the background, silently', async () => {
   await play('Last song'); await until(s => s.bg.name === 'Last dance' && s.bg.seen && !s.bed, 'the picture alone'); await eventually('the video moves', async () => { const x = await behind(); return x.film && x.moves && x.silent && !x.over; }); await shot('song'); await shot('song-projector', big);
-  await wait(500); await page.click('#play'); await until(s => s.bed && Math.abs(s.bed.sound - 0.4 * s.master) < 0.02, 'on Pause its own sound comes, as loud as this background is set'); await eventually('its own sound', async () => !(await behind()).silent);
+  await wait(500); await page.click('#play'); await until(s => s.bed && Math.abs(s.bed.sound - 0.4) < 0.02, 'on Pause its own sound comes, as loud as this background is set'); await eventually('its own sound', async () => !(await behind()).silent);
   await page.click('#play'); await until(s => s.state === 'playing' && !s.bed, 'the song again'); await eventually('silent again', async () => (await behind()).silent);
 });
 test('another one is chosen by hand, and stays until the next one would start', async () => {

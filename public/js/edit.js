@@ -143,13 +143,13 @@ export function startEditor(ctx, redraw) {
   const wayKey = (k, way, title) => `<button class="square way${way ? ' lit' : ''}" data-songway="${k}" aria-pressed="${!!way}" aria-label="${esc(`Loop: ${title}`)}" title="Loop">${waySign(way)}</button>`;
   // The item at which a background begins. The list stays as it is while somebody is choosing in it.
   function starts(p) {
-    const el = $('#fFrom'), { parts, backgrounds } = state.show, html = parts.map((x, i) => `<option value="${i ? x.id : ''}">${two(i + 1)} · ${esc(x.name)}</option>`).join('') || '<option value="">The beginning</option>'; if (el === document.activeElement) return; put(el, html); const at = b => Math.max(0, startOf(state.show, b)); el.value = at(p) ? p.from : '';
+    const el = $('#fFrom'), { parts, backgrounds } = state.show, html = parts.map((x, i) => `<option value="${i ? x.id : ''}">${two(i + 1)} · ${esc(x.name)}</option>`).join('') || '<option value="">The beginning</option>'; if (el.contains(document.activeElement)) return; put(el, html); const at = b => Math.max(0, startOf(state.show, b)); el.value = at(p) ? p.from : '';
     const same = backgrounds.find(b => b.id !== p.id && at(b) === at(p)), t = $('#fTwice'); if (same && (!hint || hint.at === 'fTwice')) hint = { at: 'fTwice', seen: true, text: `“${same.name}” starts there too. Only one of them comes by itself.` }; else if (!same && hint?.at === 'fTwice') { hint = null; t.hidden = true; }
   }
   // The category, and a field for the name of a new one.
   function sorts(p) {
     const box = $('#fCatBox'); if (naming !== null) { if (!$('#fNew')) { box.kept = null; box.innerHTML = '<span class="lab">Category</span><input class="text" id="fNew" maxlength="40" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="New category">'; $('#fNew').focus(); } return; }
-    if ($('#fCat') === document.activeElement) return; const all = categoriesOf(state.show); if (p.category && !all.includes(p.category)) all.push(p.category); put(box, `<span class="lab">Category</span><select class="text" id="fCat">${choices(all, 'None')}${MORE(all)}</select>`); $('#fCat').value = p.category;
+    if ($('#fCat')?.contains(document.activeElement)) return; const all = categoriesOf(state.show); if (p.category && !all.includes(p.category)) all.push(p.category); put(box, `<span class="lab">Category</span><select class="text" id="fCat">${choices(all, 'None')}${MORE(all)}</select>`); $('#fCat').value = p.category;
   }
   // Start, End and the fades. A field that somebody is typing in stays as it is.
   function cut(p, tracks, ready) {
@@ -189,7 +189,7 @@ export function startEditor(ctx, redraw) {
   const tuning = {}, tune = (el, id) => inKey(tuning, el, keyFor(id));
   // On a phone that plays by itself, the two would be heard at once.
   const hush = () => { if (ctx.own && ctx.s) ctx.say('park'); };
-  const loud = p => p.volume * ears.loud; // in the guests' speakers as loud as it will be in the show
+  const loud = p => p.volume * ('from' in p && ctx.s && !ears.alone ? 1 : ears.loud); // in the guests' speakers as loud as it will be in the show, where the top slider doesn't count for a background
   function stopJoin() { if (!join) return; clearInterval(join.timer); const m = join.media; join = null; if (m) { m.volume = 0; setTimeout(() => m.close(), 120); } }
   function stopListening() { stopJoin(); if (ear) { ear.el.pause(); clearInterval(ear.timer); ear = null; } if (mode === 'edit') { drawListen(); drawWave(); } }
   async function hearLoop(id) {

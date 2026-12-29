@@ -74,7 +74,7 @@ const jobs = {
 const page = start(ctx, { warns, jobs, after: v => v && projector() });
 
 // ---- the keyboard, and a clicker ----
-let wanted = null; const volume = step => { if (!ctx.can) return; if (ctx.s.muted) return step > 0 && page.turnSound(true); const low = ctx.s.quiet && !!ctx.s.master, was = low ? ctx.s.speech : link.status.master; wanted = Math.min(low ? speechMost(ctx.show) : 1, Math.max(0, Math.round(((wanted ?? was) * 100 + step) / 5) * 5 / 100)); low ? page.talk(wanted) : link.say('master', { value: wanted }); clearTimeout(volume.timer); volume.timer = setTimeout(() => { wanted = null; }, 700); };
+let wanted = null; const volume = step => { if (!ctx.can) return; if (ctx.s.bed && ctx.s.apart) return page.bedStep(step); if (ctx.s.muted) return step > 0 && page.turnSound(true); const low = ctx.s.quiet && !!ctx.s.master, was = low ? ctx.s.speech : link.status.master; wanted = Math.min(low ? speechMost(ctx.show) : 1, Math.max(0, Math.round(((wanted ?? was) * 100 + step) / 5) * 5 / 100)); low ? page.talk(wanted) : link.say('master', { value: wanted }); clearTimeout(volume.timer); volume.timer = setTimeout(() => { wanted = null; }, 700); };
 document.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !state.show || page.editor.dragging || $('dialog[open]')) return;
   if (e.target.matches?.('input:not([type=range]),textarea,select')) return;
