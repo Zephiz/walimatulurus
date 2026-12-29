@@ -499,13 +499,13 @@ body:not(.phone) .time{container:under/inline-size}@container under (max-width:4
 /* a low window: the volume stays in the row, so that Pause and Next stay in the window */
 @media (min-width:64rem) and (max-height:38rem){@container under (max-width:33.75rem){body:not(.phone) .time .vol{flex:1 1 6rem}body:not(.phone) .time .vol output{display:none}}}@media (min-width:64rem) and (max-height:32rem){body:not(.phone) #controls{padding-block:0}}
 /* On a phone they share a row of their own, below the line and its time. For two groups the words stay, their signs go */
-#againRow:has(#again[hidden]){display:none}
+#againRow[hidden]{display:none}
 #againRow{margin-top:.625rem}@media (max-width:47.99rem){#againRow{display:flex;flex:1 0 100%}#againRow .reps{flex:1 1 auto;min-width:0}#againRow .little{flex:1 1 auto;justify-content:center;min-height:2.75rem;padding:0 .5rem}.twice #againRow svg.i{display:none}}
 .tile.lent > svg.i{position:absolute;left:.125rem;bottom:.125rem;z-index:1;width:1.125rem;height:1.125rem;padding:.1875rem;border-radius:.25rem;background:#06131ccc;color:#fff}.photo.lent > span:not(.grip){position:absolute;left:0;right:0;bottom:0;padding:.125rem .5rem;background:#06131ccc;color:#fff;font-weight:600}
 /* Beside the line, for the song that is on: the same sign with a small 1, or the sign of an endless loop, and a menu. Repeat item, in the top bar, is for the whole item */
 #ways button > :last-child:is(svg){margin-left:auto}#ways svg.i{width:1.25rem;height:1.25rem}
 .little.lit{border-color:var(--a);background:var(--on);color:var(--a)}
-@media (min-width:48rem){body.phone .time{flex-wrap:wrap}body.phone #againRow{display:flex;justify-content:flex-end;flex:1 0 100%}body.phone #againRow:has(#again[hidden]){display:none}}
+@media (min-width:48rem){body.phone .time{flex-wrap:wrap}body.phone #againRow{display:flex;justify-content:flex-end;flex:1 0 100%}body.phone #againRow[hidden]{display:none}}
 /* a narrow phone: smaller, and at last the words Song and Item stand above their buttons */
 @media (max-width:25rem){.twice #againRow .reps{gap:.25rem}.twice #againRow .little{padding:0 .3125rem;font-size:.8125rem}.twice #againRow small{font-size:.8125rem}.twice #againRow #ofSong{margin-left:0;padding-left:.5rem}}@media (max-width:21.5rem){.twice #againRow .reps{flex-wrap:wrap}.twice #againRow small{flex:1 0 100%}}
 /* An item started late or early: whether the times after it move along */
