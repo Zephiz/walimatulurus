@@ -4,7 +4,7 @@ import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
 import { Mirror } from './mirror.js';
-import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, touchedSongs, viewTo, faceWays, tick } from './screen.js';
+import { askedNow, build, dayHits, draw as paint, found, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, followAgain, touchedSongs, viewTo, faceWays, tick } from './screen.js';
 import { $, $$, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, whenFree } from './ui.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
@@ -142,7 +142,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     lock, phones: () => { const on = !phonesOn(ctx); ctx.say('phones', { on }); if (ctx.link.relay) ctx.link.relay.allowed = on; draw(); }, keep: () => ctx.say('keep', { on: !v.ways.song, one: true, how: 'endless' }), round: () => { ctx.say('keep', { on: !v.ways.item, one: false }); if (v.ways.item && !v.ways.song && ctx.s?.song) ctx.say('keep', { on: false, one: true }); },  full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
     // The arrow of the preview. What was looked at isn't next any more, so Next follows the tentative again.
     pBack: () => { ctx.looked = null; draw(); return ctx.say('cancel'); },
-    again: () => back(v.many), againItem: () => back(false), black: openWays,
+    again: () => back(true), againItem: () => back(false), black: openWays,
     bgNow: backgrounds, dName: mainSheet, event: events, bed: () => flip('background', 'background'), gear: () => drawers.open('gear'), offlineKey: () => drawers.open('offline'), noSearch: () => { $('#search').value = ''; library.query = ''; $('#noSearch').hidden = true; $('#search').focus(); draw(); }, ...jobs,
   };
   // The songs in the preview. A press on the wave of the one that is on moves inside it, like the timeline does.
@@ -154,12 +154,12 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     if (ctx.wait?.() && (d.say || d.key || d.face !== undefined || ['mute', 'soundOn', 'loud', 'bedMute'].includes(b.id))) return;
     // A file: the first press chooses it, and the second one in the same place plays it. A double click is one press.
     if (d.say && b.closest('.card')) { if (d.say === 'choose') picked = performance.now(); else if (e.detail && performance.now() - picked < 400) return; }
-    if (b.closest('.psong')) { if (b.closest('.psong.on') && v.live || e.detail && !songsStill()) return; choseSong(); }
+    if (b.closest('.mine')) followAgain(); else if (b.closest('.psong')) { if (b.closest('.psong.on') && v.live || e.detail && !songsStill()) return; choseSong(); }
     if (d.view) { if (ctx.own) turned.black.mine = Date.now(); viewTo(d.view, ctx.own); return draw(); }
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.face !== undefined) { closeWays(!e.detail); const { display2 } = ctx.show; return ctx.say('black', { on: !!d.face, which: d.face || null, second: !!d.face && d.face === display2 }); } // second: for a projector window from before
     if (d.bg) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (d.event) { closeMenu(!e.detail); return toEvent(d.event); } if (menu && d.edit) closeMenu();
-    if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } if (Object.hasOwn(presses, b.id)) return presses[b.id](b, e);
+    if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } const job = d.press || b.id; if (Object.hasOwn(presses, job)) return presses[job](b, e);
   });
 
   // ---- the search. The keys of the show belong to the show, so on a laptop the search lets go of them by itself ----

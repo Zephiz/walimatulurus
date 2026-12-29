@@ -7,11 +7,11 @@ import { mediaKeys, ordersOf } from './orders.js';
 import { hallOf, kept, outputs, route, routed } from './out.js';
 import { timesThen } from './late.js';
 import { startRelay } from './relay.js';
-import { addressOf, contentOf, lacking, loadShow, missingFiles } from './store.js';
+import { addressOf, contentOf, heavy, lacking, loadShow, missingFiles } from './store.js';
 
 const stage = document.getElementById('stage'), setup = document.getElementById('setup');
 const line = new BroadcastChannel('wedding-show');
-const player = new Player({ stage, source: addressOf, bytes: contentOf });
+const player = new Player({ stage, source: addressOf, bytes: contentOf, light: heavy }); // a big video that isn't on this laptop yet streams as its lighter copy, like on every other device. Once it is here it plays in full
 let ready = false, wake = null, preview = 0, unplugged = false, closing = false;
 
 const send = message => line.postMessage({ to: 'control', ...message });

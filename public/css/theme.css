@@ -32,7 +32,7 @@ html[data-theme=dewan] select.text{background-image:url("data:image/svg+xml,%3Cs
 html[data-theme=dewan] .sort{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23644608' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
 html[data-theme=dewan] :is(h1,h2){font-family:Marcellus,"Segoe UI",system-ui,sans-serif;letter-spacing:0;font-weight:500}
 html[data-theme=dewan] :is(#weak,.photo){color:#ffb27a} /* these stand on black */
-html[data-theme=dewan] #card{background:var(--star) right .75rem bottom .625rem/4.75rem no-repeat,var(--well)}
+html[data-theme=dewan] #card{background:var(--star) right .75rem bottom .625rem/4.75rem no-repeat,var(--well)}@container stage (max-height:20rem){html[data-theme] #card:has(.parts){background:var(--well)}}
 html[data-theme=dewan] #card:has(.note){background-size:3rem} /* it stays below the note */
 @media (max-width:47.99rem){html[data-theme=dewan] .stage:not(:has(#under:not(:empty),#ends:not([hidden]))) #low{background:var(--star) right .75rem center/3rem no-repeat,var(--well)}html[data-theme=dewan] :is(.stage:not(:has(#under:not(:empty),#ends:not([hidden]))) #card,#card:has(.note)){background:var(--well)}}
 

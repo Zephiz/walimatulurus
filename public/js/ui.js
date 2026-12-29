@@ -20,7 +20,7 @@ export function onlyCloses(e) { if (!e.target.closest('#list,#cards,#beds')) ret
 // detail: the second press of a double click or a double tap. A switch, the speaker sign, Speech and Display would go on and off again.
 let pressed = ''; addEventListener('click', e => {
   const b = e.target.closest?.('button,a,summary'); if (!e.detail || !b) return; const name = nameOf(b);
-  if (e.detail > 1 && (name !== pressed || b.matches('#speech,#black,#keep,#again,#againItem,#round,#mute,#bedMute,[role=switch]'))) { e.preventDefault(); return e.stopImmediatePropagation(); } pressed = name;
+  if (e.detail > 1 && (name !== pressed || b.matches('#speech,#black,#keep,#again,#againItem,#round,#mute,#bedMute,[data-press],[role=switch]'))) { e.preventDefault(); return e.stopImmediatePropagation(); } pressed = name;
 }, true);
 function release() { clearTimeout(letGo); held = null; if (late.size || waiting.size) setTimeout(() => { if (held) return; for (const [el, html] of [...late]) put(el, html); const all = [...waiting]; waiting.clear(); for (const fn of all) fn(); }); }
 addEventListener('pointerdown', e => { release(); held = e.target; if (!held.matches?.('input[type=range]')) letGo = setTimeout(release, 1500); }, true); // never longer than this, so the page can't stand still. A slider is held as long as the finger is on it
@@ -40,6 +40,8 @@ export function bedLine(bed) { const n = (list, one) => list.length ? `${list.le
 // A small picture that can't be fetched makes way for the sign under it.
 addEventListener('error', e => { if (e.target.matches?.('.tile img,.thumb img')) e.target.hidden = true; }, true);
 
+// The two buttons that are for a whole item: back to its beginning, and once more after its end. songs: how many it plays.
+export const itemWords = (part, songs) => { const what = part.kind === 'video' ? 'video' : songs > 1 ? `all ${songs} songs` : songs ? 'song' : 'photos'; return [`Restart ${what}`, `Repeat ${what}`]; };
 // What a file is called, and what stands under it: "A Thousand Years" and "Instrumental · 4:45".
 export function fileWords(f) { const [title, more] = nameParts(titleOf(f)); return { title, more, length: f.type === 'photo' ? '' : clock(f.duration) }; }
 // A note with more lines, where there is room for one line only.

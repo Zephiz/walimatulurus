@@ -9,7 +9,7 @@ import { ready, through } from './out.js';
 import { moved, timeNow } from './late.js';
 import { MORE, act, catTag, choices, library, timesNow, waySign } from './screen.js';
 import { HERE, onlinePart, thumbOf } from './store.js';
-import { $, $$, FACES, ask, askText, bedLine, bedTile, esc, faceFiles, faceOf, fileWords, icon, lasts, lever, put, setLever, setSlide, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
+import { $, $$, FACES, ask, askText, bedLine, bedTile, esc, faceFiles, faceOf, fileWords, icon, itemWords, lasts, lever, put, setLever, setSlide, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
 
 const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*', still: 'image/*,video/*,.mp4,.mkv' }; // still: what guests see while songs play
 const exact = v => { const t = Math.round(Math.max(0, v) * 10), m = Math.floor(t / 600), s = t % 600; return `${m}:${String(Math.floor(s / 10)).padStart(2, '0')}.${s % 10}`; }; // 4:42.0
@@ -110,7 +110,7 @@ export function startEditor(ctx, redraw) {
       <div id="fTop"><div class="pics" id="fPics" data-sort="photos"></div><div id="fAdd"></div></div>${b ? '' : `<div class="shots pick" id="fFaces" hidden></div>${lever('fFill', `${icon('full')}<span>Lyrics fill the other screens</span>`, draft.fill)}`}${b ? '<div class="songs" id="sBox"><div class="songsHead" id="sHead"></div><div id="sRows" data-sort="songs"></div></div>' : ''}<div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
         <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span></div>${b ? '' : '<div id="fLoop"></div>'}</div><p class="hint" id="fSwap" hidden></p>
       ${b ? '' : '<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p>'}<div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this ${b ? 'background' : 'item'}"><output id="fLoud"></output></div>${b ? '' : `
-      ${lever('fRepeat', `${icon('repeat')}<span>Repeat item</span>`, goesRound(draft))}${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
+      ${lever('fRepeat', '', goesRound(draft))}${lever('fQuiet', `${icon('stop')}<span>Silence after it</span>`, draft.atEnd === 'silence')}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
     fill();
   }
   // Only the pieces that changed are written again, so nobody loses a field while typing, and a video keeps playing.
@@ -123,7 +123,7 @@ export function startEditor(ctx, redraw) {
     drawFilm(video && ready ? p.video : null); $('#fWave').hidden = !ready || b && !shape(); $('#fPlay').hidden = !ready; drawWave(); drawListen();
     if (!b) {
       const ever = endless(p), round = goesRound(p), loops = ready ? p.songs.filter(id => wayOf(p, id) === 'endless') : []; put($('#fLoop'), loops.map(id => loopLine(p, id)).join('')); $('#fLoop').hidden = !loops.length;
-      $('#fName').placeholder = tracks.length || p.photos.length ? autoName(p) : ''; $('#fRepeat').hidden = ever || !tracks.length; setLever($('#fRepeat'), round); $('#fQuiet').hidden = ever || round; setLever($('#fQuiet'), p.atEnd === 'silence'); $('#fFill').hidden = !video; setLever($('#fFill'), p.fill);
+      $('#fName').placeholder = tracks.length || p.photos.length ? autoName(p) : ''; const again = $('#fRepeat'); again.hidden = ever || !tracks.length; setLever(again, round); if (tracks.length) { const word = itemWords(p, tracks.length)[1]; if (again.word !== word) { again.word = word; again.innerHTML = `${icon('repeat')}<span>${word}</span><b></b>`; } } $('#fQuiet').hidden = ever || round; setLever($('#fQuiet'), p.atEnd === 'silence'); $('#fFill').hidden = !video; setLever($('#fFill'), p.fill);
       sorts(p); $('#fCut').hidden = !ready && !p.photos.length; cut(p, tracks, ready); $('#fVol').hidden = !tracks.length;
     } else starts(p);
     setSlide($('#eVol'), Math.round(p.volume * 100)); words($('#fLoud'), `${$('#eVol').value}%`);
