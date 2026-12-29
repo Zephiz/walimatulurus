@@ -60,6 +60,8 @@ export const keyText = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0';
 // Music under a speech is never louder than the limit in Settings, which begins as SPEECH_MOST. Quieter is remembered.
 export const SPEECH_MOST = 0.2, speechMost = show => show?.speechMost ?? SPEECH_MOST;
 export const speechOf = show => Math.min(speechMost(show), show?.quietTo ?? 1);
+// In how many places an endless song may go back, at most. It takes the best ones, and fewer when no more of them sound good. That is a setting too.
+export const LOOPS = { least: 10, most: 100, first: 40 }, loopMost = show => show?.loopMost ?? LOOPS.first;
 // The background has a level of its own.
 export const bedSpeechOf = show => Math.min(speechMost(show), show?.bedQuiet ?? speechOf(show));
 
@@ -95,7 +97,7 @@ export const FADES = ['fade', ...Object.keys(SOFT)], FADE_MOST = 15, mostFade = 
 export const longestFade = show => Math.max(...FADES.map(k => show[k]));
 export function allFades(was, to) { const from = longestFade(was) ? was : { fade: 3, ...SOFT }, most = longestFade(from); return Object.fromEntries(FADES.map(k => [k, to && from[k] ? Math.min(mostFade(k), Math.max(0.5, Math.round(from[k] * to / most * 2) / 2)) : 0])); }
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', run: RUNS.at(-1).id, parts: [], others: {}, backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, displays: [], current: null, display: null, display2: null, quietTo: SPEECH_MOST, bedQuiet: SPEECH_MOST, speechMost: SPEECH_MOST, fade: 3, ...SOFT, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', run: RUNS.at(-1).id, parts: [], others: {}, backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, displays: [], current: null, display: null, display2: null, quietTo: SPEECH_MOST, bedQuiet: SPEECH_MOST, speechMost: SPEECH_MOST, loopMost: LOOPS.first, fade: 3, ...SOFT, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -103,8 +105,8 @@ const num = (v, min, max, fallback) => {
   return v === null || v === '' || !Number.isFinite(n) ? fallback : Math.min(max, Math.max(min, n));
 };
 
-// Where a song can jump back without a gap: [from, to, fade, how alike]. null means nobody looked yet. loop: found by the old version of this app, which may still be open somewhere. turns: found by this one, which follows the beat.
-const cleanLoop = list => Array.isArray(list) ? list.filter(j => Array.isArray(j) && j.length === 4 && j.every(n => Number.isFinite(n) && n >= 0 && n < 1e6) && j[0] > j[1] && j[2] > 0 && j[2] <= 10).slice(0, 12).map(j => j.map(Number)) : null;
+// Where a song can jump back without a gap: [from, to, fade, how alike]. null means nobody looked yet. loop: found by the old version of this app, which may still be open somewhere. turns: found by the next one, which follows the beat, at most 10. jumps: every one that sounds good, the best ones first.
+const cleanLoop = (list, most = 12) => Array.isArray(list) ? list.filter(j => Array.isArray(j) && j.length === 4 && j.every(n => Number.isFinite(n) && n >= 0 && n < 1e6) && j[0] > j[1] && j[2] > 0 && j[2] <= 10).slice(0, most).map(j => j.map(Number)) : null;
 
 // How loud a song is from its beginning to its end, as one letter or number for each piece of it: 0 is silent, z is its loudest.
 const SHAPE = /^[0-9a-z]{20,400}$/;
@@ -118,7 +120,7 @@ export function cleanShow(raw) {
   if (typeof raw.id === 'string' && /^[a-z0-9]{6,40}$/.test(raw.id)) show.id = raw.id;
   if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.autoplay = raw.autoplay === true; show.background = raw.background !== false;
-  show.speechMost = num(raw.speechMost, 0, 1, SPEECH_MOST); show.quietTo = num(raw.quietTo, 0, 1, SPEECH_MOST); show.bedQuiet = num(raw.bedQuiet, 0, 1, show.quietTo); show.fade = num(raw.fade, 0, FADE_MOST, 3); for (const k in SOFT) show[k] = num(raw[k], 0, mostFade(k), k === 'fadePause' ? show.fade : SOFT[k]); // how loud music stays during a speech, and the fades. Pause had the same one as another item before
+  show.speechMost = num(raw.speechMost, 0, 1, SPEECH_MOST); show.loopMost = Math.round(num(raw.loopMost, LOOPS.least, LOOPS.most, LOOPS.first)); show.quietTo = num(raw.quietTo, 0, 1, SPEECH_MOST); show.bedQuiet = num(raw.bedQuiet, 0, 1, show.quietTo); show.fade = num(raw.fade, 0, FADE_MOST, 3); for (const k in SOFT) show[k] = num(raw[k], 0, mostFade(k), k === 'fadePause' ? show.fade : SOFT[k]); // how loud music stays during a speech, and the fades. Pause had the same one as another item before
   show.noCats = CATEGORIES.filter(c => Array.isArray(raw.noCats) && raw.noCats.includes(c));
   show.showKey = raw.showKey === true; // the buttons that make a karaoke song higher or lower
   show.lock = raw.lock === true; // locked for the event: files and items stay as they are
@@ -132,7 +134,7 @@ export function cleanShow(raw) {
       path: typeof f.path === 'string' ? f.path.slice(0, 500) : null, resized: f.resized === true, online: f.online === true, small: num(f.small, 0, 1e12, 0),
       size: num(f.size, 0, 1e13, 0), duration: num(f.duration, 0, 1e6, 0),
       key: Math.round(num(f.key, -KEYS_MOST, KEYS_MOST, 0)), karaoke: f.karaoke === true && f.type === 'video', category: cleanCategory(f.category),
-      loop: cleanLoop(f.loop), turns: cleanLoop(f.turns), shape: SHAPE.test(f.shape) ? f.shape : null, loud: Number.isFinite(f.loud) ? Math.round(num(f.loud, -70, 10, 0) * 10) / 10 : null, width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
+      loop: cleanLoop(f.loop), turns: cleanLoop(f.turns), jumps: cleanLoop(f.jumps, LOOPS.most), shape: SHAPE.test(f.shape) ? f.shape : null, loud: Number.isFinite(f.loud) ? Math.round(num(f.loud, -70, 10, 0) * 10) / 10 : null, width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
       thumb: typeof f.thumb === 'string' && f.thumb.startsWith('data:image/jpeg;base64,') ? f.thumb : null,
     };
   }
@@ -204,7 +206,7 @@ export const displayName = (show, id) => show.displays.length > 1 ? `Display ${s
 export function markDeleted(show, f) { if (f) show.deleted = [...(show.deleted || []).filter(x => x.id !== f.id), { id: f.id, name: f.path?.split('/').pop() || f.name, first: f.name, size: f.size }]; }
 
 // ---- the default: how the show was when somebody pressed "Make this the default" ----
-const KEEPS = ['run', 'parts', 'others', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'displays', 'current', 'display', 'display2', 'quietTo', 'bedQuiet', 'speechMost', ...FADES];
+const KEEPS = ['run', 'parts', 'others', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'displays', 'current', 'display', 'display2', 'quietTo', 'bedQuiet', 'speechMost', 'loopMost', ...FADES];
 export function snapshot(show, at = new Date().toISOString()) { const s = structuredClone(Object.fromEntries(KEEPS.map(k => [k, show[k]]))); for (const f of Object.values(s.files)) f.thumb = null; mirror(s); return { at, ...s }; }
 // Needed by the show or by its default, so it is never deleted.
 export const needs = (show, id) => !!(show.files[id] || show.def?.files[id]);
@@ -298,10 +300,10 @@ export const endless = part => part.atEnd === 'endless' && canLoop(part);
 export const repeats = part => part.atEnd === 'repeat' || part.atEnd === 'endless';
 // An endless song is kept in memory in full. A longer one would take gigabytes, so it starts again at its end instead.
 export const LONG_SONG = 900;
-// The places where a song jumps back. Those that the old version found count until the new ones are there.
-export const jumpsOf = file => file?.turns || file?.loop || null;
+// The places where a song jumps back, the best ones first and no more than the setting allows. from, to: the part of the song that plays. Those that an older version found count until the new ones are there.
+export const jumpsOf = (file, show, { from = 0, to = null } = {}) => file?.jumps?.filter(([a, b, fade]) => b >= from && a + fade <= (to ?? Infinity)).slice(0, loopMost(show)) || file?.turns || file?.loop || null;
 // Songs that should play without an end, and nobody looked for their loops yet.
-export const toLoop = show => [...new Set(allParts(show).flatMap(p => p.songs.filter(id => wayOf(p, id) === 'endless')))].filter(id => show.files[id] && !show.files[id].turns && show.files[id].duration <= LONG_SONG);
+export const toLoop = show => [...new Set(allParts(show).flatMap(p => p.songs.filter(id => wayOf(p, id) === 'endless')))].filter(id => show.files[id] && !show.files[id].jumps && show.files[id].duration <= LONG_SONG);
 
 // What happens when a part reaches its end. next: the one that Autoplay may start, or null.
 // goes: somebody pressed the repeat sign, on or off, for this time only.
@@ -410,7 +412,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'speechMost', ...FADES, 'showKey', 'noCats', 'lock', 'def', 'reset', 'displays', 'current', 'display', 'display2'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'], FACE = ['cover', 'face'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'speechMost', 'loopMost', ...FADES, 'showKey', 'noCats', 'lock', 'def', 'reset', 'displays', 'current', 'display', 'display2'], MARKS = ['key', 'karaoke', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'], FACE = ['cover', 'face'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {}, other = k => k === 'ways' ? Object.keys({ ...was.ways, ...p.ways }).some(id => was.ways?.[id] !== p.ways?.[id]) : text(was[k]) !== text(p[k]);
@@ -448,7 +450,7 @@ export function keepStarts(show, ...lists) {
 // What changed between two versions of the show, part by part, so a phone and the laptop never overwrite each other's work.
 export function diffShow(before, now) {
   const noFiles = Object.keys(before.files).filter(id => !now.files[id]); if (noFiles.length) { before = structuredClone(before); for (const id of noFiles) takeOut(before, id); } // the other side takes a deleted file out itself, of the items as they are there
-  const open = runOf(now).id, d = { v: 6, in: open, top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} }; // v: 2 is written by a page that knows all backgrounds, 3 by one that also knows Display 2, videos over songs and items that guests don't see, 4 by one that knows more than two displays, 5 by one that knows five fades, 6 by one that knows seven, and the limit for a speech. in: the event that was open, to which the order belongs
+  const open = runOf(now).id, d = { v: 7, in: open, top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} }; // v: 2 is written by a page that knows all backgrounds, 3 by one that also knows Display 2, videos over songs and items that guests don't see, 4 by one that knows more than two displays, 5 by one that knows five fades, 6 by one that knows seven, and the limit for a speech, 7 by one that knows how many places of a loop count. in: the event that was open, to which the order belongs
   if (runOf(before).id !== open) d.run = open;
   for (const k of TOP) if (text(before[k]) !== text(now[k])) d.top[k] = now[k]; if (d.top.displays) d.had = before.displays || [];
   const beds = diffBeds(before.backgrounds, now.backgrounds); if (beds) d.beds = beds;
@@ -458,7 +460,7 @@ export function diffShow(before, now) {
     for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
     if (text([...was.keys()]) !== text([...is.keys()])) if (run === open) d.order = [...is.keys()]; else (d.orders ||= {})[run] = [...is.keys()];
   }
-  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || before.files[id].name !== f.name || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.turns && !before.files[id].turns || f.shape && !before.files[id].shape || hasLoud(f) && !hasLoud(before.files[id])) d.files[id] = f;
+  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || before.files[id].name !== f.name || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.turns && !before.files[id].turns || f.jumps && !before.files[id].jumps || f.shape && !before.files[id].shape || hasLoud(f) && !hasLoud(before.files[id])) d.files[id] = f;
   for (const [id, f] of Object.entries(now.files)) for (const k of MARKS) if ((before.files[id]?.[k] || 0) !== (f[k] || 0)) (d.marks[id] ||= {})[k] = f[k] || 0;
   return d;
 }
@@ -489,7 +491,7 @@ export function keepUnseen(show, was, all = true) {
   return show;
 }
 // A page from before knows only the seconds for another item. What it leaves out stays as it was.
-export function keepFades(show, was, five = false) { for (const k of ['speechMost', ...Object.keys(five ? BRIEF : SOFT)]) if (typeof was?.[k] === 'number') show[k] = was[k]; return show; }
+export function keepFades(show, was, five = false, six = false) { for (const k of ['loopMost', ...(six ? [] : ['speechMost', ...Object.keys(five ? BRIEF : SOFT)])]) if (typeof was?.[k] === 'number') show[k] = was[k]; return show; }
 export function applyDiff(show, d) {
   const out = structuredClone(show), old = allParts(show), older = !(d?.v >= 2), blind = !(d?.v >= 3); // blind: from a page that doesn't know what keepUnseen keeps. older: from a page that knows one background only. It never takes away what it can't show
   const two = !(d?.v >= 4), faces = two && d?.top ? olderDisplays(out, d.top) : null; // two: from a page that knows one picture and one video for Display
@@ -498,7 +500,7 @@ export function applyDiff(show, d) {
   if (faces) { out.displays = faces; if (d.top.display && d.top.display !== show.display) out.current = d.top.display; else if (d.top.display2 && show.current && show.current === show.display2) out.current = d.top.display2; } if (two && d?.top?.def?.parts && out.def) out.def = { ...structuredClone(out.def), displays: [...out.displays], current: out.current, files: { ...out.def.files, ...Object.fromEntries(out.displays.filter(id => out.files[id] && !out.def.files?.[id]).map(id => [id, out.files[id]])) } };
   if (d?.beds) applyBeds(out, d.beds); else if (d?.top && (d.top.backup || 'restPicture' in d.top)) olderBed(out, d.top);
   if (older && d?.top?.reset && Array.isArray(out.def?.backgrounds)) out.backgrounds = structuredClone(out.def.backgrounds);
-  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, turns: f?.turns || out.files[id]?.turns || null, shape: f?.shape || out.files[id]?.shape || null, loud: hasLoud(f) ? f.loud : out.files[id]?.loud ?? null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke, category: out.files[id].category } : {}) };
+  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, turns: f?.turns || out.files[id]?.turns || null, jumps: f?.jumps || out.files[id]?.jumps || null, shape: f?.shape || out.files[id]?.shape || null, loud: hasLoud(f) ? f.loud : out.files[id]?.loud ?? null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, karaoke: out.files[id].karaoke, category: out.files[id].category } : {}) };
   for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'karaoke' ? !!m[k] : k === 'category' ? m[k] || '' : m[k]; // the key of a song, the karaoke mark and the category travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) {
     if (blind && (out.display2 === id || out.files[id]?.type === 'video' && allParts(out).some(p => p.kind === 'music' && p.picture === id))) continue; // that page believes that nobody uses it
@@ -521,7 +523,7 @@ export function applyDiff(show, d) {
   if (older && d?.top?.def && !Array.isArray(d.top.def.backgrounds)) out.def = { ...structuredClone(out.def), backgrounds: structuredClone(out.backgrounds), files: { ...out.files, ...d.top.def.files } };
   if (blind) keepUnseen(out, show); if (two && show.def?.parts) { const back = allParts(out).filter(p => !old.some(o => o.id === p.id)); if (back.length) keepUnseen({ parts: back, files: out.files }, { parts: allParts(show.def), files: { ...show.def.files, ...out.files } }, blind); } // it came back there, by Undo or Reset
   if (two && d?.top?.def?.parts && out.def?.parts) out.def = keepUnseen(structuredClone(out.def), out, blind);
-  if (!(d?.v >= 6)) { const five = d?.v >= 5; if (d?.top?.def?.parts && out.def?.parts) out.def = keepFades(structuredClone(out.def), out, five); if (d?.top?.reset && out.def) keepFades(out, out.def, five); }
+  if (!(d?.v >= 7)) { const five = d?.v >= 5, six = d?.v >= 6; if (d?.top?.def?.parts && out.def?.parts) out.def = keepFades(structuredClone(out.def), out, five, six); if (d?.top?.reset && out.def) keepFades(out, out.def, five, six); }
   return cleanShow({ ...out, unsent: true });
 }
 
