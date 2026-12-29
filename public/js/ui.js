@@ -41,7 +41,7 @@ export function bedLine(bed) { const n = (list, one) => list.length ? `${list.le
 addEventListener('error', e => { if (e.target.matches?.('.tile img,.thumb img')) e.target.hidden = true; }, true);
 
 // The two buttons that are for a whole item: back to its beginning, and once more after its end. songs: how many it plays.
-export const itemWords = (part, songs) => { const what = part.kind === 'video' ? 'video' : songs > 1 ? `all ${songs} songs` : songs ? 'song' : 'photos'; return [`Restart ${what}`, `Repeat ${what}`]; };
+export const itemWords = (part, songs) => { const what = part.kind === 'video' ? 'video' : songs > 1 ? songs === 2 ? 'both songs' : `all ${songs} songs` : songs ? 'song' : 'photos'; return [`Restart ${what}`, `Repeat ${what}`]; };
 // What a file is called, and what stands under it: "A Thousand Years" and "Instrumental · 4:45".
 export function fileWords(f) { const [title, more] = nameParts(titleOf(f)); return { title, more, length: f.type === 'photo' ? '' : clock(f.duration) }; }
 // A note with more lines, where there is room for one line only.
