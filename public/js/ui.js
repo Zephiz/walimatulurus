@@ -63,7 +63,7 @@ export const faceOf = f => `${icon(f.type === 'video' ? 'video' : 'photos')}${th
 // The small line under the name of an item: its song, or its note, or how much is in it. long: also its length, where that doesn't stand elsewhere.
 export function under(part, files, long = true) {
   const note = oneLine(part.note), one = tracksOf(part).length === 1 && files[tracksOf(part)[0]], w = one && fileWords(one), photos = part.kind === 'photos' ? `${part.photos.length} photo${part.photos.length === 1 ? '' : 's'}` : '';
-  if (part.kind === 'video') return note || (w ? long ? `Video · ${clock(partLength(part, files))}` : 'Video' : '');
+  if (part.kind === 'video') { const kind = isTube(one) ? 'YouTube' : 'Video'; return note || (w ? long ? `${kind} · ${clock(partLength(part, files))}` : kind : ''); }
   if (w) { const same = w.title.toLowerCase() === part.name.toLowerCase(); return [same ? '' : w.title, w.more, photos, same && !w.more ? note || (long ? clock(partLength(part, files)) : photos ? '' : 'Song') : ''].filter(Boolean).join(' · '); }
   return [part.songs.length ? `${part.songs.length} songs` : '', photos, note].filter(Boolean).join(' · ');
 }

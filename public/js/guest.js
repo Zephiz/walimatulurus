@@ -50,11 +50,11 @@ const fit = (el, w, h) => {
   const s = Math.min(W / w, H / h);
   ctx.drawImage(el, (W - w * s) / 2, (H - h * s) / 2, w * s, h * s);
 };
-// The picture of YouTube can't be read by any other page. So the control window shows the one that belongs to the video, with a sign on it.
+// The picture of YouTube can't be read by any other page. So the control window shows the one that belongs to the video, and says where it is from.
 const covers = new Map();
 function tubePicture(id) {
   let img = covers.get(id); if (!img) { covers.set(id, img = new Image()); img.src = tubeThumb({ id }, true); if (covers.size > 20) covers.delete(covers.keys().next().value); } if (img.complete && img.naturalWidth) fit(img, img.naturalWidth, img.naturalHeight);
-  ctx.save(); ctx.globalAlpha *= 0.85; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.roundRect(W / 2 - 42, H / 2 - 30, 84, 60, 16); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(W / 2 - 11, H / 2 - 16); ctx.lineTo(W / 2 + 17, H / 2); ctx.lineTo(W / 2 - 11, H / 2 + 16); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.globalAlpha *= 0.8; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.roundRect(W - 116, 12, 104, 32, 8); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = '600 20px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('YouTube', W - 64, 29); ctx.restore();
 }
 const seen = el => parseFloat(getComputedStyle(el).opacity) || 0;
 let drawing = false;

@@ -236,16 +236,17 @@ body[data-list=files] #runBox,body[data-list=day] #lib{display:none}body[data-li
 #lib.over,.panel.over{outline:1.5px dashed var(--a);outline-offset:-.375rem;border-radius:var(--r)}
 
 /* ---- the search on YouTube, in the place of the files ---- */
-#toTube{padding-bottom:.375rem}#toTube .key{width:100%;justify-content:flex-start;gap:.75rem;min-height:3rem;padding:0 1rem;color:var(--a)}#toTube .key span{flex:1;text-align:left}#toTube .key svg.i:last-child{scale:-1 1;width:1rem;height:1rem}
+#lib{overflow-anchor:none}#toTube{padding-bottom:.375rem}#toTube .key{width:100%;justify-content:flex-start;gap:.75rem;min-height:3rem;padding:0 1rem;color:var(--a)}#toTube .key span{flex:1;text-align:left}#toTube .key svg.i:last-child{scale:-1 1;width:1rem;height:1rem}
 #toTube p{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;padding:.875rem .5rem .25rem}#toTube p span{color:var(--soft);font-size:.875rem}
 #tubeBar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:3.375rem;margin:0 var(--side);border-bottom:1px solid var(--thin)}#tubeBar h2{font-size:1.25rem}#tubeBar .link{justify-self:start;color:var(--a);padding:0 .5rem}#tubeBar .square{justify-self:end}
 body[data-web] :is(#tabs,#cat,#tools){display:none}body[data-web] .librow{grid-template-columns:minmax(0,1fr) auto}#tubeGo{height:2.875rem;width:2.875rem;background:var(--a);border-color:var(--a);color:var(--ink)}
-.card.hit{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.125rem .75rem;align-items:center;padding:.5rem .375rem .5rem .5rem}.cards .card.hit .tile{grid-row:1/3;width:7rem;height:3.9375rem;background:var(--black)}.card.hit .tile img{object-fit:cover}
+.card.hit{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.125rem .75rem;align-items:center;padding:.5rem .375rem .5rem .5rem}#cards .card.hit .tile{grid-row:1/3;width:7.5rem;height:4.21875rem;border-radius:var(--r2);background:var(--black)}body.phone #cards .card.hit .tile{width:5.5rem;height:3.09375rem}.card.hit .tile img{object-fit:cover}
 .cards .card.hit .tile .n{position:absolute;right:.25rem;bottom:.25rem;padding:0 .3125rem;border-radius:.25rem;background:#000c;color:#fff;font-style:normal;font-weight:650;font-size:.75rem;line-height:1.4}
 .card.hit .pick{grid-column:2/-1;align-self:end}.card.hit .pick b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.2}.card.hit > small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}.card.hit.live .pick b{color:var(--a)}
 .card.hit .does{display:flex;align-items:center;gap:.125rem}.card.hit .press{width:2.5rem;height:2.25rem;margin:0}.card.hit .press.add{width:2.25rem;margin:0 .125rem}.card.hit .press.up{width:3.75rem}
 .tube{position:relative;background:var(--black) center/contain no-repeat;overflow:hidden}.tube iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}.film > .tube{aspect-ratio:16/9;max-height:12rem;width:100%}#earPic > .tube{width:100%;height:100%}
 
+.card.hit + .card.hit::before{content:'';position:absolute;left:.5rem;right:.5rem;top:-.1875rem;height:1px;background:var(--thin)}body.phone .cards .card.hit .tile .n{font-size:.6875rem}.cards:has(.card.hit){gap:.375rem}
 /* ---- what somebody listens to, while the show goes on ---- */
 #ear{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:0 .75rem;padding:.5rem .75rem .625rem;border-top:1px solid var(--on-edge);background:var(--row)}#ear[hidden]{display:none}
 #ear .tile{grid-row:1/3;width:4rem;height:2.75rem;color:var(--a)}#ear.film .tile{width:8rem;height:4.5rem;background:var(--black)}#ear video{width:100%;height:100%;object-fit:contain}
