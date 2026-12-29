@@ -1,7 +1,7 @@
 // Changing the show: the order of the run of show, one open item or background with its Save button, and files that come in.
 import { LoopMedia, decodeSong, sound } from './loop-player.js';
 import { smooth } from './loop.js';
-import { KEYS_MOST, LONG_SONG, allParts, bedOf, bedsInOrder, categoriesOf, categoryFor, categoryNamed, clock, dayTime, displayName, dropCategory, endless, fileCategories, fileSize, filesOfBed, filmIn, goesRound, inCategory, isPlaceholder, isSung, jumpsOf, mainDisplay, keyText, lists as listsOf, newBed, newPart, partOf, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, setWay, shapeList, songsOf, startOf, titleOf, tracksOf, usedIn, runOf, runWith, wayOf } from './logic.js';
+import { KEYS_MOST, LONG_SONG, allParts, bedOf, bedsInOrder, categoriesOf, categoryFor, categoryNamed, clock, dayTime, displayName, dropCategory, endless, fileCategories, fileSize, filesOfBed, filmIn, goesRound, inCategory, isPlaceholder, isSung, jumpsOf, mainDisplay, keyText, lists as listsOf, nameParts, nameWith, newBed, newPart, partOf, photoTime, pickId, picturesOf, putIn, putInBed, readClock, search, setWay, shapeList, songsOf, startOf, titleOf, tracksOf, usedIn, runOf, runWith, wayOf } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
@@ -320,7 +320,8 @@ export function startEditor(ctx, redraw) {
     box.classList.add('swaps'); box.addEventListener('change', () => { box.querySelector('[value=yes]').disabled = false; }); const said = await asked, to = box.querySelector('[name=other]:checked')?.value;
     if (said === 'new') pick({ song: FILES.songs, video: FILES.video, photo: FILES.photos }[f.type], { swap: id }); else if (said === 'yes' && to) { swapped(id, to); redraw(); }
   }
-  async function rename(id) { const f = file(id), title = f && !state.locked && await askText(`Rename “${titleOf(f)}”`, titleOf(f).replace(/\u2060/g, ''), { most: 80 }); if (title) { state.rename(id, title); redraw(); } }
+  // The name, and the small line under it: an artist, who sings, or anything else.
+  async function rename(id) { const f = file(id); if (!f || state.locked) return; const [name, details] = nameParts(titleOf(f).replace(/\u2060/g, '')), said = await askText(`Rename “${name}”`, name, { most: 60, names: ['Name', 'Details'], second: details, hint: f.type === 'photo' ? '' : 'Artist, singer or version' }); if (said) { state.rename(id, nameWith(said[0].trim() || name, said[1])); redraw(); } }
   async function erase(id) {
     const f = file(id); if (!f || state.locked) return; const used = usedIn(state.show, id), on = isOn(id), n = binAt(id);
     if (await ask(`Delete “${f.name}”?`, [['yes', 'Delete', 'bad'], ['no', 'Cancel']], [...(on ? [warns('It is on now')] : []), ...(used.length ? [warns(`Still used in ${some(used)}`)] : []), ...where([f])]) === 'yes') { await state.erase(id); refocus(n); }

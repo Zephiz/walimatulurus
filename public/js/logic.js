@@ -320,9 +320,11 @@ export const isPick = id => typeof id === 'string' && id.startsWith(PICK);
 export const pickId = fileId => PICK + fileId;
 export const fileOf = id => isPick(id) ? id.slice(PICK.length) : null;
 // The name of a file as people say it: "Placeholder Turning Page.mp3" is "Turning Page".
-export const titleOf = f => niceName(f.name).replace(/^placeholder\b[\s:,-]*/i, '') || niceName(f.name);
+export const titleOf = f => niceName(f.name, 130).replace(/^placeholder\b[\s:,-]*/i, '') || niceName(f.name);
 // "A Thousand Years (instrumental)" is "A Thousand Years", and under it "Instrumental".
 export function nameParts(title) { const m = title.match(/^(.+?)\s*[([]([^()[\]]+)[)\]]\s*$/); return m ? [m[1], m[2][0].toUpperCase() + m[2].slice(1)] : [title, '']; }
+// The other way round, for somebody who writes both.
+export const nameWith = (name, details) => { const d = details.replace(/[()[\]]/g, ' ').replace(/\s+/g, ' ').trim(); return d ? `${name} (${d})` : name; };
 // Is a song sung at the event? Then its key can be changed while it plays.
 export const isSung = (part, file) => !!file && (!!file.key || /\b(nyanyi|nyanyian|sing|sings|singer|singing|sung|karaoke|duet)\b/i.test(`${file.name} ${file.category || ''} ${part ? `${part.name} ${part.note}` : ''}`));
 export const partsWith = (show, id) => allParts(show).filter(p => p.video === id || p.songs.includes(id) || p.photos.includes(id) || p.picture === id);
@@ -651,10 +653,10 @@ export function picturesOf(part, list) {
 }
 
 // ---- turning files into parts ----
-export const niceName = name => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, 80) || 'New item';
+export const niceName = (name, most = 80) => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\s*\d{1,3}\s*[-. ]+\s*(?=\S)/, '').trim().slice(0, most) || 'New item';
 // The name of a file after somebody typed another title. A placeholder stays one, and the ending stays. A number at the beginning would be taken for the place in a folder, so a mark that nobody sees stands behind it.
 export function renamed(f, title) {
-  const t = title.replace(/\u2060/g, '').replace(/\s+/g, ' ').trim().slice(0, 80); if (!t || t === titleOf(f).replace(/\u2060/g, '')) return f.name;
+  const t = title.replace(/\u2060/g, '').replace(/\s+/g, ' ').trim().slice(0, 130); if (!t || t === titleOf(f).replace(/\u2060/g, '')) return f.name;
   return `${isPlaceholder(f) ? 'Placeholder ' : ''}${t.replace(/^(\d{1,3})(?=[-. ])/, '$1\u2060')}${f.name.match(/\.[^.\s]{1,5}$/)?.[0] || `.${f.ext}`}`;
 }
 // One part for each video and each song. All photos added together make one slideshow.

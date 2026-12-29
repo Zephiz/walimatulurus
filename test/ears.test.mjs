@@ -32,7 +32,7 @@ after(async () => { await browser?.close(); if (server) try { process.kill(-serv
 test('before the projector is on nothing is asked, because no guest hears it', async () => {
   await tab(desk, 'music'); assert.match(await card(desk, 'Song 4').innerText(), /0:30/); assert.equal(await desk.locator('#cards [data-hear]').count(), 4); await card(desk, 'Song 4').locator('[data-hear]').click(); await listens(desk, 'Song 4'); assert.equal(await desk.locator('dialog.ask').count(), 0);
   assert.equal(await desk.locator('#earSays .tag').count(), 0); await desk.click('#earPlay'); assert.equal((await hears(desk)).length, 0); await desk.click('#earPlay'); await listens(desk, 'Song 4');
-  await card(desk, 'Song 4').locator('[data-hear]').click(); assert.equal(await shown(desk), false, 'the same button stops it'); await until('it is silent', async () => !(await hears(desk)).length); await tab(desk, 'photos'); assert.equal(await desk.locator('#cards [data-hear]').count(), 0); await tab(desk, 'music');
+  await card(desk, 'Song 4').locator('[data-hear]').click(); assert.equal(await shown(desk), false, 'the same button stops it'); await until('it is silent', async () => !(await hears(desk)).length); await tab(desk, 'photos'); assert.equal(await desk.locator('#cards [data-hear]').count(), 6, 'a photo can be looked at'); await tab(desk, 'music');
 });
 test('with the projector on it says first that guests hear it too', async () => {
   await openBig(); await card(desk, 'Song 3').locator('[data-hear]').click(); assert.match(await words(desk), /^Guests will hear this too .*allow.*microphone.* Choose headphones Play it Cancel$/i); await shot(desk, 'asks'); await answer(desk, 'Cancel'); assert.equal(await shown(desk), false); assert.equal((await hears(desk)).length, 0);

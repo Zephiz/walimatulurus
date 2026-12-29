@@ -111,11 +111,11 @@ export function ask(title, keys, list = [], stop = null) {
   return new Promise(ok => { let said = null; box.addEventListener('close', () => { clearInterval(timer); box.remove(); ok(said); }); const answer = v => { if (box.classList.contains('gone')) return; said = v; box.classList.add('gone'); setTimeout(() => box.close(), 450); ok(said); }; box.addEventListener('click', e => { const b = e.target.closest('button'); if (performance.now() - at < 400) return; if (b && !b.disabled) answer(b.value); else if (e.target === box && pressed === box && !box.querySelector('input.text')) answer(null); }); });
 }
 
-// One line of text in the middle of the screen. Answers with the text, or null when nothing should change.
-export async function askText(title, value, { most = 40, more = '' } = {}) {
-  const said = ask(title, [['yes', 'Save', 'go'], ['no', 'Cancel']], [`<li><input class="text" id="askText" maxlength="${most}" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="${esc(title)}" value="${esc(value)}" ${more}></li>`]), box = document.querySelector('dialog.ask:last-of-type'), field = box.querySelector('#askText'), at = performance.now();
-  field.focus(); field.select(); field.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); setTimeout(() => box.querySelector('[value=yes]').click(), Math.max(0, 420 - (performance.now() - at))); });
-  return await said === 'yes' ? field.value : null;
+// One line of text in the middle of the screen. Answers with the text, or null when nothing should change. With names, two lines with a name each, and it answers with both.
+export async function askText(title, value, { most = 40, more = '', names = null, second = '', hint = '' } = {}) {
+  const said = ask(title, [['yes', 'Save', 'go'], ['no', 'Cancel']], names ? [['askText', names[0], value, ''], ['askMore', names[1], second, hint]].map(([id, name, v, hint]) => `<li><label>${esc(name)}<input class="text" id="${id}" maxlength="${most}" autocomplete="off" spellcheck="false" enterkeyhint="done" value="${esc(v)}" placeholder="${esc(hint)}"></label></li>`) : [`<li><input class="text" id="askText" maxlength="${most}" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="${esc(title)}" value="${esc(value)}" ${more}></li>`]), box = document.querySelector('dialog.ask:last-of-type'), field = box.querySelector('#askText'), at = performance.now();
+  field.focus(); field.select(); for (const el of box.querySelectorAll('input')) el.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); setTimeout(() => box.querySelector('[value=yes]').click(), Math.max(0, 420 - (performance.now() - at))); });
+  return await said === 'yes' ? names ? [field.value, box.querySelector('#askMore').value] : field.value : null;
 }
 
 // The same question with a password. The first answer counts only with the right one, and until then the question stays open.
