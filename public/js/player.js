@@ -558,7 +558,7 @@ export class Player extends EventTarget {
     this.changed();
   }
   // An item goes back to its beginning. One that plays goes on playing from there. Any other waits for Play, as if it had not been on yet. song: only to the beginning of the song that is on, so the ones before it count as played. "Back to" can still bring its place back.
-  reset(id, song = false) {
+  reset(id, song = false, to = null) { // to: the beginning of another song, for an item that waits
     const asked = performance.now(), since = asked - (this.resetAt ?? -9999), first = !song && this.resetSong === id && since < 4500 && this.undo?.id === id ? this.undo : null; // first the song and then the whole item: the place before the first press counts
     if (this.on?.part.id === id && this.state === 'playing') {
       const slot = this.on, { times } = this, now = this.position(slot), old = slot.tracks.slice(0, this.upOf(slot)).reduce((s, t) => s + t.to - t.from, 0), at = song && old ? Math.round(old * 100) / 100 + 0.02 : 0; if (slot.held || since < 1000 && !first) return; this.resetAt = asked; this.resetSong = song ? id : null; this.problem = null; if (!first && (this.undo?.id !== id || since >= 4500)) this.undo = { id, at: now, name: slot.part.name }; // pressed twice: the place before the first press counts
@@ -566,13 +566,15 @@ export class Player extends EventTarget {
       const list = tracksToPlay(this.part(id) || slot.part, this.show.files); if (!song && this.part(id) && (list.length !== slot.tracks.length || list.some((t, i) => t.id !== slot.tracks[i].id || t.from !== slot.tracks[i].from || t.to !== slot.tracks[i].to))) return void this.play(id, 0.01); // its songs were changed since it began, so it is loaded again
       return void this.moveTo(at, false, this.seekTime);
     }
-    const at = song ? this.songAt(id) : 0; let { again } = this; if (song) { this.resetAt = asked; this.resetSong = id; }
+    const at = to ?? (song ? this.songAt(id) : 0); let { again } = this; if (song) { this.resetAt = asked; this.resetSong = id; }
     if (this.on?.part.id === id && this.state === 'paused') {
       const heard = this.bed.on, calm = this.quiet, due = this.bedAt; again = this.wishes(); this.fadeOut(); if (this.leaving) this.leaving.stopping = false; // Play doesn't have to wait until it is gone
       if (heard || due && this.bed.sounds) this.quiet = calm; if (heard) this.bed.start(0.6); else this.bedAt = due; // the background was on already, so it stays. One that was about to come still comes
     } else if (this.state === 'waiting' && this.from?.id === id && Math.abs(this.from.at - at) > 0.1) { this.undo = first || { id, at: this.from.at, name: this.part(id)?.name }; this.from = this.half = null; } else return;
     this.doneIds = this.doneIds.filter(x => x !== id); this.problem = null; if (at) { this.from = { id, at, ready: true }; this.half = isPick(id) ? null : id; } else this.takeBack(id); this.choose(id); this.again = again?.id === id ? again : null;
   }
+  // The next song, or the one before. An item that waits in a later song stands at the beginning of that one then, and still waits. One that came on meanwhile stays as it is.
+  toSong(id, at) { if (this.on) return void (this.on.part.id === id && this.moveTo(at)); if (this.state === 'waiting' && this.from?.id === id) this.reset(id, true, at); }
   // What was pressed for the item that is on, and which one was chosen to come after it. track: the song that Loop belongs to.
   wishes() { const slot = this.on; return { id: slot.part.id, keep: this.keep, one: this.one, track: slot.tracks[this.upOf(slot)]?.id, next: this.chosen && this.nextId !== slot.part.id ? this.nextId : null }; }
   // Where the song begins that is on, or that the item stands in, counted from the beginning of the item. A little later, so it is never the end of the one before.

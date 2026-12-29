@@ -149,17 +149,17 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   const card = $('#card'); for (const t of ['pointerdown', 'wheel', 'touchmove']) card.addEventListener(t, () => { if ($('.psongs', card)) touchedSongs(); }, { passive: true });
   function insideSong(e) { const el = e.target.closest('[data-from]'); if (!el || !el.closest('#card')) return false; if (e.detail) el.closest('button')?.blur(); if (e.detail !== 1 || !ctx.can || !songsStill() || ctx.wait?.()) return true; const r = $('.wave', el)?.getBoundingClientRect(); if (!r?.width) return true; const from = Number(el.dataset.from), long = Number(el.dataset.long), at = Math.round(from + Math.min(0.995, Math.max(0, (e.clientX - r.left) / r.width)) * long); slides.seek.input(Math.max(Math.ceil(from), at)); slides.seek.change(Math.max(Math.ceil(from), at)); return true; }
   let picked = -9999; // when a file was chosen in its list
-  // Next song goes along to the row of the new song. A second press in the same place means the same button, and never the song or the place in it that lies there now.
+  // Next song and Previous song go along to the row of the new song. A second press in the same place means the same button, and never the song or the place in it that lies there now.
   let nexted = null; const nextAgain = e => {
     if (!e.detail || !nexted || performance.now() - nexted.at > 2000 || Math.hypot(e.clientX - nexted.x, e.clientY - nexted.y) > 24 || !e.target.closest('.psongs') || e.target.closest('.mine')) return false;
-    const b = $('.psong .mine [data-say=moveTo]'); if (e.detail === 1 && b && !b.disabled && songsStill() && !ctx.wait?.()) { nexted = { x: e.clientX, y: e.clientY, at: performance.now() }; b.click(); } return true;
+    const { id } = nexted, b = $(`.psong .mine #${id}`); if (e.detail === 1 && b && !b.disabled && songsStill() && !ctx.wait?.()) { nexted = { id, x: e.clientX, y: e.clientY, at: performance.now() }; b.click(); } return true;
   };
   $('#page').addEventListener('click', e => {
     if (nextAgain(e) || insideSong(e)) return; const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; // Space must never press the button that was clicked last
     if (ctx.wait?.() && (d.say || d.key || d.face !== undefined || ['mute', 'soundOn', 'loud', 'bedMute'].includes(b.id))) return;
     // A file: the first press chooses it, and the second one in the same place plays it. A double click is one press.
     if (d.say && b.closest('.card')) { if (d.say === 'choose') picked = performance.now(); else if (e.detail && performance.now() - picked < 400) return; }
-    if (b.closest('.mine')) { if (e.detail && b.closest('.psong')) { if (!songsStill()) return; if (d.say) nexted = { x: e.clientX, y: e.clientY, at: performance.now() }; } followAgain(); } else if (b.closest('.psong')) { if (b.closest('.psong.on') && v.live || e.detail && !songsStill()) return; choseSong(); }
+    if (b.closest('.mine')) { if (e.detail && b.closest('.psong')) { if (!songsStill()) return; if (d.say) nexted = { id: b.id, x: e.clientX, y: e.clientY, at: performance.now() }; } followAgain(); } else if (b.closest('.psong')) { if (b.closest('.psong.on') && v.live || e.detail && !songsStill()) return; choseSong(); }
     if (d.view) { if (ctx.own) turned.black.mine = Date.now(); viewTo(d.view, ctx.own); return draw(); }
     if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.face !== undefined) { closeWays(!e.detail); const { display2 } = ctx.show; return ctx.say('black', { on: !!d.face, which: d.face || null, second: !!d.face && d.face === display2 }); } // second: for a projector window from before
