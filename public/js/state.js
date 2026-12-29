@@ -391,11 +391,11 @@ export class State extends EventTarget {
 
   // ---- endless music ----
   bytes(id) { return store.contentOf(this.show.files[id]); }
-  // Looks for smooth loops in each song that needs them, one at a time. The answer is kept with the song, for every device. first: a song that somebody made endless while it plays.
+  // Looks for smooth loops in each song that needs them, one at a time. The answer is kept with the song, for every device. A song with a shorter list from before is left to the laptop, so that no phone downloads it only for that. first: a song that somebody made endless while it plays.
   async findLoops(first = null) {
-    if (this.looping || !this.show) return; const now = this.show.files[first], id = [...(now && now.type === 'song' && !now.turns && now.duration <= LONG_SONG ? [first] : []), ...toLoop(this.show)].find(x => !this.deaf.has(x) && (this.remote ? this.show.files[x].online : !this.missing.has(x))); if (!id) return;
+    if (this.looping || !this.show) return; const now = this.show.files[first], id = [...(now && now.type === 'song' && !now.jumps && !(this.remote && now.turns) && now.duration <= LONG_SONG ? [first] : []), ...toLoop(this.show)].find(x => !this.deaf.has(x) && (this.remote ? this.show.files[x].online && !this.show.files[x].turns : !this.missing.has(x))); if (!id) return;
     this.looping = id; this.fire();
-    try { const loops = await analyse(await this.bytes(id)); this.edit(show => { if (show.files[id]) show.files[id].turns = loops; }, true); const f = this.show.files[id]; if (f && !f.turns) { f.turns = loops; this.onlyHere?.(id, loops); } } // a phone that is switched off on the laptop changes nothing for others, but its own player still needs them
+    try { const loops = await analyse(await this.bytes(id)); this.edit(show => { if (show.files[id]) show.files[id].jumps = loops; }, true); const f = this.show.files[id]; if (f && !f.jumps) { f.jumps = loops; this.onlyHere?.(id, loops); } } // a phone that is switched off on the laptop changes nothing for others, but its own player still needs them
     catch (error) { console.warn(error); this.deaf.add(id); if (error.message === 'away') setTimeout(() => { this.deaf.delete(id); this.fire(); }, 30000); }
     this.looping = null; this.fire();
   }

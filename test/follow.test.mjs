@@ -88,7 +88,7 @@ test('a projector window from before the update doesn’t keep the line to the p
 });
 test('a tab of the laptop page from before the update gives up the line to the phones too', async () => {
   const holds = p => p.evaluate(async () => { const l = (await navigator.locks.query()).held.find(l => l.name === 'wedding-relay'); return l?.clientId; }), was = await holds(desk);
-  await desk.evaluate(() => { const send = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function (m) { if (m?.type === 'relay') { m = structuredClone(m); delete m.relay.knows; } return send.call(this, m); }; });
+  await desk.evaluate(() => { const send = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function (m) { if (m?.type === 'relay') { m = structuredClone(m); m.relay.knows = 5; } return send.call(this, m); }; });
   const tab = await first.newPage(); await tab.goto(at); await tab.waitForSelector('#list .row'); const now = await until('the new tab took it', async () => { const id = await holds(tab); return id && id !== was && id; }); await wait(2500); assert.equal(await holds(tab), now, 'and keeps it'); await tab.close(); await until('the first one has it again', async () => { const id = await holds(desk); return id && id !== now; });
 });
 test('a laptop that is opened while another one is on the projector follows it at once, and the one on the projector never follows itself', async () => {

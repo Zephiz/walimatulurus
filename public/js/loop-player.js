@@ -62,8 +62,9 @@ export class LoopMedia {
   close() { this.pause(); this.out.disconnect(); this.buffer = null; }
 
   // Where it goes back this time. Never soon after a jump, if that can be, and each place in its turn, the latest one first. So the whole song is heard, and then it goes on differently each time.
+  // With many places it would take hours until the early ones have their turn. So after the first time it is any of those that were used least.
   choose(offset, fade) {
-    const ahead = this.jumps.filter(j => j[0] > offset + fade + 0.1), later = ahead.filter(j => j[0] > offset + 8), often = j => this.used.get(String(j)) || 0, jump = (later.length ? later : ahead).sort((a, b) => often(a) - often(b) || b[0] - a[0])[0];
+    const ahead = this.jumps.filter(j => j[0] > offset + fade + 0.1), later = ahead.filter(j => j[0] > offset + 8), often = j => this.used.get(String(j)) || 0, turn = (later.length ? later : ahead).sort((a, b) => often(a) - often(b) || b[0] - a[0]), many = this.jumps.length > 12 && [...this.used.values()].some(Boolean) && turn.length, jump = turn[many ? Math.floor(Math.random() * turn.filter(j => often(j) === often(turn[0])).length) : 0];
     if (jump) this.used.set(String(jump), often(jump) + 1); return jump;
   }
 

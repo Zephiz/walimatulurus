@@ -33,14 +33,14 @@ async function readJson(dir, name) {
 export async function loadShow() {
   const dir = await root();
   const [a, b] = [await readJson(dir, 'show.json'), await readJson(dir, 'show-before.json')];
-  const kept = a?.parts ? a : b?.parts ? b : null, show = cleanShow(kept || emptyShow()); if (!kept || kept.knows >= 5) return show;
-  const seen = await loadOnline(); if (seen?.id !== show.id) return show; const five = kept.knows >= 4; keepFades(show, seen, five); if (show.def && seen.def) keepFades(show.def, seen.def, five); return kept.knows >= 3 ? show : keepUnseen(show, seen, kept.knows !== 2); // another tab that is still open here has the version before, and saved it
+  const kept = a?.parts ? a : b?.parts ? b : null, show = cleanShow(kept || emptyShow()); if (!kept || kept.knows >= 6) return show;
+  const seen = await loadOnline(); if (seen?.id !== show.id) return show; const five = kept.knows >= 4, six = kept.knows >= 5; keepFades(show, seen, five, six); if (show.def && seen.def) keepFades(show.def, seen.def, five, six); return kept.knows >= 3 ? show : keepUnseen(show, seen, kept.knows !== 2); // another tab that is still open here has the version before, and saved it
 }
 
 let saving = Promise.resolve();
 export function saveShow(show) {
   show.changed = new Date().toISOString();
-  const text = JSON.stringify({ ...show, knows: 5 }, null, 1); // knows: an older version leaves this out, or writes a lower number
+  const text = JSON.stringify({ ...show, knows: 6 }, null, 1); // knows: an older version leaves this out, or writes a lower number
   saving = saving.catch(() => {}).then(async () => {
     const dir = await root();
     const last = await readJson(dir, 'show.json');
@@ -250,10 +250,10 @@ export async function inspect(file, { path = null, strict = true, as = null, id 
   }
   if (as) return { data, record: { ...as, path, thumb: info.thumb } };
   const ext = resized ? 'jpg' : endOf(file.name, type);
-  return { data, record: { id, type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, loop: null, turns: null, loud: null, ...info } };
+  return { data, record: { id, type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, loop: null, turns: null, jumps: null, loud: null, ...info } };
 }
 // What this device knew about a file stays: that it is online, its smaller copy, its loops. A photo made smaller by another device keeps the size of the online copy.
-export const joined = (record, was) => was ? { ...record, name: was.name || record.name, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, turns: was.turns || null, loud: was.loud ?? null, key: was.key || 0, category: was.category || record.category || '', size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
+export const joined = (record, was) => was ? { ...record, name: was.name || record.name, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, turns: was.turns || null, jumps: was.jumps || null, loud: was.loud ?? null, key: was.key || 0, category: was.category || record.category || '', size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
 // Checks one file, then copies it into the app. Returns its record for show.files.
 export async function addFile(file, { path = null, onProgress = () => {}, signal, as = null, id = null, using = [], was = null } = {}) {
   const { data, record: made } = await inspect(file, { path, as, id }), record = joined(made, was);

@@ -46,7 +46,7 @@ class Relay {
     this.tell();
   }
   // Tells the laptop's own windows how the phones are doing.
-  tell() { this.say({ to: 'control', type: 'relay', relay: { knows: 5, phones: this.phones, list: this.list, late: this.late, allowed: this.allowed, fresh: this.fresh, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut, full: this.full, other: Date.now() - this.other < 12000 } }); }
+  tell() { this.say({ to: 'control', type: 'relay', relay: { knows: 6, phones: this.phones, list: this.list, late: this.late, allowed: this.allowed, fresh: this.fresh, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut, full: this.full, other: Date.now() - this.other < 12000 } }); }
 
   // ---- from the laptop's windows ----
   local(data) {

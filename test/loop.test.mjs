@@ -2,6 +2,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { findLoops, smooth } from '../public/js/loop.js';
+import { LoopMedia } from '../public/js/loop-player.js';
 import { done, fromDevice, openItem, saveItem, seed, songWay, start } from './help.mjs';
 
 // A small made-up song: plucked notes, a bass and a soft drum. "plan" says which 6-second section comes when. speed: how much longer or shorter each half second is, as when people play it.
@@ -20,6 +21,15 @@ test('it finds the parts of a song that are the same, to less than a millisecond
   const loops = findLoops(song('ABACABAC', 11025), 11025); assert.ok(smooth(loops) >= 1, JSON.stringify(loops));
   for (const [from, to, , match] of loops.filter(j => j[3])) { const off = (from - to) / 6; assert.ok(Math.abs(off - Math.round(off)) * 6 < 0.001 || match < 0.9, `${from} to ${to}`); assert.ok(from > 20 && from - to >= 6); }
   assert.ok(loops[0][3] > 0.95);
+});
+test('a song that repeats a lot gives many places, all on the beat, and another one gives few', () => {
+  const x = song('ABACABACABADABAC', 11025), all = findLoops(x, 11025), few = findLoops(song('ABCDEFGHIJ', 11025), 11025); assert.ok(all.length > 10 && all.length <= 100, `${all.length} places`); assert.ok(few.length <= 10, `${few.length} places`); assert.equal(new Set(all.map(String)).size, all.length);
+  for (const [from, to] of all) { const off = (from - to) / 0.5; assert.ok(Math.abs(off - Math.round(off)) < 0.1, `${from} to ${to}`); }
+});
+test('with many places the whole song is heard first, and then it goes back somewhere else each time. With few, each has its turn', () => {
+  const go = (jumps, times) => { const me = { jumps, used: new Map() }, out = []; let at = 0; for (let i = 0; i < times; i++) { const j = LoopMedia.prototype.choose.call(me, at, 0.04); assert.ok(j[0] > at + 8, 'never soon after a jump'); out.push(j); at = j[1]; } return out; };
+  const many = Array.from({ length: 40 }, (_, i) => [60 + i * 4, 2 + i, 0.04, 0.9]), one = go(many, 40), two = go(many, 40); assert.deepEqual(one[0], many.at(-1), 'the latest one first'); assert.equal(new Set(one.map(String)).size, 40, 'each has its turn before one comes again'); assert.notDeepEqual(one, two); assert.ok(new Set(one.slice(1, 9).map(j => Math.floor(j[0] / 40))).size >= 2, 'early ones too');
+  const less = many.slice(0, 5); assert.deepEqual(go(less, 5), [...less].reverse());
 });
 test('a song played by people, a little faster here and slower there, goes back on the beat too', () => {
   for (const plan of ['ABAB', 'ABCAB']) {

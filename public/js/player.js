@@ -129,7 +129,7 @@ export class Player extends EventTarget {
     if (this.on?.part) { // volume, fades and what happens at the end can change while it plays
       const fresh = this.freshen(this.on);
       if (fresh && this.auto && this.black && this.hides(this.on.part) && this.face !== (this.on.part.face || main)) this.setBlack(true, this.on.part.face, true); if (fresh && this.hides(this.on.part) !== !!this.on.hides) { this.on.hides = !this.on.hides; if (this.on.hides) { if ((!this.black || this.on.part.face) && !this.still) this.setBlack(true, this.on.part.face, true); } else if (this.auto) this.setBlack(false); }
-      this.volumes(); this.tune(this.on); if (this.on.loop) { const f = show.files[this.on.tracks[this.on.track]?.id]; if (f) this.on.loop.setJumps(jumpsOf(f)); }
+      this.volumes(); this.tune(this.on); if (this.on.loop) { const now = this.on.tracks[this.on.track], f = show.files[now?.id]; if (f) this.on.loop.setJumps(jumpsOf(f, show, now)); }
     }
     this.prepare(); this.changed();
   }
@@ -215,7 +215,7 @@ export class Player extends EventTarget {
     try {
       await Promise.race([Promise.all([wait(1000), before]), hurry]); if (token !== slot.token) return true;
       const song = await decodeSong(await this.bytes(file)); if (token !== slot.token) return true;
-      slot.loop = new LoopMedia(song, jumpsOf(file), { from, to }); slot.loop.currentTime = from + at; slot.loop.volume = this.volumeOf(slot); this.tune(slot); return true;
+      slot.loop = new LoopMedia(song, jumpsOf(file, this.show, { from, to }), { from, to }); slot.loop.currentTime = from + at; slot.loop.volume = this.volumeOf(slot); this.tune(slot); return true;
     } catch (error) { console.warn(error); return false; } finally { done(); }
   }
 
@@ -228,7 +228,7 @@ export class Player extends EventTarget {
       await before; if (!here()) return; const song = await decodeSong(await this.bytes(file)); done();
       if (sound().state !== 'running') { await Promise.race([sound().resume(), wait(1200)]); if (sound().state !== 'running') throw new DOMException('Sound is not allowed yet', 'NotAllowedError'); } // before anything changes, so the file simply plays on
       while (here() && (this.state !== 'playing' || slot.media.paused || slot.media.seeking)) await wait(50); if (!here()) return;
-      const old = slot.audio, level = old.volume; loop = slot.loop = new LoopMedia(song, jumpsOf(this.show.files[track.id] || file), { from: track.from, to: track.to }); loop.volume = this.volumeOf(slot); this.tune(slot);
+      const old = slot.audio, level = old.volume; loop = slot.loop = new LoopMedia(song, jumpsOf(this.show.files[track.id] || file, this.show, track), { from: track.from, to: track.to }); loop.volume = this.volumeOf(slot); this.tune(slot);
       const later = await loop.over(old, 0.08, isLed(old)); await wait(later * 1000); for (let i = 1; i <= 8 && token === slot.token && slot.loop === loop; i++) { old.volume = level * (1 - i / 8); await wait(10); }
       if (token === slot.token && old === slot.audio && slot.loop === loop) { old.pause(); old.removeAttribute('src'); old.load(); }
     } catch (error) { console.warn(error); slot.deafAt = performance.now(); if (loop && slot.loop === loop) { slot.loop = null; loop.close(); } } finally { slot.turning = false; done(); }
@@ -273,7 +273,7 @@ export class Player extends EventTarget {
   }
 
   // Changes when the part changes, and also when a file it needs was downloaded, so the copy on this laptop is used.
-  makeOf(part) { return JSON.stringify([part, [...part.songs, ...part.photos, part.video, part.picture].filter(id => this.away?.has(id)).map(id => id + this.small(id)), endless(part) ? jumpsOf(this.show.files[part.songs[0]]) : 0]); }
+  makeOf(part) { return JSON.stringify([part, [...part.songs, ...part.photos, part.video, part.picture].filter(id => this.away?.has(id)).map(id => id + this.small(id)), endless(part) ? jumpsOf(this.show.files[part.songs[0]], this.show) : 0]); }
   // The smaller copy plays while the internet is weak. A file that is on this device always plays in full.
   small(id) { const f = this.show?.files[id]; return !!f?.small && !!this.away?.has(id) && (this.net.weak || this.light(f)); }
   streams(slot) { return !!slot && !slot.loop && !!slot.urls.get(slot.tracks[slot.track]?.id)?.startsWith('/'); } // the address that plays now decides: the file may have arrived on this device since

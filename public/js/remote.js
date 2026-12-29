@@ -71,12 +71,12 @@ export class RemoteState extends State {
   get locked() { return !!this.link.barred || !!this.show?.lock; }
   edit(change, locked) { if (!this.link.barred) super.edit(change, locked); }
   // What a phone that is switched off found out about a song. It is never sent, so it doesn't count as a change made here.
-  onlyHere(id, turns) { (this.found ||= {})[id] = turns; if (this.base?.files[id]) this.base.files[id].turns = turns; }
+  onlyHere(id, jumps) { (this.found ||= {})[id] = jumps; if (this.base?.files[id]) this.base.files[id].jumps = jumps; }
   // The newest online copy. Changes made here that it doesn't have yet stay on top of it.
   arrive(theirs, n) {
     const first = !this.show; theirs = theirs ? cleanShow(theirs) : first ? emptyShow() : this.base;
     const mine = this.base && this.show ? diffShow(this.sent.on(this.base), this.show) : null, old = this.show, back = this.sent.back(n); if (theirs.lock) this.refused(back, theirs);
-    for (const [id, turns] of Object.entries(this.found || {})) if (theirs.files[id]) theirs.files[id].turns ||= turns;
+    for (const [id, jumps] of Object.entries(this.found || {})) if (theirs.files[id]) theirs.files[id].jumps ||= jumps;
     this.base = structuredClone(theirs); theirs = this.sent.on(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.letGo(old); this.away = this.notHere(); this.fire(); this.look().then(() => this.fire());
     clearTimeout(this.copying); this.copying = setTimeout(() => store.saveCopy(this.base).catch(() => {}), 1500);
     if (mine && !this.timer && !noChange(diffShow(this.sent.on(this.base), this.show))) this.timer = setTimeout(() => this.save(), 300);
