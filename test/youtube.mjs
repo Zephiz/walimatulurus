@@ -6,6 +6,7 @@ export const VIDEOS = [
   { video: 'breaksbrea1', name: 'Breaks in the middle', by: 'Piano Room', duration: 90 },
   { video: 'evilevilev1', name: '<img src=x onerror="window.evil=1"> & "quotes"', by: '<b>Someone</b>', duration: 30 },
   { video: 'adfirstadf1', name: 'With something before it', by: 'Piano Room', duration: 40 },
+  { video: 'touchtouch1', name: 'Wants a touch', by: 'Piano Room', duration: 40 }, // like every video on an iPhone
 ];
 const DOT = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
 // What the page asks: looked.length searches so far. down: YouTube's own pages can't be reached.
@@ -24,17 +25,17 @@ function player(videos) {
   class Player {
     constructor(frame, { events }) {
       const id = new URL(frame.src).pathname.split('/').pop(); Object.assign(this, { frame, events, id, about: videos.find(v => v.video === id), state: -1, at: 0, since: 0, vol: 100, quiet: false, gone: false, asked: [], breaks: id.startsWith('breaks') && !window.broke });
-      window.tubes.push(this); setTimeout(() => { if (!this.gone) { this.there = true; events.onReady({ target: this }); } }, 120);
+      window.tubes.push(this); setTimeout(() => { if (!this.gone) { this.there = true; events.onReady({ target: this }); } }, 120); // the real one tells the exact length only when it plays
     }
     turn(to) { if (this.gone || this.state === to) return; this.at = this.getCurrentTime(); this.state = to; this.since = performance.now(); clearTimeout(this.ends); if (to === 1) { this.ends = setTimeout(() => { this.at = this.about.duration; this.state = 0; this.events.onStateChange({ data: 0 }); }, (this.about.duration - this.at) * 1000); if (this.breaks && this.at < 3) setTimeout(() => { if (this.state === 1 && this.breaks) { window.broke = true; this.turn(-1); this.events.onError({ data: 5 }); } }, (3 - this.at) * 1000); } this.events.onStateChange({ data: to }); }
     later(fn, ms) { clearTimeout(this.next); this.next = setTimeout(() => this.gone || fn(), ms); }
     starts() { this.later(() => { if (this.id.startsWith('refused')) return this.events.onError({ data: 150 }); this.turn(3); this.later(() => this.turn(1), this.id.startsWith('adfirst') && !this.had ? 5500 : 90); this.had = true; }, 40); }
-    playVideo() { this.asked.push('play'); if (this.state !== 1) this.starts(); }
+    playVideo() { this.asked.push('play'); if (this.cues) return; /* the real one forgets it while it makes a video ready */ if (this.id.startsWith('touch') && !this.touched) return this.later(() => this.events.onAutoplayBlocked?.({}), 60); if (this.state !== 1) this.starts(); }
     pauseVideo() { this.asked.push('pause'); this.later(() => { if (this.state === 1 || this.state === 3) this.turn(2); }, 60); }
     seekTo(to) { this.asked.push(`to ${Math.round(to)}`); const was = this.state; if (was === 1 || was === 3) { this.turn(3); this.at = to; this.since = performance.now(); this.later(() => this.turn(1), 120); } else if (was === 2) { this.at = to; } else { this.at = to; this.starts(); } }
-    cueVideoById({ startSeconds = 0 }) { this.asked.push(`cue ${Math.round(startSeconds)}`); this.at = startSeconds; this.state = -1; this.later(() => this.turn(5), 50); }
+    cueVideoById({ startSeconds = 0 }) { this.asked.push(`cue ${Math.round(startSeconds)}`); this.at = startSeconds; this.state = -1; this.cues = true; this.later(() => { this.cues = false; this.turn(5); }, 250); }
     getCurrentTime() { return this.state === 1 ? Math.min(this.about.duration, this.at + (performance.now() - this.since) / 1000) : this.at; }
-    getDuration() { return this.state === -1 && !this.had ? 0 : this.about.duration; }
+    getDuration() { return this.state === -1 && !this.had ? 0 : this.about.duration - (this.had ? 0.4 : 0); }
     getPlayerState() { return this.state; } getVideoLoadedFraction() { return Math.min(1, this.getCurrentTime() / this.about.duration + 0.3); }
     mute() { if (this.state === -1 && !this.there) throw new Error('too early'); this.quiet = true; } unMute() { this.quiet = false; } setVolume(v) { this.vol = v; }
     destroy() { this.gone = true; clearTimeout(this.next); clearTimeout(this.ends); this.state = -1; this.frame.remove(); }

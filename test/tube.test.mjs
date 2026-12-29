@@ -23,7 +23,7 @@ after(() => app?.stop());
 
 test('it searches only when somebody presses, and the same words again cost no search', async () => {
   await page.click('#tabs [data-tab=music]'); assert.equal(await page.isVisible('#toTube'), false, 'nothing is typed'); await page.type('#search', 'song', { delay: 30 }); await wait(300); assert.equal(tube.looked.length, 0); assert.match(await page.innerText('#toTube'), /Search YouTube[\s\S]*Your files[\s\S]*4 matches/); await shot('typed');
-  await page.fill('#search', '  wedding   piano '); await page.click('#toTube button'); await page.waitForSelector('.card.hit'); assert.deepEqual(tube.looked, ['wedding piano']); assert.equal(await page.locator('.card.hit').count(), 6); assert.equal(await page.isVisible('#tabs'), false); await shot('found');
+  await page.fill('#search', '  wedding   piano '); await page.click('#toTube button'); await page.waitForSelector('.card.hit'); assert.deepEqual(tube.looked, ['wedding piano']); assert.equal(await page.locator('.card.hit').count(), VIDEOS.length); assert.equal(await page.isVisible('#tabs'), false); await shot('found');
   await page.press('#search', 'Enter'); await page.click('#tubeGo button, button#tubeGo'); await wait(200); assert.equal(tube.looked.length, 1, 'the same words'); await page.fill('#search', 'violin'); await wait(300); assert.equal(tube.looked.length, 1); await page.press('#search', 'Enter'); await until('the second search', () => tube.looked.length === 2);
 });
 test('titles are only ever text', async () => {
@@ -47,6 +47,13 @@ test('the volume slider, Speech and Display work on it', async () => {
 });
 test('the next item takes over: never two sounds at once in the end, and YouTube’s player is put away', async () => {
   await say('play', { id: ids['Our story'] }); await runs('Our story'); await wait(900); const l = await loud(big); assert.equal(l.tubes.length, 0); assert.ok(l.films >= 1); await say('goBack'); await until('back to YouTube', async () => (await loud(big)).tubes[0]?.at > 9); await wait(900); assert.equal((await loud(big)).films, 0);
+});
+test('Restart is back at the beginning at once, and Back to begins at its own second', async () => {
+  const made = () => big.evaluate(() => window.tubes.length); await wait(1200); const were = await made(); await page.click('#againItem'); await until('from the beginning', async () => { const [t] = (await loud(big)).tubes; return t && t.at < 2 && (await status()).position < 2; }, 2500); assert.equal(await made(), were, 'the same player, so no title and no ad again');
+  await wait(1100); await say('moveTo', { at: 40 }); await until('moved', async () => (await status()).position > 40.5); await wait(300); await say('fadeOut', { seconds: 0.5 }); await until('it is off', async () => (await status()).state === 'waiting' && !(await loud(big)).tubes.length); await wait(700); await say('goBack'); await until('it plays from there, not only its picture', async () => { const [t] = (await loud(big)).tubes; return t && t.at > 39 && t.at < 46; }, 4000);
+});
+test('Pause and Play on a keyboard go to YouTube itself, and the show follows', async () => {
+  const key = what => big.evaluate(what => window.tubes.filter(t => !t.gone).at(-1)[what](), what); await until('it plays', async () => (await status()).state === 'playing' && (await loud(big)).tubes[0]?.vol > 30); await wait(1200); await key('pauseVideo'); await until('the show is paused', async () => (await status()).state === 'paused', 3000); await wait(1500); await key('playVideo'); await until('it goes on', async () => (await status()).state === 'playing' && (await loud(big)).tubes[0]?.vol > 30, 4000);
 });
 test('it ends by itself, and with Repeat it begins again', async () => {
   await plays('A short one'); await runs('A short one'); await until('it can be heard', async () => (await loud(big)).tubes[0]?.id === 'shortshort1'); await say('moveTo', { at: 6.5 }); await until('it is over', async () => (await status()).state === 'waiting', 4000); await until('silent', async () => (await loud(big)).tubes.length === 0); assert.equal((await loud(big)).all <= 2, true, JSON.stringify(await loud(big)));
@@ -74,6 +81,13 @@ test('while it is locked it can be played, and not kept', async () => {
 });
 test('the eye plays it here only, and what guests see goes on', async () => {
   if ((await status()).currentId !== idOf('Piano for a wedding')) await plays('Piano for a wedding'); await runs('Piano for a wedding'); await hit('A short one').locator('[data-hear]').click(); await page.waitForSelector('dialog.ask'); await wait(500); await page.click('dialog.ask button:has-text("Without sound")'); await until('it plays here', () => page.evaluate(() => window.tubes?.some(t => !t.gone && t.state === 1 && t.id === 'shortshort1'))); assert.equal((await loud(page)).tubes.length, 0, 'without sound'); assert.equal((await loud(big)).tubes[0]?.id, 'pianopiano1'); await wait(700); await shot('eye'); await page.keyboard.press('Escape'); await until('it is put away', async () => (await loud(page)).all === 0);
+});
+test('where the browser wants a touch on the picture first, the eye stays open and that touch starts it', async () => {
+  const own = () => page.evaluate(() => { const t = window.tubes.filter(t => !t.gone).at(-1); return t && { id: t.id, state: t.state, touch: t.frame.style.pointerEvents }; }); await hit('Wants a touch').locator('[data-hear]').click(); await page.waitForSelector('dialog.ask'); await wait(500); await page.click('dialog.ask button:has-text("Without sound")'); await until('it waits for the touch', async () => { const t = await own(); return t?.id === 'touchtouch1' && t.touch === 'auto'; });
+  assert.ok(await page.isVisible('#ear')); await page.evaluate(() => { const t = window.tubes.filter(t => !t.gone).at(-1); t.touched = true; t.playVideo(); }); await until('it plays', async () => (await own()).state === 1 && await page.getAttribute('#earPlay', 'aria-label') === 'Pause'); await wait(500); assert.equal((await own()).state, 1); assert.equal((await own()).touch, ''); assert.equal((await loud(big)).tubes[0]?.id, 'pianopiano1'); await page.click('#earClose');
+});
+test('words with a space stay words, also after a long thought in the middle', async () => {
+  const was = (await status()).state; await page.click('#search'); await page.fill('#search', 'canon'); await wait(6400); assert.notEqual(await page.evaluate(() => document.activeElement.id), 'search', 'it let go'); await page.keyboard.type(' in d', { delay: 60 }); assert.equal(await page.inputValue('#search'), 'canon in d'); await wait(300); assert.equal((await status()).state, was, 'the show wasn’t touched');
 });
 test('the laptop’s page can be loaded again while it plays', async () => {
   await page.reload(); await page.waitForSelector('#list .row'); await listen(page); await runs('Piano for a wedding'); await until('its name is there', async () => /Piano for a wedding/.test(await page.innerText('#pName'))); await wait(900); await page.click('#play'); await until('Pause works', async () => (await status()).state === 'paused' && !(await loud(big)).tubes.length);

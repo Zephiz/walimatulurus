@@ -51,7 +51,7 @@ export class State extends EventTarget {
   get autoSync() { return localStorage.getItem('autoSync') === 'on'; }
   set autoSync(on) { if (on) localStorage.setItem('autoSync', 'on'); else localStorage.removeItem('autoSync'); }
   // Is there room for a download that nobody asked for? Not while guests see a video that comes from the internet.
-  get calm() { const s = this.link.on ? this.link.status : null; return navigator.onLine && !this.net.weak && !(s && (s.weak || s.bg?.stands || s.state === 'playing' && this.away.has(s.trackId) && this.show.files[s.trackId]?.type === 'video')); }
+  get calm() { const s = this.link.on ? this.link.status : null; return navigator.onLine && !this.net.weak && !(s && (s.weak || s.bg?.stands || s.state === 'playing' && (isTube(s.trackId) || this.away.has(s.trackId) && this.show.files[s.trackId]?.type === 'video'))); }
   // Somebody pressed a button that needs the files: what goes on by itself makes way, and goes on later.
   async makeWay() { if (!this.busy?.quiet) return; this.soft?.abort(); for (let i = 0; i < 100 && this.busy?.quiet; i++) await new Promise(ok => setTimeout(ok, 50)); }
   // Where a file can be watched or heard from: this laptop first, then the internet.

@@ -12,20 +12,20 @@ let tool = null;
 function api() {
   return tool ||= new Promise((ok, no) => {
     if (window.YT?.Player) return ok(window.YT); const s = document.createElement('script'); let t = null;
-    const lost = () => { clearTimeout(t); s.remove(); tool = null; if (!window.YT?.Player) { delete window.YT; delete window.YTConfig; } no(trouble('YouTube can’t be reached. Check the internet', { away: true })); };
+    const lost = () => { clearTimeout(t); s.remove(); tool = null; if (!window.YT?.Player) window.YT = window.YTConfig = undefined; /* they can't be deleted, and while they are there YouTube thinks that it is still loading */ no(trouble('YouTube can’t be reached. Check the internet', { away: true })); };
     window.onYouTubeIframeAPIReady = () => { clearTimeout(t); ok(window.YT); }; t = setTimeout(lost, 12000); s.src = `${HOME}/iframe_api`; s.onerror = lost; document.head.append(s);
   });
 }
 
 export class Tube extends EventTarget {
-  // box: where its picture goes. It fills it.
-  constructor(box) {
-    super(); this.box = box; this.y = this.frame = this.url = null; this.turn = 0; this.loud = 1; this.deaf = false; this.sent = {}; this.error = null; this.plain();
+  // box: where its picture goes. It fills it. touch: where the browser wants a touch on the picture itself before it plays, that touch reaches YouTube.
+  constructor(box, touch = false) {
+    super(); this.box = box; this.touch = touch; this.y = this.frame = this.url = null; this.turn = 0; this.loud = 1; this.deaf = false; this.sent = {}; this.error = null; this.plain();
     this.beat = setInterval(() => this.tick(), 100);
   }
   get web() { return true; } // its sound can't be led to another output
   // As if nothing had happened yet. want: the place that was asked for, until YouTube is there. goes: it should play.
-  plain() { this.want = 0; this.wantAt = 0; this.goes = this.over = this.began = this.heard = false; this.state = -1; this.long = 0; this.asks = null; this.stood = 0; this.last = 0; this.halts = false; } // halts: Pause is on its way
+  plain() { this.want = 0; this.wantAt = 0; this.goes = this.over = this.began = this.heard = false; this.state = -1; this.long = 0; this.asks = null; this.stood = 0; this.last = 0; this.halts = this.blocked = this.rests = false; } // rests: it really stands still since the last Pause. halts: Pause is on its way. blocked: the browser didn't let it begin
 
   // ---- which video ----
   get src() { return this.url || ''; }
@@ -44,7 +44,7 @@ export class Tube extends EventTarget {
       this.y = new YT.Player(f, { events: {
         onReady: () => { if (!here()) return; clearTimeout(late); this.cued = this.want; if (this.want) this.y.cueVideoById({ videoId: video, startSeconds: this.want }); this.turned(this.y.getPlayerState()); this.sound(); done(); },
         onStateChange: e => here() && this.turned(e.data), onError: e => { if (!here()) return; clearTimeout(late); fails(REFUSED[e.data] ? trouble('YouTube doesn’t let this video play here. Choose another one', { refused: true, code: e.data }) : trouble('YouTube couldn’t play this video. Press Play again', { code: e.data })); },
-        onAutoplayBlocked: () => here() && this.answer(new DOMException('Sound is not allowed yet', 'NotAllowedError')) } });
+        onAutoplayBlocked: () => { if (!here()) return; this.blocked = this.touch; this.answer(new DOMException('Sound is not allowed yet', 'NotAllowedError')); } } });
     }, error => { clearTimeout(late); fails(error); });
   }
   fail(error) { this.error = error; this.goes = false; this.answer(error); this.dispatchEvent(new Event('error')); }
@@ -54,15 +54,15 @@ export class Tube extends EventTarget {
   // ---- what YouTube says ----
   turned(state) {
     const was = this.state; this.state = state; this.stateAt = performance.now();
-    if (state === GOES) { if (!this.goes) { if (was === STANDS && this.began && performance.now() - this.stood > 600 && !this.seeking) this.dispatchEvent(new Event('taken')); if (!this.goes) return this.call('pauseVideo'); } this.began = true; this.measure(); this.sent = {}; this.answer(); this.sound(); this.dispatchEvent(new Event('playing')); } // it came on although nobody wants it now. taken: somebody pressed Play on a keyboard or on headphones, and YouTube took that press
-    if (state === STANDS) { this.stood = performance.now(); this.halts = false; } if (state === 0) this.finish(); if (state === READY) { this.measure(); this.dispatchEvent(new Event('loadeddata')); }
+    if (state === GOES) { if (this.blocked) { this.blocked = false; this.goes = this.heard = true; } if (!this.goes) { if (this.rests && this.began && performance.now() - this.stood > 600 && !this.seeking) this.dispatchEvent(new Event('taken')); if (!this.goes) return this.call('pauseVideo'); } this.began = true; this.rests = false; this.measure(); this.sent = {}; this.answer(); this.sound(); this.dispatchEvent(new Event('playing')); } // it came on although nobody wants it now. taken: somebody pressed Play on a keyboard or on headphones, and YouTube took that press
+    if (state === STANDS) { this.stood = performance.now(); this.halts = false; this.rests = !this.goes; } if (state === 0) this.finish(); if (state === READY) { this.measure(); this.dispatchEvent(new Event('loadeddata')); if (this.goes) this.call('playVideo'); } // Play that came while it was made ready is forgotten by YouTube
   }
   call(what, ...with_) { try { return this.y?.[what]?.(...with_); } catch { return undefined; } }
   // The length in whole seconds is known at once, and the exact one when it plays.
   measure() { const long = this.call('getDuration') || 0; if (long && Math.abs(long - this.long) > 0.02) { this.long = long; this.dispatchEvent(new Event('durationchange')); } }
   finish() { if (this.over) return; this.want = this.last = this.duration; this.wantAt = 0; this.over = true; this.goes = false; if (this.state === GOES || this.state === LOADS) this.call('pauseVideo'); this.dispatchEvent(new Event('ended')); }
   tick() {
-    if (!this.y || !this.ready) return; const now = performance.now(), waits = this.goes && this.state !== GOES && now - (this.askedAt || now) > 2500; if (this.frame && this.waits !== waits) { this.waits = waits; this.frame.style.pointerEvents = waits ? 'auto' : ''; } // an ad may be there, with a button to skip it. Otherwise a press on the picture belongs to the page
+    if (!this.y || !this.ready) return; const now = performance.now(), waits = this.blocked || this.goes && this.state !== GOES && now - (this.askedAt || now) > 2500; if (this.frame && this.waits !== waits) { this.waits = waits; this.frame.style.pointerEvents = waits ? 'auto' : ''; } // an ad may be there, with a button to skip it. Otherwise a press on the picture belongs to the page
     if (this.goes && this.state === GOES) { this.measure(); if (this.long && !this.seeking && this.currentTime >= this.duration) return this.finish(); }
     if (this.halts && this.goes && this.state === GOES && now - this.stood > 700) { this.halts = false; this.answer(); } // Pause and Play came so fast that it never stopped
     if (this.goes && this.began && this.state === STANDS && !this.asks && !this.seeking && now - this.stood > 500) { this.stood = now + 2000; this.dispatchEvent(new Event('taken')); } // somebody pressed Pause on a keyboard
@@ -93,14 +93,14 @@ export class Tube extends EventTarget {
   get ended() { return this.over; }
   // It has begun when the picture moves. A video can have an ad before it, and YouTube doesn't say so. So after a few seconds without a picture it counts as begun too, and guests see what YouTube shows.
   async play() {
-    if (!this.url) throw new DOMException('Nothing to play', 'AbortError'); if (this.over) this.currentTime = 0; const { turn } = this; this.goes = true; this.askedAt = performance.now(); this.answer(new DOMException('Asked again', 'AbortError'));
+    if (!this.url) throw new DOMException('Nothing to play', 'AbortError'); if (this.over) this.currentTime = 0; const { turn } = this; this.goes = true; this.blocked = false; this.askedAt = performance.now(); this.answer(new DOMException('Asked again', 'AbortError'));
     const asked = new Promise((ok, no) => { this.asks = { ok, no, timer: null }; }), mine = this.asks; asked.catch(() => {});
     this.ready.then(async () => {
       if (turn !== this.turn || this.asks !== mine) return; this.call('playVideo'); if (this.state === GOES && !this.halts) return this.answer();
       mine.timer = setTimeout(() => this.asks === mine && this.answer(), this.began ? 8000 : 4500); // the second time there is no ad, so it is only slow
     }, error => this.asks === mine && this.answer(error)); return asked;
   }
-  pause() { const was = this.goes; this.goes = false; this.answer(new DOMException('Paused', 'AbortError')); if (was && this.y) { this.stood = performance.now(); this.halts = this.state === GOES; this.call('pauseVideo'); } }
+  pause() { const was = this.goes; this.goes = false; if (was) this.rests = this.state === STANDS; this.answer(new DOMException('Paused', 'AbortError')); if (was && this.y) { this.stood = performance.now(); this.halts = this.state === GOES; this.call('pauseVideo'); } }
 
   // ---- how loud it is ----
   // Until its picture is there nobody hears it either.

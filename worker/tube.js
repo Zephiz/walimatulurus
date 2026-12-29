@@ -10,7 +10,7 @@ export function secondsOf(text) { const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M
 const barred = r => !!r && (r.blocked?.includes(HERE) || r.allowed && !r.allowed.includes(HERE));
 
 async function ask(what, params, env) {
-  const r = await fetch(`${API}/${what}?${new URLSearchParams(params)}`, { headers: { 'X-Goog-Api-Key': env.YOUTUBE_KEY } }), body = await r.json().catch(() => null);
+  const r = await fetch(`${API}/${what}?${new URLSearchParams(params)}`, { headers: { 'X-Goog-Api-Key': env.YOUTUBE_KEY }, signal: AbortSignal.timeout(6000) }), body = await r.json().catch(() => null);
   if (r.ok && body) return body.items || []; const why = body?.error?.errors?.[0]?.reason || body?.error?.status || '';
   throw Object.assign(new Error(`YouTube ${r.status} ${why}`), { over: r.status === 429 || /quota|rateLimit|RESOURCE_EXHAUSTED/i.test(why) });
 }
@@ -22,7 +22,7 @@ async function search(q, env) {
     .map(v => ({ video: v.id, name: v.snippet.title, by: v.snippet.channelTitle, duration: secondsOf(v.contentDetails.duration) }));
 }
 async function picture(id, big) {
-  for (const name of big ? ['hq720', 'mqdefault'] : ['mqdefault']) { const r = await fetch(`${PICTURES}/${id}/${name}.jpg`); if (r.ok) return new Response(r.body, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=604800' } }); }
+  for (const name of big ? ['hq720', 'mqdefault'] : ['mqdefault']) { const r = await fetch(`${PICTURES}/${id}/${name}.jpg`, { signal: AbortSignal.timeout(8000) }).catch(() => null); if (r?.ok) return new Response(r.body, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=604800' } }); }
   return say('', 404);
 }
 
@@ -31,10 +31,10 @@ export async function tube(request, env, url, now = Date.now()) {
   if (url.pathname !== '/tube') return say('', 404); const q = plain(url.searchParams.get('q')), key = q.toLowerCase(); if (!q) return Response.json([]);
   if (request.headers.get('Sec-Fetch-Site') && request.headers.get('Sec-Fetch-Site') !== 'same-origin') return say('', 403); // another website can't use up the searches of a day
   if (!env.YOUTUBE_KEY) return say('The YouTube search isn’t set up yet', 503);
-  let had = found.get(key); if (!had || had.at < now - KEEP) {
+  let had = found.get(key); if (!had || had.at < now - (had.list.length ? KEEP : 60e3)) {
     try { had = { at: now, list: await search(q, env) }; } catch (error) { console.error(error.message); return error.over ? say('The 100 YouTube searches of today are used up. It works again at 4 PM', 429) : say('YouTube doesn’t answer. Try again in a moment', 502); }
     found.delete(key); found.set(key, had); if (found.size > 60) found.delete(found.keys().next().value);
   }
-  return Response.json(had.list, { headers: { 'Cache-Control': 'private, max-age=3600' } });
+  return Response.json(had.list, { headers: { 'Cache-Control': had.list.length ? 'private, max-age=3600' : 'no-store' } });
 }
 export const forget = () => found.clear();

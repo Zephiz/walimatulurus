@@ -189,9 +189,9 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // ---- YouTube, in the place of the files ----
   // Only a press or Enter looks something up, never a letter: a day has 100 searches. The same words again show the same list.
   async function askTube() {
-    const words = field.value.replace(/\s+/g, ' ').trim(), was = library.tube; if (!words) return field.focus(); if (was && was.asked === words && (was.busy || was.list)) return; const mine = library.tube = { asked: words, list: null, busy: true, error: '' }; field.blur(); if (!was) ears.stop(); draw(); toTop();
+    const words = field.value.replace(/\s+/g, ' ').trim(), was = library.tube; if (!words) return field.focus(); if (was && was.asked === words && (was.busy || was.list?.length)) return; const mine = library.tube = { asked: words, list: null, busy: true, error: '' }; field.blur(); if (!was) ears.stop(); draw(); toTop();
     let list = null, error = ''; try {
-      const r = await fetch(`/tube?${new URLSearchParams({ q: words })}`), text = await r.text(); if (r.redirected || r.status === 401) error = 'Sign in again to search YouTube'; else if (!r.ok) error = text || 'YouTube doesn’t answer. Try again in a moment'; else list = JSON.parse(text);
+      const r = await fetch(`/tube?${new URLSearchParams({ q: words })}`, { signal: AbortSignal.timeout(15000) }), text = await r.text(); if (r.redirected || r.status === 401) error = 'Sign in again to search YouTube'; else if (!r.ok) error = text || 'YouTube doesn’t answer. Try again in a moment'; else list = JSON.parse(text);
     } catch { error = navigator.onLine ? 'YouTube doesn’t answer. Try again in a moment' : 'No internet'; }
     if (library.tube !== mine) return; Object.assign(mine, { list, error, busy: false }); if (error) mine.asked = ''; draw();
   }
@@ -207,7 +207,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   const enter = () => { if (tubeOpen()) return void askTube(); if (!library.query.trim() || editor.mode || !ctx.can) return; if (library.day) { const hits = dayHits(ctx.show), p = ctx.show.parts.find(p => hits.has(p.id) && !state.problem(p)); if (p) ctx.say('choose', { id: p.id }); return; } const hit = found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
   field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); if (!ctx.phone || tubeOpen()) enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (tubeOpen()) { field.blur(); tubeBack(); } else if (field.value) presses.noSearch(); else field.blur(); } });
   // away: it let go in the middle of a word, or a list was only just opened. So the next letter belongs to it, and never to the show.
-  const typed = e => { if (!away) return false; if (e.key === 'Enter' && library.query) { away = false; e.preventDefault(); enter(); return true; } if (e.key.length !== 1 || e.key === ' ') return false; field.focus(); return true; };
+  const typed = e => { if (!away) return false; if (e.key === 'Enter' && library.query) { away = false; e.preventDefault(); enter(); return true; } if (e.key.length !== 1 || e.key === ' ' && !library.query.trim()) return false; field.focus(); return true; };
   function listOpened() { clearTimeout(timer); if (ctx.phone) return; away = true; timer = setTimeout(() => { away = false; }, 10000); }
 
   // Esc closes or clears what is open. Only when there is nothing of that kind it belongs to the show.
@@ -220,7 +220,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   async function goBack() {
     spare = false; const box = $('dialog[open]'); if (box) box.close(); else if ($('.menu')) dispatchEvent(new Event('closemenus')); else if (ears.large) ears.stop(); else if (stage.classList.contains('whole')) whole(false); else if (drawers.on) drawers.close(); else if (tubeOpen()) { tubeBack(); guard(); } else if (library.choose || editor.aims) { editor.escape(); guard(); } else if (editor.mode === 'edit') await editor.leave('arrange'); else if (editor.mode) await editor.leave(null); draw();
   }
-  if (ctx.phone) { addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
+  if (ctx.phone) { history.scrollRestoration = 'manual'; addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
 
   state.addEventListener('change', draw); link.addEventListener('status', draw); link.addEventListener('picture', draw); addEventListener('again', draw); tick(); setInterval(tick, 1000);
   return { draw, editor, drawers, ears, typed, turnSound, bedStep, talk: louder, escape, key, get v() { return v; } };

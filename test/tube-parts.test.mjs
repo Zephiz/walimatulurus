@@ -11,7 +11,7 @@ afterEach(() => { globalThis.fetch = real; asked = []; forget(); });
 // Google, as it answers. how: what to answer instead.
 const google = (how = {}) => { globalThis.fetch = async (url, init) => {
   const u = new URL(url); asked.push({ u, key: init?.headers?.['X-Goog-Api-Key'] }); if (u.hostname === 'i.ytimg.com') return how.noBig && u.pathname.includes('hq720') ? new Response('', { status: 404 }) : new Response('jpg'); if (how.throws) throw new Error(`no way, ${KEY}`); if (how.status) return Response.json({ error: { errors: [{ reason: how.reason }] } }, { status: how.status });
-  const ids = ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc', 'ddddddddddd', 'eeeeeeeeeee', 'fffffffffff']; if (u.pathname.endsWith('/search')) return Response.json({ items: ids.map(videoId => ({ id: { videoId } })) });
+  if (how.none) return Response.json({ items: [] }); const ids = ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc', 'ddddddddddd', 'eeeeeeeeeee', 'fffffffffff']; if (u.pathname.endsWith('/search')) return Response.json({ items: ids.map(videoId => ({ id: { videoId } })) });
   const one = (id, more = {}, long = 'PT3M5S') => ({ id, snippet: { title: `Title ${id[0]}`, channelTitle: 'Channel' }, status: { embeddable: true, ...more.status }, contentDetails: { duration: long, ...more.contentDetails } });
   return Response.json({ items: [one('bbbbbbbbbbb'), one('aaaaaaaaaaa'), one('ccccccccccc', { status: { embeddable: false } }), one('ddddddddddd', { contentDetails: { regionRestriction: { blocked: ['MY'] } } }), one('eeeeeeeeeee', { contentDetails: { contentRating: { ytRating: 'ytAgeRestricted' } } }), one('fffffffffff', {}, 'P0D')] });
 }; };
@@ -24,6 +24,7 @@ test('the search answers only what can be played here, in the order of YouTube, 
 test('the same words cost one search in six hours, and a failure is not remembered', async () => {
   google(); const now = 1e12; await ask('/tube?q=Wedding', { now }); await ask('/tube?q=%20wedding%20%20', { now: now + 1000 }); assert.equal(asked.length, 2); await ask('/tube?q=wedding', { now: now + 7 * 3600e3 }); assert.equal(asked.length, 4);
   google({ throws: true }); assert.equal((await ask('/tube?q=violin', { now })).status, 502); google(); assert.equal((await ask('/tube?q=violin', { now })).status, 200);
+  google({ none: true }); const r = await ask('/tube?q=cello', { now }); assert.deepEqual(await r.json(), []); assert.equal(r.headers.get('Cache-Control'), 'no-store'); google(); assert.deepEqual(await (await ask('/tube?q=cello', { now: now + 5000 })).json(), []); assert.equal((await (await ask('/tube?q=cello', { now: now + 61000 })).json()).length, 2, 'an empty answer is only kept for a minute');
 });
 test('every trouble has its own words, and none of them tells the key', async () => {
   for (const [how, env, status, words] of [[{ status: 403, reason: 'quotaExceeded' }, {}, 429, /used up/], [{ status: 400, reason: 'badRequest' }, {}, 502, /doesn’t answer/], [{ throws: true }, {}, 502, /doesn’t answer/], [{}, { env: {} }, 503, /isn’t set up/]]) { google(how); const r = await ask('/tube?q=x', env), text = await r.text(); assert.equal(r.status, status); assert.match(text, words); assert.ok(!text.includes(KEY)); assert.equal(r.headers.get('Cache-Control'), 'no-store'); forget(); asked = []; }

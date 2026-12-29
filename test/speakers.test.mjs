@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { seed, shots, slide, start } from './help.mjs';
+import { youtube } from './youtube.mjs';
 
 const wait = ms => new Promise(r => setTimeout(r, ms)), until = async (what, fn, ms = 9000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(80); } throw new Error(`Never happened: ${what} (${JSON.stringify(last)})`); };
 const OWN = 'Speakers (Realtek)', MIXER = 'Mixer (USB Audio)', EARS = 'Headphones (Buds Stereo)', CALLS = 'Headset (Buds Hands-Free AG Audio)', NEW = 'Hall (HDMI Audio)';
@@ -55,6 +56,10 @@ test('only the headphones are left, or the browser hides the outputs: it says so
   await windows(OWN, [OWN, EARS, NEW], { named: false }); await wait(700); assert.deepEqual(await guests(), [NEW], 'the sound still goes the right way'); assert.equal(await warned(), '');
   await windows(OWN, [OWN, EARS], { named: false }); await until('nobody knows', async () => (await warned()).includes('Guests may hear nothing')); await page.click('[data-do=showOuts]'); await until('the names are back', async () => (await warned()).includes(`Guests hear ${OWN}`));
   await windows(OWN, [OWN, EARS, NEW]); await until('all is well', async () => await warned() === '' && (await guests()).join() === NEW);
+});
+test('YouTube goes where Windows wants it, so it is said when that isn’t where guests listen', async () => {
+  await youtube(x.context); await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.locator('.card.hit', { hasText: 'Piano for a wedding' }).locator('.press').last().click(); await until('it is said', async () => (await warned()).includes(`YouTube plays in ${OWN}, not in ${NEW}. Choose ${NEW} in Windows`)); await page.screenshot({ path: join(shots, 'speakers-youtube.png') });
+  await windows(NEW, [OWN, EARS, NEW]); await until('nothing more to say', async () => await warned() === ''); await windows(OWN, [OWN, EARS, NEW]); await until('again', async () => (await warned()).includes('YouTube plays in')); await page.click('#tubeBar [data-do=tubeOff]'); await say('choose', { id: ids.Cake }); await until('a file goes to the guests', async () => await warned() === ''); await page.click('#tabs [data-tab=day]');
 });
 test('an output that doesn’t answer at once is tried again', async () => {
   await big.evaluate(() => { window.failSinks = true; }); await windows(OWN, [OWN, EARS]); await until('nobody knows where', async () => (await status()).out === null); await big.evaluate(() => { window.failSinks = false; });

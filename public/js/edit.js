@@ -207,7 +207,7 @@ export function startEditor(ctx, redraw) {
     const p = draft; stopListening(); ears.stop(); hush(); const el = p.kind === 'video' ? web || $('#fFilm video') : song; if (!el) return; if (el === web) web.muted = hushed; const mine = ear = { el, index: nth, list: [...tracksOf(p)], busy: true };
     const start = async (index, sec) => {
       mine.index = index; mine.busy = true; const id = mine.list[index]; if (el === song || !el.src) { if (el.held !== id) { const at = await state.source(id); if (ear !== mine) return; if (!at) return stopListening(); if (el === song) { if (url) URL.revokeObjectURL(url); url = at; } el.src = at; el.held = id; } }
-      el.currentTime = sec; el.volume = loud(p); if (!await tune(el, id) || !await ready(el)) return ear === mine && stopListening(); if (ear === mine) await el.play().catch(error => { if (ear !== mine) return; stopListening(); if (error.says) { hint = { at: 'fSwap', text: error.says }; fill(); } }); mine.busy = false;
+      el.currentTime = sec; el.volume = loud(p); if (!await tune(el, id) || !await ready(el)) return ear === mine && stopListening(); if (ear === mine) await el.play().catch(error => { if (ear !== mine) return; stopListening(); if (el === web && el.error) noWeb(); if (error.says) { hint = { at: 'fSwap', text: error.says }; fill(); } }); mine.busy = false;
     };
     let begin = p.start; mine.timer = setInterval(() => {
       if (ear !== mine) return; const list = tracksOf(p); if (draft !== p || list[mine.index] !== mine.list[mine.index]) return stopListening(); const lastOne = mine.index === list.length - 1, end = lastOne && p.end ? p.end : Infinity; el.volume = loud(p); if (!mine.index && !held && p.start !== begin) { begin = p.start; if (el.currentTime < begin) el.currentTime = begin; }
@@ -227,7 +227,7 @@ export function startEditor(ctx, redraw) {
   let web = null; const noWeb = () => { web?.close(); web = null; };
   function drawFilm(id) {
     if (web && web.of !== id) { noWeb(); $('#fFilm').innerHTML = ''; } if (web) return;
-    if (isTube(id)) { const box = $('#fFilm'); box.hidden = false; box.innerHTML = '<div class="tube"></div>'; box.firstChild.style.backgroundImage = `url("${tubeThumb(file(id), true)}")`; web = new Tube(box.firstChild); web.of = id; box.firstChild.addEventListener('click', () => $('#listen').click()); return; }
+    if (isTube(id)) { const box = $('#fFilm'); box.hidden = false; box.innerHTML = '<div class="tube"></div>'; box.firstChild.style.backgroundImage = `url("${tubeThumb(file(id), true)}")`; web = new Tube(box.firstChild, true); web.of = id; box.firstChild.addEventListener('click', () => $('#listen').click()); return; }
     const box = $('#fFilm'), el = $('video', box); box.hidden = !id; if (!id) { if (el) box.innerHTML = ''; return; } if (el?.held === id) { if (el.paused && !ear && el.readyState && el.from !== draft.start) { el.from = draft.start; el.currentTime = draft.start; } return; }
     box.innerHTML = `<video playsinline preload="metadata" poster="${esc(thumbOf(file(id)))}"></video><p class="pill weak" hidden>Weak internet</p>`; const v = through($('video', box)); v.held = id; v.from = draft.start; state.source(id).then(from => { if (!from || v !== $('#fFilm video')) return; if (from.startsWith('/')) v.dataset.far = 'yes'; v.src = from; v.currentTime = v.from; weak(); }); v.addEventListener('click', () => $('#listen').click());
   }
@@ -468,7 +468,7 @@ export function startEditor(ctx, redraw) {
     sortFile,
     get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, get tab() { return back() ? 'Background' : at() < 0 && !runWith(state.show, draft.id) ? 'New item' : 'Item'; }, get holds() { return draft ? draft.songs.length + draft.photos.length + !!draft.video + !!draft.picture : 0; }, has, rows, open, arrange, leave, escape, take, stopListening, takes, get aims() { return !!goal && !library.day; }, get webs() { return webs(); }, cuts: f => mode === 'edit' && !swaps() && f.type === 'song' && !!draft?.songs.includes(f.id),
     draw() {
-      const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard && !ears.alone) stopListening(); heard = now; // the show starts, so listening here stops: both come out of the same speakers. In headphones it goes on
+      const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard && (!ears.alone || ear && ear.el === web)) stopListening(); heard = now; // the show starts, so listening here stops: both come out of the same speakers. In headphones it goes on
       if (state.locked && mode === 'arrange') { setMode(null); } if (mode === 'edit' && !menu && !held) fill(); else drawNews();
     },
   };
