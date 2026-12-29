@@ -216,7 +216,7 @@ export function startEditor(ctx, redraw) {
     put($('#fAt'), `${clock(now ? now.at + Math.min(now.d, media.currentTime) : draft.start)} <span>/ ${clock(last ? last.at + (draft.end ?? last.d) : total)}</span>`);
   }
   // A video that is watched here changes its quality by itself, like on the projector.
-  const film = () => { const el = $('#fFilm video'); return el?.dataset.far ? el : null; }; let stood = 0; state.net.spare.push(() => { const el = film(); return !el || el.paused || ahead(el) > 8; });
+  const film = () => { const el = $('#fFilm video'); return el?.dataset.far ? el : null; }; let stood = 0; state.net.spare.push(() => { const el = film(); return !el || el.paused || ahead(el) > 8; }); state.net.runs.push(f => { const el = film(); return !!el && !el.paused && el.held === f.id; });
   setInterval(() => { const el = film(), f = el && file(el.held); if (!f || el.paused || el.readyState > 2 || el.seeking && el.readyState > 1) { if (stood && f && Date.now() - stood > 700) state.net.stopped(f); stood = 0; return; } stood ||= Date.now(); if (Date.now() - stood > 2500) state.net.slow(f); }, 250);
   state.net.addEventListener('change', async () => { const el = film(), f = el && file(el.held); weak(); if (!f?.small) return; const from = await state.source(f.id); if (el !== film() || !from || el.getAttribute('src') === from) return; const sec = el.currentTime, on = !el.paused; el.src = from; el.currentTime = sec; if (on) el.play().catch(() => {}); });
   const weak = () => { const w = $('#fFilm .pill'); if (w) w.hidden = !(state.net.weak && film()); };

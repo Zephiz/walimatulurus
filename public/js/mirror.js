@@ -8,7 +8,7 @@ export class Mirror {
   constructor(el, state) {
     this.el = el; this.state = state; this.id = null; this.url = null; this.heard = []; el.muted = true; el.playsInline = true;
     setInterval(() => this.tick(), 150); document.addEventListener('click', () => this.tick()); // a tablet that saves its battery starts a video only after a touch
-    state.net?.spare.push(() => !this.id || el.paused || ahead(el) > 8); state.net?.addEventListener('change', () => this.id && this.load());
+    state.net?.spare.push(() => !this.id || el.paused || ahead(el) > 8); state.net?.runs.push(f => this.id === f.id && !el.paused); state.net?.addEventListener('change', () => this.id && this.load());
   }
   // want: null, or the file, where the projector was in it (at, in seconds) and when this device heard that (when), and whether it plays.
   show(want) {

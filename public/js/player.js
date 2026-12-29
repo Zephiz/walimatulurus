@@ -72,7 +72,7 @@ export class Player extends EventTarget {
     const rest = [...this.rest.querySelectorAll('.behind')], bedIn = (box, more = {}) => new Bed({ box, source: f => this.source(f, low(f)), say: () => this.changed(), allow, fixed, ...more });
     this.beds = rest.map(box => bedIn(box, { places })); this.bed = this.beds[0]; // two, so that one can go over into the other
     [this.under, this.front, this.films] = [this.rest, ...this.curtain.querySelectorAll('.layers')].map(x => { const box = x === this.rest ? x.querySelector('.layers') : x; box.innerHTML = '<div class="behind"></div><div class="behind"></div>'; return new Pair([...box.children].map(b => bedIn(b, { begins: film => this.filmAt(film) }))); }); this.filmOff = this.face = this.hiddenAt = null; // under and front: the main display when it is a video, behind everything and in front of everything. films: another one that somebody chose, before all of that. face: which one guests see while Display is on
-    net.spare.push(() => this.spare); net.addEventListener('change', () => { if (this.show) this.prepare(); this.changed(); });
+    net.spare.push(() => this.spare); net.runs.push(f => !!this.on && this.streams(this.on) && this.on.tracks[this.on.track]?.id === f.id); net.addEventListener('change', () => { if (this.show) this.prepare(); this.changed(); });
     this.beat(true);
   }
 
@@ -281,7 +281,15 @@ export class Player extends EventTarget {
   // The smaller copy plays while the internet is weak. A file that is on this device always plays in full.
   small(id) { const f = this.show?.files[id]; return !!f?.small && !!this.away?.has(id) && (this.net.weak || this.light(f)); }
   streams(slot) { return !!slot && !slot.loop && !!slot.urls.get(slot.tracks[slot.track]?.id)?.startsWith('/'); } // the address that plays now decides: the file may have arrived on this device since
-  get spare() { return !this.starting && !this.shifting && (this.state !== 'playing' || !this.streams(this.on) || ahead(this.on.media) > 8); }
+  // What plays gets the internet first: has it less than so many seconds loaded ahead? Also while it is paused, because it fills up then.
+  short(least) { const s = this.on, far = v => v.getAttribute('src')?.startsWith('/'); return !!s && !s.changing && (this.streams(s) && ahead(s.media) < least || s.film && !s.video.paused && far(s.video) && ahead(s.video) < least); }
+  // The next part gives the internet back when what plays runs short. It is loaded again when there is enough.
+  yield(now) {
+    const s = this.idle, takes = s?.part && !s.used && !this.starting && !this.shifting && this.streams(s) && s.media.networkState === 2 && ahead(s.media) !== Infinity;
+    if (!takes || !this.short(3)) this.shortAt = 0; else if (now - (this.shortAt ||= now) > 1200) { this.shortAt = 0; s.clear(); this.waits = true; }
+    if (this.waits && !this.short(8)) this.prepare();
+  }
+  get spare() { return !this.starting && !this.shifting && !this.short(8); }
 
   // The video that is on goes to the other quality, or to the copy that has arrived on this device, from the same second: the free place gets ready behind it, and takes over when it moves.
   async shift(slot) {
@@ -318,7 +326,8 @@ export class Player extends EventTarget {
     const slot = this.idle, part = this.part(this.nextId);
     if (!slot || !part || !this.show || part.list === 'photos') return;
     if (partProblem(part, this.show.files, this.missing)) { if (slot.part) slot.clear(); return; }
-    const at = this.from?.id === part.id ? this.from.at : 0; if (slot.part?.id === part.id && slot.made === this.makeOf(part) && slot.begins === at && !slot.used) return;
+    const at = this.from?.id === part.id ? this.from.at : 0; if (slot.part?.id === part.id && slot.made === this.makeOf(part) && slot.begins === at && !slot.used) return void (this.waits = false);
+    this.waits = this.short(8); if (this.waits) { if (slot.part) slot.clear(); return; }
     this.load(slot, part, at); slot.made = this.makeOf(part); slot.begins = at; slot.used = false;
   }
 
@@ -400,6 +409,7 @@ export class Player extends EventTarget {
       if (!(slot.part?.id === id && slot.made === this.makeOf(part) && !slot.used && slot.begins === at)) { this.load(slot, part, at); slot.made = this.makeOf(part); slot.begins = at; }
       slot.used = true; slot.go?.(); token = slot.token;
       ok = await slot.ready;
+      for (const from = performance.now(); ok && ask === this.asked && slot.low && this.streams(slot) && ahead(slot.media) < 2 && performance.now() - from < 2500;) await wait(50); // two seconds ahead, or it would stop again right after it began
       if (ask !== this.asked || !ok) { if (slot.token === token) slot.clear(); return mine.again; }
       if (slot.tracks.length) {
         const heard = this.heard(slot), from = slot.media.currentTime; if (this.on?.part.id === id) slot.duck = this.duckOf(); slot.media.volume = part.fadeIn || heard ? 0 : this.volumeOf(slot, 1); this.tune(slot); wakeSound(); await begin(slot.media);
@@ -739,7 +749,7 @@ export class Player extends EventTarget {
       if (over) { if (slot.changing) { /* it is on its way */ } else if (more >= 0) { this.one = undefined; this.goTrack(slot, more); } else this.ended(slot, action); }
       else { const [rest, soft] = this.restOf(slot); if (soft && rest <= soft && !slot.ending && !slot.changing && slot.comes === null && !slot.ramp?.first) { slot.ending = true; this.fade(slot, 0, Math.max(0.05, rest)); } else if (slot.ending && rest > soft + 0.5) { slot.ending = false; this.fade(slot, 1, 0.5); } } // Repeat or Endless loop was pressed during the last fade, or the song went back once more after Off
     }
-    if (now - (this.told || 0) > 200) this.changed();
+    this.yield(now); if (now - (this.told || 0) > 200) this.changed();
     if (now - (this.saved || 0) > 1000) { this.saved = now; this.remember(); }
   }
 
