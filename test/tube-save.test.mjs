@@ -1,0 +1,76 @@
+// Downloads a YouTube result into the app's normal offline files, and then plays it locally without internet.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { media, seed, start } from './help.mjs';
+import { youtube } from './youtube.mjs';
+
+let app, page, big;
+const wait = ms => page.waitForTimeout(ms);
+const until = async (what, fn, ms = 15000) => {
+  const end = Date.now() + ms; let last;
+  while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(100); }
+  assert.fail(`${what}: ${JSON.stringify(last)}`);
+};
+const mp4 = () => readFileSync(join(media, 'Videos', 'Our story.mp4'));
+
+before(async () => {
+  app = await start(8963); page = app.page;
+  await youtube(app.context); // the search and thumbnails; the newest /tube/save route below wins for downloads
+  await app.context.route(u => u.pathname === '/tube/save', async r => {
+    const id = new URL(r.request().url()).searchParams.get('id');
+    if (id === 'shortshort1') return r.fulfill({ status: 502, contentType: 'text/plain', body: 'The download helper doesn’t answer. Is start.bat running on the helper computer?' });
+    const b = mp4();
+    return r.fulfill({ status: 200, body: b, headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(b.length), 'Content-Disposition': 'attachment; filename="Piano for a wedding.mp4"' } });
+  });
+  const ids = await seed(page); void ids; await page.reload(); await page.waitForSelector('#list .row');
+  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  const [proj] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); big = proj;
+  await big.waitForSelector('#setup:not([disabled])'); await big.click('#setup');
+  await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
+});
+after(async () => { await app?.context.setOffline(false).catch(() => {}); await app?.stop(); });
+
+test('the download button sits next to Play and downloads a real file into the local library', async () => {
+  const row = page.locator('.card.hit', { hasText: 'Piano for a wedding' });
+  const dl = row.locator('[data-tubedl="pianopiano1"]'); await dl.waitFor();
+  assert.equal(await dl.isEnabled(), true);
+  assert.equal(await row.locator('.press').last().getAttribute('data-tubedl'), null, 'Play stays the last press button');
+
+  await dl.click();
+  await row.locator('.press.dl.done').waitFor({ timeout: 30000 });
+
+  const info = await page.evaluate(async () => {
+    const st = await import('/js/store.js'), show = await st.loadShow(), id = JSON.parse(localStorage.getItem('tube-saved-files'))?.pianopiano1, f = show.files[id];
+    if (!f) return { error: 'not in show.files' }; const local = await st.getFile(f);
+    return { id, name: f.name, type: f.type, size: f.size, hasLocal: !!local, localSize: local?.size || 0 };
+  });
+  assert.equal(info.error, undefined); assert.equal(info.type, 'video'); assert.match(info.name, /\.mp4$/);
+  assert.equal(info.hasLocal, true, 'the MP4 is stored on the device (OPFS)'); assert.equal(info.localSize, mp4().length); assert.equal(info.size, mp4().length);
+});
+
+test('pressing Play on a downloaded row plays the local file offline, with no YouTube player', async () => {
+  const row = page.locator('.card.hit', { hasText: 'Piano for a wedding' });
+  const fileId = await page.evaluate(() => JSON.parse(localStorage.getItem('tube-saved-files')).pianopiano1), want = `file:${fileId}`;
+  const tubesBefore = await big.evaluate(() => (window.tubes || []).length);
+
+  await app.context.setOffline(true); await wait(400); // no internet now
+  await row.locator('.press:not(.dl):not(.hear):not(.add)').last().click(); // choose
+  await row.locator('.press.up:not(:disabled)').waitFor({ timeout: 5000 }); await wait(450);
+  await row.locator('.press.up:not(:disabled)').click(); // play
+
+  await until('the local video plays on the projector', () => big.evaluate(() => [...document.querySelectorAll('video')].some(v => v.src.startsWith('blob:') && !v.paused && v.currentTime > 0.05)), 15000);
+  const st = await page.evaluate(() => window.st || {});
+  assert.equal(st.currentId, want); assert.equal(st.state, 'playing');
+  const tubesAfter = await big.evaluate(() => ({ count: (window.tubes || []).length, playingTube: (window.tubes || []).some(t => t.id === 'pianopiano1' && t.state === 1) }));
+  assert.equal(tubesAfter.count, tubesBefore, 'no new YouTube player was opened'); assert.equal(tubesAfter.playingTube, false, 'the downloaded file plays instead of YouTube');
+  await app.context.setOffline(false);
+});
+
+test('a failing helper says why and leaves the button ready to try again', async () => {
+  const row = page.locator('.card.hit', { hasText: 'A short one' });
+  const dl = row.locator('[data-tubedl="shortshort1"]'); await dl.waitFor(); await dl.click();
+  await until('the failure is shown in the app', async () => /helper doesn’t answer|start\.bat/.test(await page.innerText('#news')), 10000);
+  await until('the download button is ready again', async () => await row.locator('[data-tubedl="shortshort1"]:not(:disabled)').count() === 1, 5000);
+});

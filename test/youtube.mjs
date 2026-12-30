@@ -13,7 +13,7 @@ const DOT = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////////////////
 export async function youtube(context) {
   const state = { looked: [], down: false, list: VIDEOS, wait: 0, status: 200 };
   await context.route(u => /^\/tube(\/|$)/.test(u.pathname) && u.hostname === 'localhost', async r => {
-    const u = new URL(r.request().url()); if (u.pathname !== '/tube') return r.fulfill({ contentType: 'image/jpeg', body: DOT }); state.looked.push(u.searchParams.get('q')); if (state.wait) await new Promise(ok => setTimeout(ok, state.wait));
+    const u = new URL(r.request().url()); if (u.pathname === '/tube/save') return r.fulfill({ status: state.dlStatus || 503, contentType: 'text/plain', body: state.dlBody || 'The download helper isn’t set up yet' }); if (u.pathname !== '/tube') return r.fulfill({ contentType: 'image/jpeg', body: DOT }); state.looked.push(u.searchParams.get('q')); if (state.wait) await new Promise(ok => setTimeout(ok, state.wait));
     return state.status === 200 ? r.fulfill({ json: state.list }) : r.fulfill({ status: state.status, contentType: 'text/plain', body: state.says || 'YouTube doesn’t answer. Try again in a moment' });
   });
   await context.route(/^https:\/\/www\.youtube\.com\//, r => state.down ? r.abort() : r.request().url().endsWith('/iframe_api') ? r.fulfill({ contentType: 'text/javascript', body: `(${player})(${JSON.stringify(VIDEOS)})` }) : r.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:#264"></body>' }));

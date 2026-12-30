@@ -1,0 +1,64 @@
+// Downloads a video from YouTube through the app's own Worker (/tube/save, which forwards to the PC helper),
+// and gives it to state.addFiles so it becomes an ordinary file of the show on this device, like an MP4 added from disk.
+// It then plays offline in the normal player (no YouTube frame, no YouTube logos, and it works in Background).
+
+export const dlJobs = new Map(); // video id of YouTube -> { label: '…' | '42%', done: 0..1 } while a download runs
+
+const KEY = 'tube-saved-files'; // remembers on this device which local file belongs to which YouTube video
+
+function readMap() { try { const m = JSON.parse(localStorage.getItem(KEY) || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch { return {}; } }
+function writeMap(m) { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* private mode: kept in show.files for this session */ } }
+
+// The id of the downloaded file in show.files, or null when this YouTube video isn't saved here yet.
+export function savedFileId(video, show) {
+  const map = readMap(), id = map[video]; if (!id || typeof id !== 'string' || !show?.files) return null;
+  return Object.hasOwn(show.files, id) && !String(show.files[id].id).startsWith('yt') ? id : null;
+}
+
+// The filename the server suggests, clean and safe for the library.
+export function nameFromHeaders(headers, fallback = 'video.mp4') {
+  const cd = headers?.get?.('Content-Disposition') || '', star = /filename\*=UTF-8''([^;]+)/i.exec(cd), plain = /filename="([^"]+)"/i.exec(cd);
+  let name = fallback;
+  try { if (star) name = decodeURIComponent(star[1]); else if (plain) name = plain[1]; } catch { /* keep the fallback */ }
+  name = String(name).replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return name || fallback;
+}
+
+// Reads the whole response stream, reporting (bytesSoFar, totalBytes) along the way. totalBytes is 0 if unknown.
+export async function readStream(res, onBytes = () => {}) {
+  const total = Number(res.headers.get('Content-Length')) || 0, parts = [];
+  if (!res.body?.getReader) { const blob = await res.blob(); onBytes(blob.size, blob.size); return { blob, size: blob.size }; }
+  const reader = res.body.getReader(); let got = 0;
+  while (true) {
+    const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.byteLength; onBytes(got, total);
+  }
+  return { blob: new Blob(parts, { type: res.headers.get('Content-Type') || 'video/mp4' }), size: got };
+}
+
+export async function downloadTube(x, state, redraw = () => {}) {
+  const video = x?.video; if (!video || dlJobs.has(video)) return null;
+  let last = '';
+  const say = (label, done = 0) => { if (label === last) return; last = label; dlJobs.set(video, { label, done }); redraw(); };
+  say('…', 0);
+  try {
+    const res = await fetch(`/tube/save?${new URLSearchParams({ id: video })}`);
+    if (!res.ok || res.redirected) {
+      const raw = await res.text().catch(() => ''); let why = '';
+      try { why = JSON.parse(raw).error || ''; } catch { /* plain text from the Worker */ }
+      throw new Error(res.redirected || res.status === 401 ? 'Sign in again, then press Download' : why || (raw && raw.length < 300 ? raw : `The download helper answered ${res.status}`));
+    }
+    const { blob } = await readStream(res, (got, total) => {
+      say(total ? `${Math.min(99, Math.floor(got / total * 100))}%` : `${Math.floor(got / 1048576)}MB`, total ? got / total : 0);
+    });
+    const ctype = blob.type || 'video/mp4', clean = (x.name || video).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim() || video;
+    const fallback = `${clean.slice(0, 90)}.${ctype.includes('webm') ? 'webm' : 'mp4'}`, name = nameFromHeaders(res.headers, fallback);
+    const file = new File([blob], name, { type: ctype }), before = (state.failures || []).length;
+    const added = await state.addFiles([file]);
+    if (!added?.length) throw new Error(state.failures?.slice(before).at(-1)?.why || 'The file couldn’t be saved on this device.');
+    const map = readMap(); map[video] = added[0]; writeMap(map); dlJobs.delete(video); redraw(); return added[0];
+  } catch (error) {
+    dlJobs.delete(video);
+    if (state.failures && !state.failures.some(f => f.name === (x.name || video) && f.why === error.message)) { state.failures.push({ name: x.name || video, why: error.message }); state.fire?.(); }
+    redraw(); return null;
+  }
+}

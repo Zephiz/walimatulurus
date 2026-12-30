@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import * as L from '../public/js/logic.js';
 import worker from '../worker/worker.js';
 import { forget, secondsOf, tube } from '../worker/tube.js';
+import { nameFromHeaders, readStream } from '../public/js/tubedl.js';
 import { doorHere } from '../scripts/serve.mjs';
 
 const real = globalThis.fetch, KEY = 'the-secret-key', at = 'https://show.test'; let asked = [];
@@ -50,4 +51,40 @@ test('a video that is only lent is found by its id, and never listed or saved', 
 });
 test('once it is kept, it comes through the check and the changes of the show unharmed', () => {
   const was = L.emptyShow(), show = structuredClone(was), f = L.tubeFile({ id: L.tubeIdOf('aqz-KE-bpKQ'), name: 'Bunny', duration: 60 }); L.keepTube(show, f); const p = Object.assign(L.newPart('video', 'Bunny'), { video: f.id }); show.parts.push(p); const diff = L.diffShow(was, show), next = L.cleanShow(L.applyDiff(was, JSON.parse(JSON.stringify(diff)))); assert.ok(L.isTube(next.files[f.id])); assert.equal(next.files[f.id].duration, 60); assert.equal(next.parts.at(-1).video, f.id); assert.equal(next.files[f.id].loud, -14);
+});
+
+test('the download proxy asks only the home helper, streams the answer, and keeps the helper key on the server', async () => {
+  const secret = 'the-home-helper-secret'; let gotUrl = '', gotSignal = false;
+  globalThis.fetch = async (url, init) => {
+    gotUrl = String(url); gotSignal = !!init?.signal; const half = new Uint8Array([1, 2, 3, 4]), tail = new Uint8Array([5, 6, 7, 8]);
+    const stream = new ReadableStream({ start(c) { c.enqueue(half); c.enqueue(tail); c.close(); } });
+    return new Response(stream, { status: 200, headers: { 'Content-Type': 'video/mp4', 'Content-Length': '8', 'Content-Disposition': 'attachment; filename="Song.mp4"' } });
+  };
+  const env = { TUBE_DL_URL: 'https://dl.helper-home.test/', TUBE_DL_KEY: secret };
+  assert.equal((await ask('/tube/save?id=aaaaaaaaaaa', { env: {} })).status, 503); assert.equal(gotUrl, '', 'no helper set: never called');
+  assert.equal((await ask('/tube/save?id=short', { env })).status, 400); assert.equal(gotUrl, '');
+  assert.equal((await ask('/tube/save?id=aaaaaaaaaaa', { env, headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403); assert.equal(gotUrl, '');
+  const r = await ask('/tube/save?id=aaaaaaaaaaa', { env }), buf = new Uint8Array(await r.arrayBuffer());
+  assert.equal(r.status, 200); assert.deepEqual([...buf], [1, 2, 3, 4, 5, 6, 7, 8]); assert.equal(r.headers.get('Content-Length'), '8'); assert.equal(r.headers.get('Content-Type'), 'video/mp4'); assert.match(r.headers.get('Content-Disposition'), /Song\.mp4/);
+  assert.ok(gotUrl.startsWith('https://dl.helper-home.test/api/download?') && gotSignal); assert.equal(new URL(gotUrl).searchParams.get('id'), 'aaaaaaaaaaa'); assert.equal(new URL(gotUrl).searchParams.get('key'), secret);
+  assert.ok(![...r.headers].flat().join().includes(secret) && !buf.toString().includes(secret), 'the helper key never reaches the page');
+
+  globalThis.fetch = async () => Response.json({ error: 'extract failed: bot check' }, { status: 502 });
+  const bad = await ask('/tube/save?id=aaaaaaaaaaa', { env }); assert.equal(bad.status, 502); assert.deepEqual(await bad.json(), { error: 'extract failed: bot check' });
+  globalThis.fetch = async () => { throw new Error('tunnel down'); };
+  const down = await ask('/tube/save?id=aaaaaaaaaaa', { env }); assert.equal(down.status, 502); assert.match(await down.text(), /start\.bat/);
+});
+test('nobody downloads a YouTube video without the app password', async () => {
+  let called = false; globalThis.fetch = async () => { called = true; return new Response('mp4'); };
+  const env = { PASSWORD: 'four quiet words here', SESSION_KEY: 'k', DOOR: doorHere(), TUBE_DL_URL: 'https://dl.helper-home.test', TUBE_DL_KEY: 'x', ROOM: { idFromName: n => n, get: () => ({ keeps: async () => false }) }, ASSETS: { fetch: async () => new Response('the app') } };
+  assert.equal((await worker.fetch(new Request(at + '/tube/save?id=aaaaaaaaaaa'), env)).status, 401); assert.equal(called, false);
+});
+test('the page stream reader counts bytes to 100% and names files from headers safely', async () => {
+  const chunks = [new Uint8Array(40), new Uint8Array(40), new Uint8Array(20)], seen = [];
+  const res = new Response(new ReadableStream({ start(c) { for (const x of chunks) c.enqueue(x); c.close(); } }), { headers: { 'Content-Length': '100', 'Content-Type': 'video/mp4' } });
+  const { blob, size } = await readStream(res, (got, total) => seen.push([got, total]));
+  assert.equal(size, 100); assert.equal(blob.size, 100); assert.equal(blob.type, 'video/mp4'); assert.deepEqual(seen.at(-1), [100, 100]); assert.equal(seen.length, 3);
+  assert.equal(nameFromHeaders(new Headers({ 'Content-Disposition': `attachment; filename="plain.mp4"; filename*=UTF-8''Anugerah%20Terindah.mp4` })), 'Anugerah Terindah.mp4');
+  assert.equal(nameFromHeaders(new Headers({ 'Content-Disposition': 'attachment; filename="A:B/C?.mp4"' })), 'ABC.mp4');
+  assert.equal(nameFromHeaders(new Headers(), 'fallback.mp4'), 'fallback.mp4');
 });
