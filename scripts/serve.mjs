@@ -13,7 +13,7 @@ export const ASSETS = { async fetch(request) {
 // The same door as online, kept in memory.
 export function doorHere(clock = Date.now) { let d = rules.newDoor(); const door = { knock: async (k, known) => rules.knock(d, k, known, clock()), welcome: async (k, known) => rules.welcome(d, k, known), letIn: async () => { d = rules.letIn(); }, wrongToday: async () => rules.wrongToday(d, clock()) }; return { idFromName: n => n, get: () => door }; }
 export function serve({ port = 8730, password = 'try it here', first } = {}) {
-  const env = { PASSWORD: password, SESSION_KEY: 'only-for-this-computer', ASSETS, DOOR: doorHere(), YOUTUBE_KEY: process.env.YOUTUBE_KEY };
+  const env = { PASSWORD: password, SESSION_KEY: 'only-for-this-computer', ASSETS, DOOR: doorHere(), YOUTUBE_KEY: process.env.YOUTUBE_KEY, TUBE_DL_URL: process.env.TUBE_DL_URL, TUBE_DL_KEY: process.env.TUBE_DL_KEY };
   const server = createServer(async (req, res) => {
     if (first?.(req, res)) return;
     const chunks = []; for await (const c of req) chunks.push(c);
