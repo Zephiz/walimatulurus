@@ -95,12 +95,12 @@ export function folderCategory(path) { const at = path?.split('/').slice(0, -1).
 const BRIEF = { fadeSeek: 0.3, fadeDisplay: 0.8 }, SOFT = { fadePause: 3, fadeSong: 1, fadeBed: 2, fadeMute: 0.5, ...BRIEF };
 export const FADES = ['fade', ...Object.keys(SOFT)], FADE_MOST = 15, mostFade = k => k in BRIEF ? 5 : FADE_MOST;
 // The fades as they are in the default that was saved, or as a new show has them.
-export const usualFades = show => Object.fromEntries(FADES.map(k => [k, show.def?.[k] ?? { fade: 3, ...SOFT }[k]]));
+export const usualFades = show => ({ ...Object.fromEntries(FADES.map(k => [k, show.def?.[k] ?? { fade: 3, ...SOFT }[k]])), returnDisplay: show.def?.returnDisplay ?? true });
 // One slider for all of them: it stands at the longest, and the others move along in proportion, so Mute stays short. One that is off stays off, unless all are.
 export const longestFade = show => Math.max(...FADES.map(k => show[k]));
 export function allFades(was, to) { const from = longestFade(was) ? was : { fade: 3, ...SOFT }, most = longestFade(from); return Object.fromEntries(FADES.map(k => [k, to && from[k] ? Math.min(mostFade(k), Math.round(from[k] * to / most * 1000) / 1000) : 0])); }
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', run: RUNS.at(-1).id, parts: [], others: {}, backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, displays: [], current: null, display: null, display2: null, quietTo: SPEECH_MOST, bedQuiet: SPEECH_MOST, speechMost: SPEECH_MOST, loopMost: LOOPS.first, fade: 3, ...SOFT, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
+  return { format: 1, id: newId(), name: 'Wedding show', run: RUNS.at(-1).id, parts: [], others: {}, backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, displays: [], current: null, display: null, display2: null, quietTo: SPEECH_MOST, bedQuiet: SPEECH_MOST, speechMost: SPEECH_MOST, loopMost: LOOPS.first, fade: 3, ...SOFT, returnDisplay: true, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {
@@ -123,6 +123,7 @@ export function cleanShow(raw) {
   if (typeof raw.id === 'string' && /^[a-z0-9]{6,40}$/.test(raw.id)) show.id = raw.id;
   if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.autoplay = raw.autoplay === true; show.background = raw.background !== false;
+  show.returnDisplay = raw.returnDisplay !== false;
   show.speechMost = num(raw.speechMost, 0, 1, SPEECH_MOST); show.loopMost = Math.round(num(raw.loopMost, LOOPS.least, LOOPS.most, LOOPS.first)); show.quietTo = num(raw.quietTo, 0, 1, SPEECH_MOST); show.bedQuiet = num(raw.bedQuiet, 0, 1, show.quietTo); show.fade = num(raw.fade, 0, FADE_MOST, 3); for (const k in SOFT) show[k] = num(raw[k], 0, mostFade(k), k === 'fadePause' ? show.fade : SOFT[k]); // how loud music stays during a speech, and the fades. Pause had the same one as another item before
   show.noCats = CATEGORIES.filter(c => Array.isArray(raw.noCats) && raw.noCats.includes(c));
   show.showKey = raw.showKey === true; // the buttons that make a karaoke song higher or lower
@@ -209,7 +210,7 @@ export const displayName = (show, id) => show.displays.length > 1 && show.displa
 export function markDeleted(show, f) { if (f) show.deleted = [...(show.deleted || []).filter(x => x.id !== f.id), { id: f.id, name: f.path?.split('/').pop() || f.name, first: f.name, size: f.size }]; }
 
 // ---- the default: how the show was when somebody pressed "Make this the default" ----
-const KEEPS = ['run', 'parts', 'others', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'displays', 'current', 'display', 'display2', 'quietTo', 'bedQuiet', 'speechMost', 'loopMost', ...FADES];
+const KEEPS = ['run', 'parts', 'others', 'backup', 'backgrounds', 'files', 'autoplay', 'background', 'restPicture', 'displays', 'current', 'display', 'display2', 'quietTo', 'bedQuiet', 'speechMost', 'loopMost', ...FADES, 'returnDisplay'];
 export function snapshot(show, at = new Date().toISOString()) { const s = structuredClone(Object.fromEntries(KEEPS.map(k => [k, show[k]]))); for (const f of Object.values(s.files)) f.thumb = null; mirror(s); return { at, ...s }; }
 // Needed by the show or by its default, so it is never deleted.
 export const needs = (show, id) => !!(show.files[id] || show.def?.files[id]);
@@ -433,7 +434,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'speechMost', 'loopMost', ...FADES, 'showKey', 'noCats', 'lock', 'def', 'reset', 'displays', 'current', 'display', 'display2'], MARKS = ['key', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'], FACE = ['cover', 'face'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'speechMost', 'loopMost', ...FADES, 'returnDisplay', 'showKey', 'noCats', 'lock', 'def', 'reset', 'displays', 'current', 'display', 'display2'], MARKS = ['key', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'], FACE = ['cover', 'face'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {}, other = k => k === 'ways' ? Object.keys({ ...was.ways, ...p.ways }).some(id => was.ways?.[id] !== p.ways?.[id]) : text(was[k]) !== text(p[k]);
@@ -472,7 +473,7 @@ export function keepStarts(show, ...lists) {
 export function diffShow(before, now) {
   [before, now] = [before, now].map(s => ({ ...s, files: { ...s.files } })); // without what is only lent
   const noFiles = Object.keys(before.files).filter(id => !now.files[id]); if (noFiles.length) { before = structuredClone(before); for (const id of noFiles) takeOut(before, id); } // the other side takes a deleted file out itself, of the items as they are there
-  const open = runOf(now).id, d = { v: 7, in: open, top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} }; // v: 2 is written by a page that knows all backgrounds, 3 by one that also knows Display 2, videos over songs and items that guests don't see, 4 by one that knows more than two displays, 5 by one that knows five fades, 6 by one that knows seven, and the limit for a speech, 7 by one that knows how many places of a loop count. in: the event that was open, to which the order belongs
+  const open = runOf(now).id, d = { v: 8, in: open, top: {}, parts: {}, gone: [], files: {}, noFiles, marks: {} }; // v: 2 is written by a page that knows all backgrounds, 3 by one that also knows Display 2, videos over songs and items that guests don't see, 4 by one that knows more than two displays, 5 by one that knows five fades, 6 by one that knows seven, and the limit for a speech, 7 by one that knows how many places of a loop count, 8 by one that knows when to return to Display. in: the event that was open, to which the order belongs
   if (runOf(before).id !== open) d.run = open;
   for (const k of TOP) if (text(before[k]) !== text(now[k])) d.top[k] = now[k]; if (d.top.displays) d.had = before.displays || [];
   const beds = diffBeds(before.backgrounds, now.backgrounds); if (beds) d.beds = beds;
@@ -518,7 +519,11 @@ export function keepUnseen(show, was, all = true) {
   return show;
 }
 // A page from before knows only the seconds for another item. What it leaves out stays as it was.
-export function keepFades(show, was, five = false, six = false) { for (const k of ['loopMost', ...(six ? [] : ['speechMost', ...Object.keys(five ? BRIEF : SOFT)])]) if (typeof was?.[k] === 'number') show[k] = was[k]; return show; }
+export function keepFades(show, was, five = false, six = false, seven = false) {
+  if (typeof was?.returnDisplay === 'boolean') show.returnDisplay = was.returnDisplay;
+  if (!seven) for (const k of ['loopMost', ...(six ? [] : ['speechMost', ...Object.keys(five ? BRIEF : SOFT)])]) if (typeof was?.[k] === 'number') show[k] = was[k];
+  return show;
+}
 export function applyDiff(show, d) {
   const out = structuredClone(show), old = allParts(show), older = !(d?.v >= 2), blind = !(d?.v >= 3); // blind: from a page that doesn't know what keepUnseen keeps. older: from a page that knows one background only. It never takes away what it can't show
   const two = !(d?.v >= 4), faces = two && d?.top ? olderDisplays(out, d.top) : null; // two: from a page that knows one picture and one video for Display
@@ -550,7 +555,7 @@ export function applyDiff(show, d) {
   if (older && d?.top?.def && !Array.isArray(d.top.def.backgrounds)) out.def = { ...structuredClone(out.def), backgrounds: structuredClone(out.backgrounds), files: { ...out.files, ...d.top.def.files } };
   if (blind) keepUnseen(out, show); if (two && show.def?.parts) { const back = allParts(out).filter(p => !old.some(o => o.id === p.id)); if (back.length) keepUnseen({ parts: back, files: out.files }, { parts: allParts(show.def), files: { ...show.def.files, ...out.files } }, blind); } // it came back there, by Undo or Reset
   if (two && d?.top?.def?.parts && out.def?.parts) out.def = keepUnseen(structuredClone(out.def), out, blind);
-  if (!(d?.v >= 7)) { const five = d?.v >= 5, six = d?.v >= 6; if (d?.top?.def?.parts && out.def?.parts) out.def = keepFades(structuredClone(out.def), out, five, six); if (d?.top?.reset && out.def) keepFades(out, out.def, five, six); }
+  if (!(d?.v >= 8)) { const five = d?.v >= 5, six = d?.v >= 6, seven = d?.v >= 7; if (d?.top?.def?.parts && out.def?.parts) out.def = keepFades(structuredClone(out.def), out, five, six, seven); if (d?.top?.reset && out.def) keepFades(out, out.def, five, six, seven); }
   return cleanShow({ ...out, unsent: true });
 }
 

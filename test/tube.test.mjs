@@ -17,7 +17,10 @@ const runs = (name, ms) => until(`${name} plays`, async () => { const s = await 
 const shot = name => page.screenshot({ path: join(shots, `tube-${name}.png`) });
 
 before(async () => {
-  app = await start(8961); page = app.page; tube = await youtube(app.context); ids = await seed(page); await page.reload(); await page.waitForSelector('#list .row'); await listen(page);
+  app = await start(8961); page = app.page; tube = await youtube(app.context); ids = await seed(page); await page.evaluate(async () => {
+    const S = await import('/js/store.js'), show = await S.loadShow();
+    show.displays = [Object.values(show.files).find(f => f.type === 'photo').id]; await S.saveShow(show);
+  }); await page.reload(); await page.waitForSelector('#list .row'); await listen(page);
 });
 after(() => app?.stop());
 
@@ -38,7 +41,8 @@ test('without a projector it can be chosen, and it waits there when the projecto
 });
 test('Pause fades it out, Play goes on from the same second, and the timeline moves it', async () => {
   await until('at its own volume', async () => (await loud(big)).tubes[0]?.vol >= 60); await wait(900); await page.click('#play'); await until('silent', async () => (await loud(big)).tubes.length === 0); const { position, state } = await status(); assert.equal(state, 'paused'); await wait(700); assert.ok(Math.abs((await status()).position - position) < 0.3);
-  await page.click('#play'); await until('on again', async () => (await loud(big)).tubes[0]?.vol > 2); assert.ok(Math.abs((await loud(big)).tubes[0].at - position) < 1.6, 'from the same second'); await until('loud again', async () => (await loud(big)).tubes[0]?.vol >= 60); await wait(600); await say('moveTo', { at: 30 }); await until('moved', async () => { const s = await status(); return s.position > 30 && s.position < 34 && (await loud(big)).tubes[0]?.at > 29.5; });
+  await until('YouTube is covered on pause', async () => (await status()).black && await page.getAttribute('#black', 'aria-pressed') === 'true');
+  await page.click('#play'); await until('on again', async () => !(await status()).black && (await loud(big)).tubes[0]?.vol > 2); assert.ok(Math.abs((await loud(big)).tubes[0].at - position) < 1.6, 'from the same second'); await until('loud again', async () => (await loud(big)).tubes[0]?.vol >= 60); await wait(600); await say('moveTo', { at: 30 }); await until('moved', async () => { const s = await status(); return s.position > 30 && s.position < 34 && (await loud(big)).tubes[0]?.at > 29.5; });
   await page.click('#play'); await until('paused', async () => (await status()).state === 'paused' && !(await loud(big)).tubes.length); await say('moveTo', { at: 10 }); await wait(500); assert.equal((await loud(big)).tubes.length, 0, 'moving it doesn’t start it'); await page.click('#play'); await until('from the new place', async () => { const [t] = (await loud(big)).tubes; return t && t.at > 9.5 && t.at < 14; });
 });
 test('the volume slider, Speech and Display work on it', async () => {
@@ -56,8 +60,8 @@ test('Pause and Play on a keyboard go to YouTube itself, and the show follows', 
   const key = what => big.evaluate(what => window.tubes.filter(t => !t.gone).at(-1)[what](), what); await until('it plays', async () => (await status()).state === 'playing' && (await loud(big)).tubes[0]?.vol > 30); await wait(1200); await key('pauseVideo'); await until('the show is paused', async () => (await status()).state === 'paused', 3000); await wait(1500); await key('playVideo'); await until('it goes on', async () => (await status()).state === 'playing' && (await loud(big)).tubes[0]?.vol > 30, 4000);
 });
 test('it ends by itself, and with Repeat it begins again', async () => {
-  await plays('A short one'); await runs('A short one'); await until('it can be heard', async () => (await loud(big)).tubes[0]?.id === 'shortshort1'); await say('moveTo', { at: 6.5 }); await until('it is over', async () => (await status()).state === 'waiting', 4000); await until('silent', async () => (await loud(big)).tubes.length === 0); assert.equal((await loud(big)).all <= 2, true, JSON.stringify(await loud(big)));
-  await page.click('#tubeBar'); await plays('A short one'); await runs('A short one'); await page.click('#round'); await until('Repeat is on', async () => { const s = await status(); return s.loops || s.goes; }); await say('moveTo', { at: 6.5 }); await until('from the beginning', async () => { const s = await status(), [t] = (await loud(big)).tubes; return s.state === 'playing' && s.position > 0.4 && s.position < 4 && t?.at < 4 && t.vol > 30; }, 6000); await say('stop').catch(() => {});
+  await plays('A short one'); await runs('A short one'); await until('it can be heard', async () => (await loud(big)).tubes[0]?.id === 'shortshort1'); await say('moveTo', { at: 6.5 }); await until('it is over and the Display is on', async () => (await status()).state === 'waiting' && (await status()).black, 4000); await until('silent', async () => (await loud(big)).tubes.length === 0); assert.equal((await loud(big)).all <= 2, true, JSON.stringify(await loud(big)));
+  await page.click('#tubeBar'); await plays('A short one'); await runs('A short one'); await page.click('#round'); await until('Repeat is on', async () => { const s = await status(); return s.loops || s.goes; }); await say('moveTo', { at: 6.5 }); await until('from the beginning', async () => { const s = await status(), [t] = (await loud(big)).tubes; return !s.black && s.state === 'playing' && s.position > 0.4 && s.position < 4 && t?.at < 4 && t.vol > 30; }, 6000); await say('stop').catch(() => {});
 });
 test('a video that YouTube refuses says so, and the next thing can be played', async () => {
   await plays('Not outside YouTube'); await until('it says why', async () => /YouTube doesn’t let this video play here/.test(await page.innerText('body')), 8000); await shot('refused'); assert.equal((await loud(big)).tubes[0]?.id, 'shortshort1', 'what was on goes on'); await plays('Piano for a wedding'); await runs('Piano for a wedding'); await until('it can be heard', async () => (await loud(big)).tubes[0]?.id === 'pianopiano1');
