@@ -46,6 +46,11 @@ export class Mirror {
   letGo() { if (this.url) URL.revokeObjectURL(this.url); this.url = null; }
   ytShow(want) {
     const { f, at, when, plays } = want;
+    // The laptop with the projector plays it there already. A second one here would take the internet from it, so here it is only the picture.
+    if (want.still) {
+      if (this.id !== null || this.url) this.drop(); if (this.ytT || this.ytId) this.ytDrop();
+      const picture = tubeThumb(f, true); this.el.hidden = false; if (this.el.getAttribute('poster') !== picture) this.el.poster = picture; return;
+    }
     if (this.id !== null || this.url) this.drop();
     if (this.ytId !== f.id) {
       this.ytDrop(); this.ytId = f.id; this.ytHeard = []; this.ytBox.hidden = false;
