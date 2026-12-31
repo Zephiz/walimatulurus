@@ -90,12 +90,17 @@ export function startDrawers(ctx, redraw) {
   let fades = false, shape = null;
   function speechHelp(button) {
     const note = $('#speechHelp', inside);
-    const show = on => { note.hidden = !on; button.setAttribute('aria-expanded', String(on)); };
+    const show = on => {
+      note.hidden = !on;
+      button.setAttribute('aria-expanded', String(on));
+      if (on) note.classList.toggle('below', note.parentElement.getBoundingClientRect().top - inside.getBoundingClientRect().top < note.offsetHeight);
+    };
     let hovering = false;
     button.onpointerenter = e => { if (e.pointerType === 'mouse') { hovering = true; show(true); } };
     button.onpointerleave = e => { if (e.pointerType === 'mouse') { hovering = false; show(button.matches(':focus-visible')); } };
     button.onfocus = () => { if (button.matches(':focus-visible')) show(true); };
     button.onblur = () => show(hovering);
+    note.onclick = () => show(false);
     button.onclick = e => { e.stopPropagation(); if (!hovering) show(note.hidden); };
   }
    const fader = (k, says) => `<input type="range" id="fade-${k}" data-fade="${k}" min="0" max="${mostFade(k)}" step="${mostFade(k) > 5 ? 0.5 : 0.1}" aria-label="${says}, seconds"${state.locked ? ' disabled' : ''}><output></output>`;
@@ -105,7 +110,7 @@ export function startDrawers(ctx, redraw) {
     return `${!ahead ? '' : `<section id="newer"><h3>New update available</h3>${note ? `<p>${esc(note)}</p>` : ''}<p>Don’t update on the wedding day</p><div class="pair">${key('update', 'Get the newest version', { sign: 'download', off: updating, cls: 'go' })}</div></section>`}
     ${link.barred ? `<section><p class="tag">${icon('warn')} ${esc(link.outWords)}</p></section>` : ''}
     ${displays(show)}
-    <section id="limit"><div class="fader"><h3><label for="speechMost">Speech sound limit</label><button class="about" data-gear="limitSays" aria-label="What is the speech sound limit?" aria-controls="speechHelp" aria-describedby="speechHelp" aria-expanded="false">${icon('info')}</button></h3><input type="range" id="speechMost" min="0" max="100" step="5" aria-label="The loudest that music can be during a speech, percent"${link.barred ? ' disabled' : ''}><output></output></div><p id="speechHelp" hidden>Limits music during Speech and restores normal volume afterward. Changes are saved for the next speech.</p></section>
+    <section id="limit"><div class="fader"><h3><label for="speechMost">Speech sound limit</label><button class="about" data-gear="limitSays" aria-label="What is the speech sound limit?" aria-controls="speechHelp" aria-describedby="speechHelp" aria-expanded="false">${icon('info')}</button></h3><input type="range" id="speechMost" min="0" max="100" step="5" aria-label="The loudest that music can be during a speech, percent"${link.barred ? ' disabled' : ''}><output></output></div><p id="speechHelp" role="tooltip" hidden>Limits music during Speech and restores normal volume afterward. Changes are saved for the next speech.</p></section>
     <section id="fades"><div class="fader"><h3><button class="opens" data-gear="fades" aria-expanded="${fades}">Fades${icon('down')}</button></h3>${fader('all', 'All fades together')}</div>${fades ? `<div>${Object.entries(FADE_NAMES).map(([k, [name, says]]) => `<label class="fader"><span>${name}</span>${fader(k, says)}</label>`).join('')}</div>${lever('returnDisplay', 'Return to Display on pause or stop', show.returnDisplay, state.locked ? 'disabled' : '')}<div class="pair">${key('fadesBack', 'Reset to default', { sign: 'back', off: state.locked || Object.entries(usualFades(show)).every(([k, v]) => show[k] === v) })}</div>` : ''}</section>
     <section id="loops"><div class="fader"><h3><label for="loopMost">Best loops up to</label></h3><input type="range" id="loopMost" min="${LOOPS.least}" max="${LOOPS.most}" step="10" aria-label="The most places where an endless song goes back"${state.locked ? ' disabled' : ''}><output></output></div></section>
     ${phones()}

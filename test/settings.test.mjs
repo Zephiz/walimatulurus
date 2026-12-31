@@ -111,6 +111,7 @@ test('on a phone by itself: the gear is at the top right in every mode, and the 
   const info = phone.locator('[data-gear=limitSays]'), hint = phone.locator('#speechHelp');
   await info.tap(); assert.ok(await hint.isVisible());
   await info.tap(); assert.ok(await hint.isHidden());
+  await pressFadesAfterHelp(phone, true);
   await touch('#fade-all', 0.75); assert.match(await phone.textContent('#fade-all + output'), /^1[12](\.5)? s$/); await phone.screenshot({ path: join(shots, 'settings-phone.png') }); const r = await phone.locator('.drawer').boundingBox(); assert.ok(r.x >= 0 && r.x + r.width <= 412, JSON.stringify(r)); await phone.tap('[data-gear=close]'); assert.equal(await phone.locator('.drawer').isVisible(), false);
   await phone.waitForTimeout(500); await phone.tap('#gear'); await phone.waitForTimeout(500); await phone.tap('[data-part=settings]'); await phone.tap('#themes [data-theme=dewan]'); const kept = () => phone.evaluate(() => [document.documentElement.dataset.theme, document.querySelector('meta[name=theme-color]').content]); assert.deepEqual(await kept(), ['dewan', '#231a14']); await phone.reload(); await phone.waitForSelector('#list .row'); assert.deepEqual(await kept(), ['dewan', '#231a14'], 'it stays when the page opens again'); const plan = await phone.context().newPage(); await plan.goto(`${app.at}/backup-plan.html`); await plan.waitForSelector('#plan table'); const looks = () => plan.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('#plan')).backgroundColor]); assert.deepEqual(await looks(), ['dewan', 'rgb(35, 26, 20)', 'rgb(235, 227, 211)'], 'the backup plan too'); await plan.emulateMedia({ media: 'print' }); assert.equal((await looks())[1], 'rgb(255, 255, 255)', 'on paper it stays white'); await plan.close();
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); assert.equal((await own()).id, show.id); await c.close();
@@ -132,6 +133,19 @@ test('Best loops up to: 10 to 100, saved for every device, and not to be changed
   const [name, line, loops] = await page.evaluate(() => ['#loops label', '#loopMost', '#speechMost'].map(q => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.right]; })); assert.ok(name[1] < line[0], 'the words end before the line'); assert.ok(Math.abs(line[0] - loops[0]) < 1.5, 'the lines stand under each other'); await page.screenshot({ path: join(shots, 'settings-loops.png') }); await page.click('.drawer [data-gear=close]');
   await page.click('#lock'); await eventually(async () => (await saved(page)).lock, 'locked'); await settings(); assert.equal(await page.isDisabled('#loopMost'), true); await page.click('.drawer [data-gear=close]'); await page.click('#lock'); await page.waitForSelector('dialog.ask'); await wait(450); await page.locator('dialog.ask button', { hasText: 'Unlock' }).click(); await eventually(async () => !(await saved(page)).lock, 'open again');
 });
+// Press the exact spot the operator saw before the help closed.
+async function pressFadesAfterHelp(p, touch) {
+  const info = p.locator('[data-gear=limitSays]'), fades = p.locator('[data-gear=fades]');
+  await fades.scrollIntoViewIfNeeded();
+  const expanded = await fades.getAttribute('aria-expanded');
+  if (touch) await info.tap(); else await info.hover();
+  await p.locator('#speechHelp').waitFor();
+  const { x, y, width, height } = await fades.boundingBox();
+  if (touch) await p.touchscreen.tap(x + width / 2, y + height / 2);
+  else await p.mouse.click(x + width / 2, y + height / 2);
+  await p.waitForSelector(`[data-gear=fades][aria-expanded="${expanded !== 'true'}"]`, { timeout: 2000 });
+  if (touch) await fades.tap(); else await fades.click();
+}
 test('Speech help follows the mouse or keyboard focus without pinning on click', async () => {
   await settings();
   const hint = page.locator('#speechHelp'), info = page.locator('[data-gear=limitSays]');
@@ -145,6 +159,7 @@ test('Speech help follows the mouse or keyboard focus without pinning on click',
   await page.focus('#speechMost'); await page.keyboard.press('Shift+Tab');
   await hint.waitFor(); await page.keyboard.press('Tab');
   await hint.waitFor({ state: 'hidden' });
+  await pressFadesAfterHelp(page, false);
   await page.click('.drawer [data-gear=close]');
 });
 test('no errors on the pages', () => assert.deepEqual(app.errors, []));
