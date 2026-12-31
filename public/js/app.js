@@ -1,5 +1,4 @@
 // The laptop page. It shows the whole show and sends orders to the projector window, which plays everything.
-import { DEVICE } from './device.js';
 import { KEYS } from './keys.js';
 import { KeepUp } from './keep-up.js';
 import { Link } from './link.js';
@@ -9,8 +8,6 @@ import { line, start } from './main.js';
 import { startRelay } from './relay.js';
 import { State } from './state.js';
 import { $, ask, esc, icon, put } from './ui.js';
-
-if (DEVICE !== 'laptop' && location.search !== '?laptop') location.replace('/phone.html');
 
 const link = new Link(), state = new State(link); let told = '', drag = false; // why the projector window didn't open, or that it opened on this display
 const ctx = { phone: false, state, link, own: null, get show() { return state.show; }, get s() { return link.on ? link.status : null; }, get can() { return !!this.s?.ready; }, position() { return this.s?.position ?? 0; }, bedAt() { return this.s?.bg?.at ?? 0; }, say: (order, extra) => !link.on && ['choose', 'cancel'].includes(order) ? stand(extra?.id, extra?.lend) : link.say(order, extra), place, stand };
@@ -25,13 +22,22 @@ function stand(id, lend = null) {
 }
 
 // Another laptop is on the projector. A page that was just opened here follows it then, the way a phone does. Somebody who pressed "Use this laptop" stays here, so that a second laptop can take over.
-const opened = Date.now(), stays = () => { try { return sessionStorage.getItem('here') === 'yes'; } catch { return true; } };
+const stays = () => { try { return sessionStorage.getItem('here') === 'yes'; } catch { return true; } };
 const sending = () => !!link.relay?.saving || Object.values(state.show?.files || {}).some(f => !f.online && !isPlaceholder(f) && !state.away.has(f.id) && !state.missing.has(f.id)); // files that were added here go online from this page
 const follow = async () => {
   if (sending() && await ask('Files from this laptop are still going online', [['yes', 'Follow anyway'], ['no', 'Stay here', 'mint']], [`<li class="warns">${icon('warn')}<span>They stop until this page is open again</span></li>`]) !== 'yes') return;
   try { sessionStorage.removeItem('here'); } catch { /* it asks again */ } location.assign('/phone.html');
 };
-link.addEventListener('status', () => { const since = Date.now() - opened; if (link.relay?.other && !link.on && since > 700 && since < 9000 && !stays() && !state.busy && !state.timer && !page.editor.mode && !sending()) location.replace('/phone.html'); });
+// Only the initial answer can choose a different laptop. A later projector gets the manual Follow button.
+function startup() {
+  if (!link.relay?.online) return;
+  link.removeEventListener('status', startup);
+  setTimeout(() => {
+    if (link.relay?.online && link.relay.other && !link.on && !stays() && !state.busy && !state.timer && !page.editor.mode && !sending()) location.replace('/phone.html');
+  }, 1000);
+}
+link.addEventListener('status', startup);
+setTimeout(() => link.removeEventListener('status', startup), 2500);
 
 // A projector window from before the update holds the line to the phones and saves the show by its old rules, so this page takes the line from it. The same for another tab of this page that is from before.
 const before = s => s.fades !== 2; let taken = false; link.addEventListener('status', () => { if (!taken && state.show && (link.on && link.status.ready && before(link.status) || link.relay && !(link.relay.knows >= 6))) { taken = true; startRelay(true); } });

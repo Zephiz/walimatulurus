@@ -1,4 +1,4 @@
-// The phone page. It is the same screen as on the laptop. With a laptop on, that one plays for the guests. Without one, the phone plays by itself.
+// Phones and tablets follow a ready projector at startup. After that, only the operator can switch devices.
 import { DEVICE, THIS, THERE, There, This } from './device.js';
 import { KeepUp } from './keep-up.js';
 import { isPick, partOf } from './logic.js';
@@ -17,28 +17,42 @@ let wake = null; // the phone stays on while someone is using it
 async function keepOn() { if (wake || document.visibilityState !== 'visible') return; try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch { /* it may go dark */ } }
 
 // ---- who plays: the laptop, or this phone ----
-// A phone that has followed a laptop changes over only when somebody asks for it. So a press that was meant for the guests never plays something here.
-// It is written down with the place where the laptop was, because a phone often opens the page again by itself.
-const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null, noted = 0, stays = false, ticks = null, taken = null; // ticks: what had been played when this phone took over from the laptop. stays: somebody asked for this phone, so only somebody can end it. taken: how far the planned times had moved then. The laptop takes those of this phone only if its own are still the same
-try { const was = JSON.parse(localStorage.getItem('followed')); if (opened - was.at < KEEP) { followed = true; last = was.last; } } catch { /* it never followed one */ }
+// A reload of a disconnected remote must still ask before playing locally. A fresh visit makes its own choice.
+const KEEP = 6 * 3600e3, opened = Date.now();
+let followed = false, last = null, noted = 0, ticks = null, taken = null;
+try {
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+    const was = JSON.parse(sessionStorage.getItem('followed'));
+    if (was && opened - was.at < KEEP) { followed = true; last = was.last; }
+  } else sessionStorage.removeItem('followed');
+} catch { /* storage is optional */ }
 function follow() {
   followed = true; const s = link.box?.status; if (!s?.ready || !state.show) return; const on = s.state !== 'waiting' && partOf(state.show, s.currentId);
   last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : null, undo: s.undo, nextId: s.nextId, plan: s.plan ?? null, run: s.run, lasts: s.lasts, lastId: on && !isPick(on.id) ? on.id : s.lastId ?? s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, times: s.times ?? null, master: s.muted ?? s.master, lent: s.lent, when: Date.now(), show: state.show.id };
-  if (Date.now() - noted > 1000) { noted = Date.now(); try { localStorage.setItem('followed', JSON.stringify({ at: noted, last })); } catch { /* the phone is full */ } }
+  if (Date.now() - noted > 1000) { noted = Date.now(); try { sessionStorage.setItem('followed', JSON.stringify({ at: noted, last })); } catch { /* the phone is full */ } }
 }
-function change(to, asked = false) {
-  stays = to === 'phone' && asked; if (stays && link.laptopReady) own.used = true;
+function change(to) {
   settled = link.status ? Date.now() + 700 : 0; link.own = to === 'phone' ? own : null; // a press that was on its way to the other one doesn't count
-  if (link.own) { followed = false; localStorage.removeItem('followed'); ticks = !link.laptopReady && last?.doneIds || null; taken = last?.times || null; own.start(last); last = null; } else { const now = own.status?.doneIds, played = ticks && now?.filter(id => !ticks.includes(id) && !isPick(id)); followed = true; const { times } = own.player || {}, newer = ticks && times && JSON.stringify(times) !== JSON.stringify(taken); own.stop(); link.order('hello', played?.length || newer ? { played: played || [], ...(newer ? { times, taken } : {}) } : {}); ticks = null; } // the laptop ticks what guests saw here while it was off
+  if (link.own) {
+    followed = false;
+    try { sessionStorage.removeItem('followed'); } catch { /* storage is optional */ }
+    ticks = !link.laptopReady && last?.doneIds || null; taken = last?.times || null; own.start(last); last = null;
+  } else { const now = own.status?.doneIds, played = ticks && now?.filter(id => !ticks.includes(id) && !isPick(id)); followed = true; const { times } = own.player || {}, newer = ticks && times && JSON.stringify(times) !== JSON.stringify(taken); own.stop(); link.order('hello', played?.length || newer ? { played: played || [], ...(newer ? { times, taken } : {}) } : {}); ticks = null; } // the laptop ticks what guests saw here while it was off
   page.draw();
 }
 // A laptop that follows another one never plays by itself on this page. It has a page of its own for that, with the projector.
 function here() { try { sessionStorage.setItem('here', 'yes'); } catch { /* it may come back here */ } location.replace('/'); }
 // In the first moments it isn't clear yet who plays. The lists come after that, so they never move away under a finger.
-const opening = () => !link.status && !link.signedOut && !followed && Date.now() - opened < 6000, asked = () => link.room.open && Date.now() - link.openedAt > 1000;
+const opening = () => !link.own && !followed && !link.signedOut && Date.now() - opened < 6000;
 function whoPlays() {
-  if (!state.show) { if (Date.now() - opened > 3000 && !link.room.open && !link.signedOut) state.load(); return; }
-  if (link.own) { const busy = own.busy; if (link.laptopReady && !busy && !(stays && own.used)) change('laptop'); else own.update(); } else if (link.laptopReady) follow(); else if (DEVICE === 'laptop') { if (!followed && !link.box && Date.now() - opened > 6000) here(); } else if (!followed && (asked() || Date.now() - opened > 2500)) change('phone');
+  const elapsed = Date.now() - opened;
+  if (!state.show) { if (elapsed > 3000 && !link.room.open && !link.signedOut) state.load(); return; }
+  if (link.own) return own.update();
+  if (link.laptopReady) return follow();
+  if (followed) return;
+  if (DEVICE === 'laptop') { if (!link.box && elapsed > 6000) here(); return; }
+  // Give the initial room request time to hear from an already open projector.
+  if (link.room.open ? Date.now() - link.openedAt >= 1000 : elapsed >= 2500) change('phone');
 }
 
 // ---- what stands above the player ----
@@ -76,10 +90,10 @@ function after() {
   if (page) drawWhere();
 }
 function drawWhere() {
-  const mine = !!link.own, s = link.status, p = $('#projector'), wait = opening(); $('#where').hidden = !state.show; put($('#who'), `${icon(mine ? DEVICE : 'laptop')}<span>${mine ? This : DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'}</span>${icon('down')}`); p.hidden = mine || wait; $('#offlineKey').hidden = !mine;
+  const mine = !!link.own, s = link.status, p = $('#projector'), wait = opening(); $('#where').hidden = !state.show || wait; put($('#who'), `${icon(mine ? DEVICE : 'laptop')}<span>${mine ? This : DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'}</span>${icon('down')}`); p.hidden = mine || wait; $('#offlineKey').hidden = !mine;
   const on = !mine && link.laptopReady && !link.barred; p.className = `link${on ? '' : ' bad'}`; put(p, `<i class="dot"></i><span>${on ? 'Projector on' : !link.box || !link.room.open ? 'Not connected' : link.laptopReady ? 'View only' : 'Projector off'}</span>`);
 }
-const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop', true); }, phone: () => { closeMenu(); if (DEVICE === 'laptop') return here(); if (!link.own) change('phone', true); }, other: () => { closeMenu(); link.other(); }, files: () => { closeMenu(); page.drawers.open('offline'); }, who };
+const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop'); }, phone: () => { closeMenu(); if (DEVICE === 'laptop') return here(); if (!link.own) change('phone'); }, other: () => { closeMenu(); link.other(); }, files: () => { closeMenu(); page.drawers.open('offline'); }, who };
 page = start(ctx, { warns, after, jobs }); own = new Own($('#own'), state);
 for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => own.touch(), { passive: true }); document.addEventListener('click', keepOn);
 link.addEventListener('status', () => { whoPlays(); page.draw(); }); own.addEventListener('status', page.draw); own.addEventListener('status', () => { const s = own.status; if (link.own && s?.song === 'endless') state.findLoops(s.trackId); }); state.addEventListener('change', () => { own.update(); page.draw(); }); state.addEventListener('change', () => { state.findLoops(); state.findShapes(); state.findLoud(); });

@@ -78,7 +78,7 @@ export const tubeThumb = (f, big = false) => `/tube/${tubeOf(f.id)}.jpg${big ? '
 export const smallUrl = f => `/small/${f.id}.mp4`; // the smaller copy of a video, for slow internet
 export const heavy = f => f?.type === 'video' && f.duration > 0 && f.size * 8 / f.duration > 6e6; // more than many devices can stream without stopping. The smaller copy plays then, also on the projector, as long as the file isn't on the device itself
 export const streamUrl = (f, low) => low && f.small ? smallUrl(f) : mediaUrl(f);
-export const HERE = location.pathname === '/phone.html' ? 'phone' : 'laptop';
+export const HERE = location.pathname === '/phone.html' || globalThis.document?.body?.classList.contains('phone') ? 'phone' : 'laptop';
 export const thumbOf = f => isTube(f) ? onlinePart ? tubeThumb(f) : '' : f?.thumb || (f?.online && f.type !== 'song' ? `/thumb/${f.id}` : '');
 // Files that can't play now: not on this laptop, and not online either.
 // A video of YouTube is never on a device, so it needs the internet every time.

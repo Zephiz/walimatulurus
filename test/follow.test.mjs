@@ -34,11 +34,21 @@ after(async () => { await browser?.close(); if (server) try { process.kill(-serv
 
 test('while nothing is on the projector a second laptop is a laptop of its own, and it can follow when another one begins', async () => {
   other = await second.newPage(); await signIn(other); await until('it has the show', async () => await other.locator('#list .row').count() === 7, 40000); await wait(1500); assert.equal(path(other), '/'); assert.doesNotMatch(await text(other, '#warn'), /Another laptop/);
-  await wait(9000 - 1500); big = await project(desk, first); await until('the projector is ready', async () => (await status()).ready); await until('the other one is told', async () => /Another laptop is on the projector/.test(await text(other, '#warn')), 8000); assert.equal(path(other), '/', 'a page that is in use never changes by itself'); assert.doesNotMatch(await text(desk, '#warn'), /Another laptop/); await shot(other, 'asks');
+  const idle = await tabletBox.newPage(), requests = [];
+  idle.on('request', r => { if (r.isNavigationRequest() || r.resourceType() === 'script') requests.push(new URL(r.url()).pathname); });
+  await idle.addInitScript(() => localStorage.setItem('followed', JSON.stringify({ at: Date.now() })));
+  await signIn(idle);
+  await until('the idle laptop has no projector', async () => await text(idle, '#who') === 'This tablet' && idle.isEnabled('#play'));
+  assert.equal(requests.includes('/js/app.js'), false, 'a tablet never starts the laptop app');
+  assert.equal(requests.includes('/phone.html'), false, 'the tablet opens directly without a second navigation');
+  big = await project(desk, first); await until('the projector is ready', async () => (await status()).ready); await until('the other one is told', async () => /Another laptop is on the projector/.test(await text(other, '#warn')), 8000); assert.equal(path(other), '/', 'a page that is in use never changes by itself'); assert.doesNotMatch(await text(desk, '#warn'), /Another laptop/); await shot(other, 'asks');
+  await idle.waitForSelector('#warn [data-do=laptop]');
+  assert.equal(await text(idle, '#who'), 'This tablet', 'a projector that opens later never takes over');
+  await idle.close();
   await other.click('#warn [data-do=follow]'); await until('it follows', async () => path(other) === '/phone.html' && await other.locator('#play').isEnabled() && /Projector on/.test(await text(other, '#where'))); assert.match(await text(other, '#who'), /Other laptop/);
 });
 test('a tablet gets the page of a phone, and says what it is', async () => {
-  tablet = await tabletBox.newPage(); await signIn(tablet); await until('the page of a phone', () => path(tablet) === '/phone.html'); await until('it follows', async () => /Projector on/.test(await text(tablet, '#where')) && tablet.isEnabled('#play'), 12000);
+  tablet = await tabletBox.newPage(); await tablet.goto(at); await until('the page of a phone', () => path(tablet) === '/phone.html'); await until('it follows', async () => /Projector on/.test(await text(tablet, '#where')) && tablet.isEnabled('#play'), 12000);
   await tablet.click('#who'); assert.match(await text(tablet, '#whoMenu'), /This tablet/); await tablet.click('#who'); await desk.click('#gear'); await desk.click('.drawer [data-part=settings]'); await until('the laptop knows both', async () => { const t = await text(desk, '.phones'); return /iPad/.test(t) && /Laptop/.test(t); }); await desk.click('[data-gear=close]');
 });
 test('with Display on, the video goes on in the player of all of them, in time with the projector, and a small picture shows what guests see', async () => {
