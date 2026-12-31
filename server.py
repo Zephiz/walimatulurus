@@ -91,6 +91,41 @@ def get_plans(formats, base_headers, audio_only=False):
             if spec not in [p[0] for p in plans]: plans.append((spec, f.get('height') or 0))
     return plans[:4]
 
+
+@app.route('/api/probe')
+def probe():
+    if API_SECRET and request.args.get('key') != API_SECRET:
+        return jsonify(error='unauthorized'), 401
+    vid = request.args.get('id', '').strip()
+    cl = [c for c in (request.args.get('clients') or 'default').split(',') if re.fullmatch(r'[\w-]+', c)][:4]
+    import requests
+    opts = {'quiet': True, 'no_warnings': True, 'noplaylist': True, 'format': 'all'}
+    if cl and cl != ['default']:
+        opts['extractor_args'] = {'youtube': {'player_client': cl}}
+    if COOKIE_FILE: opts['cookiefile'] = COOKIE_FILE
+    try:
+        with YoutubeDL(opts) as ydl:
+            info = ydl.extract_info('https://www.youtube.com/watch?v=' + vid, download=False)
+    except Exception as e:
+        return jsonify(clients=cl, error=clean_msg(e, 200)), 200
+    formats = [f for f in (info.get('formats') or []) if f.get('ext') != 'mhtml' and (f.get('vcodec') not in (None, 'none') or f.get('acodec') not in (None, 'none'))]
+    formats.sort(key=lambda f: (1 if f.get('vcodec') not in (None, 'none') else 0, f.get('height') or 0), reverse=True)
+    out, tested = [], 0
+    for f in formats[:16]:
+        it = {'id': f.get('format_id'), 'ext': f.get('ext'), 'h': f.get('height'), 'vc': (f.get('vcodec') or 'none')[:8], 'ac': (f.get('acodec') or 'none')[:8]}
+        if tested < 12 and f.get('url'):
+            tested += 1
+            try:
+                hdrs = dict(info.get('http_headers') or {}); hdrs.update(f.get('http_headers') or {}); hdrs['Range'] = 'bytes=0-1023'
+                r = requests.get(f['url'], headers=hdrs, stream=True, timeout=(5, 8))
+                it['http'] = r.status_code
+                try: next(r.iter_content(128), b'')
+                finally: r.close()
+            except Exception as ex:
+                it['http'] = type(ex).__name__[:12]
+        out.append(it)
+    return jsonify(clients=cl, count=len(formats), formats=out)
+
 @app.route('/api/download')
 def download():
     if API_SECRET and request.args.get('key') != API_SECRET:
@@ -101,7 +136,7 @@ def download():
         return jsonify(error='invalid video id'), 400
 
     watch = 'https://www.youtube.com/watch?v=' + vid
-    meta_opts = {'quiet': True, 'no_warnings': True, 'noplaylist': True}
+    meta_opts = {'quiet': True, 'no_warnings': True, 'noplaylist': True, 'format': 'all'}
     if COOKIE_FILE: meta_opts['cookiefile'] = COOKIE_FILE
     try:
         with YoutubeDL(meta_opts) as ydl:
