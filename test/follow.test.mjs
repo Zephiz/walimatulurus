@@ -44,6 +44,15 @@ test('while nothing is on the projector a second laptop is a laptop of its own, 
   big = await project(desk, first); await until('the projector is ready', async () => (await status()).ready); await until('the other one is told', async () => /Another laptop is on the projector/.test(await text(other, '#warn')), 8000); assert.equal(path(other), '/', 'a page that is in use never changes by itself'); assert.doesNotMatch(await text(desk, '#warn'), /Another laptop/); await shot(other, 'asks');
   await idle.waitForSelector('#warn [data-do=laptop]');
   assert.equal(await text(idle, '#who'), 'This tablet', 'a projector that opens later never takes over');
+  const prompt = idle.locator('#warn [data-do=laptop]');
+  assert.equal(await prompt.innerText(), 'Control the laptop');
+  assert.match(await text(idle, '#warn'), /Play still uses this tablet/);
+  await desk.click('#phones');
+  await until('only viewing is offered', async () => await prompt.innerText() === 'View the laptop');
+  assert.equal(await text(idle, '#who'), 'This tablet');
+  await prompt.tap();
+  await until('view only', async () => /View only/.test(await text(idle, '#where')) && idle.isDisabled('#play'));
+  await desk.click('#phones');
   await idle.close();
   await other.click('#warn [data-do=follow]'); await until('it follows', async () => path(other) === '/phone.html' && await other.locator('#play').isEnabled() && /Projector on/.test(await text(other, '#where'))); assert.match(await text(other, '#who'), /Other laptop/);
 });
