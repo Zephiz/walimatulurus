@@ -32,8 +32,8 @@ async function download(url, env) {
   if (!env.TUBE_DL_URL) return say('The download helper isn’t set up yet. Add TUBE_DL_URL to the Worker.', 503);
   let target; try { target = new URL(String(env.TUBE_DL_URL).replace(/\/+$/, '') + '/api/download'); } catch { return say('TUBE_DL_URL isn’t a web address.', 503); }
   target.searchParams.set('id', vid); if (url.searchParams.get('audio') === '1') target.searchParams.set('audio', '1'); if (env.TUBE_DL_KEY) target.searchParams.set('key', env.TUBE_DL_KEY);
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 50e3); // only the wait for the first answer is limited; the stream itself runs as long as it needs
-  let r; try { r = await fetch(target.href, { signal: ctl.signal }); } catch { return say('The download helper doesn’t answer. Is start.bat running on the helper computer?', 502); } finally { clearTimeout(timer); }
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 90e3); // only the wait for the first answer is limited; the stream itself runs as long as it needs
+  let r; try { r = await fetch(target.href, { signal: ctl.signal }); } catch { return say('The download helper doesn’t answer. Is start.bat running on the helper computer?', 422); } finally { clearTimeout(timer); }
   const headers = { 'Content-Type': r.headers.get('Content-Type') || 'video/mp4', 'Cache-Control': 'no-store', 'Content-Disposition': r.headers.get('Content-Disposition') || `attachment; filename="${vid}.mp4"` };
   if (r.headers.get('Content-Length')) headers['Content-Length'] = r.headers.get('Content-Length');
   return new Response(r.body, { status: r.status, headers });

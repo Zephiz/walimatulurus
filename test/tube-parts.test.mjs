@@ -72,7 +72,7 @@ test('the download proxy asks only the home helper, streams the answer, and keep
   globalThis.fetch = async () => Response.json({ error: 'extract failed: bot check' }, { status: 502 });
   const bad = await ask('/tube/save?id=aaaaaaaaaaa', { env }); assert.equal(bad.status, 502); assert.deepEqual(await bad.json(), { error: 'extract failed: bot check' });
   globalThis.fetch = async () => { throw new Error('tunnel down'); };
-  const down = await ask('/tube/save?id=aaaaaaaaaaa', { env }); assert.equal(down.status, 502); assert.match(await down.text(), /start\.bat/);
+  const down = await ask('/tube/save?id=aaaaaaaaaaa', { env }); assert.equal(down.status, 422); assert.match(await down.text(), /start\.bat/);
 });
 test('nobody downloads a YouTube video without the app password', async () => {
   let called = false; globalThis.fetch = async () => { called = true; return new Response('mp4'); };
