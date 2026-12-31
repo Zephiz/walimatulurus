@@ -2,7 +2,7 @@
 
 Read this before you change anything. It is context for whoever continues the work.
 
-- **What it describes:** the version of 30 December 2026, commit `76f5702` on branch `astra`. Changes made after that are not described, only listed in [section 14](#14-changes-made-after-this-document).
+- **What it describes:** the version of 30 December 2026, commit `76f5702` on branch `astra`. Changes made after that are not described, only listed in [section 14](#14-changes-made-after-this-document). Only [section 15](#15-for-the-code) is newer: its part about the workers was checked on 1 January 2027.
 - **The rule:** preserve what is described here, unless Hafiz says otherwise. If a newer decision by Hafiz differs from this document, the newer decision wins. Don't "repair" newer work back to this document.
 - **What it leaves out:** what is in the tentative now (items, songs, times). Those change all the time. Read them from the live show.
 - **Text in quotation marks** is what Hafiz wrote. The rest is my explanation. Where I chose something myself, it says "my choice", and Hafiz can change it freely.
@@ -382,6 +382,8 @@ As of 1 January 2027, 1:30 AM, branch `soft` (`a4b40d8`) is newer than this docu
 - The page decides between phone and laptop before it opens (`start.js`).
 - YouTube: MP3 or MP4 from the + menu, pasted links, saving to files.
 - The info at Speech sound limit is now a small tip.
+- 1 January, morning (`ea9bc19`): on This phone the switch Display / Video is there at once. The laptop shows a still picture of a YouTube video instead of playing it a second time. A chosen YouTube song gives the speaker warning before it plays. A device that is view only reads "View the laptop".
+- 1 January, morning (PR 5): the full screen has a bar with the switch, Pause and Next, and shows the whole list of songs. View only gets the switch without Pause and Next. A screen that an item fills by itself has no bar.
 
 `returnDisplay` and the first rules in section 3 meet each other. When you change one, check rules 6, 7 and 8 there.
 
@@ -391,12 +393,33 @@ As of 1 January 2027, 1:30 AM, branch `soft` (`a4b40d8`) is newer than this docu
 
 Plain HTML, CSS and JavaScript, no framework. The files have comments that explain **why**, not only what. Read the comment above a line before you change it, because many odd-looking lines are there after a real fault.
 
-**Two workers, two branches**
-- `wedding-show` (branch `main`): the room that keeps the show and passes presses on, and the password door.
-- `wedding-show-new` (branches `astra` and `soft`): the pages. Published with `wrangler deploy --config wrangler.trial.jsonc`.
-- **A new field of the show must be in both** `public/js/logic.js` and, on `main`, `worker/logic.js`. Publish `main` first. Otherwise the server throws the field away and the setting jumps back.
-- Raise the version marks together: `v` of a change, `knows` of the saved show, and the relay's. They stop an older open page from overwriting a new field.
+**Two workers, one branch that counts** (checked on Cloudflare on 1 January 2027, 7:30 AM Malaysia time)
+
+The address for people is https://walimatulurus.pages.dev. Its Pages project hands every request to `wedding-show-new` through the binding `SHOW`. The older addresses only send people on to it. Neither worker was ever renamed.
+
+| Worker | What it does | Settings file | What runs now |
+|---|---|---|---|
+| `wedding-show` | Owns the room (`Room`: keeps the show, passes presses on) and the password door (`Door`). | `wrangler.jsonc` | `soft` at `e8afec1` |
+| `wedding-show-new` | Serves the pages, the files and the YouTube search. Uses the room and the door of `wedding-show`. | `wrangler.trial.jsonc` | `soft` at `ea9bc19` |
+
+Both use the same media bucket, `wedding-show-media-asia`.
+
+- **`soft` is the branch that counts, for both workers.** The plan was once `main` for the room and `astra`, later `soft`, for the pages. Since 31 December both are published from `soft`.
+- **Never publish `main` over `wedding-show`.** `main` is older. It misses the rule for who may use YouTube, the remote control switches that the room remembers, and newer fields of the show, which the room would then throw away.
+- On `soft` the room takes its rules from `public/js/logic.js`. On `main` it takes them from `worker/logic.js`. So on `soft` a new field of the show has to be written in one place only, but then `wedding-show` must be published too.
+
+| What changed | What to publish |
+|---|---|
+| Only pages, styles, or `worker/worker.js` and `worker/tube.js` | `wedding-show-new` only: `npx wrangler deploy --config wrangler.trial.jsonc` |
+| `public/js/logic.js`, `worker/room.js`, `worker/leaving.js`, `worker/door.js`, `worker/door-rules.js` or `worker/place.js` | `wedding-show` first (`npx wrangler deploy`), then `wedding-show-new` |
+
+- To see which one it is: `git diff --stat <commit that runs now> HEAD -- public/js/logic.js worker`.
+- Publishing `wedding-show` can cut the connection of every device for a moment. Never do it during an event or when nothing of the room changed.
+- Before publishing, fetch `soft` and merge it. Someone else may have published since. Merge the pull request first, and publish from the newest `soft`.
+- Keep the room, the stored show, the door, the media bucket and the secrets. Never rename or delete `wedding-show`: the stored show lives in it.
+- Older open pages must keep working. Raise the version marks together: `v` of a change, `knows` of the saved show, and the relay's. They stop an older open page from overwriting a new field.
 - `public/files.json` is made by the build. Don't edit it.
+- Later, not during the event: bring `soft` into `main` so that one branch counts, and make a separate test worker with its own room and bucket.
 
 **Where to look**
 
