@@ -9,7 +9,7 @@ API_SECRET = os.environ.get('DL_SECRET', '')
 TMP_BASE = tempfile.gettempdir()
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-VERSION = 'v9.1'
+VERSION = 'v9.2'
 MAX_TRIES = int(os.environ.get('MAX_IP_TRIES', '5'))
 TOTAL_BUDGET_S = int(os.environ.get('TOTAL_BUDGET_S', '95'))
 MAX_HEIGHT = int(os.environ.get('MAX_HEIGHT', '720'))
@@ -79,29 +79,42 @@ def dl_slices(url, proxy, dest, slices=SLICES, deadline=None):
         k, s, e = bounds_item
         path = os.path.join(parts_dir, f'p{k}')
         want = e - s + 1
-        for _ in range(6):
+        last = 'no response'
+        for _ in range(5):
             if deadline and time.time() > deadline:
                 raise RuntimeError('deadline reached')
             try:
                 have = os.path.getsize(path) if os.path.exists(path) else 0
-                if have > want:
+                if have >= want:
+                    if have == want: return k, path
                     os.remove(path); have = 0
-                if have == want:
-                    return k, path
-                rr = creq.get(url, headers={'Range': f'bytes={s + have}-{e}'}, impersonate='chrome', stream=True, timeout=30, proxies=px_dict(proxy))
-                if rr.status_code not in (200, 206):
-                    rr.close(); time.sleep(0.5); continue
+                start_at = s + have
+                rr = creq.get(url, headers={'Range': f'bytes={start_at}-{e}'}, impersonate='chrome', stream=True, timeout=25, proxies=px_dict(proxy))
+                cr = rr.headers.get('Content-Range') or ''
+                last = f'HTTP {rr.status_code} cr={cr[:28]}'
+                if rr.status_code != 206:
+                    rr.close(); time.sleep(0.6); continue
+                # Verify Content-Range starts exactly at start_at
+                if cr.startswith('bytes ') and '-' in cr[6:]:
+                    got_start = cr[6:].split('-')[0].strip()
+                    if got_start.isdigit() and int(got_start) != start_at:
+                        rr.close(); last = f'bad cr {cr[:30]}'; time.sleep(0.5); continue
                 with open(path, 'ab' if have else 'wb') as f:
-                    for ch in rr.iter_content(131072):
-                        f.write(ch); have += len(ch)
-                        if deadline and time.time() > deadline:
-                            rr.close(); raise RuntimeError('deadline reached')
+                    for ch in rr.iter_content(65536):
+                        room = want - have
+                        if room <= 0: break
+                        piece = ch[:room]
+                        f.write(piece); have += len(piece)
+                        if have >= want or (deadline and time.time() > deadline):
+                            break
                 rr.close()
                 if have == want:
                     return k, path
-            except Exception:
-                time.sleep(0.6)
-        raise RuntimeError(f'part {k} incomplete ({os.path.getsize(path) if os.path.exists(path) else 0}/{want})')
+            except Exception as ex:
+                last = clean_msg(ex, 60)
+                time.sleep(0.5)
+        have_now = os.path.getsize(path) if os.path.exists(path) else 0
+        raise RuntimeError(f'part {k} incomplete ({have_now}/{want}; {last})')
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(bounds)) as ex:
         futs = [ex.submit(fetch, b) for b in bounds]
@@ -132,6 +145,11 @@ def pick_plan(formats, audio_only):
     auds = sorted([f for f in formats if f.get('vcodec') in (None, 'none') and f.get('acodec', '').startswith('mp4a') and f.get('ext') == 'm4a'], key=lambda f: f.get('abr') or 0, reverse=True)
     return [[v, auds[0]] for v in vids[:4]] if auds else []
 
+
+def run_ff(cmd, secs):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=secs)
+    if p.returncode != 0:
+        raise RuntimeError('ffmpeg: ' + ((p.stderr or p.stdout or 'failed').strip()[-160:]))
 
 @app.route('/health')
 def health():
@@ -207,7 +225,7 @@ def download():
                 # 4 slices for audio is plenty (audio is small)
                 dl_slices(chosen[0]['url'], proxy, src, slices=min(SLICES, 4), deadline=deadline)
                 out = os.path.join(folder, 'out.mp3')
-                subprocess.run([FFMPEG, '-y', '-v', 'error', '-i', src, '-vn', '-codec:a', 'libmp3lame', '-b:a', os.environ.get('MP3_BITRATE', '192') + 'k', out], check=True, timeout=30)
+                run_ff([FFMPEG, '-y', '-v', 'error', '-i', src, '-vn', '-codec:a', 'libmp3lame', '-b:a', os.environ.get('MP3_BITRATE', '192') + 'k', out], 35)
             else:
                 vp, ap = os.path.join(folder, 'v.mp4'), os.path.join(folder, 'a.m4a')
                 # Video and audio slices downloaded together via ThreadPoolExecutor
@@ -216,7 +234,7 @@ def download():
                     fa = ex2.submit(dl_slices, chosen[1]['url'], proxy, ap, max(3, SLICES // 2), deadline)
                     fv.result(); fa.result()
                 out = os.path.join(folder, 'out.mp4')
-                subprocess.run([FFMPEG, '-y', '-v', 'error', '-i', vp, '-i', ap, '-c', 'copy', '-movflags', '+faststart', out], check=True, timeout=40)
+                run_ff([FFMPEG, '-y', '-v', 'error', '-i', vp, '-i', ap, '-c', 'copy', '-movflags', '+faststart', out], 40)
 
             if not os.path.isfile(out) or os.path.getsize(out) < 50_000:
                 raise RuntimeError('output file empty')
