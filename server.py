@@ -9,7 +9,7 @@ TMP_BASE = tempfile.gettempdir()
 FFMPEG = shutil.which('ffmpeg') or __import__('imageio_ffmpeg').get_ffmpeg_exe()
 FFPROBE = shutil.which('ffprobe') or FFMPEG
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-VERSION = 'v12.1'
+VERSION = 'v12.2'
 MAX_HEIGHT = int(os.environ.get('MAX_HEIGHT', '480'))
 MP3_BITRATE = os.environ.get('MP3_BITRATE', '160')
 MAX_TRIES = int(os.environ.get('MAX_IP_TRIES', '14'))
@@ -96,14 +96,14 @@ def exact_size(url, proxy):
     return 0
 
 
-def dl_slices(url, proxy, dest, deadline):
+def dl_slices(url, proxy, dest, deadline, slice_target=4_000_000, tries=2):
     """Fixed Range slices, each written fresh ('wb') with at most 2 tries on this route before failing fast."""
     total = exact_size(url, proxy)
     if total < 20_000:
         raise RuntimeError('no exact stream size')
     parts_dir = dest + '_parts'
     os.makedirs(parts_dir, exist_ok=True)
-    n = max(2, min(8, math.ceil(total / 4_000_000)))
+    n = max(2, min(10, math.ceil(total / slice_target)))
     step = (total + n - 1) // n
     bounds = [(k, k * step, min(total - 1, (k + 1) * step - 1)) for k in range(n)]
     bounds = [(k, s, e) for k, s, e in bounds if s <= e]
@@ -113,11 +113,11 @@ def dl_slices(url, proxy, dest, deadline):
         path = os.path.join(parts_dir, f'p{k}')
         want = e - s + 1
         last = 'no response'
-        for _ in range(2):
+        for _ in range(tries):
             if time.time() > deadline:
                 raise RuntimeError('route time cap reached')
             try:
-                rr = creq.get(url, headers={'Range': f'bytes={s}-{e}'}, impersonate='chrome', stream=True, timeout=20, proxies=px_dict(proxy))
+                rr = creq.get(url, headers={'Range': f'bytes={s}-{e}'}, impersonate='chrome', stream=True, timeout=(10, 14), proxies=px_dict(proxy))
                 last = f'HTTP {rr.status_code}'
                 if rr.status_code != 206:
                     rr.close(); time.sleep(0.5); continue
@@ -210,7 +210,7 @@ def download():
         proxy = make_proxy()
         folder = os.path.join(TMP_BASE, 'wedding_dl_' + uuid.uuid4().hex)
         os.makedirs(folder, exist_ok=True)
-        dl_cap = min(deadline - (45 if audio_only else 16), time.time() + (32 if audio_only else 38))
+        dl_cap = min(deadline - (45 if audio_only else 16), time.time() + (24 if audio_only else 36))
         try:
             meta_opts = {'quiet': True, 'no_warnings': True, 'noplaylist': True, 'socket_timeout': 16, 'retries': 0}
             if proxy:
@@ -238,7 +238,7 @@ def download():
 
             if audio_only:
                 src = os.path.join(folder, 'src_audio')
-                dl_slices(chosen[0]['url'], proxy, src, dl_cap)
+                dl_slices(chosen[0]['url'], proxy, src, dl_cap, slice_target=1_300_000, tries=2)
                 out = os.path.join(folder, 'out.mp3')
                 enc_secs = min(85, max(15, int(deadline - time.time()) + 12))
                 run_ff([FFMPEG, '-y', '-v', 'error', '-i', src, '-vn', '-codec:a', 'libmp3lame', '-b:a', MP3_BITRATE + 'k', out], enc_secs)
