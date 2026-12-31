@@ -19,7 +19,7 @@ before(async () => {
   photos = await page.evaluate(async () => {
     const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow(), out = {};
     for (const [name, c] of [['Green', '#1a9a30'], ['Blue', '#2030c0']]) { const cv = new OffscreenCanvas(1920, 1080), x = cv.getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1920, 1080); const r = await S.addFile(new File([await cv.convertToBlob({ type: 'image/jpeg' })], `${name}.jpg`, { type: 'image/jpeg' })); show.files[r.id] = r; out[name] = r.id; }
-    show.display = out.Green; show.fade = show.fadePause = 1; show.backgrounds[0].songs = [Object.values(show.files).find(f => f.name === 'Song 4.mp3').id]; const cats = { Cake: 'Cake Cutting', 'Guests arrive': 'Entrance', 'Our story': 'Video' }; for (const p of show.parts) p.category = cats[p.name] || ''; await S.saveShow(show); return out;
+    show.display = out.Green; show.fade = show.fadePause = 1; show.fadeDisplay = 0.4; show.backgrounds[0].songs = [Object.values(show.files).find(f => f.name === 'Song 4.mp3').id]; const cats = { Cake: 'Cake Cutting', 'Guests arrive': 'Entrance', 'Our story': 'Video' }; for (const p of show.parts) p.category = cats[p.name] || ''; await S.saveShow(show); return out;
   });
   await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForLoadState(); await big.click('body'); await until(s => s.ready, 'the projector is ready');
@@ -41,11 +41,13 @@ test('Play takes the Display away, also after Pause', async () => {
   await play('Our story'); await wait(600); await page.click('#play'); await until(s => s.state === 'paused', 'paused'); await page.click('#black'); await until(s => s.black, 'the Display'); await eventually('guests see it', async () => await guests() === 'green'); await wait(300);
   await page.click('#play'); await until(s => s.state === 'playing' && !s.black, 'it plays, without the Display'); await eventually('the video', async () => await guests() !== 'green'); assert.equal(await page.getAttribute('#black', 'aria-pressed'), 'false');
 });
-test('Pause borrows the Display after two seconds. Off lasts until the next pause and Play uncovers the video', async () => {
+test('Pause waits for the Display fade setting. Off lasts until the next pause and Play uncovers the video', async () => {
   await play('Thank you'); await until(s => s.position > 1, 'video is running'); await page.click('#play');
   const paused = await until(s => s.state === 'paused', 'paused');
-  await wait(700); assert.equal((await status()).black, false, 'no flash on a short pause');
-  await page.waitForSelector('#black[aria-pressed=true]', { timeout: 5000 }); await page.click('#black');
+  assert.equal(paused.black, false, 'no flash on a short pause');
+  await page.waitForSelector('#black[aria-pressed=true]', { timeout: 1400 });
+  assert.equal((await status()).bed, null, 'a short Display fade does not bring the music in early');
+  await page.click('#black');
   await until(s => !s.black && s.bed?.sound > 0, 'one tap removes the returned picture and music still plays');
   await wait(400); assert.equal((await status()).black, false);
   await page.click('#play'); await until(s => s.position > paused.position + 0.7 && !s.bed, 'video resumes');

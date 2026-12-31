@@ -541,7 +541,7 @@ export class Player extends EventTarget {
   pause() {
     if (this.state !== 'playing' || performance.now() - this.on.startedAt < 500 || this.twice()) return;
     this.callOff(); this.state = 'paused'; const slot = this.on, { jump } = slot, seconds = Math.min(this.leftOf(slot), this.fixed ? 0.35 : slot.tube ? Math.min(0.8, this.pauseTime) : this.pauseTime, jump && slot.ramp ? Math.min(0.3, Math.max(0.05, (slot.ramp.start + slot.ramp.ms - performance.now()) / 1000)) : Infinity); this.pausedAt = performance.now(); this.bedAt = this.background ? this.pausedAt + this.gap : 0;
-    this.offerDisplay(slot, this.pausedAt + 2000);
+    this.offerDisplay(slot, this.pausedAt + this.showTime * 1000);
     if (jump) jump.go = false; // it was on its way to another place, so it waits there
     if (slot.held && this.leaving) { this.leaving.box.style.transitionDuration = '1s'; this.leaving.box.classList.remove('on'); }
     slot.bedWas = this.bed.on; slot.stands = slot.tracks.length && !slot.changing && !slot.tube ? slot.media.currentTime : null; /* the picture of YouTube can't be held, so it moves until the sound has gone, and it goes on from there */ slot.far = slot.loop?.back || 0; slot.freeze();
