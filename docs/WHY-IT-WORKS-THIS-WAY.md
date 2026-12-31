@@ -419,7 +419,8 @@ Both use the same media bucket, `wedding-show-media-asia`.
 - Keep the room, the stored show, the door, the media bucket and the secrets. Never rename or delete `wedding-show`: the stored show lives in it.
 - Older open pages must keep working. Raise the version marks together: `v` of a change, `knows` of the saved show, and the relay's. They stop an older open page from overwriting a new field.
 - `public/files.json` is made by the build. Don't edit it.
-- Later, not during the event: bring `soft` into `main` so that one branch counts, and make a separate test worker with its own room and bucket.
+- **The goal is one name, Walimatulurus.** The names `wedding-show` and `wedding-show-new` are legacy. Don't use them in anything new. After the event the app and the stored show move to the new name, `soft` goes into `main`, and there is a separate test copy. Hafiz says when.
+- Until then, don't rename these, because data hangs on them: the storage, cache, lock and channel names in `public/js` and `sw.js` (a rename loses every download, or the laptop can't reach the projector), the cookies in `worker/worker.js`, and the room in `worker/place.js` (a rename opens an empty show).
 
 **Where to look**
 
