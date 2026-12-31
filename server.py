@@ -9,11 +9,12 @@ API_SECRET = os.environ.get('DL_SECRET', '')
 TMP_BASE = tempfile.gettempdir()
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-VERSION = 'v9.2'
-MAX_TRIES = int(os.environ.get('MAX_IP_TRIES', '5'))
+VERSION = 'v10'
+MAX_TRIES = int(os.environ.get('MAX_IP_TRIES', '6'))
 TOTAL_BUDGET_S = int(os.environ.get('TOTAL_BUDGET_S', '95'))
-MAX_HEIGHT = int(os.environ.get('MAX_HEIGHT', '720'))
+MAX_HEIGHT = int(os.environ.get('MAX_HEIGHT', '480'))
 SLICES = int(os.environ.get('DL_SLICES', '8'))
+ATTEMPT_CAP_S = int(os.environ.get('ATTEMPT_CAP_S', '42'))
 
 
 def clean_msg(e, limit=200):
@@ -33,8 +34,14 @@ def on_error(e):
     return jsonify(error=clean_msg(e)), 422
 
 
+def run_ff(cmd, secs):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=secs)
+    if p.returncode != 0:
+        raise RuntimeError('ffmpeg: ' + ((p.stderr or p.stdout or 'failed').strip()[-160:]))
+
+
 def make_proxy():
-    """Fresh sticky residential proxy for ONE download (same sessid = same exit IP across all range slices)."""
+    """Fresh sticky residential proxy for ONE attempt (same sessid = same exit IP across slices)."""
     raw = os.environ.get('PROXY_URL', '').strip()
     if not raw:
         return None
@@ -55,50 +62,59 @@ def px_dict(proxy):
     return {'http': proxy, 'https': proxy} if proxy else None
 
 
-def get_total_size(url, proxy):
-    r = creq.get(url, headers={'Range': 'bytes=0-0'}, impersonate='chrome', stream=True, timeout=15, proxies=px_dict(proxy))
-    cr = r.headers.get('Content-Range') or ''
-    r.close()
-    if '/' in cr and cr.split('/')[-1].isdigit():
-        return int(cr.split('/')[-1])
-    return 0
+def get_total_size(url, proxy, hint=0):
+    """Size of the stream from Content-Range (206) or Content-Length (200); falls back to yt-dlp's filesize hint."""
+    try:
+        r = creq.get(url, headers={'Range': 'bytes=0-0'}, impersonate='chrome', stream=True, timeout=12, proxies=px_dict(proxy))
+        cr = r.headers.get('Content-Range') or ''
+        cl = r.headers.get('Content-Length') or ''
+        st = r.status_code
+        r.close()
+        if st in (200, 206):
+            if '/' in cr and cr.split('/')[-1].isdigit():
+                n = int(cr.split('/')[-1])
+                if n > 0: return n
+            if st == 200 and cl.isdigit() and int(cl) > 1000:
+                return int(cl)
+    except Exception:
+        pass
+    return hint
 
 
-def dl_slices(url, proxy, dest, slices=SLICES, deadline=None):
-    """Downloads file in N parallel Range slices via ONE sticky proxy IP, resuming each slice on failure."""
-    total = get_total_size(url, proxy)
+def dl_slices(url, proxy, dest, slices=SLICES, deadline=None, hint_size=0):
+    """Parallel Range slices via one sticky IP, resuming each slice on drop, strict byte bounds."""
+    total = get_total_size(url, proxy, hint_size)
     if not total or total < 20_000:
-        raise RuntimeError('could not get file size')
+        raise RuntimeError('could not get stream size')
     parts_dir = dest + '_parts'
     os.makedirs(parts_dir, exist_ok=True)
     step = (total + slices - 1) // slices
     bounds = [(k, k * step, min(total - 1, (k + 1) * step - 1)) for k in range(slices)]
     bounds = [(k, s, e) for k, s, e in bounds if s <= e]
 
-    def fetch(bounds_item):
-        k, s, e = bounds_item
+    def fetch(b_item):
+        k, s, e = b_item
         path = os.path.join(parts_dir, f'p{k}')
         want = e - s + 1
         last = 'no response'
-        for _ in range(5):
+        for _ in range(3):
             if deadline and time.time() > deadline:
-                raise RuntimeError('deadline reached')
+                raise RuntimeError('attempt time up')
             try:
                 have = os.path.getsize(path) if os.path.exists(path) else 0
                 if have >= want:
                     if have == want: return k, path
                     os.remove(path); have = 0
                 start_at = s + have
-                rr = creq.get(url, headers={'Range': f'bytes={start_at}-{e}'}, impersonate='chrome', stream=True, timeout=25, proxies=px_dict(proxy))
+                rr = creq.get(url, headers={'Range': f'bytes={start_at}-{e}'}, impersonate='chrome', stream=True, timeout=20, proxies=px_dict(proxy))
                 cr = rr.headers.get('Content-Range') or ''
-                last = f'HTTP {rr.status_code} cr={cr[:28]}'
+                last = f'HTTP {rr.status_code}'
                 if rr.status_code != 206:
-                    rr.close(); time.sleep(0.6); continue
-                # Verify Content-Range starts exactly at start_at
+                    rr.close(); time.sleep(0.4); continue
                 if cr.startswith('bytes ') and '-' in cr[6:]:
-                    got_start = cr[6:].split('-')[0].strip()
-                    if got_start.isdigit() and int(got_start) != start_at:
-                        rr.close(); last = f'bad cr {cr[:30]}'; time.sleep(0.5); continue
+                    gs = cr[6:].split('-')[0].strip()
+                    if gs.isdigit() and int(gs) != start_at:
+                        rr.close(); last = 'offset mismatch'; time.sleep(0.4); continue
                 with open(path, 'ab' if have else 'wb') as f:
                     for ch in rr.iter_content(65536):
                         room = want - have
@@ -111,10 +127,10 @@ def dl_slices(url, proxy, dest, slices=SLICES, deadline=None):
                 if have == want:
                     return k, path
             except Exception as ex:
-                last = clean_msg(ex, 60)
-                time.sleep(0.5)
+                last = clean_msg(ex, 50)
+                time.sleep(0.4)
         have_now = os.path.getsize(path) if os.path.exists(path) else 0
-        raise RuntimeError(f'part {k} incomplete ({have_now}/{want}; {last})')
+        raise RuntimeError(f'slice {k} stopped at {have_now}/{want} ({last})')
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(bounds)) as ex:
         futs = [ex.submit(fetch, b) for b in bounds]
@@ -145,11 +161,6 @@ def pick_plan(formats, audio_only):
     auds = sorted([f for f in formats if f.get('vcodec') in (None, 'none') and f.get('acodec', '').startswith('mp4a') and f.get('ext') == 'm4a'], key=lambda f: f.get('abr') or 0, reverse=True)
     return [[v, auds[0]] for v in vids[:4]] if auds else []
 
-
-def run_ff(cmd, secs):
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=secs)
-    if p.returncode != 0:
-        raise RuntimeError('ffmpeg: ' + ((p.stderr or p.stdout or 'failed').strip()[-160:]))
 
 @app.route('/health')
 def health():
@@ -184,15 +195,15 @@ def download():
     watch = 'https://www.youtube.com/watch?v=' + vid
     errors = []
 
-    # Gentle sequential IP attempts: never parallel extract_info bursts (triggers YouTube rate limits)
     for attempt in range(MAX_TRIES):
-        if time.time() > deadline - 25:
+        if time.time() > deadline - 32:
             break
         proxy = make_proxy()
         folder = os.path.join(TMP_BASE, 'wedding_dl_' + uuid.uuid4().hex)
         os.makedirs(folder, exist_ok=True)
+        attempt_deadline = min(deadline, time.time() + ATTEMPT_CAP_S)
         try:
-            meta_opts = {'quiet': True, 'no_warnings': True, 'noplaylist': True, 'socket_timeout': 18, 'retries': 0}
+            meta_opts = {'quiet': True, 'no_warnings': True, 'noplaylist': True, 'socket_timeout': 16, 'retries': 0}
             if proxy:
                 meta_opts['proxy'] = proxy
             with YoutubeDL(meta_opts) as ydl:
@@ -203,38 +214,46 @@ def download():
             if not plans:
                 raise RuntimeError('no suitable formats listed')
 
+            def hint(f):
+                s = f.get('filesize') or f.get('filesize_approx') or 0
+                return int(s) if s else 0
+
             chosen = None
             for plan in plans[:3]:
+                if time.time() > attempt_deadline - 12:
+                    break
                 try:
                     if audio_only:
-                        sz0 = get_total_size(plan[0]['url'], proxy)
-                        if sz0 > 300_000:
+                        sz0 = get_total_size(plan[0]['url'], proxy, hint(plan[0]))
+                        if sz0 > 100_000 or hint(plan[0]) > 100_000:
                             chosen = plan; break
                     else:
-                        szv = get_total_size(plan[0]['url'], proxy)
-                        sza = get_total_size(plan[1]['url'], proxy)
-                        if szv > 500_000 and sza > 300_000:
-                            chosen = plan; break
+                        szv = get_total_size(plan[0]['url'], proxy, hint(plan[0]))
+                        if szv > 200_000 or hint(plan[0]) > 200_000:
+                            sza = get_total_size(plan[1]['url'], proxy, hint(plan[1]))
+                            if sza > 100_000 or hint(plan[1]) > 100_000:
+                                chosen = plan; break
                 except Exception:
                     continue
             if not chosen:
-                raise RuntimeError('stream URLs unreachable on this IP')
+                raise RuntimeError('streams unreachable on this IP')
 
             if audio_only:
                 src = os.path.join(folder, 'src_audio')
-                # 4 slices for audio is plenty (audio is small)
-                dl_slices(chosen[0]['url'], proxy, src, slices=min(SLICES, 4), deadline=deadline)
+                dl_slices(chosen[0]['url'], proxy, src, slices=min(SLICES, 6), deadline=attempt_deadline, hint_size=hint(chosen[0]))
+                if time.time() > deadline - 5:
+                    raise RuntimeError('ran out of time for mp3 encode')
                 out = os.path.join(folder, 'out.mp3')
-                run_ff([FFMPEG, '-y', '-v', 'error', '-i', src, '-vn', '-codec:a', 'libmp3lame', '-b:a', os.environ.get('MP3_BITRATE', '192') + 'k', out], 35)
+                enc_secs = min(85, max(25, int(deadline - time.time())))
+                run_ff([FFMPEG, '-y', '-v', 'error', '-i', src, '-vn', '-codec:a', 'libmp3lame', '-b:a', os.environ.get('MP3_BITRATE', '160') + 'k', out], enc_secs)
             else:
                 vp, ap = os.path.join(folder, 'v.mp4'), os.path.join(folder, 'a.m4a')
-                # Video and audio slices downloaded together via ThreadPoolExecutor
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex2:
-                    fv = ex2.submit(dl_slices, chosen[0]['url'], proxy, vp, SLICES, deadline)
-                    fa = ex2.submit(dl_slices, chosen[1]['url'], proxy, ap, max(3, SLICES // 2), deadline)
+                    fv = ex2.submit(dl_slices, chosen[0]['url'], proxy, vp, SLICES, attempt_deadline, hint(chosen[0]))
+                    fa = ex2.submit(dl_slices, chosen[1]['url'], proxy, ap, max(3, SLICES // 2), attempt_deadline, hint(chosen[1]))
                     fv.result(); fa.result()
                 out = os.path.join(folder, 'out.mp4')
-                run_ff([FFMPEG, '-y', '-v', 'error', '-i', vp, '-i', ap, '-c', 'copy', '-movflags', '+faststart', out], 40)
+                run_ff([FFMPEG, '-y', '-v', 'error', '-i', vp, '-i', ap, '-c', 'copy', '-movflags', '+faststart', out], 30)
 
             if not os.path.isfile(out) or os.path.getsize(out) < 50_000:
                 raise RuntimeError('output file empty')
@@ -257,11 +276,11 @@ def download():
         except Exception as e:
             errors.append(f'a{attempt+1}:{time.time()-start:.0f}s:{clean_msg(e, 120)}')
             shutil.rmtree(folder, ignore_errors=True)
-            time.sleep(1.5)  # gentle spacing so YouTube never sees a burst
+            time.sleep(1.5)
             continue
 
-    msg = errors[-1] if errors else 'network busy'
-    return jsonify(error='Couldn’t fetch this one cleanly right now. Please press Download once more to try fresh routes.', errors=errors[:8]), 422
+    msg = 'Couldn’t get a clean download for this one (routes were busy or blocked). Press Download once more to try fresh routes.'
+    return jsonify(error=msg, errors=errors[:8]), 422
 
 
 if __name__ == '__main__':
