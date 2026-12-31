@@ -326,6 +326,21 @@ export const isTube = f => TUBE.test(typeof f === 'string' ? f : f?.id || '');
 export const isShown = (show, id) => !!show.displays?.includes(id) || show.backgrounds.some(b => filesOfBed(b).includes(id)) || allParts(show).some(p => p.picture === id || p.face === id || p.photos.includes(id));
 export const tubeOf = id => { const m = TUBE.exec(id || ''); return m && String.fromCharCode(...m[1].match(/../g).map(x => parseInt(x, 16))); };
 export const tubeIdOf = (video, audio = false) => /^[\w-]{11}$/.test(video) ? `yt${[...video].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')}${audio ? 'a' : ''}` : null;
+// A YouTube link pasted from WhatsApp, Safari or YouTube: youtu.be/<id> (with ?si=/?is= extras), watch?v=<id> (in any parameter order), shorts/<id>, live/<id>, embed/<id>, or a bare 11-letter id with a digit and a letter. Returns the 11-letter id, or null for ordinary words.
+export function videoIdFromLink(text) {
+  const s = String(text || '').trim(); if (!s) return null;
+  if (/^(?=.*\d)(?=.*[A-Za-z])[\w-]{11}$/.test(s)) return s;
+  const m = /(?:https?:\/\/)?(?:[\w-]+\.)?(?:youtube\.com|youtu\.be)\/[^\s<>"'`]+/i.exec(s); if (!m) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(m[0]) ? m[0] : `https://${m[0]}`), exact = seg => seg?.match(/^([\w-]{11})(?![\w-])/)?.[1] || null;
+    if (u.hostname === 'youtu.be' || u.hostname.endsWith('.youtu.be')) return exact(u.pathname.split('/').filter(Boolean)[0]);
+    if (u.hostname === 'youtube.com' || u.hostname.endsWith('.youtube.com')) {
+      const v = exact(u.searchParams.get('v')); if (v) return v;
+      const p = u.pathname.match(/^\/(?:shorts|live|embed|v)\/([^/?#]+)/); return p ? exact(p[1]) : null;
+    }
+  } catch { return null; }
+  return null;
+}
 // loud: YouTube makes everything about equally loud by itself, at -14. Here it goes down to the level of the other files.
 export const tubeFile = ({ id, name, duration, type } = {}) => /^[\w-]{11}$/.test(tubeOf(id) || '') ? { id, type: (type || (id.length === 25 ? 'song' : 'video')) === 'song' ? 'song' : 'video', name: `${String(name || '').replace(/\.yt$/, '').replace(/\s+/g, ' ').trim().slice(0, 190) || 'YouTube video'}.yt`, ext: 'yt', mime: '', path: null, resized: false, online: true, small: 0, size: 0, duration: Math.min(1e6, Math.max(0, Number(duration) || 0)), key: 0, category: '', loop: null, turns: null, jumps: null, shape: null, loud: -14, width: 1920, height: 1080, thumb: null } : null;
 // A video that is played straight from the search isn't in the show, and that stays so: it can be found by its id, but it is in no list, and it is never saved.

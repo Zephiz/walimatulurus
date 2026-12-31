@@ -181,4 +181,37 @@ test('a muted preview joins paused, follows repeat and waits for a tap if autopl
   } finally { await preview.close(); }
 });
 
+test('pasting a YouTube link (with ?is=/?si= tails) into Music or Videos search finds that exact video or explains why not', async () => {
+  const browser = app.context.browser(), ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  try {
+    await youtube(ctx);
+    await ctx.route(u => u.pathname === '/tube' && u.searchParams.has('q'), async r => {
+      const q = new URL(r.request().url()).searchParams.get('q');
+      if (q.includes('aaaaaaaaaaa')) return r.fulfill({ status: 422, contentType: 'text/plain', body: 'That YouTube link can’t play here (it may be private, age-restricted, not allowed outside YouTube, or blocked in this country).' });
+      const m = q.match(/youtu\.be\/([\w-]{11})|[?&]v=([\w-]{11})/), vid = m && (m[1] || m[2]), list = vid ? VIDEOS.filter(x => x.video === vid) : VIDEOS;
+      return r.fulfill({ json: list });
+    });
+    const p = await ctx.newPage();
+    await p.goto(app.at); await p.fill('input[name=password]', 'try it here'); await p.click('button'); await p.waitForSelector('body[data-app]');
+    await seed(p); await p.reload(); await p.waitForSelector('#list .row');
+
+    // 1. Paste a WhatsApp-style link on Videos tab (YouTube view not open yet) and press Enter
+    await p.click('#tabs [data-tab=videos]');
+    await p.fill('#search', 'https://youtu.be/pianopiano1?is=AoqiZxWQAn4httbe'); await p.press('#search', 'Enter');
+    await p.waitForFunction(() => document.querySelectorAll('#cards .card[data-file]').length === 1);
+    const t1 = await p.innerText('#cards'); assert.match(t1, /Piano for a wedding/); assert.doesNotMatch(t1, /Wants a touch/);
+
+    // 2. Music tab: youtube.com watch?v= link via Search YouTube button -> single music row
+    await p.click('#tubeBar [data-do=tubeOff]'); await p.click('#tabs [data-tab=music]');
+    await p.fill('#search', 'https://www.youtube.com/watch?v=touchtouch1&si=AoqiZxWQ'); await p.waitForSelector('#toTube button', { state: 'visible' }); await p.click('#toTube button');
+    await p.waitForFunction(() => document.querySelectorAll('#cards .card.ytm').length === 1);
+    assert.match(await p.innerText('#cards'), /Wants a touch/);
+
+    // 3. Link that cannot play here shows the clear reason, not fake results
+    await p.fill('#search', 'https://youtu.be/aaaaaaaaaaa?si=nope'); await p.press('#search', 'Enter');
+    await p.waitForFunction(() => document.querySelector('#cards')?.innerText.includes('That YouTube link can’t play here'));
+    assert.equal(await p.locator('#cards .card.ytm').count(), 0);
+  } finally { await ctx.close(); }
+});
+
 test('nothing went wrong on the way', () => assert.deepEqual(app.errors.filter(e => !/net::ERR_|502/.test(e)), []));

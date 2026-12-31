@@ -218,3 +218,49 @@ test('swapping a YouTube link for its downloaded file keeps start and end trims 
   assert.ok(L.keeps(show, vidLid), 'video link of another type untouched'); assert.equal(show.files[vidLid].type, 'video');
   const s2 = L.emptyShow(); L.keepTube(s2, L.tubeFile({ id: lid, name: 'Song link', duration: 60, type: 'song' })); s2.parts.push(Object.assign(L.newPart('music', 'Trimmed'), { songs: [lid], start: 7, end: 19 })); const picked = L.partOf(s2, L.pickId(lid)); assert.equal(picked.kind, 'music'); assert.equal(picked.start, 7); assert.equal(picked.end, 19, 'library search pick carries the saved item trim');
 });
+
+test('a pasted YouTube link finds its exact video by id (never a text search), stripping WhatsApp and YouTube tracking tails', async () => {
+  const good = [
+    ['https://youtu.be/DTQkNL70VzY', 'DTQkNL70VzY'],
+    ['https://youtu.be/DTQkNL70VzY?is=AoqiZxWQAn4httbe', 'DTQkNL70VzY'],
+    ['https://youtu.be/DTQkNL70VzY?si=SOHNT50GNinjF7tl', 'DTQkNL70VzY'],
+    ['https://www.youtube.com/watch?v=DTQkNL70VzY&feature=share', 'DTQkNL70VzY'],
+    ['https://www.youtube.com/watch?feature=share&v=DTQkNL70VzY', 'DTQkNL70VzY'],
+    ['https://www.youtube.com/shorts/DTQkNL70VzY?feature=share', 'DTQkNL70VzY'],
+    ['https://www.youtube.com/live/DTQkNL70VzY?si=abc', 'DTQkNL70VzY'],
+    ['music.youtube.com/watch?v=DTQkNL70VzY', 'DTQkNL70VzY'],
+    ['youtu.be/DTQkNL70VzY', 'DTQkNL70VzY'],
+    ['Adele karaoke https://youtu.be/DTQkNL70VzY?is=abc123 please download', 'DTQkNL70VzY'],
+    ['https://youtu.be/DTQkNL70VzY)', 'DTQkNL70VzY'],
+    ['DTQkNL70VzY', 'DTQkNL70VzY'],
+  ];
+  for (const [text, id] of good) assert.equal(L.videoIdFromLink(text), id, text);
+  for (const bad of ['', 'Sempurna Waktu', 'Make You Feel My Love', 'https://youtu.be/short', 'https://www.youtube.com/playlist?list=PL123456789', 'abcdefghijk', 'https://www.youtube.com/watch?v=DTQkNL70VzYextra']) assert.equal(L.videoIdFromLink(bad), null, bad);
+
+  const calls = [];
+  globalThis.fetch = async url => {
+    const u = new URL(url); calls.push(u);
+    assert.ok(u.pathname.endsWith('/videos'), `expected videos.list, got ${u.pathname}`);
+    assert.equal(u.searchParams.get('id'), 'DTQkNL70VzY'); assert.equal(u.searchParams.get('part'), 'snippet,contentDetails,status');
+    return Response.json({ items: [{ id: 'DTQkNL70VzY', snippet: { title: 'Adele - MAKE YOU FEEL MY LOVE | Smooth Jazz KARAOKE', channelTitle: 'Kopa Kopi Karaoke' }, status: { embeddable: true }, contentDetails: { duration: 'PT4M20S' } }] });
+  };
+  const r = await ask('/tube?q=' + encodeURIComponent('https://youtu.be/DTQkNL70VzY?is=AoqiZxWQAn4httbe'));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), [{ video: 'DTQkNL70VzY', name: 'Adele - MAKE YOU FEEL MY LOVE | Smooth Jazz KARAOKE', by: 'Kopa Kopi Karaoke', duration: 260 }]);
+  assert.equal(calls.length, 1, 'one cheap videos.list call, no 100-unit text search');
+});
+
+test('an unplayable or private YouTube link gets a clear plain reason, and ordinary words still use normal text search', async () => {
+  const bodies = [
+    { items: [] },
+    { items: [{ id: 'aaaaaaaaaaa', snippet: { title: 'x', channelTitle: 'y' }, status: { embeddable: false }, contentDetails: { duration: 'PT3M5S' } }] },
+    { items: [{ id: 'aaaaaaaaaaa', snippet: { title: 'x', channelTitle: 'y' }, status: { embeddable: true }, contentDetails: { duration: 'PT3M5S', contentRating: { ytRating: 'ytAgeRestricted' } } }] },
+  ];
+  for (const body of bodies) {
+    globalThis.fetch = async () => Response.json(body);
+    const r = await ask('/tube?q=' + encodeURIComponent('https://youtu.be/aaaaaaaaaaa?si=xyz'));
+    assert.equal(r.status, 422); assert.match(await r.text(), /can’t play here/); forget();
+  }
+  google(); const r = await ask('/tube?q=' + encodeURIComponent('Make You Feel My Love karaoke'));
+  assert.equal(r.status, 200); assert.ok(asked.some(a => a.u.pathname.endsWith('/search')), 'ordinary words still go to search.list');
+});

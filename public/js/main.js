@@ -1,5 +1,5 @@
 // What the laptop page and the phone page share: they draw the same screen, and the same presses do the same things.
-import { KEYS_MOST, RUNS, bedAt, bedOf, bedsInOrder, dayTime, isTube, openRun, partOf, partsOf, pickId, runOf, speechMost, tubeOf } from './logic.js';
+import { KEYS_MOST, RUNS, bedAt, bedOf, bedsInOrder, dayTime, isTube, openRun, partOf, partsOf, pickId, runOf, speechMost, tubeOf, videoIdFromLink } from './logic.js';
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
@@ -235,8 +235,9 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   field.addEventListener('input', () => { library.query = field.value; $('#noSearch').hidden = !field.value; letGo(); draw(); if (!library.day && field.value) toTop(); }); field.addEventListener('focus', () => { away = false; letGo(); if (ctx.phone) requestAnimationFrame(() => { const top = run.getBoundingClientRect().top; if (top > 0) scrollTo(0, scrollY + top); }); }); // on a phone the keyboard takes the lower half, so what is found goes above it
   document.addEventListener('pointerdown', () => { away = false; }, true);
     // Enter takes the first one that was found: it comes next, and never starts by itself.
-  const enter = () => { if (tubeOpen()) return void askTube(); if (!library.query.trim() || editor.mode || !ctx.can) return; if (library.day) { const hits = dayHits(ctx.show), p = ctx.show.parts.find(p => hits.has(p.id) && !state.problem(p)); if (p) ctx.say('choose', { id: p.id }); return; } const hit = found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
-  field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); if (!ctx.phone || tubeOpen()) enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (tubeOpen()) { field.blur(); tubeBack(); } else if (field.value) presses.noSearch(); else field.blur(); } });
+  const linkInBox = () => !library.day && (library.which === 'music' || library.which === 'videos') && !!videoIdFromLink(field.value); // a pasted YouTube link goes straight to that exact video, not local name matches
+  const enter = () => { if (tubeOpen() || linkInBox()) return void askTube(); if (!library.query.trim() || editor.mode || !ctx.can) return; if (library.day) { const hits = dayHits(ctx.show), p = ctx.show.parts.find(p => hits.has(p.id) && !state.problem(p)); if (p) ctx.say('choose', { id: p.id }); return; } const hit = found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
+  field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); if (!ctx.phone || tubeOpen() || linkInBox()) enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (tubeOpen()) { field.blur(); tubeBack(); } else if (field.value) presses.noSearch(); else field.blur(); } });
   // away: it let go in the middle of a word, or a list was only just opened. So the next letter belongs to it, and never to the show.
   const typed = e => { if (!away) return false; if (e.key === 'Enter' && library.query) { away = false; e.preventDefault(); enter(); return true; } if (e.key.length !== 1 || e.key === ' ' && !library.query.trim()) return false; field.focus(); return true; };
   function listOpened() { clearTimeout(timer); if (ctx.phone) return; away = true; timer = setTimeout(() => { away = false; }, 10000); }
