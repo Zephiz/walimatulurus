@@ -3,17 +3,24 @@
 import { ahead } from './net.js';
 import { isTube } from './logic.js';
 import { thumbOf, tubeThumb } from './store.js';
+import { Tube, tubeUrl } from './tube.js';
 
 const FAR = 0.6, LATE = 0.1; // seconds. From here on it jumps, and below that it only runs a little faster or slower. LATE: what a jump takes
 export class Mirror {
   constructor(el, state) {
     this.el = el; this.state = state; this.id = null; this.url = null; this.heard = []; el.muted = true; el.playsInline = true;
+    this.ytBox = document.createElement('div'); this.ytBox.id = 'ytMirror'; this.ytBox.hidden = true; el.after(this.ytBox);
+    this.ytT = null; this.ytId = null; this.ytHeard = []; this.ytAsking = false;
+    setInterval(() => this.ytTick(), 300);
     setInterval(() => this.tick(), 150); document.addEventListener('click', () => this.tick()); // a tablet that saves its battery starts a video only after a touch
     state.net?.spare.push(() => !this.id || el.paused || ahead(el) > 8); state.net?.runs.push(f => this.id === f.id && !el.paused); state.net?.addEventListener('change', () => this.id && this.load());
   }
   // want: null, or the file, where the projector was in it (at, in seconds) and when this device heard that (when), and whether it plays.
   show(want) {
-    if (!want) return this.drop(); const { f, at, when, plays } = want; this.el.hidden = false;
+    if (!want) return this.drop();
+    if (isTube(want.f)) return this.ytShow(want);
+    if (this.ytT || this.ytId) this.ytDrop();
+    const { f, at, when, plays } = want; this.el.hidden = false;
     if (this.id !== f.id) { this.drop(); this.id = f.id; this.el.hidden = false; this.el.poster = isTube(f) ? tubeThumb(f, true) : thumbOf(f) || ''; this.load(); } // only the picture of a video on YouTube: two of its players can't be kept in time
     if (when === this.when && plays === this.plays) return; const sum = at - when / 1000, best = Math.max(...this.heard);
     // What comes over the internet is late, once more and once less. The one that was least late is the nearest to the truth.
@@ -34,5 +41,40 @@ export class Mirror {
     const rate = Math.abs(off) < (el.playbackRate === 1 ? 0.08 : 0.025) ? 1 : 1 + Math.max(-0.12, Math.min(0.12, off * 0.8)); if (Math.abs(rate - el.playbackRate) > 0.01 || rate === 1 && el.playbackRate !== 1) el.playbackRate = rate;
   }
   letGo() { if (this.url) URL.revokeObjectURL(this.url); this.url = null; }
-  drop() { if (this.id === null) { this.el.hidden = true; return; } const { el } = this; this.id = null; this.heard = []; this.when = this.plays = undefined; this.stood = 0; el.pause(); el.hidden = true; el.removeAttribute('src'); el.removeAttribute('poster'); el.load(); el.playbackRate = 1; this.letGo(); }
+  ytShow(want) {
+    const { f, at, when, plays } = want;
+    if (this.id !== null || this.url || !this.el.hidden) { if (this.url) { URL.revokeObjectURL(this.url); this.url = null; } this.el.pause(); this.el.removeAttribute('src'); this.el.removeAttribute('poster'); this.el.load(); this.el.hidden = true; this.id = null; this.heard = []; }
+    if (this.ytId !== f.id) {
+      this.ytDrop(); this.ytId = f.id; this.ytHeard = []; this.ytBox.hidden = false;
+      this.ytT = new Tube(this.ytBox); this.ytT.muted = true; this.ytT.volume = 0; this.ytT.src = tubeUrl(f.id);
+      const mine = this.ytT; mine.ready?.then(() => { try { mine.call('setPlaybackQuality', 'small'); } catch {} });
+    }
+    this.ytBox.hidden = false;
+    if (this.ytWhen !== when || this.ytPlays !== plays) {
+      const sum = at - when / 1000, best = this.ytHeard.length ? Math.max(...this.ytHeard) : sum;
+      if (plays !== this.ytPlays || !this.ytHeard.length || Math.abs(sum - best) > 0.8) this.ytHeard = [];
+      this.ytHeard = [...this.ytHeard, sum].slice(-10); this.ytPlays = plays; this.ytWhen = when; this.ytAt = at;
+    }
+  }
+  get ytNow() { return this.ytPlays && this.ytHeard.length ? Math.max(...this.ytHeard) + Date.now() / 1000 : (this.ytAt || 0); }
+  ytTick() {
+    const t = this.ytT; if (!t || !this.ytId) return;
+    if (!t.muted) t.muted = true;
+    const to = Math.max(0, this.ytNow || 0), end = t.duration || Infinity;
+    if (!this.ytPlays) {
+      if (!t.paused) t.pause();
+      if (t.began && !t.seeking && Math.abs(t.currentTime - to) > 1) t.currentTime = Math.min(to, end);
+      return;
+    }
+    if (to >= end || t.ended) return;
+    if (t.paused && !this.ytAsking) { this.ytAsking = true; Promise.resolve(t.play()).catch(() => {}).finally(() => { this.ytAsking = false; }); }
+    if (t.began && !t.seeking && Math.abs(to - t.currentTime) > 2.5) t.currentTime = Math.min(to, end);
+  }
+  ytDrop() {
+    if (this.ytT) { try { this.ytT.close(); } catch {} this.ytT = null; }
+    this.ytId = null; this.ytHeard = []; this.ytAt = this.ytWhen = this.ytPlays = undefined; this.ytBox.hidden = true;
+  }
+  drop() {
+    if (this.ytT || this.ytId) this.ytDrop();
+    if (this.id === null) { this.el.hidden = true; return; } const { el } = this; this.id = null; this.heard = []; this.when = this.plays = undefined; this.stood = 0; el.pause(); el.hidden = true; el.removeAttribute('src'); el.removeAttribute('poster'); el.load(); el.playbackRate = 1; this.letGo(); }
 }

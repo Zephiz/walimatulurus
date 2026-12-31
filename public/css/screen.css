@@ -79,7 +79,7 @@ output{font-size:.875rem;color:var(--soft);min-width:2.375rem;text-align:right}
 
 /* ---- player ---- */
 .stage{position:relative;flex:1;min-height:0;background:var(--black);overflow:hidden}
-#seen,#film{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#film{background:var(--black)}
+#seen,#film{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#film{background:var(--black)}#ytMirror{position:absolute;inset:0;width:100%;height:100%;background:var(--black)}#ytMirror iframe{width:100%;height:100%;border:0;display:block;pointer-events:none!important}#ytMirror[hidden]{display:none}
 #own{isolation:isolate}
 #card{position:absolute;inset:0;background:var(--well);display:grid;align-content:safe center;gap:1.125rem;padding:1.25rem 1.5rem 3.75rem;border-block:1px solid var(--thin)}
 #card .head{display:flex;align-items:center;gap:1.25rem;min-width:0}

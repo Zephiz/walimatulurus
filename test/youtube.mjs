@@ -43,4 +43,4 @@ function player(videos) {
   window.YT = { Player, PlayerState: {} }; setTimeout(() => window.onYouTubeIframeAPIReady?.(), 30);
 }
 // How loud each video of YouTube is that can be heard on this page now, and each file.
-export const loud = page => page.evaluate(() => ({ tubes: (window.tubes || []).filter(t => !t.gone && t.state === 1 && !t.quiet && t.vol > 0).map(t => ({ id: t.id, vol: t.vol, at: t.getCurrentTime() })), all: (window.tubes || []).filter(t => !t.gone).length, films: [...document.querySelectorAll('video,audio')].filter(v => v.src && !v.paused && !v.muted && v.volume > 0.005).length }));
+export const loud = page => page.evaluate(() => ({ tubes: (window.tubes || []).filter(t => !t.gone && t.state === 1 && !t.quiet && t.vol > 0).map(t => ({ id: t.id, vol: t.vol, at: t.getCurrentTime() })), all: (window.tubes || []).filter(t => !t.gone && !t.frame?.closest?.('#ytMirror')).length, films: [...document.querySelectorAll('video,audio')].filter(v => v.src && !v.paused && !v.muted && v.volume > 0.005).length }));

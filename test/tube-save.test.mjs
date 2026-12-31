@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { media, seed, start } from './help.mjs';
+import { media, playFile, seed, start } from './help.mjs';
 import { youtube } from './youtube.mjs';
 
 let app, page, big; const dlUrls = [];
@@ -55,6 +55,10 @@ test('the download button sits next to Play and downloads a real file into the l
   });
   assert.equal(info.error, undefined); assert.equal(info.type, 'video'); assert.match(info.name, /\.mp4$/);
   assert.equal(info.hasLocal, true, 'the MP4 is stored on the device (OPFS)'); assert.equal(info.localSize, mp4().length); assert.equal(info.size, mp4().length);
+  assert.equal(await row.locator('.press.dl.done').count(), 1, 'downloaded row shows the checkmark');
+  // Re-run the same YouTube search: the tick is still there
+  await page.click('#tubeBar [data-do=tubeOff]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
+  await page.locator('.card.hit[data-file] .press.dl.done').first().waitFor();
 });
 
 test('pressing Play on a downloaded row plays the local file offline, with no YouTube player', async () => {
@@ -88,7 +92,7 @@ test('Music tab downloads MP3 into songs on this device, kept apart from the MP4
   await page.click('#tabs [data-tab=music]');
   await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
   const row = page.locator('.card.hit', { hasText: 'Piano for a wedding' });
-  const dl = row.locator('[data-keeps]'); await dl.waitFor(); // the add (+) button also offers MP3 or MP4 now
+  const dl = row.locator('[data-tubedl="pianopiano1"]'); await dl.waitFor();
   assert.equal(await dl.isEnabled(), true);
   await dl.click();
   await page.locator('.dlmenu [data-fmt="mp3"]').waitFor();
@@ -165,4 +169,69 @@ test('Replace dialog offers YouTube, downloads an MP3 and swaps it in everywhere
     await page.locator('dialog.ask', { hasText: 'Replace' }).waitFor({ state: 'detached' });
   }
   await page.click('#tools [data-edit=done]');
+});
+
+test('the + button saves YouTube as MP3 in Music (not a file) and it can still be downloaded after adding', async () => {
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
+  await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
+  const row = page.locator('.card.hit', { hasText: 'With something before it' }); // adfirstadf1, not downloaded yet
+  const addBtn = row.locator('[data-keeps]'); await addBtn.waitFor();
+  await addBtn.click();
+  await page.locator('.dlmenu [data-fmt="mp3"]').waitFor();
+  await page.click('.dlmenu [data-fmt="mp3"]');
+
+  const kept = await until('kept YouTube MP3 appears in saved show', async () => {
+    const k = await page.evaluate(async () => {
+      const L = await import('/js/logic.js'), show = await (await import('/js/store.js')).loadShow();
+      const f = Object.values(show.files).find(f => L.isTube(f) && L.tubeOf(f.id) === 'adfirstadf1');
+      return f ? { id: f.id, type: f.type, inMusic: L.lists(show).music.some(x => x.id === f.id), dlMap: JSON.parse(localStorage.getItem('tube-saved-files') || '{}')['adfirstadf1:a'] || null } : null;
+    });
+    return k && k.inMusic ? k : null;
+  }, 8000);
+  assert.equal(kept.type, 'song', 'saved in Music as a song, not a video'); assert.equal(kept.inMusic, true, 'listed on Music tab');
+  assert.equal(kept.dlMap, null, 'no file was downloaded when pressing +');
+
+  // Can play this YouTube MP3 entry from the Music list (online YouTube stream, before any download)
+  await page.click('#tubeBar [data-do=tubeOff]');
+  await page.fill('#search', ''); await page.click('#noSearch').catch(() => {}); await page.click('#tabs [data-tab=music]');
+  await playFile(page, 'With something before it');
+  await until('the saved YouTube song plays online on the projector via its YouTube player', () => big.evaluate(() => (window.tubes || []).some(t => t.id === 'adfirstadf1' && (t.state === 1 || t.state === 3))), 18000);
+  // Now search the same video again and press the download arrow afterwards: it downloads a real MP3 file
+  await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
+  const row2 = page.locator('.card.hit', { hasText: 'With something before it' });
+  await row2.locator('[data-tubedl="adfirstadf1"]').click();
+  await page.locator('.dlmenu [data-fmt="mp3"]').waitFor(); await page.click('.dlmenu [data-fmt="mp3"]');
+  await until('a real MP3 file is now downloaded locally after adding via +', async () => page.evaluate(async () => {
+    const id = JSON.parse(localStorage.getItem('tube-saved-files'))?.['adfirstadf1:a'], show = await (await import('/js/store.js')).loadShow(), st = await import('/js/store.js');
+    const f = show.files[id]; return !!(f && f.type === 'song' && f.name.endsWith('.mp3') && !String(f.id).startsWith('yt') && await st.getFile(f));
+  }), 30000);
+});
+
+test('a YouTube entry added via + as MP4 plays online and the live preview on the following device moves', async () => {
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
+  await page.click('#tabs [data-tab=videos]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
+  const row = page.locator('.card.hit', { has: page.locator('[data-keeps]') }).first();
+  const wantId = await row.locator('[data-keeps]').getAttribute('data-keeps'); // lend.id; match YouTube video via title
+  const title = (await row.locator('b').innerText()).replace(/\.yt$/, '');
+  const ytCode = await row.locator('img').getAttribute('src'); const ytVid = /\/tube\/([\w-]{11})\.jpg/.exec(ytCode || '')?.[1];
+  assert.ok(ytVid, 'youtube video id from thumbnail');
+  await row.locator('[data-keeps]').click();
+  await page.locator('.dlmenu [data-fmt="mp4"]').waitFor(); await page.click('.dlmenu [data-fmt="mp4"]');
+  await page.waitForTimeout(400);
+  await page.click('#tubeBar [data-do=tubeOff]');
+  await page.click('#tabs [data-tab=videos]');
+  const card = page.locator('#cards .card').filter({ has: page.locator(`[data-extra*="${wantId}"]`) }).first();
+  await card.locator('.press:not(.hear)').first().click();
+  await page.waitForSelector(`#cards .card:has([data-extra*="${wantId}"]) .press.up:not(:disabled)`, { timeout: 5000 });
+  await page.waitForTimeout(450);
+  await card.locator('.press:not(.hear)').first().click();
+  await until('projector plays YouTube video', () => big.evaluate(id => (window.tubes || []).some(t => t.id === id && t.state === 1), ytVid), 18000);
+
+  await page.waitForSelector('#ytMirror:not([hidden])', { state: 'attached', timeout: 10000 });
+  await until('preview YouTube player on this device starts running', (id) => page.evaluate(id => (window.tubes || []).some(t => t.id === id && (t.state === 1 || t.state === 3)), ytVid), 18000);
+  const tA = await page.evaluate(id => (window.tubes || []).filter(t => t.id === id).map(t => t.getCurrentTime()).reduce((a, b) => Math.max(a, b), 0), ytVid);
+  await page.waitForTimeout(1500);
+  const info = await page.evaluate(id => { const ts = (window.tubes || []).filter(t => t.id === id); return { max: Math.max(0, ...ts.map(t => t.getCurrentTime())), state: ts.map(t => t.state) }; }, ytVid);
+  assert.ok(info.max > tA - 1 && info.max > 0, `preview player time should advance (${tA} -> ${info.max})`);
+  await page.evaluate(() => { document.querySelector('#tabs [data-tab=day]')?.click(); });
 });

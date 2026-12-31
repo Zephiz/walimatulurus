@@ -79,7 +79,7 @@ export class State extends EventTarget {
   borrow(list) { for (const x of list || []) { if (this.lent.has(x?.id)) continue; const f = tubeFile(x); if (f) this.lent.set(f.id, f); } while (this.lent.size > 300) this.lent.delete(this.lent.keys().next().value); }
   lendTo(show) { if (show) for (const f of this.lent.values()) lend(show, f); return show; }
   // Now it belongs to the show, and stands in Videos.
-  keepTube(id) { const f = this.lent.get(id); if (!f || this.locked) return false; this.mine(id); this.quietly(() => this.edit(show => keepTube(show, { ...structuredClone(f), category: this.only }))); return true; }
+  keepTube(id, audio = false) { const f = this.lent.get(id); if (!f || this.locked) return false; this.mine(id); this.quietly(() => this.edit(show => keepTube(show, { ...structuredClone(f), type: audio ? 'song' : 'video', category: this.only }))); return true; }
 
   // Every change goes through here: it is shown at once, saved, and sent to the big screen.
   // locked: this change is also allowed while the show is locked for the event.
