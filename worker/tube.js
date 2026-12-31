@@ -38,7 +38,7 @@ async function fetchHelper(h, vid, audio, ms) {
   const target = new URL(h.base + '/api/download');
   target.searchParams.set('id', vid); if (audio) target.searchParams.set('audio', '1'); if (h.key) target.searchParams.set('key', h.key);
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms); // limits only the wait for the first answer; the file stream itself can run longer
-  let r; try { r = await fetch(target.href, { signal: ctl.signal }); } catch { return { ok: false, error: 'The download helper didn’t answer in time. Try again in a moment.' }; } finally { clearTimeout(timer); }
+  let r; try { r = await fetch(target.href, { signal: ctl.signal }); } catch (err) { const late = err?.name === 'TimeoutError' || err?.name === 'AbortError'; return { ok: false, error: late ? 'The download helper didn’t answer in time (long videos can take a little longer). Press Download once more to try again.' : 'The download helper didn’t answer (network connection). Try again in a moment.' }; } finally { clearTimeout(timer); }
   if (r.ok) return { ok: true, r };
   const raw = await r.text().catch(() => ''); let msg = '';
   try { msg = JSON.parse(raw).error || ''; } catch { msg = raw && raw.length < 400 ? raw : ''; }
@@ -51,7 +51,7 @@ async function download(url, env) {
   if (!helpers.length) return Response.json({ error: 'The download helper isn’t set up yet.' }, { status: 503 });
   let lastError = '';
   for (const h of helpers) {
-    const got = await fetchHelper(h, vid, audio, 110e3);
+    const got = await fetchHelper(h, vid, audio, 190e3);
     if (got.ok) {
       const r = got.r, headers = { 'Content-Type': r.headers.get('Content-Type') || (audio ? 'audio/mpeg' : 'video/mp4'), 'Cache-Control': 'no-store', 'Content-Disposition': r.headers.get('Content-Disposition') || `attachment; filename="${vid}.${audio ? 'mp3' : 'mp4'}"` };
       if (r.headers.get('Content-Length')) headers['Content-Length'] = r.headers.get('Content-Length');

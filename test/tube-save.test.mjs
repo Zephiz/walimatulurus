@@ -88,7 +88,7 @@ test('Music tab downloads MP3 into songs on this device, kept apart from the MP4
   await page.click('#tabs [data-tab=music]');
   await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
   const row = page.locator('.card.hit', { hasText: 'Piano for a wedding' });
-  const dl = row.locator('[data-tubedl="pianopiano1"]'); await dl.waitFor();
+  const dl = row.locator('[data-keeps]'); await dl.waitFor(); // the add (+) button also offers MP3 or MP4 now
   assert.equal(await dl.isEnabled(), true);
   await dl.click();
   await page.locator('.dlmenu [data-fmt="mp3"]').waitFor();
@@ -149,6 +149,20 @@ test('Replace dialog offers YouTube, downloads an MP3 and swaps it in everywhere
   await page.click('[data-edit=ytSwapOff]');
   await page.waitForSelector('.says.ytrep', { state: 'detached' });
 
+  // Even a file that is not in the tentative has a working Replace button
   if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
+  await page.click('#tabs [data-tab=music]');
+  const unusedId = await page.evaluate(async () => {
+    const L = await import('/js/logic.js'), show = await (await import('/js/store.js')).loadShow();
+    return Object.values(show.files).find(f => f.type === 'song' && L.usedIn(show, f.id).length === 0)?.id;
+  });
+  if (unusedId) {
+    const btn = page.locator(`[data-swap="${unusedId}"]`);
+    assert.equal(await btn.isEnabled(), true, 'Replace is enabled even for files not in the tentative');
+    await btn.click();
+    await page.locator('dialog.ask', { hasText: 'Replace' }).waitFor();
+    await page.waitForTimeout(450); await page.locator('dialog.ask button', { hasText: 'Cancel' }).first().click();
+    await page.locator('dialog.ask', { hasText: 'Replace' }).waitFor({ state: 'detached' });
+  }
   await page.click('#tools [data-edit=done]');
 });
