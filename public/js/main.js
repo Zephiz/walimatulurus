@@ -67,15 +67,15 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   for (const type of ['input', 'change']) $('#page').addEventListener(type, e => slides[e.target.id]?.[type]?.(Number(e.target.value)));
 
   // ---- the picture over the whole screen ----
-  const stage = $('#stage'), whole = on => { if (!on && (filled || fills())) { shuts(filled || fills()); filled = null; } stage.classList.toggle('whole', on); draw(); };
+  const stage = $('#stage'), whole = on => { if (!on && (filled || fills())) { shuts(filled || fills()); filled = null; } stage.classList.remove('filled'); stage.classList.toggle('whole', on); draw(); };
   // An item can say that its video, with the words of the song, fills the screen of every device that follows the laptop. It goes with the item. Somebody who closes it before that has closed it until the item is over.
   // A photo from the list only changes what guests see. shut: it stays closed over a bad connection and a reload too, until that item is over.
   let filled = null, shut = sessionStorage.getItem('shut'), typedAt = 0; const shuts = id => { shut = id; id ? sessionStorage.setItem('shut', id) : sessionStorage.removeItem('shut'); };
   const fills = () => { const { s, own } = ctx, p = ctx.phone && !own && s?.ready && s.state !== 'waiting' && ctx.show && partOf(ctx.show, s.currentId); return p && p.kind === 'video' && p.fill ? p.id : null; };
   for (const type of ['input', 'focusin']) document.addEventListener(type, e => { if (e.target.matches?.('input:not([type=range]),textarea,select')) typedAt = performance.now(); });
   function fillScreen() {
-    const id = fills(); if (shut && shut !== id && ctx.s?.ready && ctx.show) shuts(null); if (filled && filled !== id) { filled = null; stage.classList.remove('whole'); }
-    if (!id || filled || shut || document.fullscreenElement || stage.classList.contains('whole') || performance.now() - typedAt < 8000 && document.activeElement?.matches?.('input:not([type=range]),textarea,select,option')) return; filled = id; for (let i = 0; i < 2 && $('.menu'); i++) dispatchEvent(new Event('closemenus')); document.activeElement?.blur?.(); viewTo('video'); stage.classList.add('whole'); // not while somebody types
+    const id = fills(); if (shut && shut !== id && ctx.s?.ready && ctx.show) shuts(null); if (filled && filled !== id) { filled = null; stage.classList.remove('whole', 'filled'); }
+    if (!id || filled || shut || document.fullscreenElement || stage.classList.contains('whole') || performance.now() - typedAt < 8000 && document.activeElement?.matches?.('input:not([type=range]),textarea,select,option')) return; filled = id; for (let i = 0; i < 2 && $('.menu'); i++) dispatchEvent(new Event('closemenus')); document.activeElement?.blur?.(); viewTo('video'); stage.classList.add('whole', 'filled'); // not while somebody types
   }
   async function full() { if (document.fullscreenElement) return document.exitFullscreen(); if (stage.classList.contains('whole')) return whole(false); if (menu?.id === 'mainSheet') closeMenu(); try { await stage.requestFullscreen({ navigationUI: 'hide' }); } catch { whole(true); } } // an iPhone can't do it, so the picture covers the page there
   document.addEventListener('fullscreenchange', e => { if (e.target === stage && !document.fullscreenElement && fills()) shuts(fills()); draw(); }); // closed there too
