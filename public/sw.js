@@ -24,10 +24,15 @@ async function take(onlyNew = false) {
 
 self.addEventListener('install', event => { self.skipWaiting(); event.waitUntil(current().then(v => v || take())); });
 // On a laptop the page for phones never brings a new version while the show is open there.
-async function refresh() { if (!/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) && (await self.clients.matchAll({ includeUncontrolled: true })).some(c => !isPhone(c.url))) return; if (await current() && await take(true).catch(() => null)) for (const c of await self.clients.matchAll()) if (isPhone(c.url)) c.postMessage('new-version'); }
+async function refresh(openingPhone) {
+  const phone = c => c.id === openingPhone || isPhone(c.url);
+  if (!/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) && (await self.clients.matchAll({ includeUncontrolled: true })).some(c => !phone(c))) return;
+  if (await current() && await take(true).catch(() => null)) for (const c of await self.clients.matchAll()) if (phone(c)) c.postMessage('new-version');
+}
 const isPhone = address => new URL(address).pathname === '/phone.html';
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('message', event => {
+  if (event.data === 'phone-open') return event.waitUntil(refresh(event.source.id));
   if (event.data !== 'update') return;
   event.waitUntil(take().then(version => event.ports[0].postMessage({ version }), error => event.ports[0].postMessage({ error: error.message })));
 });
