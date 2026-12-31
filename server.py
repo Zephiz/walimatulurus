@@ -4,7 +4,15 @@ from yt_dlp import YoutubeDL
 
 app = Flask(__name__)
 API_SECRET = os.environ.get('DL_SECRET', '')
-COOKIE_FILE = '/app/cookies.txt' if os.path.exists('/app/cookies.txt') else None
+COOKIE_FILE = None
+_b64 = os.environ.get('YOUTUBE_COOKIES_B64', '')
+if _b64:
+    import base64
+    COOKIE_FILE = '/tmp/yt_cookies.txt'
+    with open(COOKIE_FILE, 'wb') as _f:
+        _f.write(base64.b64decode(_b64))
+elif os.path.exists('/app/cookies.txt'):
+    COOKIE_FILE = '/app/cookies.txt'
 TMP_BASE = tempfile.gettempdir()
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 
