@@ -1,5 +1,5 @@
 FROM python:3.12-slim
-RUN pip install --no-cache-dir flask yt-dlp requests imageio-ffmpeg curl-cffi
+RUN pip install --no-cache-dir flask requests imageio-ffmpeg curl-cffi && pip install --no-cache-dir -U yt-dlp
 WORKDIR /app
 COPY server.py /app/server.py
 ENV HOST=0.0.0.0 PYTHONUNBUFFERED=1
