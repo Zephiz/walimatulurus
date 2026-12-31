@@ -63,7 +63,12 @@ function warns() {
   if (link.signedOut && !link.room.open) list.push(line('<a href="/login">Sign in again</a> to control the show'));
   else if (!show || opening()) list.push(link.room.open || now - opened < 3000 ? line('Opening the show…', { bad: false, sign: 'clock' }) : line('No connection. Trying again.'));
   else if (!link.room.open) list.push(line(state.saveError ? 'No connection. The last change isn’t saved yet, so keep this page open.' : 'No connection. Trying again.', { more: mine ? '' : here }));
-  else if (mine) { if (link.laptopReady) list.push(line('The laptop is on', { bad: false, sign: 'laptop', more: side('laptop', 'Control the laptop') })); }
+  else if (mine) {
+    if (link.laptopReady) {
+      if (link.barred) list.push(line('Projector on · View only', { bad: false, sign: 'laptop', more: side('laptop', 'View the laptop') }));
+      else list.push(line(`<b>Projector on</b><br>Play still uses ${THIS}.`, { sign: 'laptop', more: '<button class="key go" data-do="laptop">Control the laptop</button>' }));
+    }
+  }
   else if (!box) list.push(line(`${There} isn’t connected`, { more: here }));
   else if (link.barred) list.push(line(link.outWords, { more: here }));
   else if (lost) list.push(line(`${There} didn’t answer. Press it on ${THERE}.`));

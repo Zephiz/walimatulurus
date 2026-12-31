@@ -4,7 +4,7 @@ import { Player } from './player.js';
 import { KEYS } from './keys.js';
 import { wakeSound } from './loop-player.js';
 import { mediaKeys, ordersOf } from './orders.js';
-import { isTube } from './logic.js';
+import { isTube, tracksOf } from './logic.js';
 import { hallOf, kept, outputs, route, routed, usual } from './out.js';
 import { timesThen } from './late.js';
 import { startRelay } from './relay.js';
@@ -25,7 +25,13 @@ async function reload() {
 }
 
 // The sound of YouTube always goes where Windows wants it. aside: that is another output than the one of the guests.
-const aside = s => !!(windows && hall.name && [s.trackId, player.part(s.nextId)?.video, s.bed ? s.bg?.song : null].some(id => id && isTube(id)));
+function aside(s) {
+  if (!windows || !hall.name) return false;
+  if (isTube(s.trackId)) return true;
+  if (s.bed && isTube(s.bg?.song)) return true; // a YouTube song in the background on now
+  const next = player.part(s.nextId);
+  return !!next && tracksOf(next).some(isTube);
+}
 function tell() {
   const s = player.status(); send({ type: 'status', status: { ...s, ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out, hall: hall.why ? { why: hall.why, name: hall.name, want: hall.want, last: kept().last?.name || '' } : aside(s) ? { why: 'web', name: hall.name, want: windows, last: '' } : null, size: [innerWidth, innerHeight] } });
 }
