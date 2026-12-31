@@ -258,6 +258,13 @@ export async function inspect(file, { path = null, strict = true, as = null, id 
 // What this device knew about a file stays: that it is online, its smaller copy, its loops. A photo made smaller by another device keeps the size of the online copy.
 export const joined = (record, was) => was ? { ...record, name: was.name || record.name, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, turns: was.turns || null, jumps: was.jumps || null, loud: was.loud ?? null, key: was.key || 0, category: was.category || record.category || '', size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
 // Checks one file, then copies it into the app. Returns its record for show.files.
+// Keeps bytes that are already in hand on this device's disk, without looking them up again or re-uploading them.
+export async function saveLocal(record, data, onProgress = () => {}, using = []) {
+  await makeRoom(data.size, using);
+  const dir = await mediaDir(); await withRoom(() => writeTo(dir, diskName(record), data, bytes => onProgress(data.size ? bytes / data.size : 1)), using);
+  if ((await (await dir.getFileHandle(diskName(record))).getFile()).size !== data.size) throw new Error('This file wasn’t saved completely. Download it once more.');
+  played(record.id, true); return true;
+}
 export async function addFile(file, { path = null, onProgress = () => {}, signal, as = null, id = null, using = [], was = null } = {}) {
   const { data, record: made } = await inspect(file, { path, as, id }), record = joined(made, was);
   busyIds.add(record.id);

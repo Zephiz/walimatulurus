@@ -61,14 +61,15 @@ export class Mirror {
     const t = this.ytT; if (!t || !this.ytId) return;
     if (!t.muted) t.muted = true;
     const to = Math.max(0, this.ytNow || 0), end = t.duration || Infinity;
+    const canSeek = !!t.y && (t.cued !== undefined || t.began);
     if (!this.ytPlays) {
       if (!t.paused) t.pause();
-      if (t.began && !t.seeking && Math.abs(t.currentTime - to) > 1) t.currentTime = Math.min(to, end);
+      if (canSeek && !t.seeking && Math.abs(t.currentTime - to) > 0.25) t.currentTime = Math.min(to, end);
       return;
     }
-    if (to >= end || t.ended) return;
-    if (t.paused && !this.ytAsking) { this.ytAsking = true; Promise.resolve(t.play()).catch(() => {}).finally(() => { this.ytAsking = false; }); }
-    if (t.began && !t.seeking && Math.abs(to - t.currentTime) > 2.5) t.currentTime = Math.min(to, end);
+    if (to >= end) return;
+    if (t.paused || t.ended) { if (canSeek && !t.seeking && (Math.abs(to - t.currentTime) > 0.4 || t.ended)) t.currentTime = Math.min(to, end); if (!this.ytAsking) { this.ytAsking = true; Promise.resolve(t.play()).catch(() => {}).finally(() => { this.ytAsking = false; }); } return; }
+    if (canSeek && !t.seeking && Math.abs(to - t.currentTime) > 1.2) t.currentTime = Math.min(to, end);
   }
   ytDrop() {
     if (this.ytT) { try { this.ytT.close(); } catch {} this.ytT = null; }

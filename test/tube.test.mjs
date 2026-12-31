@@ -10,7 +10,7 @@ const wait = ms => page.waitForTimeout(ms), status = () => page.evaluate(() => w
 const until = async (what, fn, ms = 5000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(60); } assert.fail(`${what}: ${JSON.stringify(last)} ${JSON.stringify(big && !big.isClosed() ? await loud(big) : '')} ${JSON.stringify(await status()).slice(0, 300)}`); };
 const hit = name => page.locator('#cards .card[data-file]', { hasText: name }), first = () => hit('Piano for a wedding');
 const listen = p => p.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
-const find = async (words, tab = 'music') => { if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]'); await page.click(`#tabs [data-tab=${tab}]`); await page.fill('#search', words); await page.click('#toTube button'); await page.waitForSelector('#cards .card[data-file]'); };
+const find = async (words, tab = 'videos') => { if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]'); await page.click(`#tabs [data-tab=${tab}]`); await page.fill('#search', words); await page.click('#toTube button'); await page.waitForSelector('#cards .card[data-file]'); };
 const chooses = async name => { await hit(name).locator('.press').last().click(); await hit(name).locator('.press.up:not(:disabled):has-text("Next")').waitFor(); await wait(450); }, plays = async name => { await chooses(name); await hit(name).locator('.press.up').click(); };
 const idOf = name => { const v = VIDEOS.find(v => v.name === name); return v ? `file:yt${Buffer.from(v.video).toString('hex')}` : ids[name]; };
 const runs = (name, ms) => until(`${name} plays`, async () => { const s = await status(); return s.currentId === idOf(name) && s.state === 'playing' && !s.held && s.position > 0.05 && s; }, ms);
@@ -78,7 +78,7 @@ test('+ keeps it in Videos, and it can stand in the tentative like any other vid
   await page.click('#tabs [data-tab=day]'); await say('play', { id: ids['Thank you'] }); await until('it plays from the tentative', async () => { const s = await status(), [t] = (await loud(big)).tubes; return s.currentId === ids['Thank you'] && t?.id === 'pianopiano1' && t.vol > 30; }); await shot('tentative'); assert.deepEqual(asks, []);
 });
 test('Offline files and Checks know that it needs the internet', async () => {
-  await page.click('#offlineKey'); await page.waitForSelector('.drawer'); assert.match(await page.innerText('.drawer'), /YouTube video plays only with internet/); assert.match(await page.innerText('.drawer'), /Piano for a wedding/); assert.ok(await page.locator('.drawer [data-ytdl]').count() >= 1, 'added YouTube link has its own download button in Offline files'); await shot('offline'); await page.click('.drawer [data-gear=close]');
+  await page.click('#offlineKey'); await page.waitForSelector('.drawer'); assert.match(await page.innerText('.drawer'), /YouTube links? (plays|play) only with internet/); assert.match(await page.innerText('.drawer'), /Piano for a wedding/); assert.ok(await page.locator('.drawer [data-ytdl]').count() >= 1, 'added YouTube link has its own download button in Offline files'); await shot('offline'); await page.click('.drawer [data-gear=close]');
 });
 test('while it is locked it can be played, and not kept', async () => {
   await page.click('#lock'); await until('locked', async () => (await saved(page)).lock); await find('piano'); assert.equal(await page.locator('[data-keeps]').count(), 0); await plays('A short one'); await runs('A short one'); await shot('locked'); await page.click('#lock'); await wait(500); await page.click('dialog.ask button:has-text("Unlock")'); await until('open again', async () => !(await saved(page)).lock);
@@ -133,5 +133,18 @@ test('each tab names its search, YouTube is only in Music and Videos, and Music 
   assert.ok(await firstRow.locator('[data-tubedl]').count(), 'download button on music result');
   await shot('music-youtube-list');
   await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#tabs [data-tab=day]');
+});
+test('playing a YouTube link from Music search plays audio only on the projector (no video shown to guests)', async () => {
+  await find('piano', 'music');
+  const row = page.locator('#cards .card.ytm', { hasText: 'Piano for a wedding' }), lendId = await row.locator('[data-keeps]').getAttribute('data-keeps');
+  assert.ok(lendId.endsWith('a'), 'music tab row uses the audio song link id');
+  await wait(450); await row.locator('.press').last().click();
+  await row.locator('.press.up:not(:disabled)').waitFor({ timeout: 5000 }); await wait(450);
+  await row.locator('.press.up').click();
+  await until('it plays as music on the projector', async () => { const s = await status(); return s.state === 'playing' && s.currentId === `file:${lendId}` && s.shows?.kind === 'music' && s; }, 10000);
+  assert.equal(await page.locator('#search').isVisible(), true);
+  await until('the YouTube audio is heard from the projector', async () => (await loud(big)).tubes.some(t => t.id === 'pianopiano1'), 10000);
+  const hiddenFrame = await big.evaluate(() => { const frames = [...document.querySelectorAll('.slot iframe')]; return frames.length === 0 || frames.every(f => !f.closest('.slot')?.classList.contains('has-picture') || getComputedStyle(f.closest('.slot')).opacity === '0'); });
+  assert.ok(hiddenFrame, 'no YouTube video frame is shown to guests on the projector');
 });
 test('nothing went wrong on the way', () => assert.deepEqual(app.errors.filter(e => !/net::ERR_|502/.test(e)), []));

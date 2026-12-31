@@ -288,7 +288,7 @@ export function startEditor(ctx, redraw) {
     if (shift) says.push(`<div class="says"><p>Times moved <b>${shift}</b></p><button class="little" ${act('late', { original: true })}${ctx.can ? '' : ' disabled'}>Original times</button></div>`);
     if (busy) says.push(`<div class="says"><p>${esc(busy.text)}</p><span class="load"><i style="width:${Math.round(busy.done * 100)}%"></i></span>${state.busy?.canStop ? '<button class="little" data-job="stop">Stop</button>' : ''}</div>`);
     if (state.making) says.push(`<div class="says"><p>Making a smaller copy of ${esc(state.making.name)}${state.making.left ? ` (${state.making.left} more)` : ''}. Keep this page open.</p><span class="load"><i style="width:${Math.round(state.making.done * 100)}%"></i></span></div>`);
-    if (failures.length) { const retryBtns = state.failures.length ? state.failures.slice(0, 4).map(x => x.tubeRetry && !dlJobs.has(dlKey(x.tubeRetry.video, x.tubeRetry.audio)) ? `<button class="little dlRetry" data-job="retryTube" data-taken="${esc(`${x.tubeRetry.video}|${x.tubeRetry.audio ? '1' : '0'}`)}">${icon('download')}Retry ${x.tubeRetry.audio ? 'MP3' : 'MP4'} · new route</button>` : '').join('') : ''; says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p>${retryBtns}<button class="little" data-job="seen">OK</button></div>`); }
+    if (failures.length) { const retryBtns = state.failures.length ? state.failures.slice(0, 4).map(x => x.tubeRetry && !dlJobs.has(dlKey(x.tubeRetry.video, x.tubeRetry.audio)) ? `<button class="little dlRetry" data-job="retryTube" data-taken="${esc(`${x.tubeRetry.video}|${x.tubeRetry.audio ? '1' : '0'}|${x.tubeRetry.replaceOldId || ''}`)}">${icon('download')}Retry ${x.tubeRetry.audio ? 'MP3' : 'MP4'} · new route</button>` : '').join('') : ''; says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p>${retryBtns}<button class="little" data-job="seen">OK</button></div>`); }
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${count(theirs.parts.length ?? theirs.parts, 'item')})` : ''}</p><button class="little" data-job="theirs">Use that order</button><button class="little" data-job="mine">Keep mine and send it</button></div>`);
     if (state.filled?.length) says.push(`<div class="says"><p>${state.filled[0].was ? `“${esc(state.filled[0].was)}” replaced by ` : 'Placeholders replaced: '}${state.filled.map(x => `“${esc(x.name)}” in ${esc(joined(x.names))}`).join(', ')}</p><button class="little" data-job="forgetFilled">OK</button></div>`);
     if (state.madeWay) here.push(`<div class="says"><p><b>${esc(state.madeWay.name)}</b>: ${state.madeWay.text}</p><button class="little" data-job="wayBack">Undo</button><button class="little" data-job="forgetWay">OK</button></div>`);
@@ -336,14 +336,15 @@ export function startEditor(ctx, redraw) {
     endYtReplace(); ctx.openTab(LIST[f.type], q); beginYtReplace(f.id, audio, q); redraw();
     setTimeout(() => { const b = $('#toTube button') || $('#tubeBar button[data-do=tubeGo]'); if (b && !b.disabled) b.click(); }, 60);
   }
-  async function ytFromTube(video) {
+  async function ytFromTube(video, avoid = []) {
     if (!ytReplace.oldId) return;
-    const old = file(ytReplace.oldId); if (!old) { endYtReplace(); return redraw(); }
+    const token = ytReplace.token, old = file(ytReplace.oldId); if (!old) { endYtReplace(); return redraw(); }
     const audio = ytReplace.audio, x = (library.tube?.list || []).find(x => x.video === video) || { video, name: ytReplace.title };
     let id = savedFileId(x.video, state.show, audio);
     if (id && (!file(id) || file(id).type !== old.type)) id = null;
-    if (!id) id = await downloadTube(x, state, redraw, audio);
-    if (!id) return; // downloadTube has already put the reason in the news banner
+    if (!id) id = await downloadTube(x, state, redraw, audio, avoid);
+    if (ytReplace.token !== token || ytReplace.oldId !== old.id) return redraw(); // cancelled or superseded meanwhile: never touch the running order
+    if (!id) return redraw(); // download failed: downloadTube put the reason and a Retry button in the banner; session stays open for Retry
     if (!file(id) || file(id).type !== old.type) { state.failures.push({ name: x.name || video, why: `It can’t replace a ${old.type}.` }); redraw(); return; }
     endYtReplace(); state.swap(old.id, id);
     library.tube = null; library.query = $('#search').value = ''; $('#noSearch').hidden = true;
@@ -360,10 +361,12 @@ export function startEditor(ctx, redraw) {
   const binAt = id => $$('[data-erase]').findIndex(b => b.dataset.erase === id), refocus = n => setTimeout(() => { if (document.activeElement === document.body) { const all = $$('[data-erase]'); (all[n] || all.at(-1) || $('#addFiles'))?.focus({ preventScroll: true }); } }, 500);
   const jobs = {
     stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, retryTube: async taken => {
-      const [vid, a] = String(taken || '').split('|'), audio = a === '1', i = (state.failures || []).findIndex(x => x.tubeRetry?.video === vid && x.tubeRetry.audio === audio), r = i >= 0 ? state.failures[i].tubeRetry : null;
+      const [vid, a, rep] = String(taken || '').split('|'), audio = a === '1', i = (state.failures || []).findIndex(x => x.tubeRetry?.video === vid && x.tubeRetry.audio === audio && (x.tubeRetry.replaceOldId || '') === (rep || '')), r = i >= 0 ? state.failures[i].tubeRetry : null;
       if (!r || dlJobs.has(dlKey(r.video, r.audio))) return;
+      const resumeReplace = !!(r.replaceOldId && ytReplace.oldId === r.replaceOldId);
       state.failures.splice(i, 1); state.fire?.(); redraw();
-      await downloadTube({ video: r.video, name: r.name }, state, redraw, r.audio, r.avoid);
+      if (resumeReplace) await ytFromTube(r.video, r.avoid);
+      else await downloadTube({ video: r.video, name: r.name }, state, redraw, r.audio, r.avoid);
     }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
     undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const on = state.removed?.on, id = state.putBack(); if (id) show(id); if (on && ctx.s && ctx.s.state !== 'playing') { ctx.say('setBed', { id }); ctx.say('backup'); } }, forgetRemoved: () => { state.removed = null; }, goForth: () => state.goForth(), forgetUndone: () => { state.undone = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.adds = []; },
     forgetWay: () => { state.madeWay = null; }, wayBack: () => { const { id, photos, video } = state.madeWay; state.madeWay = null; state.edit(show => { const b = bedOf(show, id); if (b) Object.assign(b, { photos, video }); }); },
@@ -406,7 +409,7 @@ export function startEditor(ctx, redraw) {
   let turn = -9999; const turned = () => performance.now() - turn > 400 && !!(turn = performance.now()); // the pencil and Done stand in the same place: a double click is one press
   const edits = {
     arrange: () => turned() && arrange(), noSwap: () => toItem(), done: () => { if (!turned()) return; setMode(null); state.adds = []; redraw(); }, undo: () => { if (!turned()) return; state.goBack(); setMode(null); redraw(); }, add: () => open(null), back: () => goal && !library.day ? toItem() : leave('arrange').then(redraw), save: () => save(), remove: async () => { const { id, name } = draft, bed = back(), on = bed && ctx.s?.bg?.id === id && !!(ctx.s.bed || ctx.s.bg.seen), mine = draft; if (on && await ask(`Remove “${name}”?`, [['yes', 'Remove', 'bad'], ['no', 'Cancel']], [warns('It is on now')]) !== 'yes' || draft !== mine) return; close('arrange'); if (bed) { state.removeBed(id); if (on && state.removed) state.removed.on = true; } else state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
-    ytSwapOff: () => { endYtReplace(); redraw(); },
+    ytSwapOff: () => { endYtReplace(); state.failures = (state.failures || []).filter(f => !f.tubeRetry?.replaceOldId); redraw(); },
     addBed: () => open('bed'), beds: async () => { library.day = true; ctx.noSearch(); if (!await leave('arrange')) return; redraw(); requestAnimationFrame(() => $('#beds').scrollIntoView({ block: ctx.phone ? 'center' : 'nearest' })); }, files: () => pick('', { at: 0 }),
   };
   // A message that was answered goes, and something else moves into its place. Presses that go on there, such as one Undo too many, were meant for the message.

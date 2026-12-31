@@ -327,7 +327,7 @@ export const isShown = (show, id) => !!show.displays?.includes(id) || show.backg
 export const tubeOf = id => { const m = TUBE.exec(id || ''); return m && String.fromCharCode(...m[1].match(/../g).map(x => parseInt(x, 16))); };
 export const tubeIdOf = (video, audio = false) => /^[\w-]{11}$/.test(video) ? `yt${[...video].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')}${audio ? 'a' : ''}` : null;
 // loud: YouTube makes everything about equally loud by itself, at -14. Here it goes down to the level of the other files.
-export const tubeFile = ({ id, name, duration, type = 'video' } = {}) => /^[\w-]{11}$/.test(tubeOf(id) || '') ? { id, type: type === 'song' ? 'song' : 'video', name: `${String(name || '').replace(/\.yt$/, '').replace(/\s+/g, ' ').trim().slice(0, 190) || 'YouTube video'}.yt`, ext: 'yt', mime: '', path: null, resized: false, online: true, small: 0, size: 0, duration: Math.min(1e6, Math.max(0, Number(duration) || 0)), key: 0, category: '', loop: null, turns: null, jumps: null, shape: null, loud: -14, width: 1920, height: 1080, thumb: null } : null;
+export const tubeFile = ({ id, name, duration, type } = {}) => /^[\w-]{11}$/.test(tubeOf(id) || '') ? { id, type: (type || (String(id).endsWith('a') ? 'song' : 'video')) === 'song' ? 'song' : 'video', name: `${String(name || '').replace(/\.yt$/, '').replace(/\s+/g, ' ').trim().slice(0, 190) || 'YouTube video'}.yt`, ext: 'yt', mime: '', path: null, resized: false, online: true, small: 0, size: 0, duration: Math.min(1e6, Math.max(0, Number(duration) || 0)), key: 0, category: '', loop: null, turns: null, jumps: null, shape: null, loud: -14, width: 1920, height: 1080, thumb: null } : null;
 // A video that is played straight from the search isn't in the show, and that stays so: it can be found by its id, but it is in no list, and it is never saved.
 export function lend(show, f) { if (f && show && !Object.hasOwn(show.files, f.id)) Object.defineProperty(show.files, f.id, { value: f, enumerable: false, configurable: true, writable: true }); }
 // Is it really in the show?
@@ -586,6 +586,21 @@ export function swapFile(show, from, to) {
     p.video = sw(p.video); p.picture = sw(p.picture); if (p.face) p.face = sw(p.face); if (p.ways?.[from]) p.ways = Object.fromEntries(Object.entries(p.ways).map(([id, way]) => [sw(id), way])); p.songs = [...new Set(p.songs.map(sw))]; p.photos = [...new Set(p.photos.map(sw))];
   }
   return names;
+}
+// The same recording, only its YouTube link swapped for its downloaded file (or one link id into another of the same type):
+// keeps each item's start and end times, puts any link in the same place, and removes the old link from the library.
+export function swapLinkKeepTrim(show, from, to) {
+  const old = show.files[from], now = show.files[to]; if (!old || !now || from === to || old.type !== now.type) return false;
+  const dur = now.duration || 0, trim = new Map();
+  for (const p of allParts(show)) if (uses(p, from)) trim.set(p.id, { start: p.start || 0, end: p.end });
+  swapFile(show, from, to);
+  if (old.category) now.category ||= old.category;
+  for (const p of allParts(show)) {
+    const t = trim.get(p.id); if (!t) continue;
+    p.start = dur ? Math.min(t.start, Math.max(0, dur - 0.5)) : t.start;
+    p.end = t.end != null && t.end > p.start ? (dur ? Math.min(t.end, dur) : t.end) : null;
+  }
+  delete show.files[from]; return true;
 }
 // Where a file is used, by name. And taking it out everywhere: the items stay, and those that have nothing else say what they miss.
 export const bedName = bed => /^background/i.test(bed.name) ? bed.name : `Background ${bed.name}`;

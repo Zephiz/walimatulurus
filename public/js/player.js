@@ -169,7 +169,7 @@ export class Player extends EventTarget {
   part(id) { return partOf(this.show, id); }
   lend(file) { const f = tubeFile(file); if (!f) return; this.lent.delete(f.id); this.lent.set(f.id, f); if (this.lent.size > 40) this.lent.delete([...this.lent.keys()].find(id => !this.borrows.some(x => x.id === id))); if (this.show) lend(this.show, f); }
   // The ones that every page has to know by name, and this one again after it was closed.
-  get borrows() { return [...new Set([this.on?.part.id, this.leaving?.part?.id, this.starting?.id, this.nextId, this.plan, this.undo?.id, this.from?.id].filter(isPick).map(fileOf))].map(id => this.lent.get(id)).filter(Boolean).map(({ id, name, duration }) => ({ id, name, duration })); }
+  get borrows() { return [...new Set([this.on?.part.id, this.leaving?.part?.id, this.starting?.id, this.nextId, this.plan, this.undo?.id, this.from?.id].filter(isPick).map(fileOf))].map(id => this.lent.get(id)).filter(Boolean).map(({ id, name, duration, type }) => ({ id, name, duration, type })); }
   get current() { return this.on?.part || null; }
   get idle() {
     const free = this.slots.filter(s => s !== this.on && s !== this.leaving && !s.hurried);

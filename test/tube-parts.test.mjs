@@ -140,11 +140,23 @@ test('downloadTube remembers failed routes on the error entry and merges them in
   const urls = [], st = { failures: [], fire() {} };
   globalThis.fetch = async url => { urls.push(String(url)); return Response.json({ error: 'Routes were busy', ports: [12000] }, { status: 422 }); };
   assert.equal(await downloadTube({ video: 'aaaaaaaaaaa', name: 'Song' }, st, () => {}, true), null);
-  assert.equal(st.failures.length, 1); assert.deepEqual(st.failures[0].tubeRetry, { video: 'aaaaaaaaaaa', name: 'Song', audio: true, avoid: [12000] });
+  assert.equal(st.failures.length, 1); assert.deepEqual(st.failures[0].tubeRetry, { video: 'aaaaaaaaaaa', name: 'Song', audio: true, avoid: [12000], replaceOldId: null });
   globalThis.fetch = async url => { urls.push(String(url)); return Response.json({ error: 'Routes were busy', ports: [12001] }, { status: 422 }); };
   assert.equal(await downloadTube({ video: 'aaaaaaaaaaa', name: 'Song' }, st, () => {}, true, st.failures[0].tubeRetry.avoid), null);
   assert.equal(st.failures.length, 1, 'replaced the old banner line for the same format');
   assert.deepEqual(st.failures[0].tubeRetry.avoid, [12000, 12001]);
   assert.equal(new URL(urls[0], 'https://show.test').searchParams.get('avoid'), null); assert.equal(new URL(urls[1], 'https://show.test').searchParams.get('avoid'), '12000'); assert.equal(dlJobs.size, 0, 'job slot freed after failure');
 
+});
+
+test('swapping a YouTube link for its downloaded file keeps start and end trims and removes only that link', () => {
+  const show = L.emptyShow(), lid = L.tubeIdOf('pianopiano1', true), vidLid = L.tubeIdOf('pianopiano1'), realId = 'abc123def456';
+  L.keepTube(show, L.tubeFile({ id: lid, name: 'Song link', duration: 60, type: 'song' }));
+  L.keepTube(show, L.tubeFile({ id: vidLid, name: 'Video link', duration: 60, type: 'video' }));
+  show.files[realId] = { id: realId, type: 'song', name: 'Song.mp3', duration: 60, size: 5000, online: true };
+  const p = Object.assign(L.newPart('music', 'Walk in'), { songs: [lid], start: 12, end: 25 }); show.parts.push(p);
+  assert.ok(L.swapLinkKeepTrim(show, lid, realId));
+  assert.equal(show.files[lid], undefined); assert.equal(p.songs[0], realId); assert.equal(p.start, 12); assert.equal(p.end, 25);
+  assert.ok(L.keeps(show, vidLid), 'video link of another type untouched'); assert.equal(show.files[vidLid].type, 'video');
+  const s2 = L.emptyShow(); L.keepTube(s2, L.tubeFile({ id: lid, name: 'Song link', duration: 60, type: 'song' })); s2.parts.push(Object.assign(L.newPart('music', 'Trimmed'), { songs: [lid], start: 7, end: 19 })); const picked = L.partOf(s2, L.pickId(lid)); assert.equal(picked.kind, 'music'); assert.equal(picked.start, 7); assert.equal(picked.end, 19, 'library search pick carries the saved item trim');
 });

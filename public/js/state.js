@@ -5,7 +5,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { LONG_SONG, RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, displayName, filesOfBed, filmIn, isPlaceholder, isTube, keepStarts, keepTube, lend, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, tellDisplays, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, tubeFile, tubeIdOf, tubeOf, usesOf } from './logic.js';
+import { LONG_SONG, RUNS, allParts, applyDiff, bedOf, bedName, calledIn, cantPlay, diffShow, displayName, filesOfBed, filmIn, isPlaceholder, isTube, keepStarts, keepTube, lend, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, tellDisplays, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, swapLinkKeepTrim, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, tubeFile, tubeIdOf, tubeOf, usesOf } from './logic.js';
 import { savedFileId } from './tubedl.js';
 
 
@@ -89,13 +89,18 @@ export class State extends EventTarget {
       const links = Object.keys(show.files).filter(x => isTube(x) && tubeOf(x) === video && show.files[x]?.type === fType);
       if (realId && show.files[realId]) {
         // The downloaded file of this type is already in our library: use it, never keep a second YouTube link of the same type.
-        for (const lid of links) { swapFile(show, lid, realId); delete show.files[lid]; }
+        for (const lid of links) swapLinkKeepTrim(show, lid, realId);
         return;
       }
-      for (const lid of links.filter(x => x !== targetId)) { swapFile(show, lid, targetId); delete show.files[lid]; }
+      for (const lid of links.filter(x => x !== targetId)) swapLinkKeepTrim(show, lid, targetId);
       keepTube(show, { ...structuredClone(f), id: targetId, type: fType, category: this.only });
     }));
     return true;
+  }
+  async replaceTubeLinks(linkIds, realId) {
+    const clean = (linkIds || []).filter(lid => this.show.files[lid] && isTube(lid)); if (!clean.length || this.locked || !this.show.files[realId]) return;
+    this.quietly(() => this.edit(show => { for (const lid of clean) swapLinkKeepTrim(show, lid, realId); }));
+    await this.save(); this.fire?.();
   }
 
   // Every change goes through here: it is shown at once, saved, and sent to the big screen.
@@ -462,7 +467,7 @@ export class State extends EventTarget {
     add(!!all.length && !bad.length, 'Every item has its files', all.length ? `${bad.map(b => calledIn(this.show, b.part)).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No items added yet');
     if (this.show.background || full) add(full && !broken.length, `The background${beds.length > 1 ? 's are' : ' is'} ready`, !full ? 'The background is still empty. Press the pencil and open it at the end of the list' : `${broken.map(b => b.name).join(', ')}: a file of the background is missing or can’t play. Press the pencil and open it at the end of the list`);
     if (store.onlinePart) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Offline files, press “Download all”`);
-    const web = all.filter(p => isTube(p.video)); if (web.length) add(false, '', `${web.map(p => calledIn(this.show, p)).join(', ')}: ${web.length === 1 ? 'it plays' : 'they play'} from YouTube, so the internet has to be there`);
+    const webItems = all.filter(p => [p.video, ...tracksOf(p), ...p.songs, p.picture, p.face].some(id => id && isTube(id))), webBeds = beds.filter(b => parts(b).some(id => id && isTube(id))), webCount = webItems.length + webBeds.length; if (webCount) { const where = [...webItems.map(p => calledIn(this.show, p)), ...webBeds.map(bedName)].join(', '); add(false, '', `${where}: ${webCount === 1 ? 'plays' : 'play'} from YouTube, so the internet has to be there. Download it to play offline`); }
     if (store.onlinePart && this.folder && !this.locked) if (this.folderReady && this.folderGone) add(false, '', `The folder “${this.folder.name}” can’t be found. Start Google Drive`); else if (!this.folderReady) add(false, '', `New files in “${this.folder.name}” don’t come in yet. In Offline files, press “Get new files”`);
     const bare = all.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => calledIn(this.show, p)).join(', ')}: the picture is missing. The song plays without it`);
     const dark = all.filter(p => filmIn(p, this.show.files) && this.cant.has(p.picture)); if (dark.length) add(false, '', `${dark.map(p => calledIn(this.show, p)).join(', ')}: the laptop can’t show the video over the songs. Replace it with an MP4 (H.264)`);

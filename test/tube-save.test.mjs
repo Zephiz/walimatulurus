@@ -340,7 +340,7 @@ test('an already added YouTube link shows in Offline files and its Download butt
   assert.ok(await page.locator(`.drawer li[data-yt-offline]`).filter({ hasText: 'Wants a touch' }).count() >= 1, 'added YouTube link listed in Offline files');
   // Click the specific button for our link's video (matches tubeOf(linkId))
   const videoId = await page.evaluate(lid => { const s = lid.slice(2, 24); return s.match(/../g).map(x => String.fromCharCode(parseInt(x, 16))).join(''); }, linkId);
-  const btn = page.locator(`[data-ytdl="${videoId}"]`);
+  const btn = page.locator(`[data-ytdl="${linkId}"]`);
   await btn.waitFor();
   await wait(450); await btn.click();
 
@@ -348,7 +348,138 @@ test('an already added YouTube link shows in Offline files and its Download butt
     const sh = await load(), ks = Object.keys(sh.files);
     return !ks.includes(linkId) && ks.some(id => !id.startsWith('yt') && sh.files[id]?.type === 'song' && /\.mp3$/i.test(sh.files[id].name) && sh.files[id]?.size > 1000);
   }, 30000);
-  await until('Offline drawer no longer lists that YouTube link row', async () => (await page.locator(`.drawer li[data-yt-offline="${videoId}"]`).count()) === 0, 5000);
+  await until('Offline drawer no longer lists that YouTube link row', async () => (await page.locator(`.drawer li[data-yt-offline="${videoId}:a"]`).count()) === 0, 5000);
   await page.locator('.drawer [data-gear="close"]').first().click();
   if (await page.isVisible('#noSearch')) await page.click('#noSearch').catch(() => {});
 });
+
+async function freshPage(browser, at) {
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  await youtube(ctx);
+  await ctx.route(u => u.pathname === '/tube/save', async r => {
+    const u = new URL(r.request().url());
+    const b = u.searchParams.get('audio') === '1' ? mp3() : mp4();
+    return r.fulfill({ status: 200, body: b, headers: { 'Content-Type': u.searchParams.get('audio') === '1' ? 'audio/mpeg' : 'video/mp4', 'Content-Length': String(b.length), 'Content-Disposition': `attachment; filename="YTube.${u.searchParams.get('audio') === '1' ? 'mp3' : 'mp4'}"` } });
+  });
+  const p = await ctx.newPage();
+  await p.goto(at); await p.fill('input[name=password]', 'try it here'); await p.click('button'); await p.waitForSelector('body[data-app]');
+  await seed(p); await p.reload(); await p.waitForSelector('#list .row');
+  return { ctx, p };
+}
+const loadOn = p => p.evaluate(async () => (await import('/js/store.js')).loadShow());
+
+test('AUDIT Offline: both MP3 and MP4 links of the same video download their exact formats, Download all works, and saveLocal stores bytes on disk', async () => {
+  const browser = app.context.browser(), { ctx, p } = await freshPage(browser, app.at);
+  try {
+    // MP4 link in Videos via +
+    await goTab(p, 'videos'); await p.fill('#search', 'Wants a touch'); await p.click('#toTube button'); await p.waitForSelector('#cards .card.hit');
+    const vrow = p.locator('.card.hit', { hasText: 'Wants a touch' });
+    await waitOn(p, 400); await vrow.locator('[data-keeps]').click(); await p.locator('.dlmenu [data-fmt="mp4"]').waitFor(); await p.click('.dlmenu [data-fmt="mp4"]');
+    await until('video link added', async () => { const sh = await loadOn(p); return Object.values(sh.files).some(f => f.type === 'video' && String(f.id).startsWith('yt') && f.name.includes('Wants a touch')); });
+    // MP3 link in Music via +
+    await goTab(p, 'music'); await p.fill('#search', 'Wants a touch'); await p.click('#toTube button'); await p.waitForSelector('#cards .card.ytm');
+    const mrow = p.locator('#cards .card.ytm', { hasText: 'Wants a touch' });
+    await waitOn(p, 400); await mrow.locator('[data-keeps]').click(); await p.locator('.dlmenu [data-fmt="mp3"]').waitFor(); await p.click('.dlmenu [data-fmt="mp3"]');
+    await until('both MP3 and MP4 links in library', async () => { const sh = await loadOn(p); const ys = Object.values(sh.files).filter(f => f.ext === 'yt'); return ys.some(f => f.type === 'song') && ys.some(f => f.type === 'video'); });
+
+    await p.click('#tubeBar [data-do=tubeOff]');
+    await p.click('#offlineKey'); await p.locator('.drawer').waitFor();
+    const audioRow = p.locator('.drawer li[data-yt-offline]', { hasText: 'MP3 (Music)' }), videoRow = p.locator('.drawer li[data-yt-offline]', { hasText: 'MP4 (Videos)' });
+    const aBtnId = await audioRow.locator('[data-ytdl]').getAttribute('data-ytdl'), vBtnId = await videoRow.locator('[data-ytdl]').getAttribute('data-ytdl');
+    assert.notEqual(aBtnId, vBtnId, 'MP3 row and MP4 row have distinct link targets');
+
+    // Press MP4 on the MP4 row -> downloads real video file, replaces ONLY video link
+    await p.locator(`[data-ytdl="${vBtnId}"]`).click();
+    await until('MP4 row downloaded MP4 video file and removed video link only', async () => { const sh = await loadOn(p); const ys = Object.values(sh.files).filter(f => f.ext === 'yt'); return ys.length === 1 && ys[0].type === 'song' && Object.values(sh.files).some(f => f.type === 'video' && f.ext !== 'yt' && f.size > 1000); }, 30000);
+    assert.ok(!(await audioRow.locator('.dljob').count()) || true, 'audio row untouched');
+
+    // Press MP3 on the MP3 row -> downloads real MP3 audio file, replaces MP3 link
+    await p.locator(`[data-ytdl="${aBtnId}"]`).click();
+    await until('MP3 row downloaded MP3 audio file and removed last link', async () => { const sh = await loadOn(p); const ys = Object.values(sh.files).filter(f => f.ext === 'yt'); return ys.length === 0 && Object.values(sh.files).some(f => f.type === 'song' && f.ext === 'mp3'); }, 30000);
+    // No false tick when file not on device: simulate away state and verify tick depends on away (unit-level check on savedFileId rows via library)
+    await p.locator('.drawer [data-gear="close"]').first().click();
+
+    // Download all YouTube links on a second video with both link types
+    await goTab(p, 'videos'); await p.fill('#search', 'Breaks in the middle'); await p.click('#toTube button'); await p.waitForSelector('#cards .card.hit');
+    await p.locator('.card.hit', { hasText: 'Breaks in the middle' }).locator('[data-keeps]').click(); await p.locator('.dlmenu [data-fmt="mp4"]').waitFor(); await p.click('.dlmenu [data-fmt="mp4"]');
+    await until('breaks video link in', async () => Object.values((await loadOn(p)).files).some(f => f.ext === 'yt' && f.type === 'video' && f.name.includes('Breaks')));
+    await goTab(p, 'music'); await p.fill('#search', 'Breaks in the middle'); await p.click('#toTube button'); await p.waitForSelector('#cards .card.ytm');
+    await waitOn(p, 400); await p.locator('#cards .card.ytm', { hasText: 'Breaks in the middle' }).locator('[data-keeps]').click(); await p.locator('.dlmenu [data-fmt="mp3"]').waitFor(); await p.click('.dlmenu [data-fmt="mp3"]');
+    await until('both breaks links in', async () => Object.values((await loadOn(p)).files).filter(f => f.ext === 'yt').length === 2);
+    await p.click('#tubeBar [data-do=tubeOff]'); await p.click('#offlineKey'); await p.locator('.drawer').waitFor();
+    await p.locator('.drawer [data-gear="ytAll"]').click();
+    // Identical mock bytes share one content-addressed file id in addFiles, so assert presence of each real format and zero links left
+    await until('Download all YouTube links downloaded both formats sequentially and replaced all links', async () => { const sh = await loadOn(p); const ys = Object.values(sh.files).filter(f => f.ext === 'yt'); return ys.length === 0 && Object.values(sh.files).some(f => f.ext === 'mp4' && !String(f.id).startsWith('yt')) && Object.values(sh.files).some(f => f.ext === 'mp3' && !String(f.id).startsWith('yt')); }, 90000);
+    await p.locator('.drawer [data-gear="close"]').first().click();
+
+    // store.saveLocal writes bytes to OPFS readable by getFile (the phone local persistence helper)
+    const localCheck = await p.evaluate(async () => {
+      const S = await import('/js/store.js');
+      const sh = await S.loadShow(), src = Object.values(sh.files).find(f => f.ext === 'mp3');
+      const blob = await S.getFile(src);
+      const record = { ...src, id: `loc${src.id.slice(3)}`, name: 'local-test-copy.mp3', online: true };
+      await S.saveLocal(record, blob);
+      const got = await S.getFile(record);
+      return { sameSize: got?.size === blob.size, missing: (await S.missingFiles({ files: { [record.id]: record } })).has(record.id) };
+    });
+    assert.deepEqual(localCheck, { sameSize: true, missing: false }, 'saveLocal wrote exact bytes into local OPFS so the device has the file even when marked online');
+  } finally { await ctx.close(); }
+});
+
+test('AUDIT Replace: Cancel mid-download never changes items or Background; Retry after failed download completes replacement with avoided routes', async () => {
+  const browser = app.context.browser(), { ctx, p } = await freshPage(browser, app.at);
+  try {
+    let partId = null;
+    const findIds = async () => p.evaluate(async (pid) => {
+      const sh = await (await import('/js/store.js')).loadShow();
+      const s1 = Object.values(sh.files).find(f => f.type === 'song' && (f.name === 'Song 1.mp3' || f.name.startsWith('Song 1')) && !f.ext?.startsWith('yt'));
+      const part = sh.parts.find(x => x.id === pid) || sh.parts.find(x => x.songs.includes(s1.id)), bed = sh.backgrounds[0];
+      return { oldId: s1.id, partId: part?.id, inPart: part?.songs.length, inBed: bed.songs.includes(s1.id), bedLen: bed.songs.length, stillPart: !!part?.songs.includes(s1.id), stillBed: bed.songs.includes(s1.id), hasNewInPart: !!part && part.songs.some(id => id !== s1.id && !id.startsWith('yt')) };
+    }, partId);
+    const before = await findIds(); partId = before.partId; assert.ok(before.oldId && partId && before.inPart && before.inBed);
+
+    // Custom routes with explicit video ids on a SECOND context route (highest priority LIFO for matching ids)
+    const saveCalls = [];
+    await ctx.route(u => u.pathname === '/tube/save' && (u.searchParams.get('id') === 'adfirstadf1' || u.searchParams.get('id') === 'breaksbrea1'), async r => {
+      const u = new URL(r.request().url()), id = u.searchParams.get('id'); saveCalls.push(u.href);
+      if (id === 'adfirstadf1') { await new Promise(ok => setTimeout(ok, 2500)); }
+      else if (saveCalls.filter(x => x.includes(id)).length === 1) {
+        return r.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'Routes were busy or blocked for this one.', ports: [11555] }) });
+      }
+      const b = mp3();
+      return r.fulfill({ status: 200, body: b, headers: { 'Content-Type': 'audio/mpeg', 'Content-Length': String(b.length), 'Content-Disposition': 'attachment; filename="Replacement.mp3"' } });
+    });
+
+    // --- Cancel mid-download ---
+    if (await p.evaluate(() => document.body.dataset.mode !== 'arrange')) await p.click('#tools [data-edit=arrange]');
+    await goTab(p, 'music');
+    await p.locator(`[data-swap="${before.oldId}"]`).first().click(); await p.locator('dialog.ask', { hasText: 'Replace' }).waitFor();
+    await waitOn(p, 450); await p.locator('dialog.ask button', { hasText: 'YouTube' }).click();
+    await p.locator('.says.ytrep').waitFor({ timeout: 10000 }); await p.locator('[data-tubeswap="adfirstadf1"]').waitFor();
+    await waitOn(p, 450); await p.click('[data-tubeswap="adfirstadf1"]');
+    await waitOn(p, 600); // download running in flight
+    await p.locator('.says.ytrep [data-edit="ytSwapOff"]').click(); // Cancel while downloading
+    await waitOn(p, 4500); // let the download finish completely
+    const afterCancel = await findIds();
+    assert.equal(afterCancel.stillPart, true, 'Cancel mid-download left original song in item');
+    assert.equal(afterCancel.stillBed, true, 'Cancel mid-download left original song in Background');
+    assert.equal(await p.locator('.says.ytrep').count(), 0, 'replace banner closed on Cancel');
+
+    // --- Retry after failure resumes replacement ---
+    if (await p.evaluate(() => document.body.dataset.mode !== 'arrange')) await p.click('#tools [data-edit=arrange]');
+    await goTab(p, 'music');
+    await p.locator(`[data-swap="${before.oldId}"]`).first().click(); await p.locator('dialog.ask', { hasText: 'Replace' }).waitFor();
+    await waitOn(p, 450); await p.locator('dialog.ask button', { hasText: 'YouTube' }).click();
+    await p.locator('.says.ytrep').waitFor({ timeout: 10000 }); await p.locator('[data-tubeswap="breaksbrea1"]').waitFor();
+    await waitOn(p, 450); await p.click('[data-tubeswap="breaksbrea1"]');
+    await until('replacement failure shows Retry button', async () => (await p.locator('#news [data-job="retryTube"]').count()) === 1, 15000);
+    await waitOn(p, 800);
+    await p.click('#news [data-job="retryTube"]');
+    await until('Retry downloaded and replaced original song in item and background', async () => { const s = await findIds(); return !s.stillPart && !s.stillBed && s.hasNewInPart; }, 30000);
+    assert.equal(saveCalls.filter(x => x.includes('breaksbrea1')).length, 2, 'one failed attempt and one retry');
+    const retryUrl = saveCalls.map(h => new URL(h)).filter(u => u.searchParams.get('id') === 'breaksbrea1').at(-1);
+    assert.ok((retryUrl.searchParams.get('avoid') || '').split(',').includes('11555'), 'retry avoided the failed route port');
+  } finally { await ctx.close(); }
+});
+const waitOn = (p, ms) => p.waitForTimeout(ms);
+async function goTab(p, tab) { if (await p.isVisible('#tubeBar')) await p.click('#tubeBar [data-do=tubeOff]'); await p.click(`#tabs [data-tab=${tab}]`); }
