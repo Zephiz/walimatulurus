@@ -8,9 +8,9 @@ import { VIDEOS, loud, youtube } from './youtube.mjs';
 let app, page, big, ids, tube;
 const wait = ms => page.waitForTimeout(ms), status = () => page.evaluate(() => window.st || {}), say = (order, more = {}) => page.evaluate(([order, more]) => window.line.postMessage({ to: 'guest', order, ...more }), [order, more]);
 const until = async (what, fn, ms = 5000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(60); } assert.fail(`${what}: ${JSON.stringify(last)} ${JSON.stringify(big && !big.isClosed() ? await loud(big) : '')} ${JSON.stringify(await status()).slice(0, 300)}`); };
-const hit = name => page.locator('.card.hit', { hasText: name }), first = () => hit('Piano for a wedding');
+const hit = name => page.locator('#cards .card[data-file]', { hasText: name }), first = () => hit('Piano for a wedding');
 const listen = p => p.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
-const find = async (words, tab = 'music') => { if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]'); await page.click(`#tabs [data-tab=${tab}]`); await page.fill('#search', words); await page.click('#toTube button'); await page.waitForSelector('.card.hit'); };
+const find = async (words, tab = 'music') => { if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]'); await page.click(`#tabs [data-tab=${tab}]`); await page.fill('#search', words); await page.click('#toTube button'); await page.waitForSelector('#cards .card[data-file]'); };
 const chooses = async name => { await hit(name).locator('.press').last().click(); await hit(name).locator('.press.up:not(:disabled):has-text("Next")').waitFor(); await wait(450); }, plays = async name => { await chooses(name); await hit(name).locator('.press.up').click(); };
 const idOf = name => { const v = VIDEOS.find(v => v.name === name); return v ? `file:yt${Buffer.from(v.video).toString('hex')}` : ids[name]; };
 const runs = (name, ms) => until(`${name} plays`, async () => { const s = await status(); return s.currentId === idOf(name) && s.state === 'playing' && !s.held && s.position > 0.05 && s; }, ms);
@@ -23,14 +23,14 @@ after(() => app?.stop());
 
 test('it searches only when somebody presses, and the same words again cost no search', async () => {
   await page.click('#tabs [data-tab=music]'); assert.equal(await page.isVisible('#toTube'), false, 'nothing is typed'); await page.type('#search', 'song', { delay: 30 }); await wait(300); assert.equal(tube.looked.length, 0); assert.match(await page.innerText('#toTube'), /Search YouTube[\s\S]*Your files[\s\S]*4 matches/); await shot('typed');
-  await page.fill('#search', '  wedding   piano '); await page.click('#toTube button'); await page.waitForSelector('.card.hit'); assert.deepEqual(tube.looked, ['wedding piano']); assert.equal(await page.locator('.card.hit').count(), VIDEOS.length); assert.equal(await page.isVisible('#tabs'), false); await shot('found');
+  await page.fill('#search', '  wedding   piano '); await page.click('#toTube button'); await page.waitForSelector('#cards .card[data-file]'); assert.deepEqual(tube.looked, ['wedding piano']); assert.equal(await page.locator('#cards .card[data-file]').count(), VIDEOS.length); assert.equal(await page.locator('#cards .card.ytm').count(), VIDEOS.length, 'music tab lists songs as music rows'); assert.equal(await page.isVisible('#tabs'), false); await shot('found');
   await page.press('#search', 'Enter'); await page.click('#tubeGo button, button#tubeGo'); await wait(200); assert.equal(tube.looked.length, 1, 'the same words'); await page.fill('#search', 'violin'); await wait(300); assert.equal(tube.looked.length, 1); await page.press('#search', 'Enter'); await until('the second search', () => tube.looked.length === 2);
 });
 test('titles are only ever text', async () => {
-  assert.equal(await page.evaluate(() => window.evil), undefined); assert.match(await page.innerText('.card.hit >> nth=4'), /<img src=x onerror="window\.evil=1"> & "quotes"[\s\S]*<b>Someone<\/b>/); assert.equal(await page.locator('.card.hit img[src=x], .card.hit small b').count(), 0);
+  assert.equal(await page.evaluate(() => window.evil), undefined); assert.match(await page.innerText('#cards .card[data-file] >> nth=4'), /<img src=x onerror="window\.evil=1"> & "quotes"[\s\S]*<b>Someone<\/b>/); assert.equal(await page.locator('#cards .card[data-file] img[src=x], #cards .card[data-file] small b').count(), 0);
 });
 test('Escape and Files lead back to the files, with the words still there', async () => {
-  await page.press('#search', 'Escape'); await page.waitForSelector('#tabs [data-tab=music]'); assert.equal(await page.isVisible('#tubeBar'), false); await find('violin'); await page.click('#tubeBar [data-do=tubeBack]'); assert.equal(await page.inputValue('#search'), 'violin'); assert.ok(await page.isVisible('#toTube button')); await page.click('#toTube button'); await page.waitForSelector('.card.hit'); await page.click('#tubeBar [data-do=tubeOff]'); assert.equal(await page.inputValue('#search'), ''); assert.equal(await page.isVisible('#toTube'), false);
+  await page.press('#search', 'Escape'); await page.waitForSelector('#tabs [data-tab=music]'); assert.equal(await page.isVisible('#tubeBar'), false); await find('violin'); await page.click('#tubeBar [data-do=tubeBack]'); assert.equal(await page.inputValue('#search'), 'violin'); assert.ok(await page.isVisible('#toTube button')); await page.click('#toTube button'); await page.waitForSelector('#cards .card[data-file]'); await page.click('#tubeBar [data-do=tubeOff]'); assert.equal(await page.inputValue('#search'), ''); assert.equal(await page.isVisible('#toTube'), false);
 });
 test('without a projector it can be chosen, and it waits there when the projector opens', async () => {
   await find('piano'); await first().locator('.press').last().click(); await until('it stands ready', async () => /Piano for a wedding/.test(await page.innerText('#card'))); [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForSelector('#setup:not([disabled])'); await big.click('#setup');
@@ -93,7 +93,41 @@ test('the laptop’s page can be loaded again while it plays', async () => {
   await page.reload(); await page.waitForSelector('#list .row'); await listen(page); await runs('Piano for a wedding'); await until('its name is there', async () => /Piano for a wedding/.test(await page.innerText('#pName'))); await wait(900); await page.click('#play'); await until('Pause works', async () => (await status()).state === 'paused' && !(await loud(big)).tubes.length);
 });
 test('without internet the search says so, and files play as ever', async () => {
-  tube.status = 502; if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'something else'); await page.click('#toTube button'); await until('it says so', async () => /YouTube doesn’t answer/.test(await page.innerText('#cards'))); tube.status = 200; await page.click('#tubeGo button, button#tubeGo'); await page.waitForSelector('.card.hit'); 
+  tube.status = 502; if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'something else'); await page.click('#toTube button'); await until('it says so', async () => /YouTube doesn’t answer/.test(await page.innerText('#cards'))); tube.status = 200; await page.click('#tubeGo button, button#tubeGo'); await page.waitForSelector('#cards .card[data-file]'); 
   tube.down = true; await big.close(); await until('it is off', async () => /Open the/.test(await page.innerText('#play')), 9000); await wait(500); [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForSelector('#setup:not([disabled])'); await big.click('#setup'); await until('ready', async () => (await status()).ready); await wait(900); await plays('A short one'); await until('it says that YouTube can’t be reached', async () => /YouTube can’t be reached/.test(await page.innerText('body')), 15000); await shot('no-youtube'); await say('play', { id: ids['Our story'] }); await runs('Our story'); tube.down = false;
+});
+test('each tab names its search, YouTube is only in Music and Videos, and Music lists YouTube like songs', async () => {
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
+  await page.click('#tabs [data-tab=day]');
+  assert.equal(await page.getAttribute('#search', 'placeholder'), 'Search tentative');
+  await page.fill('#search', 'piano'); await wait(250);
+  assert.equal(await page.isVisible('#toTube'), false, 'no YouTube button in Tentative');
+  await page.click('#tabs [data-tab=photos]');
+  assert.equal(await page.getAttribute('#search', 'placeholder'), 'Search photos');
+  await page.fill('#search', 'piano'); await wait(250);
+  assert.equal(await page.isVisible('#toTube'), false, 'no YouTube button in Photos');
+  await page.click('#tabs [data-tab=videos]');
+  assert.equal(await page.getAttribute('#search', 'placeholder'), 'Search videos');
+  await page.fill('#search', 'piano'); await wait(250);
+  assert.ok(await page.isVisible('#toTube'), 'YouTube button in Videos');
+  await page.click('#toTube button'); await page.waitForSelector('#cards .card.hit');
+  assert.equal(await page.getAttribute('#search', 'placeholder'), 'Search YouTube');
+  assert.equal(await page.locator('#cards .card.ytm').count(), 0);
+  assert.ok(await page.locator('#cards .card.hit .tile img').count() > 0, 'video list keeps its thumbnails');
+  await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#tabs [data-tab=music]');
+  assert.equal(await page.getAttribute('#search', 'placeholder'), 'Search music');
+  await page.fill('#search', 'piano'); await wait(250);
+  assert.ok(await page.isVisible('#toTube'), 'YouTube button in Music');
+  await page.click('#toTube button'); await page.waitForSelector('#cards .card.ytm');
+  assert.equal(await page.getAttribute('#search', 'placeholder'), 'Search YouTube');
+  assert.equal(await page.locator('#cards .card.hit').count(), 0, 'no video cards in Music');
+  const firstRow = page.locator('#cards .card.ytm').first();
+  assert.equal(await firstRow.locator('.tile img').count(), 0, 'music icon tile, not a thumbnail');
+  assert.ok(await firstRow.locator('.tile svg.i').count(), 'music icon in tile');
+  assert.ok(await firstRow.locator('.press.hear').count(), 'listen button on music result');
+  assert.ok(await page.locator('#cards .card.ytm [data-keeps]').count() > 0, '+ button on unkept music results');
+  assert.ok(await firstRow.locator('[data-tubedl]').count(), 'download button on music result');
+  await shot('music-youtube-list');
+  await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#tabs [data-tab=day]');
 });
 test('nothing went wrong on the way', () => assert.deepEqual(app.errors.filter(e => !/net::ERR_|502/.test(e)), []));

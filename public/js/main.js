@@ -190,6 +190,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // ---- YouTube, in the place of the files ----
   // Only a press or Enter looks something up, never a letter: a day has 100 searches. The same words again show the same list.
   async function askTube() {
+    if (library.day || (library.which !== 'music' && library.which !== 'videos')) return;
     const words = field.value.replace(/\s+/g, ' ').trim(), was = library.tube; if (!words) return field.focus(); if (was && was.asked === words && (was.busy || was.list?.length)) return; const mine = library.tube = { asked: words, list: null, busy: true, error: '' }; field.blur(); if (!was) ears.stop(); draw(); toTop();
     let list = null, error = ''; try {
       const r = await fetch(`/tube?${new URLSearchParams({ q: words })}`, { signal: AbortSignal.timeout(15000) }), text = await r.text(); if (r.redirected || r.status === 401) error = 'Sign in again to search YouTube'; else if (!r.ok) error = text || 'YouTube doesn’t answer. Try again in a moment'; else list = JSON.parse(text);
@@ -226,7 +227,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     }, 0);
     dlMenuOff = () => { clearTimeout(timer); document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey, true); document.removeEventListener('closemenus', onClose); document.removeEventListener('scroll', onClose, true); window.removeEventListener('resize', onClose); dlMenuOff = null; };
   }
-  const tubeOpen = () => !!library.tube && !library.day; // Back keeps the words for the search in the files, and x clears them
+  const tubeOpen = () => !!library.tube && !library.day && (library.which === 'music' || library.which === 'videos'); // Back keeps the words for the search in the files, and x clears them
   function tubeBack(clear = false) { closeDlMenu(); endYtReplace(); library.tube = null; ears.stop(); if (clear === true) { library.query = field.value = ''; $('#noSearch').hidden = true; } draw(); toTop(); }
   Object.assign(jobs, { tube: askTube, tubeGo: askTube, tubeBack: () => tubeBack(), tubeOff: () => tubeBack(true) });
   jobs.inFiles = () => { const q = library.query; openTab(library.which, q); };

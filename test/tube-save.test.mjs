@@ -90,8 +90,8 @@ test('a failing helper says why and leaves the button ready to try again', async
 test('Music tab downloads MP3 into songs on this device, kept apart from the MP4', async () => {
   if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
   await page.click('#tabs [data-tab=music]');
-  await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
-  const row = page.locator('.card.hit', { hasText: 'Piano for a wedding' });
+  await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('#cards .card[data-file]');
+  const row = page.locator('#cards .card[data-file]', { hasText: 'Piano for a wedding' });
   const dl = row.locator('[data-tubedl="pianopiano1"]'); await dl.waitFor();
   assert.equal(await dl.isEnabled(), true);
   await dl.click();
@@ -124,10 +124,10 @@ test('Replace dialog offers YouTube, downloads an MP3 and swaps it in everywhere
   await page.waitForTimeout(450); await page.locator('dialog.ask button', { hasText: 'YouTube' }).click();
 
   await page.locator('.says.ytrep').waitFor({ timeout: 10000 });
-  await page.locator('.card.hit').first().waitFor({ timeout: 10000 }); // search started on its own with the file's name
+  await page.locator('#cards .card[data-file]').first().waitFor({ timeout: 10000 }); // search started on its own with the file's name
   assert.ok(await page.inputValue('#search'), 'YouTube search box prefilled with song name');
 
-  const row = page.locator('.card.hit', { hasText: '<img src=x' }); // evilevilev1: never downloaded before
+  const row = page.locator('#cards .card[data-file]', { hasText: '<img src=x' }); // evilevilev1: never downloaded before
   await row.locator('[data-tubeswap="evilevilev1"]').click();
   await until('the MP3 was swapped into every place of Song 1', async () => page.evaluate(async (oid) => {
     const show = await (await import('/js/store.js')).loadShow(), part = show.parts.find(p => p.name === 'Guests arrive');
@@ -173,8 +173,8 @@ test('Replace dialog offers YouTube, downloads an MP3 and swaps it in everywhere
 
 test('the + button saves YouTube as MP3 in Music (not a file) and it can still be downloaded after adding', async () => {
   if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
-  await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
-  const row = page.locator('.card.hit', { hasText: 'With something before it' }); // adfirstadf1, not downloaded yet
+  await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('#cards .card[data-file]');
+  const row = page.locator('#cards .card[data-file]', { hasText: 'With something before it' }); // adfirstadf1, not downloaded yet
   const addBtn = row.locator('[data-keeps]'); await addBtn.waitFor();
   await addBtn.click();
   await page.locator('.dlmenu [data-fmt="mp3"]').waitFor();
@@ -197,8 +197,8 @@ test('the + button saves YouTube as MP3 in Music (not a file) and it can still b
   await playFile(page, 'With something before it');
   await until('the saved YouTube song plays online on the projector via its YouTube player', () => big.evaluate(() => (window.tubes || []).some(t => t.id === 'adfirstadf1' && (t.state === 1 || t.state === 3))), 18000);
   // Now search the same video again and press the download arrow afterwards: it downloads a real MP3 file
-  await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
-  const row2 = page.locator('.card.hit', { hasText: 'With something before it' });
+  await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('#cards .card[data-file]');
+  const row2 = page.locator('#cards .card[data-file]', { hasText: 'With something before it' });
   await row2.locator('[data-tubedl="adfirstadf1"]').click();
   await page.locator('.dlmenu [data-fmt="mp3"]').waitFor(); await page.click('.dlmenu [data-fmt="mp3"]');
   await until('a real MP3 file is now downloaded locally after adding via +', async () => page.evaluate(async () => {

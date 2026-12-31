@@ -58,7 +58,7 @@ test('only the headphones are left, or the browser hides the outputs: it says so
   await windows(OWN, [OWN, EARS, NEW]); await until('all is well', async () => await warned() === '' && (await guests()).join() === NEW);
 });
 test('YouTube goes where Windows wants it, so it is said when that isn’t where guests listen', async () => {
-  await youtube(x.context); await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.locator('.card.hit', { hasText: 'Piano for a wedding' }).locator('.press').last().click(); await until('it is said', async () => (await warned()).includes(`YouTube plays in ${OWN}, not in ${NEW}. Choose ${NEW} in Windows`)); await page.screenshot({ path: join(shots, 'speakers-youtube.png') });
+  await youtube(x.context); await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.locator('#cards .card[data-file]', { hasText: 'Piano for a wedding' }).locator('.press').last().click(); await until('it is said', async () => (await warned()).includes(`YouTube plays in ${OWN}, not in ${NEW}. Choose ${NEW} in Windows`)); await page.screenshot({ path: join(shots, 'speakers-youtube.png') });
   await windows(NEW, [OWN, EARS, NEW]); await until('nothing more to say', async () => await warned() === ''); await windows(OWN, [OWN, EARS, NEW]); await until('again', async () => (await warned()).includes('YouTube plays in')); await page.click('#tubeBar [data-do=tubeOff]'); await say('choose', { id: ids.Cake }); await until('a file goes to the guests', async () => await warned() === ''); await page.click('#tabs [data-tab=day]');
 });
 test('an output that doesn’t answer at once is tried again', async () => {
