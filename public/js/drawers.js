@@ -136,7 +136,7 @@ export function startDrawers(ctx, redraw) {
   const linksOf = () => Object.values(state.show.files).filter(isTube);
   function downloadLink(id, signal) {
     const file = state.show.files[id];
-    if (!isTube(file) || state.locked || dlJobs.size) return;
+    if (!isTube(file) || state.locked || dlJobs.size || phone && link.barred) return;
     const video = tubeOf(id), name = titleOf(file).replace(/\.yt$/, '');
     return downloadTube({ video, name }, state, redraw, file.type === 'song', { signal, linkId: id });
   }
@@ -169,14 +169,14 @@ export function startDrawers(ctx, redraw) {
     const list = [...far, ...all.filter(x => !far.includes(x) && state.away.has(x.id)), ...all.filter(x => !state.away.has(x.id))];
     const ytRow = x => {
       const audio = x.type === 'song', w = fileWords(x), v = tubeOf(x.id), k = dlKey(v, audio), job = dlJobs.get(k);
-      const button = `<button class="square" data-ytdl="${x.id}" aria-label="Download ${esc(w.title)} as ${audio ? 'MP3' : 'MP4'}"${busy || !net || dlJobs.size || batch || state.locked ? ' disabled' : ''}>${icon('download')}</button>`;
+      const button = `<button class="square" data-ytdl="${x.id}" aria-label="Download ${esc(w.title)} as ${audio ? 'MP3' : 'MP4'}"${busy || !net || dlJobs.size || batch || state.locked || phone && link.barred ? ' disabled' : ''}>${icon('download')}</button>`;
       return `<li data-yt-offline="${esc(k)}"><span class="tile">${icon(audio ? 'music' : 'video')}</span><span class="words"><b>${esc(w.title)}</b><small>YouTube link · ${audio ? 'MP3 (Music)' : 'MP4 (Videos)'}</small></span>${job ? `<small class="dljob">${esc(job.label)}</small>` : button}</li>`;
     };
     const pending = far.length + (state.locked ? 0 : ytLinks.length);
     const heading = far.length ? `${count(far.length, 'file')} not on ${here} yet` : late ? `${count(late, 'file isn’t', 'files aren’t')} online yet` : ytLinks.length ? 'YouTube links need internet' : batch || dlJobs.size ? 'Saving files…' : all.length ? `All files are on ${here}` : 'No files yet';
     const action = (state.continues ? 'Continue download' : 'Download all') + (ytLinks.length && !state.locked ? ` (${pending})` : `, ${size}`);
     const stop = batch && !now?.canStop ? `<div class="pair"><span>${batchLabel}</span>${key('stop', 'Stop')}</div>` : '';
-    return `<section><h3>${heading}</h3>${going || ''}${failed}${stop}${pending && !batch && (!state.getting || state.getting.quiet) ? `<div class="pair">${key('download', action, { sign: 'download', cls: 'go', off: busy || !net || dlJobs.size })}</div>` : ''}${!net && pending ? `<p class="tag">${icon('warn')} No internet</p>` : ''}${ytLinks.length ? `<p class="tag">${icon('warn')} ${state.locked ? 'Unlock to download YouTube links' : 'Downloads replace links in both events and Background'}</p>` : ''}</section>
+    return `<section><h3>${heading}</h3>${going || ''}${failed}${stop}${pending && !batch && (!state.getting || state.getting.quiet) ? `<div class="pair">${key('download', action, { sign: 'download', cls: 'go', off: busy || !net || dlJobs.size })}</div>` : ''}${!net && pending ? `<p class="tag">${icon('warn')} No internet</p>` : ''}${ytLinks.length ? `<p class="tag">${icon('warn')} ${phone && link.barred ? 'YouTube downloads follow this device’s Remote control switch (off on the laptop)' : state.locked ? 'Unlock to download YouTube links' : 'Downloads replace links in both events and Background'}</p>` : ''}</section>
     ${ytLinks.length ? `<section><h3>${count(ytLinks.length, 'YouTube link')} in your library</h3><ul class="files">${ytLinks.map(ytRow).join('')}</ul></section>` : ''}
     ${phone && state.desk?.away ? `<section><h3>${There}</h3><p>${count(state.desk.away, 'file plays', 'files play')} from the internet there</p><div class="pair">${key('desk', `Download files there, ${fileSize(state.desk.awaySize)}`, { sign: 'download', off: !!state.desk.busy && !state.desk.busy.quiet })}</div></section>` : ''}
     ${phone ? '' : `<section><h3>Online</h3><p>${r?.signedOut ? '<a href="/login">Sign in again</a> to save online' : !r?.online ? 'No internet' : r.saving ? `Saving ${esc(r.saving.name)}, ${Math.round(r.saving.done * 100)}%` : unsaved ? `${count(unsaved, 'file')} still to save` : r.making ? `Making a smaller copy of ${esc(r.making.name)}, ${Math.round(r.making.done * 100)}%` : 'All files are saved online'}</p></section>

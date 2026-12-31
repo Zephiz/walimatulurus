@@ -720,3 +720,12 @@ export function partsFrom(files, ids) {
   if (photos.length) made.push(Object.assign(newPart('photos', 'Photo slideshow'), { photos, category: categoryFor(files[photos[0]]) }));
   return made;
 }
+
+// YouTube requests carry a private laptop-socket key (only laptop tabs get one) and this device's id (the same 'phone' localStorage key as me.js) so Room reuses the existing per-device access switches.
+export const ytAccessHeaders = () => {
+  const h = {}; try { const k = sessionStorage.getItem('laptopKey'); if (k) h['X-Laptop-Key'] = k; } catch { /* none */ }
+  try { const id = localStorage.getItem('phone'); if (id) h['X-Device-Id'] = id; } catch { /* none */ }
+  return h;
+};
+// On a laptop YouTube is always allowed; on a phone it follows the existing Remote control access switch (link.barred from remote.js).
+export const ytAllowedHere = (phone, link) => !phone || !link?.barred;

@@ -32,8 +32,9 @@ export class Room extends DurableObject {
     if (this.ctx.getWebSockets(as).length >= (as === 'laptop' ? 6 : 12)) return new Response('Full', { status: 429 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [as]);
-    server.serializeAttachment({ as, id: crypto.randomUUID().slice(0, 8) });
+    const key = as === 'laptop' ? crypto.randomUUID() : null; server.serializeAttachment({ as, id: crypto.randomUUID().slice(0, 8), key });
     server.send(JSON.stringify({ type: 'show', show: parse(await this.ctx.storage.get('show') || 'null') }));
+    if (key) server.send(JSON.stringify({ type: 'laptopKey', key })); // private to this one laptop socket, never broadcast
     this.count(as === 'phone'); if (as === 'laptop') this.others(server, { type: 'who' }); // is one of them on the projector?
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -61,6 +62,13 @@ export class Room extends DurableObject {
   }
   // A file that the show or its default uses stays online, whatever a device asks. When it is taken out a moment later, clear() removes it.
   async keeps(id) { await this.ready(); const show = parse(await this.ctx.storage.get('show') || 'null'); return !!show && needs(cleanShow(show), id); }
+  // YouTube gate reusing the laptop's per-device access switches: laptops with a live private key always pass; remote devices pass unless switched off (same rule as remote.js barred). No levers of its own.
+  async youtubeAllowed(key, deviceId) {
+    if (key && this.ctx.getWebSockets('laptop').some(ws => ws.deserializeAttachment()?.key === key)) return true;
+    const acc = await this.ctx.storage.get('remoteAcc');
+    if (!acc) return true; // laptop hasn't reported its switches yet: stay open rather than block anyone early
+    return !(acc.allowed === false || (Array.isArray(acc.off) && deviceId && acc.off.includes(deviceId)));
+  }
   async alarm() { await clear(this.ctx.storage, this.env.MEDIA); }
   async webSocketMessage(ws, data) {
     const me = ws.deserializeAttachment() || {}, laptop = me.as === 'laptop';
@@ -73,6 +81,10 @@ export class Room extends DurableObject {
     if (message.order === 'edit') return this.edit(message, ws);
     if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, device: String(message.device).slice(0, 40) });
     if (laptop && message.type === 'take') return this.others(ws, { type: 'take', device: String(message.device).slice(0, 40) }); // the projector moves to this one
+    if (laptop && message.type === 'state') { // remember the laptop's own Remote control switches (allowed + per-device off list) so /tube can reuse them
+      const acc = { allowed: message.allowed !== false, off: Array.isArray(message.off) ? message.off : [] };
+      if (JSON.stringify(await this.ctx.storage.get('remoteAcc')) !== JSON.stringify(acc)) await this.ctx.storage.put('remoteAcc', acc);
+    }
     if (laptop) return this.send('phone', { ...message, laptop: me.id }, message.phone);
     if (PHONE_ORDERS.has(message.order)) this.send('laptop', { ...message, type: 'order', phone: me.id }, message.laptop);
   }

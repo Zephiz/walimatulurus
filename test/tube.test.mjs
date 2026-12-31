@@ -214,4 +214,17 @@ test('pasting a YouTube link (with ?is=/?si= tails) into Music or Videos search 
   } finally { await ctx.close(); }
 });
 
+test('Settings has no separate YouTube levers — per-device access uses the existing Remote control switches', async () => {
+  const browser = app.context.browser(), ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  try {
+    await youtube(ctx);
+    const p = await ctx.newPage();
+    await p.goto(app.at); await p.fill('input[name=password]', 'try it here'); await p.click('button'); await p.waitForSelector('body[data-app]');
+    await seed(p); await p.reload(); await p.waitForSelector('#list .row');
+    await p.click('#gear'); await p.locator('button#phonesNew').waitFor();
+    assert.equal(await p.locator('button#ytSearchAll, button#ytSaveAll').count(), 0, 'no separate YouTube toggles exist');
+    await p.keyboard.press('Escape');
+  } finally { await ctx.close(); }
+});
+
 test('nothing went wrong on the way', () => assert.deepEqual(app.errors.filter(e => !/net::ERR_|502/.test(e)), []));

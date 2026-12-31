@@ -264,3 +264,71 @@ test('an unplayable or private YouTube link gets a clear plain reason, and ordin
   google(); const r = await ask('/tube?q=' + encodeURIComponent('Make You Feel My Love karaoke'));
   assert.equal(r.status, 200); assert.ok(asked.some(a => a.u.pathname.endsWith('/search')), 'ordinary words still go to search.list');
 });
+
+test('YouTube gate reuses existing Remote control access switches (no new toggles) on real Room methods and Worker', async () => {
+  // Pure helper mirrors remote.js barred: laptop always allowed, phone allowed iff !barred
+  assert.equal(L.ytAllowedHere(false, { barred: true }), true);
+  assert.equal(L.ytAllowedHere(true, { barred: true }), false);
+  assert.equal(L.ytAllowedHere(true, { barred: false }), true);
+
+  // Load real Room class without cloudflare:workers binding
+  const { readFileSync, writeFileSync, unlinkSync } = await import('node:fs'), { tmpdir } = await import('node:os'), { join } = await import('node:path'), { pathToFileURL } = await import('node:url');
+  const root = new URL('../', import.meta.url), srcPath = new URL('worker/room.js', root).pathname;
+  const abs = spec => spec.startsWith('.') ? new URL(spec, new URL('worker/', root)).href : spec;
+  let code = readFileSync(srcPath, 'utf8').replace("import { DurableObject } from 'cloudflare:workers';", 'class DurableObject {}');
+  code = code.replace(/from\s+['"](\.\.?\/[^'"]+)['"]/g, (_, sp) => `from '${abs(sp)}'`);
+  const tmp = join(tmpdir(), `room-gate-${Date.now()}-${Math.random().toString(36).slice(2)}.mjs`);
+  writeFileSync(tmp, code);
+  let Room;
+  try { ({ Room } = await import(pathToFileURL(tmp).href)); } finally { unlinkSync(tmp); }
+
+  const store = new Map(), phoneMsgs = [];
+  const laptopSock = { deserializeAttachment: () => ({ as: 'laptop', id: 'L1', key: 'lk-laptop-1' }), send() {} };
+  const phoneSock = { deserializeAttachment: () => ({ as: 'phone', id: 'P1' }), send: m => phoneMsgs.push(JSON.parse(m)) };
+  const ctx = { storage: { async get(k) { return store.get(k); }, async put(k, v) { store.set(k, v); }, async getAlarm() { return null; } }, getWebSockets: tag => tag === 'laptop' ? [laptopSock] : tag === 'phone' ? [phoneSock] : [] };
+  const r = Object.create(Room.prototype); r.ctx = ctx; r.env = {};
+
+  // Before laptop reports switches: open for all (nobody locked out early)
+  assert.equal(await r.youtubeAllowed('', 'dev-a'), true);
+
+  // Laptop's normal state broadcast carries its existing per-device levers; Room records them and still forwards to phones
+  await r.webSocketMessage(laptopSock, JSON.stringify({ type: 'state', status: {}, allowed: true, off: ['dev-off'] }));
+  assert.deepEqual(store.get('remoteAcc'), { allowed: true, off: ['dev-off'] });
+  assert.ok(phoneMsgs.some(m => m.type === 'state' && m.allowed === true), 'state relay to phones unchanged');
+  assert.equal(await r.youtubeAllowed('', 'dev-off'), false, 'switched-off remote device is blocked');
+  assert.equal(await r.youtubeAllowed('', 'dev-ok'), true, 'other remote device still allowed');
+
+  // Master Remote control off: all remotes blocked, projector laptop with live private key still allowed
+  await r.webSocketMessage(laptopSock, JSON.stringify({ type: 'state', status: {}, allowed: false, off: [] }));
+  assert.equal(await r.youtubeAllowed('', 'dev-ok'), false); assert.equal(await r.youtubeAllowed('', ''), false);
+  assert.equal(await r.youtubeAllowed('lk-laptop-1', ''), true); assert.equal(await r.youtubeAllowed('wrong-key', ''), false);
+
+  // Full Worker HTTP gate with mock Room that enforces the exact rule above
+  const env = { PASSWORD: 'four quiet words here', SESSION_KEY: 'k', DOOR: doorHere(), YOUTUBE_KEY: KEY, TUBE_CLOUD_URL: 'https://cloud.helper.test', TUBE_CLOUD_KEY: 'ck',
+    ROOM: { idFromName: n => n, get: () => ({ keeps: async () => false, youtubeAllowed: (key, deviceId) => r.youtubeAllowed(key, deviceId) }) }, ASSETS: { fetch: async () => new Response('the app') } };
+  const net = [];
+  globalThis.fetch = async url => {
+    const u = new URL(url); net.push(u.href);
+    if (u.pathname === '/api/download') return new Response(new Uint8Array(2048), { status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Content-Disposition': 'attachment; filename="a.mp3"' } });
+    if (u.hostname === 'i.ytimg.com') return new Response('jpg');
+    if (u.pathname.endsWith('/search')) return Response.json({ items: [{ id: { videoId: 'aaaaaaaaaaa' } }] });
+    return Response.json({ items: [{ id: 'aaaaaaaaaaa', snippet: { title: 'T', channelTitle: 'C' }, status: { embeddable: true }, contentDetails: { duration: 'PT2M' } }] });
+  };
+  const loginR = await worker.fetch(new Request(`${at}/login`, { method: 'POST', headers: { Origin: at, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ password: env.PASSWORD }) }), env);
+  const cookie = loginR.headers.get('Set-Cookie').split(';')[0];
+  const call = (path, headers = {}) => worker.fetch(new Request(at + path, { headers: { Cookie: cookie, 'Sec-Fetch-Site': 'same-origin', ...headers } }), env);
+
+  // Set back to allowed: true with dev-off individually switched off: dev-off blocked on search and download with zero external calls
+  await r.webSocketMessage(laptopSock, JSON.stringify({ type: 'state', status: {}, allowed: true, off: ['dev-off'] }));
+  net.length = 0;
+  const b1 = await call('/tube?q=violin', { 'X-Device-Id': 'dev-off' }); assert.equal(b1.status, 403); assert.match(await b1.text(), /Remote control/);
+  const b2 = await call('/tube/save?id=aaaaaaaaaaa&audio=1', { 'X-Device-Id': 'dev-off' }); assert.equal(b2.status, 403);
+  assert.equal(net.length, 0, 'no Google or helper calls for switched-off device');
+  assert.equal((await call('/tube?q=violin', { 'X-Device-Id': 'dev-ok' })).status, 200);
+  assert.equal((await call('/tube/save?id=aaaaaaaaaaa&audio=1', { 'X-Device-Id': 'dev-off', 'X-Laptop-Key': 'lk-laptop-1' })).status, 200, 'laptop key overrides per-device off');
+  assert.equal((await call('/tube/aaaaaaaaaaa.jpg')).status, 200, 'thumbnails still load for barred phones');
+  // Master allowed:false blocks dev-ok too, laptop still works
+  await r.webSocketMessage(laptopSock, JSON.stringify({ type: 'state', status: {}, allowed: false, off: [] }));
+  assert.equal((await call('/tube?q=violin', { 'X-Device-Id': 'dev-ok' })).status, 403);
+  assert.equal((await call('/tube?q=violin', { 'X-Laptop-Key': 'lk-laptop-1' })).status, 200);
+});

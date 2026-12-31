@@ -119,7 +119,12 @@ export default {
     }
     if (!await signedIn(request, env)) return request.headers.get('Sec-Fetch-Dest') === 'document' || url.pathname === '/' ? login(401) : withSafe(new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } }));
     if (/^\/(media|small|thumb)\//.test(url.pathname)) return withSafe(await media(request, env, url).catch(error => { console.error(error); return say('', 502); }));
-    if (/^\/tube(\/|$)/.test(url.pathname)) return withSafe(await tube(request, env, url).catch(error => { console.error(error.message); return say('', 502); })); // videos of YouTube
+    if (/^\/tube(\/|$)/.test(url.pathname)) {
+    const isSave = url.pathname === '/tube/save', isThumb = /^\/tube\/[\w-]{11}\.jpg$/.test(url.pathname);
+    const ok = isThumb || (await roomOf(env).youtubeAllowed?.(request.headers.get('X-Laptop-Key') || '', request.headers.get('X-Device-Id') || '') ?? true);
+    if (!ok) return withSafe(new Response('Only the laptop can use YouTube search and downloads right now (this device’s access is switched off in Remote control on the laptop).', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } }));
+    return withSafe(await tube(request, env, url).catch(error => { console.error(error.message); return say('', 502); })); // videos of YouTube
+  }
     if (url.pathname === '/door') { // wrong passwords today, and letting new devices try again
       const door = env.DOOR.get(env.DOOR.idFromName('the-door'));
       if (request.method === 'POST') { if (request.headers.get('Origin') !== url.origin) return withSafe(new Response(null, { status: 403 })); await door.letIn(); }

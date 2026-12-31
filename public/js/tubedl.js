@@ -2,7 +2,7 @@
 // and gives it to state.addFiles so it becomes an ordinary file of the show on this device, like an MP4 added from disk.
 // It then plays offline in the normal player (no YouTube frame, no YouTube logos, and it works in Background).
 
-import { isTube, tubeOf } from './logic.js';
+import { isTube, tubeOf, ytAccessHeaders } from './logic.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -87,7 +87,7 @@ export async function readStream(res, onBytes = () => {}) {
 async function fetchFile(x, audio, avoid, say, signal) {
     const video = x.video;
     const qs = new URLSearchParams({ id: video }); if (audio) qs.set('audio', '1'); if (avoid?.length) qs.set('avoid', [...new Set(avoid)].join(','));
-    const res = await fetch(`/tube/save?${qs}`, { signal });
+    const res = await fetch(`/tube/save?${qs}`, { signal, headers: ytAccessHeaders() });
     if (!res.ok || res.redirected) {
       const raw = await res.text().catch(() => ''); let why = '', ports = [];
       try { const j = JSON.parse(raw); why = j.error || ''; if (Array.isArray(j.ports)) ports = j.ports.filter(n => Number.isInteger(n)); } catch { /* plain text from the Worker */ }

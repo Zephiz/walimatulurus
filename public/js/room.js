@@ -23,7 +23,7 @@ export class Room extends EventTarget {
     let alive = Date.now();
     const stopBeat = every(10000, () => { if (Date.now() - alive > 25000) { ws.close(); gone(); } else if (ws.readyState === 1) ws.send('ping'); });
     ws.onopen = () => { this.open = true; this.heard = Date.now(); this.tries = 0; this.dispatchEvent(new Event('change')); };
-    ws.onmessage = ({ data }) => { if (this.ws !== ws) return; alive = this.heard = Date.now(); if (typeof data !== 'string') this.dispatchEvent(new CustomEvent('piece', { detail: data })); else if (data !== 'pong') this.dispatchEvent(new CustomEvent('message', { detail: JSON.parse(data) })); };
+    ws.onmessage = ({ data }) => { if (this.ws !== ws) return; alive = this.heard = Date.now(); if (typeof data !== 'string') this.dispatchEvent(new CustomEvent('piece', { detail: data })); else if (data !== 'pong') { const m = JSON.parse(data); if (m?.type === 'laptopKey' && typeof m.key === 'string') { try { sessionStorage.setItem('laptopKey', m.key); } catch { /* private mode */ } return; } this.dispatchEvent(new CustomEvent('message', { detail: m })); } };
     // On a dead line the browser itself can take minutes to say that it closed.
     const gone = this.gone = ws.onclose = () => {
       stopBeat(); if (this.ws !== ws) return; this.ws = null;
