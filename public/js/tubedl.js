@@ -9,21 +9,33 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 export const dlJobs = new Map(); // job key (dlKey) -> { label: '…' | '42%', done: 0..1 } while a download runs
 export const dlKey = (video, audio = false) => audio ? `${video}:a` : `${video}:v`;
 
-// While replacing a file in the lists with a download from YouTube: { oldId, audio, title }
-export const ytReplace = { oldId: null, audio: false, title: '', token: 0 };
-export function beginYtReplace(oldId, audio, title) { ytReplace.oldId = oldId; ytReplace.audio = !!audio; ytReplace.title = title || ''; ytReplace.token++; }
-export function endYtReplace() { ytReplace.oldId = null; ytReplace.audio = false; ytReplace.title = ''; ytReplace.token++; }
+// A late response or Retry belongs only to the active Replace operation.
+export let ytReplace = {};
+let sequence = 0;
+export function beginYtReplace(oldId, audio, title) {
+  endYtReplace();
+  ytReplace = { oldId, audio, title, token: ++sequence, controller: new AbortController() };
+}
+export function endYtReplace() {
+  ytReplace.controller?.abort();
+  ytReplace = {};
+}
 
 const KEY = 'tube-saved-files'; // remembers on this device which local file belongs to which YouTube video
 
 function readMap() { try { const m = JSON.parse(localStorage.getItem(KEY) || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch { return {}; } }
 function writeMap(m) { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* private mode: kept in show.files for this session */ } }
 
-// The id of the downloaded file in show.files, or null when this YouTube video isn't saved here yet.
+// The library association survives removal of a device copy. Only localFileId means offline.
 export function savedFileId(video, show, audio = false) {
   const map = readMap(), id = map[dlKey(video, audio)] || (!audio ? map[video] : null); if (!id || typeof id !== 'string' || !show?.files) return null;
   const f = show.files[id], want = audio ? 'song' : 'video';
   return f && !String(f.id).startsWith('yt') && (!f.type || f.type === want) ? id : null;
+}
+
+export function localFileId(video, state, audio) {
+  const id = savedFileId(video, state.show, audio);
+  return id && !state.away.has(id) && !state.missing?.has(id) && (!state.here || state.here.has(id)) ? id : null;
 }
 
 // The filename the server suggests, clean and safe for the library.
@@ -42,8 +54,7 @@ export function paintJobButtons(video, audio = false) {
   const job = dlJobs.get(dlKey(video, audio)); if (!job) return;
   const pct = Math.round((job.done || 0) * 100), inner = `${esc(job.label)}<span class="dlbar"><i style="width:${pct}%"></i></span>`;
   const escSel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(video) : video;
-  const jobTag = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(dlKey(video, audio)) : dlKey(video, audio);
-  for (const el of document.querySelectorAll(`[data-yt-offline="${jobTag}"] .dljob`)) el.textContent = job.label || '…';
+  for (const el of document.querySelectorAll(`[data-yt-offline="${dlKey(escSel, audio)}"] .dljob`)) el.textContent = job.label || '…';
   for (const btn of document.querySelectorAll(`button[data-tubedl="${escSel}"], button[data-tubeswap="${escSel}"]`)) {
     btn.classList.add('work'); btn.disabled = true;
     if (btn.dataset.dlInner !== inner) {
@@ -73,14 +84,10 @@ export async function readStream(res, onBytes = () => {}) {
   return { blob: new Blob(parts, { type: res.headers.get('Content-Type') || 'video/mp4' }), size: got };
 }
 
-export async function downloadTube(x, state, redraw = () => {}, audio = false, avoid = []) {
-  const video = x?.video, jobKey = dlKey(video, audio); if (!video || dlJobs.has(jobKey)) return null;
-  let last = '', lastPct = -1;
-  const say = (label, done = 0) => { const pct = Math.round(done * 100); if (label === last && pct === lastPct) return; last = label; lastPct = pct; dlJobs.set(jobKey, { label, done }); paintJobButtons(video, audio); };
-  say('…', 0); redraw();
-  try {
+async function fetchFile(x, audio, avoid, say, signal) {
+    const video = x.video;
     const qs = new URLSearchParams({ id: video }); if (audio) qs.set('audio', '1'); if (avoid?.length) qs.set('avoid', [...new Set(avoid)].join(','));
-    const res = await fetch(`/tube/save?${qs}`);
+    const res = await fetch(`/tube/save?${qs}`, { signal });
     if (!res.ok || res.redirected) {
       const raw = await res.text().catch(() => ''); let why = '', ports = [];
       try { const j = JSON.parse(raw); why = j.error || ''; if (Array.isArray(j.ports)) ports = j.ports.filter(n => Number.isInteger(n)); } catch { /* plain text from the Worker */ }
@@ -93,27 +100,56 @@ export async function downloadTube(x, state, redraw = () => {}, audio = false, a
     const fallback = `${clean.slice(0, 90)}.${audio ? 'mp3' : ctype.includes('webm') ? 'webm' : 'mp4'}`;
     let name = nameFromHeaders(res.headers, fallback);
     if (audio && !/\.(mp3|m4a|aac|wav|ogg|opus)$/i.test(name)) name = name.replace(/\.[^.]{1,4}$/, '') + '.mp3';
-    const file = new File([blob], name, { type: ctype }), before = (state.failures || []).length;
-    const added = await state.addFiles([file]);
-    if (!added?.length) throw new Error(state.failures?.slice(before).at(-1)?.why || 'The file couldn’t be saved on this device.');
-    const map = readMap(); map[jobKey] = added[0]; if (!audio) map[video] = added[0]; writeMap(map); dlJobs.delete(jobKey);
-    // Keep the bytes on this device too: a phone's addFiles uploads to cloud but leaves the file out of local storage until downloaded again.
-    const store = await import('./store.js'), realId = added[0], rec = state.show.files[realId];
-    if (rec && !(await store.getFile(rec))) await store.saveLocal(rec, file, () => {}, state.using);
-    if (state.here instanceof Set) state.here.add(realId);
-    await state.look?.();
-    // Once the real file is in our library, replace the YouTube link of the same type kept earlier with it everywhere (start and end kept).
-    const wantType = audio ? 'song' : 'video', linkIds = Object.keys(state.show.files || {}).filter(fid => isTube(fid) && tubeOf(fid) === video && state.show.files[fid]?.type === wantType && fid !== realId);
-    if (linkIds.length && state.replaceTubeLinks) await state.replaceTubeLinks(linkIds, realId);
+    if (!blob.size) throw new Error('The downloaded file is empty.');
+    return new File([blob], name, { type: ctype });
+}
+
+export async function downloadTube(x, state, redraw = () => {}, audio = false, { avoid = [], replace, signal, linkId } = {}) {
+  const video = x?.video, jobKey = dlKey(video, audio), showId = state.show.id;
+  if (!video || dlJobs.size || state.locked || signal?.aborted) return null;
+  const valid = () => !signal?.aborted && !state.locked && state.show.id === showId &&
+    (!replace || (replace === ytReplace.token && state.show.files[ytReplace.oldId])) &&
+    (!linkId || state.show.files[linkId]);
+  const say = (label, done = 0) => {
+    const last = dlJobs.get(jobKey);
+    if (last?.label === label && Math.round(last.done * 100) === Math.round(done * 100)) return;
+    dlJobs.set(jobKey, { label, done }); paintJobButtons(video, audio);
+  };
+  say('…'); redraw();
+  try {
+    if (!valid()) return null;
+    let realId = savedFileId(video, state.show, audio);
+    if (realId && !localFileId(video, state, audio) && state.show.files[realId].online) {
+      await state.download([realId]);
+      if (!localFileId(video, state, audio)) return null;
+    } else if (!localFileId(video, state, audio)) {
+      const file = await fetchFile(x, audio, avoid, say, signal);
+      if (!valid()) return null;
+      const before = state.failures.length;
+      const added = await state.addFiles([file], { offline: true });
+      if (!added?.length) throw new Error(state.failures.slice(before).at(-1)?.why || 'The file couldn’t be saved on this device.');
+      realId = added[0];
+    }
+    if (!valid()) return null;
+    const wantType = audio ? 'song' : 'video';
+    if (state.show.files[realId]?.type !== wantType) throw new Error('The file is in the wrong format.');
+    const map = readMap(); map[jobKey] = realId; if (!audio) map[video] = realId; writeMap(map);
+    const links = Object.values(state.show.files).filter(f => isTube(f) && tubeOf(f.id) === video && f.type === wantType);
+    if (replace) ytReplace.applied = true;
+    for (const link of links) state.swap(link.id, realId, { sameRecording: true });
+    if (replace && !links.some(f => f.id === ytReplace.oldId)) state.swap(ytReplace.oldId, realId);
+    if (links.length || replace) await state.save();
     if (state.failures?.length) { const left = state.failures.filter(f => !(f.tubeRetry?.video === video && f.tubeRetry.audio === !!audio)); if (left.length !== state.failures.length) { state.failures = left; state.fire?.(); } }
-    redraw(); return added[0];
+    return realId;
   } catch (error) {
-    dlJobs.delete(jobKey);
+    if (signal?.aborted) return null;
     if (state.failures) {
       const prior = state.failures.find(f => f.tubeRetry?.video === video && f.tubeRetry.audio === !!audio)?.tubeRetry?.avoid || [], merged = [...new Set([...(avoid || []), ...prior, ...(error.ports || [])])];
       state.failures = state.failures.filter(f => !(f.tubeRetry?.video === video && f.tubeRetry.audio === !!audio) && !(f.name === (x.name || video) && f.why === error.message));
-      state.failures.push({ name: x.name || video, why: error.message, tubeRetry: { video, name: x.name || video, audio: !!audio, avoid: merged, replaceOldId: ytReplace.oldId || null } }); state.fire?.();
+      state.failures.push({ name: x.name || video, why: error.message, tubeRetry: { video, name: x.name || video, audio: !!audio, avoid: merged, ...(replace && { replace }), ...(linkId && { linkId }) } }); state.fire?.();
     }
-    redraw(); return null;
+    return null;
+  } finally {
+    dlJobs.delete(jobKey); redraw();
   }
 }

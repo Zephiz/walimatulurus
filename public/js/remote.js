@@ -120,16 +120,21 @@ export class RemoteState extends State {
   async toFolder() {}
 
   // Checks each file on the phone, then saves it online. The laptop isn't needed.
-  async addFiles(files) {
-    const list = [...files], ids = [], big = []; if (!this.busy) this.failures = []; this.stopped = false; let wake = null;
+  async addFiles(files, { offline = false } = {}) {
+    if (offline) await this.makeWay();
+    const list = [...files], ids = [], big = []; if (!offline && !this.busy) this.failures = []; this.stopped = false; let wake = null;
     try { wake = await navigator.wakeLock.request('screen'); } catch { /* the phone may go dark, and then the sending waits */ }
     for (const [i, file] of list.entries()) {
       if (this.stopped) break;
       const text = `Uploading ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`; this.busy = { text, done: 0, canStop: true }; this.fire();
       try {
         const { data, record } = await store.inspect(file, { strict: false }), was = this.show.files[record.id];
+        if (offline && !await store.getFile(record)) {
+          await store.saveLocal(record, data, { using: this.using, show: this.show });
+        }
         if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
         if (this.locked) throw new Error('The show is locked, so it isn’t added.');
+        if (offline) this.arrived(record.id);
         record.category ||= this.only; this.mine(record.id); this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true }; this.away = this.notHere(); ids.push(record.id); if (record.type !== 'photo') (this.inHand ||= new Map()).set(record.id, file); if (worthIt(record) && !was?.small) big.push([record, file]);
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
     }

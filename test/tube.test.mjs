@@ -78,7 +78,7 @@ test('+ keeps it in Videos, and it can stand in the tentative like any other vid
   await page.click('#tabs [data-tab=day]'); await say('play', { id: ids['Thank you'] }); await until('it plays from the tentative', async () => { const s = await status(), [t] = (await loud(big)).tubes; return s.currentId === ids['Thank you'] && t?.id === 'pianopiano1' && t.vol > 30; }); await shot('tentative'); assert.deepEqual(asks, []);
 });
 test('Offline files and Checks know that it needs the internet', async () => {
-  await page.click('#offlineKey'); await page.waitForSelector('.drawer'); assert.match(await page.innerText('.drawer'), /YouTube links? (plays|play) only with internet/); assert.match(await page.innerText('.drawer'), /Piano for a wedding/); assert.ok(await page.locator('.drawer [data-ytdl]').count() >= 1, 'added YouTube link has its own download button in Offline files'); await shot('offline'); await page.click('.drawer [data-gear=close]');
+  await page.click('#offlineKey'); await page.waitForSelector('.drawer'); assert.match(await page.innerText('.drawer'), /YouTube links need internet/); assert.match(await page.innerText('.drawer'), /Piano for a wedding/); assert.ok(await page.locator('.drawer [data-ytdl]').count() >= 1, 'added YouTube link has its own download button in Offline files'); await shot('offline'); await page.click('.drawer [data-gear=close]');
 });
 test('while it is locked it can be played, and not kept', async () => {
   await page.click('#lock'); await until('locked', async () => (await saved(page)).lock); await find('piano'); assert.equal(await page.locator('[data-keeps]').count(), 0); await plays('A short one'); await runs('A short one'); await shot('locked'); await page.click('#lock'); await wait(500); await page.click('dialog.ask button:has-text("Unlock")'); await until('open again', async () => !(await saved(page)).lock);
@@ -147,4 +147,38 @@ test('playing a YouTube link from Music search plays audio only on the projector
   const hiddenFrame = await big.evaluate(() => { const frames = [...document.querySelectorAll('.slot iframe')]; return frames.length === 0 || frames.every(f => !f.closest('.slot')?.classList.contains('has-picture') || getComputedStyle(f.closest('.slot')).opacity === '0'); });
   assert.ok(hiddenFrame, 'no YouTube video frame is shown to guests on the projector');
 });
+test('a muted preview joins paused, follows repeat and waits for a tap if autoplay is blocked', async () => {
+  const preview = await app.context.newPage();
+  try {
+    await preview.goto(app.at);
+    await preview.evaluate(async () => {
+      const { Mirror } = await import('/js/mirror.js'), L = await import('/js/logic.js');
+      window.preview = new Mirror(document.body.appendChild(document.createElement('video')), {});
+      window.present = (id, at, plays) => preview.show({
+        f: L.tubeFile({ id: L.tubeIdOf(id), name: 'Preview' }), at, plays, when: Date.now(),
+      });
+      present('pianopiano1', 25, false);
+    });
+    await preview.waitForFunction(() => window.tubes?.at(-1)?.asked.includes('cue 25'));
+    assert.equal(await preview.evaluate(() => window.preview.ytT.began), false);
+    await preview.evaluate(() => present('shortshort1', 5, true));
+    await preview.waitForFunction(() => window.preview.ytT.began);
+    // Deliver the player's end event before the projector reports a repeat.
+    await preview.evaluate(() => tubes.at(-1).turn(0));
+    assert.equal(await preview.evaluate(() => window.preview.ytT.ended), true);
+    await preview.evaluate(() => present('shortshort1', 0, true));
+    await preview.waitForFunction(() => window.preview.ytT.currentTime < 3 && !window.preview.ytT.paused);
+    assert.equal(await preview.evaluate(() => window.preview.ytT.muted), true);
+    await preview.evaluate(() => present('touchtouch1', 5, true));
+    await preview.waitForFunction(() => window.preview.ytBlocked);
+    assert.equal(await preview.evaluate(() => {
+      const asks = tubes.at(-1).asked, count = asks.length;
+      for (let i = 0; i < 10; i++) window.preview.ytTick();
+      return asks.length - count;
+    }), 0, 'no repeated playback requests until the user taps');
+    await preview.evaluate(() => { tubes.at(-1).touched = true; document.body.click(); });
+    await preview.waitForFunction(() => window.preview.ytT.began && !window.preview.ytT.paused);
+  } finally { await preview.close(); }
+});
+
 test('nothing went wrong on the way', () => assert.deepEqual(app.errors.filter(e => !/net::ERR_|502/.test(e)), []));

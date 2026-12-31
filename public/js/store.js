@@ -241,7 +241,7 @@ const counted = file => lookIn(file, async input => {
   const length = await input.computeDuration(), written = !/^(mp3|adts)/i.test((await input.getFormat()).name) || /Xing|Info|VBRI/.test(new TextDecoder('latin1').decode(await file.slice(0, 2e6).arrayBuffer()));
   return length > 0.2 && Number.isFinite(length) ? { length, written } : null;
 }, null);
-// Checks one file and describes it. The phone uses only this part, because it sends the file away instead of keeping it.
+// Checks one file and describes it before a local save or upload.
 // as: what another laptop already wrote down about this file. Then it is only checked, and never made smaller a second time.
 export async function inspect(file, { path = null, strict = true, as = null, id = null } = {}) {
   id ||= as?.id || await idOf(file); // reads a little of it first, so a file that can't be read isn't called broken
@@ -258,19 +258,17 @@ export async function inspect(file, { path = null, strict = true, as = null, id 
 // What this device knew about a file stays: that it is online, its smaller copy, its loops. A photo made smaller by another device keeps the size of the online copy.
 export const joined = (record, was) => was ? { ...record, name: was.name || record.name, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, turns: was.turns || null, jumps: was.jumps || null, loud: was.loud ?? null, key: was.key || 0, category: was.category || record.category || '', size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
 // Checks one file, then copies it into the app. Returns its record for show.files.
-// Keeps bytes that are already in hand on this device's disk, without looking them up again or re-uploading them.
-export async function saveLocal(record, data, onProgress = () => {}, using = []) {
-  await makeRoom(data.size, using);
-  const dir = await mediaDir(); await withRoom(() => writeTo(dir, diskName(record), data, bytes => onProgress(data.size ? bytes / data.size : 1)), using);
-  if ((await (await dir.getFileHandle(diskName(record))).getFile()).size !== data.size) throw new Error('This file wasn’t saved completely. Download it once more.');
-  played(record.id, true); return true;
-}
 export async function addFile(file, { path = null, onProgress = () => {}, signal, as = null, id = null, using = [], was = null } = {}) {
   const { data, record: made } = await inspect(file, { path, as, id }), record = joined(made, was);
+  return saveLocal(record, data, { onProgress, signal, using });
+}
+
+// A phone can keep the same bytes it inspected for upload, without fetching them again.
+export async function saveLocal(record, data, { onProgress = () => {}, signal, using = [], show = null } = {}) {
   busyIds.add(record.id);
   try {
-    await makeRoom(data.size, using);
-    const dir = await mediaDir(); await withRoom(() => writeTo(dir, diskName(record), data, bytes => onProgress(data.size ? bytes / data.size : 1), signal), using);
+    await makeRoom(data.size, using, show);
+    const dir = await mediaDir(); await withRoom(() => writeTo(dir, diskName(record), data, bytes => onProgress(data.size ? bytes / data.size : 1), signal), using, show);
     if ((await (await dir.getFileHandle(diskName(record))).getFile()).size !== data.size) throw new Error('This file wasn’t saved completely. Add it again.');
   } finally { busyIds.delete(record.id); }
   if (record.type !== 'photo') played(record.id, true); return record;

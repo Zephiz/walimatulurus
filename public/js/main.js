@@ -1,12 +1,12 @@
 // What the laptop page and the phone page share: they draw the same screen, and the same presses do the same things.
-import { KEYS_MOST, RUNS, bedAt, bedOf, bedsInOrder, dayTime, isTube, openRun, partOf, partsOf, pickId, runOf, speechMost, tubeIdOf, tubeOf } from './logic.js';
+import { KEYS_MOST, RUNS, bedAt, bedOf, bedsInOrder, dayTime, isTube, openRun, partOf, partsOf, pickId, runOf, speechMost, tubeOf } from './logic.js';
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
 import { Mirror } from './mirror.js';
 import { askedNow, build, dayHits, draw as paint, found, lentOf, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, followAgain, touchedSongs, viewTo, faceWays, tick, wentBack } from './screen.js';
 import { $, $$, AGAIN, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, takes, whenFree } from './ui.js';
-import { downloadTube, endYtReplace, savedFileId } from './tubedl.js';
+import { downloadTube, endYtReplace, localFileId, savedFileId } from './tubedl.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
 export function start(ctx, { warns, after = () => {}, jobs = {} }) {
@@ -176,7 +176,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     if (d.say && b.closest('.card')) { if (d.say === 'choose') picked = performance.now(); else if (e.detail && performance.now() - picked < 400) return; }
     if (b.closest('.mine')) { if (e.detail && b.closest('#stage')) { if (b.closest('.psong') && !songsStill() && !(sameAs(e) && nexted.id === b.id && later())) return; if (['again', 'skipSong'].includes(b.id)) nowAs(b.id, e); } followAgain(); } else if (b.closest('.psong')) { if (b.closest('.psong.on') && v.live || e.detail && !songsStill()) return; choseSong(); }
     if (d.view) { if (ctx.own) turned.black.mine = Date.now(); viewTo(d.view, ctx.own); return draw(); }
-    if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.tubedl) { const x = (library.tube?.list || []).find(x => x.video === d.tubedl); if (x) openDlMenu(b, x); return; } if (d.keeps) { const x = (library.tube?.list || []).find(item => lentOf(item, library.which === 'music').id === d.keeps || lentOf(item).id === d.keeps); if (x) openDlMenu(b, x, true); else { state.keepTube(d.keeps); draw(); } return; } if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
+    if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.tubedl) { const x = (library.tube?.list || []).find(x => x.video === d.tubedl); if (x) openDlMenu(b, x); return; } if (d.keeps) { const x = (library.tube?.list || []).find(item => lentOf(item, library.which === 'music').id === d.keeps); if (x) openDlMenu(b, x, true); else { state.keepTube(d.keeps); draw(); } return; } if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.face !== undefined) { closeWays(!e.detail); const { display2 } = ctx.show; return ctx.say('black', { on: !!d.face, which: d.face || null, second: !!d.face && d.face === display2 }); } // second: for a projector window from before
     if (d.bg) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (d.event) { closeMenu(!e.detail); return toEvent(d.event); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } const job = d.press || b.id; if (Object.hasOwn(presses, job)) return presses[job](b, e);
@@ -204,11 +204,11 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   function openDlMenu(btn, x, keepMode = false) {
     const tag = (keepMode ? 'keep:' : 'dl:') + x.video, wasSame = dlMenuEl?.dataset?.for === tag; closeDlMenu(); if (wasSame) return; // second tap on same button closes it
     dispatchEvent(new Event('closemenus'));
-    const hasLocal = audio => { if (keepMode) return false; const id = savedFileId(x.video, state.show, audio); return !!(id && state.show.files[id] && !state.away?.has(id) && !state.missing?.has(id)); }, realFile = audio => { if (!keepMode) return false; const id = savedFileId(x.video, state.show, audio); return !!(id && state.show.files[id]); }, hasLink = audio => keepMode && Object.keys(state.show.files || {}).some(fid => isTube(fid) && tubeOf(fid) === x.video && state.show.files[fid]?.type === (audio ? 'song' : 'video'));
+    const hasLocal = audio => !keepMode && !!localFileId(x.video, state, audio), realFile = audio => keepMode && !!savedFileId(x.video, state.show, audio), hasLink = audio => keepMode && Object.keys(state.show.files || {}).some(fid => isTube(fid) && tubeOf(fid) === x.video && state.show.files[fid]?.type === (audio ? 'song' : 'video'));
     const mp3Real = realFile(true), mp4Real = realFile(false), mp3Saved = hasLocal(true) || hasLink(true) || mp3Real, mp4Saved = hasLocal(false) || hasLink(false) || mp4Real, el = document.createElement('div');
     el.className = 'menu dlmenu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', 'Choose download format'); el.dataset.for = tag;
-    const mp3small = keepMode ? (mp3Real ? 'Already in your library · downloaded MP3 file' : mp3Saved ? 'Already in Music · YouTube link (streams online)' : 'Save YouTube in Music · plays online') : mp3Saved ? 'Already on this device · in Music' : 'Audio only · saved to Music';
-    const mp4small = keepMode ? (mp4Real ? 'Already in your library · downloaded MP4 file' : mp4Saved ? 'Already in Videos · YouTube link (streams online)' : 'Save YouTube in Videos · plays online') : mp4Saved ? 'Already on this device · in Videos' : 'Video with sound · saved to Videos';
+    const mp3small = keepMode ? (mp3Real ? (localFileId(x.video, state, true) ? 'Already in your library · downloaded MP3 file' : 'MP3 in your library') : mp3Saved ? 'Already in Music · YouTube link (streams online)' : 'Save YouTube in Music · plays online') : mp3Saved ? 'Already on this device · in Music' : 'Audio only · saved to Music';
+    const mp4small = keepMode ? (mp4Real ? (localFileId(x.video, state, false) ? 'Already in your library · downloaded MP4 file' : 'MP4 in your library') : mp4Saved ? 'Already in Videos · YouTube link (streams online)' : 'Save YouTube in Videos · plays online') : mp4Saved ? 'Already on this device · in Videos' : 'Video with sound · saved to Videos';
     el.innerHTML = `<button type="button" class="dlopt" role="menuitem" data-fmt="mp3"${mp3Saved ? ' disabled' : ''}>${icon('music')}<span><b>MP3</b><small>${mp3small}</small></span>${mp3Saved ? icon('tick') : ''}</button><button type="button" class="dlopt" role="menuitem" data-fmt="mp4"${mp4Saved ? ' disabled' : ''}>${icon('video')}<span><b>MP4</b><small>${mp4small}</small></span>${mp4Saved ? icon('tick') : ''}</button>`;
     document.body.append(el); dlMenuEl = el;
     const r = btn.getBoundingClientRect(), mw = Math.max(el.offsetWidth, 215), mh = el.offsetHeight;
@@ -216,7 +216,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     el.style.cssText += `;position:fixed;left:${left}px;top:${top}px;width:${mw}px;z-index:60;margin:0`;
     el.addEventListener('click', ev => {
       const opt = ev.target.closest('[data-fmt]'); if (!opt || opt.disabled) return; const audio = opt.dataset.fmt === 'mp3'; closeDlMenu();
-      if (keepMode) { state.keepTube(tubeIdOf(x.video), audio); draw(); return; }
+      if (keepMode) { state.keepTube(lentOf(x, library.which === 'music').id, audio); draw(); return; }
       downloadTube(x, state, draw, audio);
     });
     const onDown = ev => { if (!el.contains(ev.target) && !ev.target.closest('[data-tubedl],[data-keeps]')) closeDlMenu(); };

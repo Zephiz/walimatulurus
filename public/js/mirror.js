@@ -10,7 +10,10 @@ export class Mirror {
   constructor(el, state) {
     this.el = el; this.state = state; this.id = null; this.url = null; this.heard = []; el.muted = true; el.playsInline = true;
     this.ytBox = document.createElement('div'); this.ytBox.id = 'ytMirror'; this.ytBox.hidden = true; el.after(this.ytBox);
-    this.ytT = null; this.ytId = null; this.ytHeard = []; this.ytAsking = false;
+    this.ytT = null; this.ytId = null; this.ytHeard = [];
+    document.addEventListener('click', () => {
+      if (this.ytBlocked && this.ytPlays && !this.ytT?.error) { this.ytBlocked = false; this.ytTick(); }
+    });
     setInterval(() => this.ytTick(), 300);
     setInterval(() => this.tick(), 150); document.addEventListener('click', () => this.tick()); // a tablet that saves its battery starts a video only after a touch
     state.net?.spare.push(() => !this.id || el.paused || ahead(el) > 8); state.net?.runs.push(f => this.id === f.id && !el.paused); state.net?.addEventListener('change', () => this.id && this.load());
@@ -21,7 +24,7 @@ export class Mirror {
     if (isTube(want.f)) return this.ytShow(want);
     if (this.ytT || this.ytId) this.ytDrop();
     const { f, at, when, plays } = want; this.el.hidden = false;
-    if (this.id !== f.id) { this.drop(); this.id = f.id; this.el.hidden = false; this.el.poster = isTube(f) ? tubeThumb(f, true) : thumbOf(f) || ''; this.load(); } // only the picture of a video on YouTube: two of its players can't be kept in time
+    if (this.id !== f.id) { this.drop(); this.id = f.id; this.el.hidden = false; this.el.poster = thumbOf(f) || ''; this.load(); }
     if (when === this.when && plays === this.plays) return; const sum = at - when / 1000, best = Math.max(...this.heard);
     // What comes over the internet is late, once more and once less. The one that was least late is the nearest to the truth.
     if (plays !== this.plays || Math.abs(sum - best) > FAR) this.heard = []; this.heard = [...this.heard, sum].slice(-12); this.plays = plays; this.when = when; this.at = at;
@@ -43,35 +46,52 @@ export class Mirror {
   letGo() { if (this.url) URL.revokeObjectURL(this.url); this.url = null; }
   ytShow(want) {
     const { f, at, when, plays } = want;
-    if (this.id !== null || this.url || !this.el.hidden) { if (this.url) { URL.revokeObjectURL(this.url); this.url = null; } this.el.pause(); this.el.removeAttribute('src'); this.el.removeAttribute('poster'); this.el.load(); this.el.hidden = true; this.id = null; this.heard = []; }
+    if (this.id !== null || this.url) this.drop();
     if (this.ytId !== f.id) {
       this.ytDrop(); this.ytId = f.id; this.ytHeard = []; this.ytBox.hidden = false;
       this.ytT = new Tube(this.ytBox); this.ytT.muted = true; this.ytT.volume = 0; this.ytT.src = tubeUrl(f.id);
-      const mine = this.ytT; mine.ready?.then(() => { try { mine.call('setPlaybackQuality', 'small'); } catch {} });
+      const mine = this.ytT;
+      mine.currentTime = at;
+      mine.ready.then(() => mine.call('setPlaybackQuality', 'small'), () => {});
+      this.ytPoster = tubeThumb(f, true);
     }
-    this.ytBox.hidden = false;
-    if (this.ytWhen !== when || this.ytPlays !== plays) {
+    if (this.ytWhen !== when || this.ytPlays !== plays || this.ytAt !== at) {
+      const restart = plays && this.ytAt !== undefined && (this.ytAt - at > FAR || !this.ytPlays);
       const sum = at - when / 1000, best = this.ytHeard.length ? Math.max(...this.ytHeard) : sum;
       if (plays !== this.ytPlays || !this.ytHeard.length || Math.abs(sum - best) > 0.8) this.ytHeard = [];
       this.ytHeard = [...this.ytHeard, sum].slice(-10); this.ytPlays = plays; this.ytWhen = when; this.ytAt = at;
+      if (restart && !this.ytT.error) this.ytT.currentTime = at;
     }
   }
   get ytNow() { return this.ytPlays && this.ytHeard.length ? Math.max(...this.ytHeard) + Date.now() / 1000 : (this.ytAt || 0); }
   ytTick() {
     const t = this.ytT; if (!t || !this.ytId) return;
-    if (!t.muted) t.muted = true;
-    const to = Math.max(0, this.ytNow || 0), end = t.duration || Infinity;
-    const canSeek = !!t.y && (t.cued !== undefined || t.began);
-    if (!this.ytPlays) {
-      if (!t.paused) t.pause();
-      if (canSeek && !t.seeking && Math.abs(t.currentTime - to) > 0.25) t.currentTime = Math.min(to, end);
+    const blocked = !!t.error || this.ytBlocked;
+    this.ytBox.hidden = !!blocked;
+    this.el.hidden = !blocked;
+    if (blocked) {
+      const poster = this.state.link?.picture || this.ytPoster;
+      if (this.el.getAttribute('poster') !== poster) this.el.poster = poster;
       return;
     }
-    if (to >= end) return;
-    if (t.paused || t.ended) { if (canSeek && !t.seeking && (Math.abs(to - t.currentTime) > 0.4 || t.ended)) t.currentTime = Math.min(to, end); if (!this.ytAsking) { this.ytAsking = true; Promise.resolve(t.play()).catch(() => {}).finally(() => { this.ytAsking = false; }); } return; }
-    if (canSeek && !t.seeking && Math.abs(to - t.currentTime) > 1.2) t.currentTime = Math.min(to, end);
+    const to = Math.max(0, this.ytNow), end = t.duration || Infinity;
+    if (t.ended && to > end - FAR) return;
+    if (!this.ytPlays || to >= end) {
+      if (!t.paused) t.pause();
+      if (!t.seeking && Math.abs(t.currentTime - Math.min(to, end)) > 0.1) t.currentTime = Math.min(to, end);
+      return;
+    }
+    if (t.ended || !t.seeking && Math.abs(to - t.currentTime) > FAR) t.currentTime = to;
+    if (t.paused && !this.ytAsking) {
+      this.ytAsking = true;
+      t.play().catch(error => {
+        if (t === this.ytT && error.name !== 'AbortError') this.ytBlocked = true;
+      }).finally(() => { if (t === this.ytT) this.ytAsking = false; });
+    }
   }
   ytDrop() {
+    this.ytAsking = this.ytBlocked = false;
+    this.el.hidden = true; this.el.removeAttribute('poster');
     if (this.ytT) { try { this.ytT.close(); } catch {} this.ytT = null; }
     this.ytId = null; this.ytHeard = []; this.ytAt = this.ytWhen = this.ytPlays = undefined; this.ytBox.hidden = true;
   }

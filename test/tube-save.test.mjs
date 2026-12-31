@@ -225,11 +225,12 @@ test('the + button saves YouTube as MP3 in Music (not a file) and it can still b
     return k && k.inMusic ? k : null;
   }, 8000);
   assert.equal(kept.type, 'song', 'saved in Music as a song, not a video'); assert.equal(kept.inMusic, true, 'listed on Music tab');
+  assert.equal(JSON.parse(await row.locator('button.pick').getAttribute('data-extra')).id, 'file:' + kept.id, 'search and the Music library pick the same song');
   assert.equal(kept.dlMap, null, 'no file was downloaded when pressing +');
 
   // Can play this YouTube MP3 entry from the Music list (online YouTube stream, before any download)
   await page.click('#tubeBar [data-do=tubeOff]');
-  await page.fill('#search', ''); await page.click('#noSearch').catch(() => {}); await page.click('#tabs [data-tab=music]');
+  await page.fill('#search', ''); await page.click('#tabs [data-tab=music]');
   await playFile(page, 'With something before it');
   await until('the saved YouTube song plays online on the projector via its YouTube player', () => big.evaluate(() => (window.tubes || []).some(t => t.id === 'adfirstadf1' && (t.state === 1 || t.state === 3))), 18000);
   // Now search the same video again and press the download arrow afterwards: it downloads a real MP3 file
@@ -333,12 +334,12 @@ test('an already added YouTube link shows in Offline files and its Download butt
   const load = () => page.evaluate(async () => (await import('/js/store.js')).loadShow());
   await until('MP3 YouTube link kept in Music', async () => { const sh = await load(); return Object.keys(sh.files).some(id => id.startsWith('yt') && sh.files[id]?.type === 'song' && sh.files[id]?.name.includes('Wants a touch')); });
   const linkId = await page.evaluate(async () => { const sh = await (await import('/js/store.js')).loadShow(); return Object.keys(sh.files).find(id => id.startsWith('yt') && sh.files[id]?.type === 'song' && sh.files[id]?.name.includes('Wants a touch')); });
-  await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#noSearch').catch(() => {});
+  await page.click('#tubeBar [data-do=tubeOff]');
 
   await page.click('#offlineKey'); await page.locator('.drawer').waitFor();
   await page.locator(`[data-yt-offline] [data-ytdl]`).first().waitFor();
   assert.ok(await page.locator(`.drawer li[data-yt-offline]`).filter({ hasText: 'Wants a touch' }).count() >= 1, 'added YouTube link listed in Offline files');
-  // Click the specific button for our link's video (matches tubeOf(linkId))
+  // Select the exact link as a user would, even with multiple sources visible.
   const videoId = await page.evaluate(lid => { const s = lid.slice(2, 24); return s.match(/../g).map(x => String.fromCharCode(parseInt(x, 16))).join(''); }, linkId);
   const btn = page.locator(`[data-ytdl="${linkId}"]`);
   await btn.waitFor();
@@ -350,7 +351,41 @@ test('an already added YouTube link shows in Offline files and its Download butt
   }, 30000);
   await until('Offline drawer no longer lists that YouTube link row', async () => (await page.locator(`.drawer li[data-yt-offline="${videoId}:a"]`).count()) === 0, 5000);
   await page.locator('.drawer [data-gear="close"]').first().click();
-  if (await page.isVisible('#noSearch')) await page.click('#noSearch').catch(() => {});
+  if (await page.isVisible('#noSearch')) await page.click('#noSearch');
+});
+
+test('Offline files selects the requested format and Download all includes the other link', async () => {
+  const id = 'dualsource1';
+  const [song, film] = await page.evaluate(async video => {
+    const L = await import('/js/logic.js'), S = await import('/js/store.js'), show = await S.loadShow();
+    const ids = [true, false].map(audio => {
+      const id = L.tubeIdOf(video, audio);
+      show.files[id] = L.tubeFile({ id, type: audio ? 'song' : 'video', duration: 12, name: 'Two formats' });
+      return id;
+    });
+    show.parts.push(Object.assign(L.newPart('music', 'Audio cue'), { songs: [ids[0]], start: 2, end: 8 }));
+    show.backgrounds[0].songs = [ids[0]];
+    await S.saveShow(show);
+    return ids;
+  }, id);
+  await page.reload();
+  await page.click('#offlineKey');
+  const drawer = page.locator('.drawer'), audio = drawer.locator(`[data-ytdl="${song}"]`);
+  await drawer.locator(`[data-ytdl="${film}"]`).click();
+  await until('only the video is replaced', async () => {
+    const files = await page.evaluate(async () => (await (await import('/js/store.js')).loadShow()).files);
+    return !files[film] && files[song];
+  });
+  assert.equal(await audio.count(), 1);
+  assert.equal(new URL(dlUrls.at(-1)).searchParams.get('audio'), null);
+  await drawer.locator('[data-gear=download]').click();
+  await until('both files available', async () => page.evaluate(async song => {
+    const S = await import('/js/store.js'), show = await S.loadShow();
+    const cue = show.parts.find(p => p.name === 'Audio cue');
+    return !show.files[song] && cue.start === 2 && cue.end === 8 && cue.songs[0] === show.backgrounds[0].songs[0] && !!await S.getFile(show.files[cue.songs[0]]);
+  }, song));
+  assert.equal(new URL(dlUrls.at(-1)).searchParams.get('audio'), '1');
+  await drawer.locator('[data-gear=close]').click();
 });
 
 async function freshPage(browser, at) {
@@ -367,6 +402,63 @@ async function freshPage(browser, at) {
   return { ctx, p };
 }
 const loadOn = p => p.evaluate(async () => (await import('/js/store.js')).loadShow());
+
+test('Music can add a song on the first search without visiting Videos', async () => {
+  const { ctx, p } = await freshPage(app.context.browser(), app.at);
+  try {
+    await goTab(p, 'music'); await p.fill('#search', 'Wants a touch'); await p.click('#toTube button');
+    const row = p.locator('#cards .card.ytm', { hasText: 'Wants a touch' });
+    await row.locator('[data-keeps]').click();
+    await p.click('.dlmenu [data-fmt="mp3"]');
+    await until('song saved on first visit', async () => Object.values((await loadOn(p)).files)
+      .some(f => f.ext === 'yt' && f.type === 'song' && f.name.includes('Wants a touch')));
+  } finally { await ctx.close(); }
+});
+
+test('Download all keeps successful files, reports the failed link and retries only that link', async () => {
+  const { ctx, p } = await freshPage(app.context.browser(), app.at);
+  try {
+    const ids = ['demo0000001', 'demo0000002', 'demo0000003'], calls = [];
+    await ctx.route(u => u.pathname === '/tube/save', async r => {
+      const id = new URL(r.request().url()).searchParams.get('id');
+      calls.push(id);
+      if (calls.length === 2) return r.fulfill({ status: 422, json: { error: 'Test failure' } });
+      return r.fulfill({ body: mp3(), headers: { 'Content-Type': 'audio/mpeg', 'Content-Disposition': 'attachment; filename="' + id + '.mp3"' } });
+    });
+    await p.evaluate(async videos => {
+      const L = await import('/js/logic.js'), S = await import('/js/store.js'), show = L.emptyShow();
+      for (const video of videos) {
+        const id = L.tubeIdOf(video, true);
+        L.keepTube(show, L.tubeFile({ id, name: video, duration: 12 }));
+        show.parts.push(Object.assign(L.newPart('music', video), { songs: [id] }));
+      }
+      show.backgrounds[0].songs = [...show.parts[1].songs];
+      await S.saveShow(show);
+    }, ids);
+    await p.reload(); await p.click('#offlineKey');
+    const drawer = p.locator('.drawer'), all = drawer.locator('[data-gear=download]');
+    await all.click();
+    await until('only the failed link remains', async () => await all.isVisible() && await drawer.locator('[data-ytdl]').count() === 1);
+    assert.deepEqual(calls, ids);
+    assert.match(await drawer.innerText(), /Test failure/);
+    const checks = () => p.evaluate(async () => {
+      const { State } = await import('/js/state.js'), state = new State({ on: false });
+      await state.load(); return (await state.checks()).map(c => c.text).join(' ');
+    });
+    const warnings = await checks();
+    assert.match(warnings, /demo0000002.*Background 1/);
+    assert.doesNotMatch(warnings, /The background is ready|Every file is on this laptop/);
+    await all.click();
+    await drawer.getByText('All files are on this laptop', { exact: true }).waitFor();
+    assert.equal(await drawer.locator('[data-gear=stop]').count(), 0);
+    const saved = await loadOn(p);
+    assert.equal(saved.parts.length, 3);
+    assert.ok(saved.parts.every(part => saved.files[part.songs[0]]?.ext === 'mp3'));
+    assert.equal(saved.backgrounds[0].songs[0], saved.parts[1].songs[0]);
+    assert.deepEqual(calls, [...ids, ids[1]]);
+    assert.doesNotMatch(await checks(), /YouTube/);
+  } finally { await ctx.close(); }
+});
 
 test('AUDIT Offline: both MP3 and MP4 links of the same video download their exact formats, Download all works, and saveLocal stores bytes on disk', async () => {
   const browser = app.context.browser(), { ctx, p } = await freshPage(browser, app.at);
@@ -391,12 +483,11 @@ test('AUDIT Offline: both MP3 and MP4 links of the same video download their exa
     // Press MP4 on the MP4 row -> downloads real video file, replaces ONLY video link
     await p.locator(`[data-ytdl="${vBtnId}"]`).click();
     await until('MP4 row downloaded MP4 video file and removed video link only', async () => { const sh = await loadOn(p); const ys = Object.values(sh.files).filter(f => f.ext === 'yt'); return ys.length === 1 && ys[0].type === 'song' && Object.values(sh.files).some(f => f.type === 'video' && f.ext !== 'yt' && f.size > 1000); }, 30000);
-    assert.ok(!(await audioRow.locator('.dljob').count()) || true, 'audio row untouched');
+    assert.equal(await audioRow.locator('.dljob').count(), 0, 'audio row untouched');
 
     // Press MP3 on the MP3 row -> downloads real MP3 audio file, replaces MP3 link
     await p.locator(`[data-ytdl="${aBtnId}"]`).click();
     await until('MP3 row downloaded MP3 audio file and removed last link', async () => { const sh = await loadOn(p); const ys = Object.values(sh.files).filter(f => f.ext === 'yt'); return ys.length === 0 && Object.values(sh.files).some(f => f.type === 'song' && f.ext === 'mp3'); }, 30000);
-    // No false tick when file not on device: simulate away state and verify tick depends on away (unit-level check on savedFileId rows via library)
     await p.locator('.drawer [data-gear="close"]').first().click();
 
     // Download all YouTube links on a second video with both link types
@@ -407,7 +498,7 @@ test('AUDIT Offline: both MP3 and MP4 links of the same video download their exa
     await waitOn(p, 400); await p.locator('#cards .card.ytm', { hasText: 'Breaks in the middle' }).locator('[data-keeps]').click(); await p.locator('.dlmenu [data-fmt="mp3"]').waitFor(); await p.click('.dlmenu [data-fmt="mp3"]');
     await until('both breaks links in', async () => Object.values((await loadOn(p)).files).filter(f => f.ext === 'yt').length === 2);
     await p.click('#tubeBar [data-do=tubeOff]'); await p.click('#offlineKey'); await p.locator('.drawer').waitFor();
-    await p.locator('.drawer [data-gear="ytAll"]').click();
+    await p.locator('.drawer [data-gear="download"]').click();
     // Identical mock bytes share one content-addressed file id in addFiles, so assert presence of each real format and zero links left
     await until('Download all YouTube links downloaded both formats sequentially and replaced all links', async () => { const sh = await loadOn(p); const ys = Object.values(sh.files).filter(f => f.ext === 'yt'); return ys.length === 0 && Object.values(sh.files).some(f => f.ext === 'mp4' && !String(f.id).startsWith('yt')) && Object.values(sh.files).some(f => f.ext === 'mp3' && !String(f.id).startsWith('yt')); }, 90000);
     await p.locator('.drawer [data-gear="close"]').first().click();
@@ -429,6 +520,15 @@ test('AUDIT Offline: both MP3 and MP4 links of the same video download their exa
 test('AUDIT Replace: Cancel mid-download never changes items or Background; Retry after failed download completes replacement with avoided routes', async () => {
   const browser = app.context.browser(), { ctx, p } = await freshPage(browser, app.at);
   try {
+    const other = await p.evaluate(async () => {
+      const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow();
+      const id = L.tubeIdOf('adfirstadf1', true);
+      L.keepTube(show, L.tubeFile({ id, name: 'Already in use', duration: 12 }));
+      show.parts.push(Object.assign(L.newPart('music', 'Other cue'), { songs: [id] }));
+      await S.saveShow(show);
+      return id;
+    });
+    await p.reload(); await p.waitForSelector('#list .row');
     let partId = null;
     const findIds = async () => p.evaluate(async (pid) => {
       const sh = await (await import('/js/store.js')).loadShow();
@@ -461,6 +561,7 @@ test('AUDIT Replace: Cancel mid-download never changes items or Background; Retr
     await p.locator('.says.ytrep [data-edit="ytSwapOff"]').click(); // Cancel while downloading
     await waitOn(p, 4500); // let the download finish completely
     const afterCancel = await findIds();
+    assert.equal((await loadOn(p)).parts.find(x => x.name === 'Other cue').songs[0], other, 'cancel leaves other uses of the replacement untouched');
     assert.equal(afterCancel.stillPart, true, 'Cancel mid-download left original song in item');
     assert.equal(afterCancel.stillBed, true, 'Cancel mid-download left original song in Background');
     assert.equal(await p.locator('.says.ytrep').count(), 0, 'replace banner closed on Cancel');

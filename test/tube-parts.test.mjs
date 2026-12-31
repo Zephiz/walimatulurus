@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as L from '../public/js/logic.js';
 import worker from '../worker/worker.js';
 import { forget, secondsOf, tube } from '../worker/tube.js';
-import { dlJobs, downloadTube, nameFromHeaders, readStream } from '../public/js/tubedl.js';
+import { beginYtReplace, dlJobs, downloadTube, endYtReplace, localFileId, ytReplace, nameFromHeaders, readStream } from '../public/js/tubedl.js';
 import { doorHere } from '../scripts/serve.mjs';
 
 const real = globalThis.fetch, KEY = 'the-secret-key', at = 'https://show.test'; let asked = [];
@@ -106,8 +106,51 @@ test('savedFileId remembers MP3 and MP4 of the same YouTube video separately', a
   store.data['tube-saved-files'] = JSON.stringify({ aaaaaaaaaaa: 'vid0001' }); // saved before MP3 existed
   assert.equal(savedFileId('aaaaaaaaaaa', show, false), 'vid0001');
   assert.equal(savedFileId('aaaaaaaaaaa', show, true), null);
+  const state = { show, away: new Set(['vid0001']) };
+  assert.equal(localFileId('aaaaaaaaaaa', state, false), null, 'library entry alone is not a local file');
+  state.away.clear();
+  state.missing = new Set(['vid0001']);
+  assert.equal(localFileId('aaaaaaaaaaa', state, false), null);
+  state.missing.clear();
+  assert.equal(localFileId('aaaaaaaaaaa', state, false), 'vid0001');
   delete globalThis.localStorage;
 });
+
+test('replacing a link with the same recording preserves both events, playlist trims and Background', () => {
+  const s = L.emptyShow(), old = L.tubeIdOf('pianopiano1', true), id = 'local01';
+  s.files[old] = L.tubeFile({ id: old, type: 'song', duration: 15 });
+  s.files[id] = { id, type: 'song', duration: 7 };
+  s.parts = [Object.assign(L.newPart('music'), { songs: [old], start: 2, end: 8 })];
+  s.others = { other: [Object.assign(L.newPart('music'), { songs: ['song001', old], start: 3, end: 5 })] };
+  s.backgrounds[0].songs = [old];
+  L.swapFile(s, old, id, { sameRecording: true });
+  assert.deepEqual(L.tracksToPlay(s.parts[0], s.files), [{ id, from: 2, to: 7 }]);
+  assert.deepEqual(L.allParts(s).map(p => [p.start, p.end]), [[2, 8], [3, 5]]);
+  assert.deepEqual(s.others.other[0].songs, ['song001', id]);
+  assert.deepEqual(s.backgrounds[0].songs, [id]);
+  L.swapFile(s, id, 'another');
+  assert.deepEqual([s.parts[0].start, s.parts[0].end], [0, null], 'different song still gets a fresh start');
+});
+
+test('a cancelled replacement cannot change the show even if a late save succeeds', async () => {
+  const state = { show: { files: { oldsong: { type: 'song' } } }, away: new Set(), failures: [] };
+  let finish, swaps = 0;
+  const saving = new Promise(resolve => { state.addFiles = async () => { resolve(); return new Promise(done => { finish = done; }); }; });
+  state.swap = () => swaps++;
+  globalThis.fetch = async () => new Response('tone', { headers: { 'Content-Type': 'audio/mpeg' } });
+  beginYtReplace('oldsong', true, 'Old');
+  const result = downloadTube({ video: 'pianopiano1' }, state, () => {}, true, { replace: ytReplace.token, signal: ytReplace.controller.signal });
+  await saving;
+  endYtReplace();
+  beginYtReplace('oldsong', true, 'New');
+  finish(['sound01']);
+  assert.equal(await result, null);
+  assert.equal(swaps, 0);
+  assert.equal(state.failures.length, 0);
+  assert.equal(dlJobs.size, 0);
+  endYtReplace();
+});
+
 test('nobody downloads a YouTube video without the app password', async () => {
   let called = false; globalThis.fetch = async () => { called = true; return new Response('mp4'); };
   const env = { PASSWORD: 'four quiet words here', SESSION_KEY: 'k', DOOR: doorHere(), TUBE_DL_URL: 'https://dl.helper-home.test', TUBE_DL_KEY: 'x', ROOM: { idFromName: n => n, get: () => ({ keeps: async () => false }) }, ASSETS: { fetch: async () => new Response('the app') } };
@@ -137,16 +180,31 @@ test('a new-route retry passes avoided ports to the helper and returns its faile
 });
 
 test('downloadTube remembers failed routes on the error entry and merges them into the next retry', async () => {
-  const urls = [], st = { failures: [], fire() {} };
+  const urls = [], st = { show: { files: {} }, failures: [], fire() {} };
   globalThis.fetch = async url => { urls.push(String(url)); return Response.json({ error: 'Routes were busy', ports: [12000] }, { status: 422 }); };
   assert.equal(await downloadTube({ video: 'aaaaaaaaaaa', name: 'Song' }, st, () => {}, true), null);
-  assert.equal(st.failures.length, 1); assert.deepEqual(st.failures[0].tubeRetry, { video: 'aaaaaaaaaaa', name: 'Song', audio: true, avoid: [12000], replaceOldId: null });
+  assert.equal(st.failures.length, 1); assert.deepEqual(st.failures[0].tubeRetry, { video: 'aaaaaaaaaaa', name: 'Song', audio: true, avoid: [12000] });
   globalThis.fetch = async url => { urls.push(String(url)); return Response.json({ error: 'Routes were busy', ports: [12001] }, { status: 422 }); };
-  assert.equal(await downloadTube({ video: 'aaaaaaaaaaa', name: 'Song' }, st, () => {}, true, st.failures[0].tubeRetry.avoid), null);
+  assert.equal(await downloadTube({ video: 'aaaaaaaaaaa', name: 'Song' }, st, () => {}, true, st.failures[0].tubeRetry), null);
   assert.equal(st.failures.length, 1, 'replaced the old banner line for the same format');
   assert.deepEqual(st.failures[0].tubeRetry.avoid, [12000, 12001]);
   assert.equal(new URL(urls[0], 'https://show.test').searchParams.get('avoid'), null); assert.equal(new URL(urls[1], 'https://show.test').searchParams.get('avoid'), '12000'); assert.equal(dlJobs.size, 0, 'job slot freed after failure');
 
+});
+
+test('the last hex digit of a video ID is not an audio suffix', () => {
+  assert.equal(L.tubeFile({ id: L.tubeIdOf('abcdefghijj') }).type, 'video');
+  assert.equal(L.tubeFile({ id: L.tubeIdOf('abcdefghijj', true) }).type, 'song');
+});
+
+test('converting the middle song leaves the first and last song trims alone', () => {
+  const show = L.emptyShow(), id = L.tubeIdOf('pianopiano1', true);
+  L.keepTube(show, L.tubeFile({ id, name: 'Middle', duration: 7 }));
+  show.files.local = { id: 'local', type: 'song', duration: 7 };
+  const p = Object.assign(L.newPart('music', 'Playlist'), { songs: ['first', id, 'last'], start: 12, end: 5 });
+  show.parts.push(p);
+  assert.ok(L.swapLinkKeepTrim(show, id, 'local'));
+  assert.deepEqual([p.songs, p.start, p.end], [['first', 'local', 'last'], 12, 5]);
 });
 
 test('swapping a YouTube link for its downloaded file keeps start and end trims and removes only that link', () => {

@@ -5,7 +5,7 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { LONG_SONG, RUNS, allParts, applyDiff, bedOf, bedName, calledIn, cantPlay, diffShow, displayName, filesOfBed, filmIn, isPlaceholder, isTube, keepStarts, keepTube, lend, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, tellDisplays, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, swapLinkKeepTrim, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, tubeFile, tubeIdOf, tubeOf, usesOf } from './logic.js';
+import { LONG_SONG, RUNS, allParts, applyDiff, bedName, bedOf, calledIn, cantPlay, diffShow, displayName, filesOfBed, filmIn, isPlaceholder, isTube, keepStarts, keepTube, lend, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, tellDisplays, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, swapLinkKeepTrim, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, tubeFile, tubeIdOf, tubeOf, usesOf } from './logic.js';
 import { savedFileId } from './tubedl.js';
 
 
@@ -81,7 +81,7 @@ export class State extends EventTarget {
   lendTo(show) { if (show) for (const f of this.lent.values()) lend(show, f); return show; }
   // Now it belongs to the show, and stands in Videos.
   keepTube(id, audio = false) {
-    const vid = tubeOf(id), key = vid ? tubeIdOf(vid) : id, f = this.lent.get(key) || this.lent.get(id); if (!f || this.locked) return false;
+    const f = this.lent.get(id); if (!f || this.locked) return false;
     const video = tubeOf(f.id); if (!video) return false;
     const targetId = tubeIdOf(video, audio), fType = audio ? 'song' : 'video', realId = savedFileId(video, this.show, audio); if (!targetId) return false;
     this.mine(realId || targetId);
@@ -92,15 +92,10 @@ export class State extends EventTarget {
         for (const lid of links) swapLinkKeepTrim(show, lid, realId);
         return;
       }
-      for (const lid of links.filter(x => x !== targetId)) swapLinkKeepTrim(show, lid, targetId);
+      for (const lid of links.filter(x => x !== targetId)) { swapFile(show, lid, targetId, { sameRecording: true }); delete show.files[lid]; }
       keepTube(show, { ...structuredClone(f), id: targetId, type: fType, category: this.only });
     }));
     return true;
-  }
-  async replaceTubeLinks(linkIds, realId) {
-    const clean = (linkIds || []).filter(lid => this.show.files[lid] && isTube(lid)); if (!clean.length || this.locked || !this.show.files[realId]) return;
-    this.quietly(() => this.edit(show => { for (const lid of clean) swapLinkKeepTrim(show, lid, realId); }));
-    await this.save(); this.fire?.();
   }
 
   // Every change goes through here: it is shown at once, saved, and sent to the big screen.
@@ -143,8 +138,8 @@ export class State extends EventTarget {
   // Heard at once on the big screen, and kept with the song for every device.
   setKey(id, value) { this.link.say('key', { id, value }); this.edit(show => { if (show.files[id]) show.files[id].key = value; }, true); }
 
-  async addFiles(files) {
-    if (this.locked) return []; if (!this.busy || this.busy.quiet) this.failures = []; await this.makeWay(); const list = [...files], added = []; // what went wrong with files that came in at the same time stays
+  async addFiles(files, { offline = false } = {}) {
+    if (this.locked) return []; if (!offline && (!this.busy || this.busy.quiet)) this.failures = []; await this.makeWay(); const list = [...files], added = []; // what went wrong with files that came in at the same time stays
     for (const [i, file] of list.entries()) {
       const text = `Copying ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`;
       this.busy = { text, done: 0 }; this.fire();
@@ -169,10 +164,14 @@ export class State extends EventTarget {
     for (const id of ids) for (const old of Object.values(files).filter(f => files[id] && f.id !== id && isPlaceholder(f) && f.type === files[id].type && !used.has(f.id) && sameName(f, files[id]))) { swapFile({ parts: bin }, old.id, id); this.forget(old.id); }
   }
   // Another file takes the place of this one everywhere: in the items of every event, in the backgrounds and as the Display picture. A placeholder has done its work then. A real file stays in its list.
-  swap(from, to) {
+  swap(from, to, options) {
     const { files } = this.show, old = files[from], now = files[to]; if (this.locked || !old || !now || from === to || old.type !== now.type) return;
-    const held = new Set(store.usedFiles(this.show)), again = x => x && JSON.parse(JSON.stringify(x).replaceAll(from, to)); let names = [];
-    this.quietly(() => this.edit(show => { names = swapFile(show, from, to); if (old.category) show.files[to].category ||= old.category; }));
+    const held = new Set(store.usedFiles(this.show)), again = x => x && JSON.parse(JSON.stringify(x).replaceAll(JSON.stringify(from), JSON.stringify(to))); let names = [];
+    this.quietly(() => this.edit(show => {
+      names = swapFile(show, from, to, options);
+      if (old.category) show.files[to].category ||= old.category;
+      if (options?.sameRecording && isTube(old)) delete show.files[from];
+    }));
     for (const k of ['bin', 'binWas', 'trail', 'undone']) this[k] = again(this[k]); // what is put back later has the new file too
     this.filled = [{ was: titleOf(old), name: titleOf(now), names }]; this.clearPlaceholders(held);
   }
@@ -464,10 +463,14 @@ export class State extends EventTarget {
     const add = (ok, good, bad) => list.push({ ok, text: ok ? good : bad });
     await this.look();
     const all = allParts(this.show), bad = all.map(p => ({ part: p, text: this.problem(p) })).filter(x => x.text), far = this.toDownload, late = Object.values(this.show.files).filter(f => !f.online && this.away.has(f.id)), { backgrounds: beds } = this.show, parts = b => [...soundsOf(b), b.video, ...b.photos].filter(Boolean), broken = beds.filter(b => parts(b).some(id => this.lost(id))), full = beds.some(b => parts(b).length);
-    add(!!all.length && !bad.length, 'Every item has its files', all.length ? `${bad.map(b => calledIn(this.show, b.part)).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No items added yet');
-    if (this.show.background || full) add(full && !broken.length, `The background${beds.length > 1 ? 's are' : ' is'} ready`, !full ? 'The background is still empty. Press the pencil and open it at the end of the list' : `${broken.map(b => b.name).join(', ')}: a file of the background is missing or can’t play. Press the pencil and open it at the end of the list`);
-    if (store.onlinePart) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Offline files, press “Download all”`);
-    const webItems = all.filter(p => [p.video, ...tracksOf(p), ...p.songs, p.picture, p.face].some(id => id && isTube(id))), webBeds = beds.filter(b => parts(b).some(id => id && isTube(id))), webCount = webItems.length + webBeds.length; if (webCount) { const where = [...webItems.map(p => calledIn(this.show, p)), ...webBeds.map(bedName)].join(', '); add(false, '', `${where}: ${webCount === 1 ? 'plays' : 'play'} from YouTube, so the internet has to be there. Download it to play offline`); }
+    const web = all.filter(p => [p.video, ...p.songs, p.picture, p.face, ...p.photos].some(isTube)).map(p => calledIn(this.show, p));
+    const webBeds = beds.filter(b => filesOfBed(b).some(isTube));
+    add(!!all.length && !bad.length, web.length ? 'Every item has a file or link' : 'Every item has its files', all.length ? `${bad.map(b => calledIn(this.show, b.part)).join(', ')}: ${bad[0]?.text.toLowerCase()}` : 'No items added yet');
+    if ((this.show.background || full) && (!webBeds.length || broken.length)) add(full && !broken.length, `The background${beds.length > 1 ? 's are' : ' is'} ready`, !full ? 'The background is still empty. Press the pencil and open it at the end of the list' : `${broken.map(b => b.name).join(', ')}: a file of the background is missing or can’t play. Press the pencil and open it at the end of the list`);
+    web.push(...webBeds.map(bedName));
+    const links = Object.values(this.show.files).some(isTube);
+    if (store.onlinePart && (!links || far.length || late.length)) add(!far.length && !late.length, 'Every file is on this laptop', !far.length ? `${late.length === 1 ? `“${late[0]?.name}” isn’t` : `${late.length} files aren’t`} on this laptop, and not online yet` : `${far.length === 1 ? `“${far[0].name}” plays` : `${far.length} files play`} from the internet. In Offline files, press “Download all”`);
+    if (web.length) add(false, '', `YouTube links need internet for ${web.join(', ')}. Download them in Offline files.`);
     if (store.onlinePart && this.folder && !this.locked) if (this.folderReady && this.folderGone) add(false, '', `The folder “${this.folder.name}” can’t be found. Start Google Drive`); else if (!this.folderReady) add(false, '', `New files in “${this.folder.name}” don’t come in yet. In Offline files, press “Get new files”`);
     const bare = all.filter(p => p.picture && this.missing.has(p.picture)); if (bare.length) add(false, '', `${bare.map(p => calledIn(this.show, p)).join(', ')}: the picture is missing. The song plays without it`);
     const dark = all.filter(p => filmIn(p, this.show.files) && this.cant.has(p.picture)); if (dark.length) add(false, '', `${dark.map(p => calledIn(this.show, p)).join(', ')}: the laptop can’t show the video over the songs. Replace it with an MP4 (H.264)`);
@@ -480,7 +483,7 @@ export class State extends EventTarget {
     add(!!s?.fullscreen && s.twoScreens, 'It fills the second display', s?.twoScreens === false || !screen.isExtended ? 'No second display found. Connect it and choose Extend in Windows (Windows key + P)' : 'It doesn’t fill the second display yet');
     let offline = false;
     try { offline = !!await (await caches.open('wedding-show-version')).match('/__now') && !!navigator.serviceWorker?.controller; } catch { /* stays false */ }
-    add(offline, 'It opens without internet', 'It isn’t ready for use without internet. Close this page and open it again');
+    add(offline, web.length ? 'The app opens offline. YouTube links need internet' : 'It opens without internet', 'It isn’t ready for use without internet. Close this page and open it again');
     try { const b = await navigator.getBattery?.(); if (b) add(b.charging, 'The laptop is charging', `The laptop is on battery (${Math.round(b.level * 100)}%). Plug it in`); } catch { /* not told */ }
     add(s ? !!s.awake : false, 'The laptop won’t go to sleep during the show', s?.ready ? 'The laptop may go to sleep. In Windows, set Sleep and Screen off to Never' : 'Open the projector first to stop the laptop from sleeping');
     const { quota = 0, usage = 0 } = await navigator.storage.estimate();

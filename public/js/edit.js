@@ -10,7 +10,7 @@ import { moved, timeNow } from './late.js';
 import { MORE, act, catTag, choices, library, timesNow, waySign } from './screen.js';
 import { HERE, onlinePart, thumbOf, tubeThumb } from './store.js';
 import { Tube } from './tube.js';
-import { dlJobs, dlKey, downloadTube, savedFileId, ytReplace, beginYtReplace, endYtReplace } from './tubedl.js';
+import { dlJobs, downloadTube, ytReplace, beginYtReplace, endYtReplace } from './tubedl.js';
 import { $, $$, FACES, ask, askText, bedLine, bedTile, esc, faceFiles, faceOf, fileWords, icon, itemWords, lasts, lever, put, setLever, setSlide, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
 
 const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*', still: 'image/*,video/*,.mp4,.mkv' }; // still: what guests see while songs play
@@ -288,7 +288,7 @@ export function startEditor(ctx, redraw) {
     if (shift) says.push(`<div class="says"><p>Times moved <b>${shift}</b></p><button class="little" ${act('late', { original: true })}${ctx.can ? '' : ' disabled'}>Original times</button></div>`);
     if (busy) says.push(`<div class="says"><p>${esc(busy.text)}</p><span class="load"><i style="width:${Math.round(busy.done * 100)}%"></i></span>${state.busy?.canStop ? '<button class="little" data-job="stop">Stop</button>' : ''}</div>`);
     if (state.making) says.push(`<div class="says"><p>Making a smaller copy of ${esc(state.making.name)}${state.making.left ? ` (${state.making.left} more)` : ''}. Keep this page open.</p><span class="load"><i style="width:${Math.round(state.making.done * 100)}%"></i></span></div>`);
-    if (failures.length) { const retryBtns = state.failures.length ? state.failures.slice(0, 4).map(x => x.tubeRetry && !dlJobs.has(dlKey(x.tubeRetry.video, x.tubeRetry.audio)) ? `<button class="little dlRetry" data-job="retryTube" data-taken="${esc(`${x.tubeRetry.video}|${x.tubeRetry.audio ? '1' : '0'}|${x.tubeRetry.replaceOldId || ''}`)}">${icon('download')}Retry ${x.tubeRetry.audio ? 'MP3' : 'MP4'} · new route</button>` : '').join('') : ''; says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p>${retryBtns}<button class="little" data-job="seen">OK</button></div>`); }
+    if (failures.length) { const retryBtns = state.failures.length ? state.failures.slice(0, 4).map(x => x.tubeRetry && (!x.tubeRetry.replace || x.tubeRetry.replace === ytReplace.token) && !dlJobs.size ? `<button class="little dlRetry" data-job="retryTube" data-taken="${esc(`${x.tubeRetry.video}|${x.tubeRetry.audio ? '1' : '0'}`)}">${icon('download')}Retry ${x.tubeRetry.audio ? 'MP3' : 'MP4'} · new route</button>` : '').join('') : ''; says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p>${retryBtns}<button class="little" data-job="seen">OK</button></div>`); }
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${count(theirs.parts.length ?? theirs.parts, 'item')})` : ''}</p><button class="little" data-job="theirs">Use that order</button><button class="little" data-job="mine">Keep mine and send it</button></div>`);
     if (state.filled?.length) says.push(`<div class="says"><p>${state.filled[0].was ? `“${esc(state.filled[0].was)}” replaced by ` : 'Placeholders replaced: '}${state.filled.map(x => `“${esc(x.name)}” in ${esc(joined(x.names))}`).join(', ')}</p><button class="little" data-job="forgetFilled">OK</button></div>`);
     if (state.madeWay) here.push(`<div class="says"><p><b>${esc(state.madeWay.name)}</b>: ${state.madeWay.text}</p><button class="little" data-job="wayBack">Undo</button><button class="little" data-job="forgetWay">OK</button></div>`);
@@ -333,20 +333,22 @@ export function startEditor(ctx, redraw) {
   // Replace from YouTube: open YouTube search with the song's name typed in, and swap the downloaded file in everywhere.
   function startYtReplace(f) {
     const audio = f.type === 'song', q = fileWords(f).title || titleOf(f) || '';
-    endYtReplace(); ctx.openTab(LIST[f.type], q); beginYtReplace(f.id, audio, q); redraw();
+    ctx.openTab(LIST[f.type], q); beginYtReplace(f.id, audio, q);
+    const { controller, token } = ytReplace;
+    controller.signal.addEventListener('abort', () => {
+      state.failures = state.failures.filter(failure => failure.tubeRetry?.replace !== token);
+    }, { once: true });
+    redraw();
     setTimeout(() => { const b = $('#toTube button') || $('#tubeBar button[data-do=tubeGo]'); if (b && !b.disabled) b.click(); }, 60);
   }
-  async function ytFromTube(video, avoid = []) {
-    if (!ytReplace.oldId) return;
-    const token = ytReplace.token, old = file(ytReplace.oldId); if (!old) { endYtReplace(); return redraw(); }
-    const audio = ytReplace.audio, x = (library.tube?.list || []).find(x => x.video === video) || { video, name: ytReplace.title };
-    let id = savedFileId(x.video, state.show, audio);
-    if (id && (!file(id) || file(id).type !== old.type)) id = null;
-    if (!id) id = await downloadTube(x, state, redraw, audio, avoid);
-    if (ytReplace.token !== token || ytReplace.oldId !== old.id) return redraw(); // cancelled or superseded meanwhile: never touch the running order
-    if (!id) return redraw(); // download failed: downloadTube put the reason and a Retry button in the banner; session stays open for Retry
-    if (!file(id) || file(id).type !== old.type) { state.failures.push({ name: x.name || video, why: `It can’t replace a ${old.type}.` }); redraw(); return; }
-    endYtReplace(); state.swap(old.id, id);
+  async function ytFromTube(video, retry) {
+    const { oldId, audio, title, token, controller } = ytReplace;
+    if (!oldId || state.locked || (retry && retry.replace !== token) || dlJobs.size) return;
+    const old = file(oldId); if (!old) { endYtReplace(); return redraw(); }
+    const x = (library.tube?.list || []).find(x => x.video === video) || { video, name: retry?.name || title };
+    const id = await downloadTube(x, state, redraw, audio, { avoid: retry?.avoid, replace: token, signal: controller.signal });
+    if (!id || token !== ytReplace.token) return;
+    endYtReplace();
     library.tube = null; library.query = $('#search').value = ''; $('#noSearch').hidden = true;
     const list = LIST[old.type]; if (list && (library.day || library.which !== list)) ctx.openTab(list);
     seen(id); redraw();
@@ -361,12 +363,11 @@ export function startEditor(ctx, redraw) {
   const binAt = id => $$('[data-erase]').findIndex(b => b.dataset.erase === id), refocus = n => setTimeout(() => { if (document.activeElement === document.body) { const all = $$('[data-erase]'); (all[n] || all.at(-1) || $('#addFiles'))?.focus({ preventScroll: true }); } }, 500);
   const jobs = {
     stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, retryTube: async taken => {
-      const [vid, a, rep] = String(taken || '').split('|'), audio = a === '1', i = (state.failures || []).findIndex(x => x.tubeRetry?.video === vid && x.tubeRetry.audio === audio && (x.tubeRetry.replaceOldId || '') === (rep || '')), r = i >= 0 ? state.failures[i].tubeRetry : null;
-      if (!r || dlJobs.has(dlKey(r.video, r.audio))) return;
-      const resumeReplace = !!(r.replaceOldId && ytReplace.oldId === r.replaceOldId);
+      const [vid, a] = String(taken || '').split('|'), audio = a === '1', i = (state.failures || []).findIndex(x => x.tubeRetry?.video === vid && x.tubeRetry.audio === audio), r = i >= 0 ? state.failures[i].tubeRetry : null;
+      if (!r || dlJobs.size || state.locked) return;
       state.failures.splice(i, 1); state.fire?.(); redraw();
-      if (resumeReplace) await ytFromTube(r.video, r.avoid);
-      else await downloadTube({ video: r.video, name: r.name }, state, redraw, r.audio, r.avoid);
+      if (r.replace) return ytFromTube(r.video, r);
+      await downloadTube({ video: r.video, name: r.name }, state, redraw, r.audio, r);
     }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
     undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const on = state.removed?.on, id = state.putBack(); if (id) show(id); if (on && ctx.s && ctx.s.state !== 'playing') { ctx.say('setBed', { id }); ctx.say('backup'); } }, forgetRemoved: () => { state.removed = null; }, goForth: () => state.goForth(), forgetUndone: () => { state.undone = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.adds = []; },
     forgetWay: () => { state.madeWay = null; }, wayBack: () => { const { id, photos, video } = state.madeWay; state.madeWay = null; state.edit(show => { const b = bedOf(show, id); if (b) Object.assign(b, { photos, video }); }); },
@@ -409,7 +410,7 @@ export function startEditor(ctx, redraw) {
   let turn = -9999; const turned = () => performance.now() - turn > 400 && !!(turn = performance.now()); // the pencil and Done stand in the same place: a double click is one press
   const edits = {
     arrange: () => turned() && arrange(), noSwap: () => toItem(), done: () => { if (!turned()) return; setMode(null); state.adds = []; redraw(); }, undo: () => { if (!turned()) return; state.goBack(); setMode(null); redraw(); }, add: () => open(null), back: () => goal && !library.day ? toItem() : leave('arrange').then(redraw), save: () => save(), remove: async () => { const { id, name } = draft, bed = back(), on = bed && ctx.s?.bg?.id === id && !!(ctx.s.bed || ctx.s.bg.seen), mine = draft; if (on && await ask(`Remove “${name}”?`, [['yes', 'Remove', 'bad'], ['no', 'Cancel']], [warns('It is on now')]) !== 'yes' || draft !== mine) return; close('arrange'); if (bed) { state.removeBed(id); if (on && state.removed) state.removed.on = true; } else state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
-    ytSwapOff: () => { endYtReplace(); state.failures = (state.failures || []).filter(f => !f.tubeRetry?.replaceOldId); redraw(); },
+    ytSwapOff: () => { endYtReplace(); redraw(); },
     addBed: () => open('bed'), beds: async () => { library.day = true; ctx.noSearch(); if (!await leave('arrange')) return; redraw(); requestAnimationFrame(() => $('#beds').scrollIntoView({ block: ctx.phone ? 'center' : 'nearest' })); }, files: () => pick('', { at: 0 }),
   };
   // A message that was answered goes, and something else moves into its place. Presses that go on there, such as one Undo too many, were meant for the message.
@@ -420,7 +421,7 @@ export function startEditor(ctx, redraw) {
     if (performance.now() < early) return; const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
     const d = b.dataset;
     if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { if (e.detail) answered = { x: e.clientX, y: e.clientY, at: performance.now(), job: d.job }; await jobs[d.job](d.taken); return redraw(); }
-    if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.tubeswap) return ytFromTube(d.tubeswap); if (d.rename) return rename(d.rename); if (d.put && isTube(d.put)) state.keepTube(d.put); if (d.put && swaps()) { const { replace } = goal; if (turned()) { use([d.put], { replace }); toItem(); } return; } if (d.put) return mode === 'edit' ? use([d.put], 'draft').then(redraw) : open(null, d.put);
+    if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.tubeswap) return ytFromTube(d.tubeswap); if (d.rename) return rename(d.rename); if (d.put && isTube(d.put)) state.keepTube(d.put, file(d.put)?.type === 'song'); if (d.put && swaps()) { const { replace } = goal; if (turned()) { use([d.put], { replace }); toItem(); } return; } if (d.put) return mode === 'edit' ? use([d.put], 'draft').then(redraw) : open(null, d.put);
     if (b.id === 'addFiles') return library.choose ? pick(FILES.songs, 'draft') : pick('', null);
     if (mode !== 'edit') return; if (d.songs) return songPress(d.songs); if (d.tick) return change(p => { p.songs = p.songs.includes(d.tick) ? p.songs.filter(id => id !== d.tick) : [...p.songs, d.tick]; }); if (d.cutsong) return change(p => { p.songs.splice(Number(d.cutsong), 1); }); if (d.more) return openMenu(b, Number(d.more)); if (d.songway) return change(p => { const id = tracksOf(p)[Number(d.songway)], on = wayOf(p, id), at = p.atEnd; setWay(p, id, on ? null : 'endless'); if (on && at === 'endless' && loopedFrom) p.atEnd = loopedFrom; else if (!on && p.atEnd === 'endless') loopedFrom = at; }); if (d.asface) { facing = false; return use([d.asface], { face: true }); } if (d.add === 'still' && (facing || $('#fFaces').dataset.any === 'yes')) { facing = !facing; fill(); return facing && $('#fFaces').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } if (d.add === 'still' || d.add === 'faceFile') return pick(FILES.still, { face: true }); if (d.out) return change(p => { stopListening(); if (p.songs.includes(d.out)) cutSong(p, p.songs.indexOf(d.out)); }); if (d.add) return openFrom(b, { songs: 'song', video: 'video', photos: 'photo' }[d.add]); if (d.drop && back()) return change(p => { if (p.video) p.video = null; else p.photos.splice(Number(d.drop), 1); }); if (d.drop && draft.kind === 'video') return change(p => { p.cover = false; p.face = null; }); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
     if (b.id === 'fRepeat') return change(p => { p.atEnd = goesRound(p) ? 'stop' : 'repeat'; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; }); if (b.id === 'fFill') return change(p => { p.fill = !p.fill; });
