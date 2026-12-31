@@ -69,10 +69,44 @@ test('the download proxy asks only the home helper, streams the answer, and keep
   assert.ok(gotUrl.startsWith('https://dl.helper-home.test/api/download?') && gotSignal); assert.equal(new URL(gotUrl).searchParams.get('id'), 'aaaaaaaaaaa'); assert.equal(new URL(gotUrl).searchParams.get('key'), secret);
   assert.ok(![...r.headers].flat().join().includes(secret) && !buf.toString().includes(secret), 'the helper key never reaches the page');
 
-  globalThis.fetch = async () => Response.json({ error: 'extract failed: bot check' }, { status: 502 });
-  const bad = await ask('/tube/save?id=aaaaaaaaaaa', { env }); assert.equal(bad.status, 502); assert.deepEqual(await bad.json(), { error: 'extract failed: bot check' });
+  globalThis.fetch = async () => Response.json({ error: 'extract failed: bot check' }, { status: 422 });
+  const bad = await ask('/tube/save?id=aaaaaaaaaaa', { env }); assert.equal(bad.status, 422); assert.deepEqual(await bad.json(), { error: 'extract failed: bot check' });
   globalThis.fetch = async () => { throw new Error('tunnel down'); };
-  const down = await ask('/tube/save?id=aaaaaaaaaaa', { env }); assert.equal(down.status, 502); assert.match(await down.text(), /start\.bat/);
+  const down = await ask('/tube/save?id=aaaaaaaaaaa', { env }); assert.equal(down.status, 422); assert.match((await down.json()).error, /download helper didn’t answer/);
+});
+test('cloud helper goes first, audio=1 is forwarded for MP3, and home helper is the fallback', async () => {
+  const seen = [];
+  globalThis.fetch = async (url) => {
+    seen.push(String(url));
+    if (String(url).startsWith('https://cloud.helper.test/')) return Response.json({ error: 'cloud busy' }, { status: 422 });
+    return new Response('mp3bytes', { status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Content-Disposition': 'attachment; filename="Song.mp3"' } });
+  };
+  const env = { TUBE_CLOUD_URL: 'https://cloud.helper.test/', TUBE_CLOUD_KEY: 'ck', TUBE_DL_URL: 'https://home.helper.test', TUBE_DL_KEY: 'hk' };
+  const r = await ask('/tube/save?id=aaaaaaaaaaa&audio=1', { env });
+  assert.equal(r.status, 200); assert.equal(r.headers.get('Content-Type'), 'audio/mpeg'); assert.match(r.headers.get('Content-Disposition'), /Song\.mp3/); assert.equal(await r.text(), 'mp3bytes');
+  assert.equal(seen.length, 2); assert.ok(seen[0].startsWith('https://cloud.helper.test/api/download?') && seen[1].startsWith('https://home.helper.test/api/download?'));
+  const u0 = new URL(seen[0]), u1 = new URL(seen[1]);
+  assert.equal(u0.searchParams.get('audio'), '1'); assert.equal(u0.searchParams.get('key'), 'ck'); assert.equal(u1.searchParams.get('audio'), '1'); assert.equal(u1.searchParams.get('key'), 'hk');
+  assert.ok(![...r.headers].flat().join().includes('ck'));
+
+  globalThis.fetch = async (url) => { seen.push(String(url)); return new Response('mp4bytes', { status: 200, headers: { 'Content-Type': 'video/mp4' } }); };
+  seen.length = 0;
+  const r2 = await ask('/tube/save?id=aaaaaaaaaaa', { env });
+  assert.equal(r2.status, 200); assert.equal(r2.headers.get('Content-Type'), 'video/mp4'); assert.equal(seen.length, 1, 'cloud succeeded so home helper is not called');
+  assert.equal(new URL(seen[0]).searchParams.get('audio'), null); assert.match(r2.headers.get('Content-Disposition'), /\.mp4/);
+});
+test('savedFileId remembers MP3 and MP4 of the same YouTube video separately', async () => {
+  const store = { getItem: k => (store.data[k] ?? null), setItem: (k, v) => { store.data[k] = v; }, data: {} };
+  globalThis.localStorage = store;
+  const { savedFileId } = await import('../public/js/tubedl.js');
+  store.data['tube-saved-files'] = JSON.stringify({ aaaaaaaaaaa: 'vid0001', 'aaaaaaaaaaa:v': 'vid0001', 'aaaaaaaaaaa:a': 'snd0001' });
+  const show = { files: { vid0001: { id: 'vid0001', type: 'video' }, snd0001: { id: 'snd0001', type: 'song' } } };
+  assert.equal(savedFileId('aaaaaaaaaaa', show, false), 'vid0001');
+  assert.equal(savedFileId('aaaaaaaaaaa', show, true), 'snd0001');
+  store.data['tube-saved-files'] = JSON.stringify({ aaaaaaaaaaa: 'vid0001' }); // saved before MP3 existed
+  assert.equal(savedFileId('aaaaaaaaaaa', show, false), 'vid0001');
+  assert.equal(savedFileId('aaaaaaaaaaa', show, true), null);
+  delete globalThis.localStorage;
 });
 test('nobody downloads a YouTube video without the app password', async () => {
   let called = false; globalThis.fetch = async () => { called = true; return new Response('mp4'); };

@@ -134,4 +134,8 @@ export default {
     if (url.pathname === '/') request = new Request(new URL('/index.html', url), request); // the storage of the app doesn't add this name by itself
     return withSafe(await env.ASSETS.fetch(request), { 'Cache-Control': 'private, no-cache' });
   },
+  async scheduled(event, env, ctx) { // keeps the cloud download helper from going to sleep when idle
+    const base = String(env.TUBE_CLOUD_URL || '').trim().replace(/\/+$/, '');
+    if (base) ctx.waitUntil(fetch(base + '/health', { signal: AbortSignal.timeout(25000) }).then(r => r.text()).catch(() => ''));
+  },
 };

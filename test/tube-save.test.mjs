@@ -6,21 +6,25 @@ import { join } from 'node:path';
 import { media, seed, start } from './help.mjs';
 import { youtube } from './youtube.mjs';
 
-let app, page, big;
+let app, page, big; const dlUrls = [];
 const wait = ms => page.waitForTimeout(ms);
 const until = async (what, fn, ms = 15000) => {
   const end = Date.now() + ms; let last;
   while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(100); }
   assert.fail(`${what}: ${JSON.stringify(last)}`);
 };
-const mp4 = () => readFileSync(join(media, 'Videos', 'Our story.mp4'));
+const mp4 = () => readFileSync(join(media, 'Videos', 'Our story.mp4')), mp3 = () => readFileSync(join(media, 'Music', 'Song 1.mp3'));
 
 before(async () => {
   app = await start(8963); page = app.page;
   await youtube(app.context); // the search and thumbnails; the newest /tube/save route below wins for downloads
   await app.context.route(u => u.pathname === '/tube/save', async r => {
-    const id = new URL(r.request().url()).searchParams.get('id');
+    const u = new URL(r.request().url()), id = u.searchParams.get('id'); dlUrls.push(u.href);
     if (id === 'shortshort1') return r.fulfill({ status: 502, contentType: 'text/plain', body: 'The download helper doesn’t answer. Is start.bat running on the helper computer?' });
+    if (u.searchParams.get('audio') === '1') {
+      const b = mp3();
+      return r.fulfill({ status: 200, body: b, headers: { 'Content-Type': 'audio/mpeg', 'Content-Length': String(b.length), 'Content-Disposition': 'attachment; filename="Piano for a wedding.mp3"' } });
+    }
     const b = mp4();
     return r.fulfill({ status: 200, body: b, headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(b.length), 'Content-Disposition': 'attachment; filename="Piano for a wedding.mp4"' } });
   });
@@ -28,7 +32,7 @@ before(async () => {
   await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   const [proj] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); big = proj;
   await big.waitForSelector('#setup:not([disabled])'); await big.click('#setup');
-  await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
+  await page.click('#tabs [data-tab=videos]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
 });
 after(async () => { await app?.context.setOffline(false).catch(() => {}); await app?.stop(); });
 
@@ -73,4 +77,25 @@ test('a failing helper says why and leaves the button ready to try again', async
   const dl = row.locator('[data-tubedl="shortshort1"]'); await dl.waitFor(); await dl.click();
   await until('the failure is shown in the app', async () => /helper doesn’t answer|start\.bat/.test(await page.innerText('#news')), 10000);
   await until('the download button is ready again', async () => await row.locator('[data-tubedl="shortshort1"]:not(:disabled)').count() === 1, 5000);
+});
+
+test('Music tab downloads MP3 into songs on this device, kept apart from the MP4', async () => {
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
+  await page.click('#tabs [data-tab=music]');
+  await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
+  const row = page.locator('.card.hit', { hasText: 'Piano for a wedding' });
+  const dl = row.locator('[data-tubedl="pianopiano1"]'); await dl.waitFor();
+  assert.equal(await dl.isEnabled(), true);
+  await dl.click();
+  await row.locator('.press.dl.done').waitFor({ timeout: 30000 });
+
+  const info = await page.evaluate(async () => {
+    const st = await import('/js/store.js'), L = await import('/js/logic.js'), show = await st.loadShow(), map = JSON.parse(localStorage.getItem('tube-saved-files'));
+    const vid = map['pianopiano1:v'], aid = map['pianopiano1:a'], af = show.files[aid], file = await st.getFile(af), lists = L.lists(show);
+    return { vid, aid, same: vid === aid, type: af?.type, name: af?.name, size: af?.size, localSize: file?.size || 0, inMusic: lists.music.some(f => f.id === aid), inVideos: lists.videos.some(f => f.id === vid), legacy: map.pianopiano1 };
+  });
+  assert.ok(info.aid && info.vid && !info.same, 'both an MP4 and an MP3 belong to the one YouTube result');
+  assert.equal(info.legacy, info.vid); assert.equal(info.type, 'song'); assert.match(info.name, /\.mp3$/);
+  assert.equal(info.size, mp3().length); assert.equal(info.localSize, mp3().length); assert.equal(info.inMusic, true); assert.equal(info.inVideos, true);
+  assert.ok(dlUrls.some(u => new URL(u).searchParams.get('audio') === '1') && dlUrls.some(u => !new URL(u).searchParams.get('audio')), 'page asked for audio=1 on Music and MP4 on Videos');
 });

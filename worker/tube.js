@@ -27,16 +27,40 @@ async function picture(id, big) {
 }
 
 // Streams a YouTube video from the home PC helper (Cloudflare Tunnel -> server.py) to the app. The helper's address and key stay here.
+function helpersFor(env) {
+  const list = [];
+  const add = (base, key) => { const clean = String(base || '').trim().replace(/\/+$/, ''); if (!clean || list.some(h => h.base === clean)) return; try { new URL(clean); } catch { return; } list.push({ base: clean, key: key || '' }); };
+  add(env.TUBE_CLOUD_URL, env.TUBE_CLOUD_KEY);
+  add(env.TUBE_DL_URL, env.TUBE_DL_KEY); // optional home-PC helper kept as a fallback
+  return list;
+}
+async function fetchHelper(h, vid, audio, ms) {
+  const target = new URL(h.base + '/api/download');
+  target.searchParams.set('id', vid); if (audio) target.searchParams.set('audio', '1'); if (h.key) target.searchParams.set('key', h.key);
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms); // limits only the wait for the first answer; the file stream itself can run longer
+  let r; try { r = await fetch(target.href, { signal: ctl.signal }); } catch { return { ok: false, error: 'The download helper didn’t answer in time. Try again in a moment.' }; } finally { clearTimeout(timer); }
+  if (r.ok) return { ok: true, r };
+  const raw = await r.text().catch(() => ''); let msg = '';
+  try { msg = JSON.parse(raw).error || ''; } catch { msg = raw && raw.length < 400 ? raw : ''; }
+  try { await r.body?.cancel(); } catch { /* already closed */ }
+  return { ok: false, error: msg || `The download helper answered ${r.status}.` };
+}
 async function download(url, env) {
-  const vid = url.searchParams.get('id') || ''; if (!/^[\w-]{11}$/.test(vid)) return say('Which video? Give its 11-letter id.', 400);
-  if (!env.TUBE_DL_URL) return say('The download helper isn’t set up yet. Add TUBE_DL_URL to the Worker.', 503);
-  let target; try { target = new URL(String(env.TUBE_DL_URL).replace(/\/+$/, '') + '/api/download'); } catch { return say('TUBE_DL_URL isn’t a web address.', 503); }
-  target.searchParams.set('id', vid); if (url.searchParams.get('audio') === '1') target.searchParams.set('audio', '1'); if (env.TUBE_DL_KEY) target.searchParams.set('key', env.TUBE_DL_KEY);
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 50e3); // only the wait for the first answer is limited; the stream itself runs as long as it needs
-  let r; try { r = await fetch(target.href, { signal: ctl.signal }); } catch { return say('The download helper doesn’t answer. Is start.bat running on the helper computer?', 502); } finally { clearTimeout(timer); }
-  const headers = { 'Content-Type': r.headers.get('Content-Type') || 'video/mp4', 'Cache-Control': 'no-store', 'Content-Disposition': r.headers.get('Content-Disposition') || `attachment; filename="${vid}.mp4"` };
-  if (r.headers.get('Content-Length')) headers['Content-Length'] = r.headers.get('Content-Length');
-  return new Response(r.body, { status: r.status, headers });
+  const vid = url.searchParams.get('id') || ''; if (!/^[\w-]{11}$/.test(vid)) return Response.json({ error: 'Which video? Give its 11-letter id.' }, { status: 400 });
+  const audio = url.searchParams.get('audio') === '1', helpers = helpersFor(env); // audio=1 asks for MP3 (Music tab); otherwise MP4 (Videos tab)
+  if (!helpers.length) return Response.json({ error: 'The download helper isn’t set up yet.' }, { status: 503 });
+  let lastError = '';
+  for (const h of helpers) {
+    const got = await fetchHelper(h, vid, audio, 110e3);
+    if (got.ok) {
+      const r = got.r, headers = { 'Content-Type': r.headers.get('Content-Type') || (audio ? 'audio/mpeg' : 'video/mp4'), 'Cache-Control': 'no-store', 'Content-Disposition': r.headers.get('Content-Disposition') || `attachment; filename="${vid}.${audio ? 'mp3' : 'mp4'}"` };
+      if (r.headers.get('Content-Length')) headers['Content-Length'] = r.headers.get('Content-Length');
+      return new Response(r.body, { status: 200, headers });
+    }
+    lastError = got.error;
+  }
+  // 422 rather than 502: Cloudflare swaps origin 502 pages for its own HTML page and hides our reason
+  return Response.json({ error: lastError || 'The download helper couldn’t fetch this one. Try again in a moment.' }, { status: 422 });
 }
 
 export async function tube(request, env, url, now = Date.now()) {
