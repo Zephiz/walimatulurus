@@ -324,3 +324,31 @@ test('+ adds both YouTube link types (MP3 in Music and MP4 in Videos), and downl
   if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#tabs [data-tab=music]'); await page.fill('#search', '');
   assert.equal(await page.locator(`#cards .card[data-file="${baseId}"], #cards .card[data-file="${audioId}"]`).count(), 0, 'neither YouTube link remains in the library once downloaded');
 });
+
+test('an already added YouTube link shows in Offline files and its Download button saves the real file and replaces the link', async () => {
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
+  await page.click('#tabs [data-tab=music]'); await page.fill('#search', 'Wants a touch'); await page.click('#toTube button'); await page.waitForSelector('#cards .card[data-file]');
+  const mrow = page.locator('#cards .card[data-file]', { hasText: 'Wants a touch' });
+  await wait(450); await mrow.locator('[data-keeps]').click(); await page.locator('.dlmenu [data-fmt="mp3"]').waitFor(); await page.click('.dlmenu [data-fmt="mp3"]');
+  const load = () => page.evaluate(async () => (await import('/js/store.js')).loadShow());
+  await until('MP3 YouTube link kept in Music', async () => { const sh = await load(); return Object.keys(sh.files).some(id => id.startsWith('yt') && sh.files[id]?.type === 'song' && sh.files[id]?.name.includes('Wants a touch')); });
+  const linkId = await page.evaluate(async () => { const sh = await (await import('/js/store.js')).loadShow(); return Object.keys(sh.files).find(id => id.startsWith('yt') && sh.files[id]?.type === 'song' && sh.files[id]?.name.includes('Wants a touch')); });
+  await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#noSearch').catch(() => {});
+
+  await page.click('#offlineKey'); await page.locator('.drawer').waitFor();
+  await page.locator(`[data-yt-offline] [data-ytdl]`).first().waitFor();
+  assert.ok(await page.locator(`.drawer li[data-yt-offline]`).filter({ hasText: 'Wants a touch' }).count() >= 1, 'added YouTube link listed in Offline files');
+  // Click the specific button for our link's video (matches tubeOf(linkId))
+  const videoId = await page.evaluate(lid => { const s = lid.slice(2, 24); return s.match(/../g).map(x => String.fromCharCode(parseInt(x, 16))).join(''); }, linkId);
+  const btn = page.locator(`[data-ytdl="${videoId}"]`);
+  await btn.waitFor();
+  await wait(450); await btn.click();
+
+  await until('YouTube link replaced by real MP3 file downloaded from Offline drawer', async () => {
+    const sh = await load(), ks = Object.keys(sh.files);
+    return !ks.includes(linkId) && ks.some(id => !id.startsWith('yt') && sh.files[id]?.type === 'song' && /\.mp3$/i.test(sh.files[id].name) && sh.files[id]?.size > 1000);
+  }, 30000);
+  await until('Offline drawer no longer lists that YouTube link row', async () => (await page.locator(`.drawer li[data-yt-offline="${videoId}"]`).count()) === 0, 5000);
+  await page.locator('.drawer [data-gear="close"]').first().click();
+  if (await page.isVisible('#noSearch')) await page.click('#noSearch').catch(() => {});
+});

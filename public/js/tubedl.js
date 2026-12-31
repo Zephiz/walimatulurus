@@ -42,6 +42,7 @@ export function paintJobButtons(video, audio = false) {
   const job = dlJobs.get(dlKey(video, audio)); if (!job) return;
   const pct = Math.round((job.done || 0) * 100), inner = `${esc(job.label)}<span class="dlbar"><i style="width:${pct}%"></i></span>`;
   const escSel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(video) : video;
+  for (const el of document.querySelectorAll(`[data-yt-offline="${escSel}"] .dljob`)) el.textContent = job.label || '…';
   for (const btn of document.querySelectorAll(`button[data-tubedl="${escSel}"], button[data-tubeswap="${escSel}"]`)) {
     btn.classList.add('work'); btn.disabled = true;
     if (btn.dataset.dlInner !== inner) {

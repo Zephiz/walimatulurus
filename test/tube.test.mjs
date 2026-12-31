@@ -78,7 +78,7 @@ test('+ keeps it in Videos, and it can stand in the tentative like any other vid
   await page.click('#tabs [data-tab=day]'); await say('play', { id: ids['Thank you'] }); await until('it plays from the tentative', async () => { const s = await status(), [t] = (await loud(big)).tubes; return s.currentId === ids['Thank you'] && t?.id === 'pianopiano1' && t.vol > 30; }); await shot('tentative'); assert.deepEqual(asks, []);
 });
 test('Offline files and Checks know that it needs the internet', async () => {
-  await page.click('#offlineKey'); await page.waitForSelector('.drawer'); assert.match(await page.innerText('.drawer'), /YouTube video plays only with internet/); assert.doesNotMatch(await page.innerText('.drawer'), /Piano for a wedding/); await shot('offline'); await page.click('.drawer [data-gear=close]');
+  await page.click('#offlineKey'); await page.waitForSelector('.drawer'); assert.match(await page.innerText('.drawer'), /YouTube video plays only with internet/); assert.match(await page.innerText('.drawer'), /Piano for a wedding/); assert.ok(await page.locator('.drawer [data-ytdl]').count() >= 1, 'added YouTube link has its own download button in Offline files'); await shot('offline'); await page.click('.drawer [data-gear=close]');
 });
 test('while it is locked it can be played, and not kept', async () => {
   await page.click('#lock'); await until('locked', async () => (await saved(page)).lock); await find('piano'); assert.equal(await page.locator('[data-keeps]').count(), 0); await plays('A short one'); await runs('A short one'); await shot('locked'); await page.click('#lock'); await wait(500); await page.click('dialog.ask button:has-text("Unlock")'); await until('open again', async () => !(await saved(page)).lock);
