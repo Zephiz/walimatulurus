@@ -1,6 +1,6 @@
 // Keeps the running order online and passes presses between the phones and the laptop.
 import { DurableObject } from 'cloudflare:workers';
-import { applyDiff, cleanShow, diffShow, emptyShow, needs, noChange, underLock } from '../public/js/logic.js';
+import { applyDiff, cleanShow, diffShow, emptyShow, needs, noChange, underLock } from './logic.js';
 import { clear, leave } from './leaving.js';
 import { firstRoom } from './place.js';
 
