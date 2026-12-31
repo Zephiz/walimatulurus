@@ -74,6 +74,7 @@ export class Player extends EventTarget {
     this.nextId = null; this.plan = null; this.from = null; this.keep = null; this.one = undefined; this.black = this.auto = this.kept = false; this.master = 0.8; this.muted = null; this.gate = null; this.loud = null; // gate: Mute is on its way: { from, start, ms }. muted: how loud it was when somebody turned the sound off. loud: the last level that stood for a second
     this.hushed = this.bedHushed = null; this.quiet = false; // quieter while someone speaks. hushed: how loud the item is then, and bedHushed the background, when it was set during this speech
     this.problem = null; this.undo = null; this.doneIds = []; this.blocked = false; this.run = null; this.lasts = {}; this.times = this.untold = null; // times: how far the planned times have moved this evening
+    this.lastDisplays = {}; this.returnAt = null; // A manual choice cancels the return for this pause or stop.
     this.background = true; this.bedAt = 0; this.bedPick = null; this.half = null; // the background, when it may begin by itself, and the one that somebody chose. half: the item that was on when the window was closed
     this.rest.innerHTML = '<img class="display" alt=""><div class="layers"></div><div class="behind"></div><div class="behind"></div>'; this.curtain.innerHTML = '<img class="display" alt=""><div class="layers"></div><div class="layers"></div>'; this.displays = [this.rest, this.curtain].map(x => x.querySelector('.display')); const places = new Map(), low = f => f.type === 'video' && this.small(f.id);
     const rest = [...this.rest.querySelectorAll('.behind')], bedIn = (box, more = {}) => new Bed({ box, source: f => this.source(f, low(f)), say: () => this.changed(), allow, fixed, ...more });
@@ -132,6 +133,8 @@ export class Player extends EventTarget {
     // Another event was opened. What plays goes on, and each event goes on where it was. lasts: the last item of the events that aren't open.
     if (other) { this.lasts[this.run] = this.lastId; this.lastId = this.lasts[run] ?? null; delete this.lasts[run]; this.ahead = this.plan = null; if (!isPick(this.from?.id)) this.from = null; if (!isPick(this.nextId)) { this.nextId = null; this.chosen = false; } }
     const main = mainDisplay(show); if (this.black && this.show && this.face === mainDisplay(this.show) && this.face !== main && !(this.auto && this.on?.part?.face)) this.face = main; // another one was made the current one while guests see it
+    if (this.show?.id !== show.id) this.lastDisplays = {};
+    else if (main !== mainDisplay(this.show)) delete this.lastDisplays[run];
     this.run = run; this.show = show; this.missing = missing; this.away = away; for (const b of this.beds) Object.assign(b, { away, songTime: this.songTime, seekTime: this.seekTime, showTime: this.showTime }); this.stage.style.setProperty('--shows', `${this.showTime}s`); if (show.background !== this.background) this.setBackground(show.background); this.setTheBed(); this.setDisplay(); this.setFaces();
     if (this.plan && !this.part(this.plan)) this.plan = null; const stands = this.part(this.nextId);
     if (!stands || partProblem(stands, show.files, missing)) this.chosen = false; // its only file may have been deleted
@@ -449,7 +452,8 @@ export class Player extends EventTarget {
       // The old picture stays under the new one until that has come in. It goes at once when the Display was hiding it.
       if (uncover || !slot.box.classList.contains('has-picture')) { old.box.style.transitionDuration = `${uncover ? 0 : Math.max(0.4, seconds)}s`; old.box.classList.remove('on'); }
     }
-    if (uncover) this.setBlack(false); else if (hides && (!this.black || this.auto || part.face)) this.setBlack(true, part.face, true); // its own display comes, also when another one was chosen before
+    if (uncover) this.setBlack(false); else if (hides && (!this.black || this.auto || this.returnAt !== null || part.face)) this.setBlack(true, part.face, true); // its own display comes, also when another one was chosen before
+    this.returnAt = null;
     this.state = 'playing'; this.endedItself = false; this.keep = same?.keep ?? null; this.one = same && same.track === slot.tracks[slot.track]?.id ? same.one : undefined; slot.ending = false; slot.startedAt = performance.now();
     slot.box.style.zIndex = 2; if (old) old.box.style.zIndex = 1;
     if (slot.held) { slot.level = 0; slot.heldAt = performance.now(); } else this.comesIn(slot);
@@ -479,6 +483,7 @@ export class Player extends EventTarget {
       const url = await this.source(file, false); if (!url) throw new Error('missing');
       const old = img.src; img.src = url; if (old) URL.revokeObjectURL(old); await img.decode(); if (ask !== this.asked) return;
     } catch { if (ask === this.asked) { this.problem = { part: part.id, text: 'This photo can’t be shown' }; this.changed(); } return; }
+    this.returnAt = null;
     const was = this.still, slot = this.on; this.problem = null; this.still = { id: part.id, name: part.name, img }; this.stillAt = performance.now(); img.style.zIndex = 1; if (was) was.img.style.zIndex = 0; img.classList.add('on');
     if (was) setTimeout(() => { if (this.still?.img !== was.img) was.img.classList.remove('on'); }, this.showTime * 1000 + 100); this.done(part.id);
     const unseen = !!slot && this.hides(slot.part) && (this.black || slot.unseen), covers = !!slot && !unseen && (slot.part.kind === 'video' || !slot.tracks.length); if (unseen) { slot.unseen = true; slot.box.style.transitionDuration = '0s'; } if (this.black) this.setBlack(false); if (!covers && slot?.box.classList.contains('has-picture')) { slot.under = true; slot.box.classList.remove('has-picture'); }
@@ -536,6 +541,7 @@ export class Player extends EventTarget {
   pause() {
     if (this.state !== 'playing' || performance.now() - this.on.startedAt < 500 || this.twice()) return;
     this.callOff(); this.state = 'paused'; const slot = this.on, { jump } = slot, seconds = Math.min(this.leftOf(slot), this.fixed ? 0.35 : slot.tube ? Math.min(0.8, this.pauseTime) : this.pauseTime, jump && slot.ramp ? Math.min(0.3, Math.max(0.05, (slot.ramp.start + slot.ramp.ms - performance.now()) / 1000)) : Infinity); this.pausedAt = performance.now(); this.bedAt = this.background ? this.pausedAt + this.gap : 0;
+    this.offerDisplay(slot, this.pausedAt + 2000);
     if (jump) jump.go = false; // it was on its way to another place, so it waits there
     if (slot.held && this.leaving) { this.leaving.box.style.transitionDuration = '1s'; this.leaving.box.classList.remove('on'); }
     slot.bedWas = this.bed.on; slot.stands = slot.tracks.length && !slot.changing && !slot.tube ? slot.media.currentTime : null; /* the picture of YouTube can't be held, so it moves until the sound has gone, and it goes on from there */ slot.far = slot.loop?.back || 0; slot.freeze();
@@ -556,6 +562,19 @@ export class Player extends EventTarget {
   get showTime() { return this.show?.fadeDisplay ?? 0.8; }
   get veil() { return this.showTime + 0.1; }
   get gap() { return Math.max(2, this.fixed ? 0 : this.pauseTime) * 1000; }
+  // Only visible videos borrow the last Display. The background still owns its own picture and sound.
+  offerDisplay(slot, at) {
+    if (!this.black && !this.still && slot.part.kind === 'video' && !slot.hides) this.returnAt = at;
+  }
+  returnDisplay() {
+    const { displays, returnDisplay } = this.show;
+    const wanted = returnDisplay && !(this.background && this.bed.pictured);
+    if (wanted && this.black && this.face || !wanted && !this.black) return;
+    const last = this.lastDisplays[this.run], main = mainDisplay(this.show);
+    const id = wanted && (displays.includes(last) && this.faceOf(last) ? last : this.faceOf(main) ? main : displays.find(f => this.faceOf(f)));
+    if (id || this.black) this.setBlack(!!id, id, false, true);
+    else this.returnAt = null;
+  }
   // While an item is paused, guests see the background instead, as soon as that has a picture and may be there.
   cover() {
     const slot = this.on, away = this.state === 'paused' && this.background && !this.bedAt && performance.now() - this.pausedAt >= this.gap - 50 && (this.bed.pictured || !!slot?.away && this.bed.coming); if (!slot || slot.away === away) return;
@@ -563,6 +582,7 @@ export class Player extends EventTarget {
   }
   async resume() {
     if (this.state !== 'paused' || this.twice()) return; if (this.uncovers(this.on.part)) this.setBlack(false); // Play means that guests see it
+    this.returnAt = null;
     const slot = this.on; if (slot.jump) this.land(slot, slot.jump); this.bedAt = 0; if (slot.tracks.length || !slot.bedWas) this.bed.stop(Math.min(1, this.bedTime)); this.state = 'playing'; this.cover();
     if (slot.held) { slot.heldAt = performance.now(); slot.stands = slot.ramp = null; slot.level = 0; slot.frozen.hidden = true; return this.changed(); } if (slot.off) setTimeout(slot.off, Math.max(400, Math.min(this.playTime, 2) * 1000));
     if (slot.changing) { this.fade(slot, 1, this.playTime); return this.changed(); } // it starts when it is loaded
@@ -616,6 +636,7 @@ export class Player extends EventTarget {
   }
   keepPlaying() {
     const slot = this.leaving; if (!slot?.stopping || this.on) return; if (this.uncovers(slot.part)) this.setBlack(false);
+    this.returnAt = null;
     this.callOff(); slot.stopping = false; this.leaving = null; this.on = slot; [this.keep, this.one] = slot.was; this.state = 'playing'; this.bedAt = 0; if (slot.bed) this.bed.start(0.6); else this.bed.stop(0.6); this.undo = null; this.quiet = slot.calm; slot.ending = false;
     slot.box.style.transitionDuration = '0.4s'; slot.box.classList.add('on'); this.fade(slot, 1, 0.4); this.doneIds = this.doneIds.filter(id => id !== slot.part.id); if (slot.changing) this.goTrack(slot, slot.track, slot.spot);
     this.changed();
@@ -625,6 +646,7 @@ export class Player extends EventTarget {
     if (!slot.held) this.done(slot.part.id); slot.held = false;
     if (this.leaving) this.hurry(this.leaving);
     this.overId = slot.part.id; this.on = null; this.state = 'waiting'; this.leaving = slot; slot.was = [this.keep, this.one]; this.keep = null; this.one = undefined; this.quiet &&= !!(this.bedAt || this.bed.on); this.endedAt = performance.now();
+    this.offerDisplay(slot, this.endedAt);
     slot.box.style.transitionDuration = slot.hides && this.black ? '0s' : `${Math.max(0.5, seconds)}s`; slot.box.classList.remove('on'); // one that guests don't see is gone before the Display is
     const { token } = slot, off = () => { if (token !== slot.token || this.on === slot) return; slot.clear(); this.unhide(); if (this.leaving === slot) { this.leaving = null; if (this.state === 'waiting') this.endedAt = performance.now(); } this.prepare(); }; // a press meant for the fade may come just after it
     this.fade(slot, 0, seconds, seconds ? off : () => setTimeout(off, 500)); // without a fade the sound is gone at once, and its picture still goes softly
@@ -638,17 +660,19 @@ export class Player extends EventTarget {
   async goBack() { const u = this.undo; if (!u || performance.now() - (this.backAt ?? -9999) < 1000) return; this.undo = null; await this.play(u.id, u.at, true); this.backAt = performance.now(); if (!this.undo && this.on?.part.id !== u.id && this.part(u.id)) { this.undo = u; this.changed(); } }
   // id: which one. Without it the main one. A video that isn't the main one begins at its beginning every time guests get to see it.
   // auto: an item that guests don't see put it there, and it goes with that item. kept: it came while something played, so Pause and Play leave it.
-  setBlack(on, id = null, auto = false) {
+  setBlack(on, id = null, auto = false, returning = false) {
+    if (!returning) this.returnAt = null;
     if (on && this.canShow(id) && !this.show.displays.includes(id)) auto = true; // the display of an item goes with that item, also when somebody has chosen it again
     const main = mainDisplay(this.show), was = this.films.top.shown ? this.films.top.film : null, before = this.black; if (!on) this.kept = false; else if (!this.black || this.state === 'playing') this.kept = auto || this.state === 'playing'; this.auto = !!on && auto; this.black = !!on; this.face = !on ? null : this.canShow(id) ? id : main; clearTimeout(this.filmOff); this.filmOff = null;
     if (on !== before) on ? this.meet(this.under.top, this.front.top) : this.meet(this.front.top, this.under.top);
     if (before && !on) { const { top } = this.films.top.shown ? this.films : this.front; if (this.filmAt(top.film) !== null && top.video.readyState > 1) this.on.video.currentTime = top.video.currentTime; } // the songs' own video is the same one, so it goes on from there too
     if (this.black) { this.setFaces(); const first = this.face === main, { top } = first ? this.front : this.films, at = this.filmAt(top.film); if (first ? !before && at !== null : top.film && top.film !== was) { const to = at ?? 0; if (Math.abs(top.video.currentTime - to) > 0.2) top.video.currentTime = to; } } else this.filmOff = setTimeout(() => { this.filmOff = null; this.setFaces(); }, this.veil * 1000); // when all of it goes, the main one isn't seen for a moment
+    if (this.black && this.face && !auto && !returning) this.lastDisplays[this.run] = this.face;
     this.curtain.classList.toggle('on', this.black); this.changed();
   }
   // Songs play on under one that somebody chose instead of the main one. Only what guests have to see takes it away.
   get second() { return this.black && !!this.face && this.face !== mainDisplay(this.show); }
-  stays(part) { return this.second && !this.auto && part?.kind === 'music'; }
+  stays(part) { return this.returnAt === null && this.second && !this.auto && part?.kind === 'music'; }
   // "Guests see Display": a video that only the team watches, such as the words that somebody plays along with.
   hides(part) { return this.covers && part?.kind === 'video' && !!part.cover; }
   get ownFace() { const p = this.on?.part; return p && this.hides(p) && p.face && this.canShow(p.face) ? p.face : null; }
@@ -742,6 +766,7 @@ export class Player extends EventTarget {
     if (this.gate) { if (this.heardAt === this.master) this.gate = null; this.volumes(); }
     const { open } = this; for (const b of this.beds) b.tick(now, step, 1, this.bedDuck(b.volume), open, this.speaks); for (const b of this.films.beds) b.tick(now, step, 0, 1, true); for (const b of this.front.beds) b.tick(now, step, 0, 1, (this.black || !!this.filmOff) && !this.films.full); for (const b of this.under.beds) b.tick(now, step, 0, 1, open && !this.black && !this.still && !this.slots.some(s => s.box.classList.contains('on') && s.box.classList.contains('has-picture')) && !(this.background && this.bed.pictured));
     if (this.bedAt && now >= this.bedAt && !this.starting) { this.bedAt = 0; if (this.state !== 'playing') this.bed.start(this.bedTime); }
+    if (this.returnAt !== null && now >= this.returnAt) this.returnDisplay();
     if (this.state === 'paused') this.cover(); const slot = this.on, wanted = !slot ? 1 : this.gate && !this.master ? slot.duck : this.duckOf();
     if (slot && slot.duck !== wanted) { slot.duck = nearer(slot.duck, wanted, step, now, this.speaks); slot.media.volume = this.volumeOf(slot); } if (now >= this.speaks) this.speaks = null;
     if (slot?.held) { if (this.state === 'playing' && (!this.heard(slot) || now - slot.heldAt > (Math.max(this.fadeTime, this.bedTime) + 2) * 1000)) this.enter(slot); }
@@ -841,13 +866,14 @@ export class Player extends EventTarget {
   // ---- telling the control window, and remembering the place ----
   remember() {
     const p = this.on ? { id: this.on.part.id, at: Math.max(0, this.position() - 1), name: this.on.part.name } : this.from?.ready ? { ...this.from, name: this.part(this.from.id)?.name } : null;
-    try { localStorage.setItem(this.where, JSON.stringify({ on: p, undo: this.undo || null, nextId: this.nextId, plan: this.plan, lastId: this.lastId, run: this.run, lasts: this.lasts, doneIds: this.doneIds, times: this.times, master: this.muted ?? this.master, loud: this.loud, bed: this.bedPick, lent: this.borrows, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
+    try { localStorage.setItem(this.where, JSON.stringify({ on: p, undo: this.undo || null, nextId: this.nextId, plan: this.plan, lastId: this.lastId, run: this.run, lasts: this.lasts, lastDisplays: this.lastDisplays, doneIds: this.doneIds, times: this.times, master: this.muted ?? this.master, loud: this.loud, bed: this.bedPick, lent: this.borrows, when: Date.now(), show: this.show?.id })); } catch { /* the show goes on */ }
   }
   recall(last = null) { // last: where another device was that played the show
     this.again = null;
     try {
       const w = last || JSON.parse(localStorage.getItem(this.where));
       if (!w || w.show !== this.show?.id || Date.now() - w.when > 12 * 3600e3) return;
+      this.lastDisplays = { ...w.lastDisplays };
       if (Array.isArray(w.lent)) for (const f of w.lent) this.lend(f); this.times = w.times || null; this.doneIds = (w.doneIds || []).filter(id => this.part(id) || runWith(this.show, id)); const same = !w.run || w.run === this.run; this.lasts = { ...w.lasts, ...(same ? {} : { [w.run]: w.lastId ?? null }) }; this.master = Number.isFinite(w.master) ? w.master : 0.8; this.muted = null; this.loud = w.loud ?? null;
       this.chosen = false; this.plan = this.part(w.plan) ? w.plan : null; this.lastId = (same ? w.lastId : this.lasts[this.run]) ?? null; delete this.lasts[this.run]; this.bedPick = w.bed ?? null; this.setTheBed();
       if (this.part(w.nextId)) this.nextId = w.nextId; else if (this.part(this.lastId)) this.nextId = this.following(this.lastId);
@@ -873,7 +899,7 @@ export class Player extends EventTarget {
     return {
       state: this.state, currentId: slot?.part.id ?? null, position: this.position(), length: this.length(), track: slot ? this.upOf(slot) : 0, tracks: slot ? slot.tracks.length : 0,
       shows: slot && { kind: slot.part.kind, picture: slot.part.picture, video: slot.part.video, songs: slot.part.songs, photos: slot.part.photos, start: slot.part.start, end: slot.part.end }, // what was loaded: the list may say something newer by now
-      overId: this.overId ?? null, photo: slot?.photo ?? -1, trackId: slot?.tracks[this.upOf(slot)]?.id ?? null, key: slot ? this.keyOf(slot, this.upOf(slot)) : 0, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, plan: this.plan, planned: this.show ? this.planned() : null, lastId: this.lastId ?? null, run: this.run, lasts: this.lasts, goes: this.goes, loops: this.loops, rounds: this.rounds, song: this.song, held: !!slot?.held, keep: this.keep === true, black: this.black, second: !!this.face && this.face === this.show?.display2, face: this.face, quiet: this.quiet, fades: 2, again: !slot && this.again?.id === this.nextId ? this.again : null, master: this.master, muted: this.muted, loud: this.level(), level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
+      overId: this.overId ?? null, photo: slot?.photo ?? -1, trackId: slot?.tracks[this.upOf(slot)]?.id ?? null, key: slot ? this.keyOf(slot, this.upOf(slot)) : 0, endless: !!slot?.loop?.endless, played: slot?.played ?? 0, nextId: this.nextId, plan: this.plan, planned: this.show ? this.planned() : null, lastId: this.lastId ?? null, run: this.run, lasts: this.lasts, goes: this.goes, loops: this.loops, rounds: this.rounds, song: this.song, held: !!slot?.held, keep: this.keep === true, black: this.black, returned: this.black && this.returnAt !== null, second: !!this.face && this.face === this.show?.display2, face: this.face, quiet: this.quiet, fades: 2, again: !slot && this.again?.id === this.nextId ? this.again : null, master: this.master, muted: this.muted, loud: this.level(), level: slot ? slot.level : 0, sound: slot?.tracks.length ? slot.media.volume : 0,
       apart: true, background: this.background, bedVolume: this.bed.volume, bedMuted: !!this.bed.mute, speech: this.hushed ?? Math.min(speechOf(this.show), this.master), bedSpeech: this.bedHushed ?? Math.min(bedSpeechOf(this.show), this.bed.volume), bed: this.bed.on ? { id: this.bed.id, name: this.bed.name && titleOf({ name: this.bed.name }), sound: this.bed.media.volume } : null,
       bg: this.bed.bg && { id: this.bed.bg.id, name: this.bed.bg.name, song: this.bed.up, at: Math.round(this.bed.at * 10) / 10, long: Math.round(this.bed.long * 10) / 10, hand: !!this.bedPick, stands: this.bed.stands, seen: this.background && this.bed.pictured && (slot ? !slot.box.classList.contains('on') || !slot.box.classList.contains('has-picture') : !this.leaving?.box.classList.contains('has-picture')) && !this.still }, still: this.still && { id: this.still.id, name: this.still.name },
       problem: this.problem || (this.bed.problem ? { part: BACKUP, text: this.bed.problem } : null), note: this.note && Date.now() - this.note.at < 20000 ? this.note.text : null, weak: this.net.weak && !!this.away?.size, low: !!slot?.low, undo: this.back, doneIds: this.doneIds, times: this.timesNow, starting: this.starting && this.starting.ask === this.asked ? this.starting.id : null, from: !slot && this.from?.id === this.nextId ? this.from : null, using: [...new Set([...(this.display ? [this.display.id] : []), ...[...this.beds, ...this.under.beds, ...this.front.beds, ...this.films.beds].flatMap(b => b.using), ...(this.still ? [fileOf(this.still.id)] : []), ...this.slots.filter(s => s.part && (s === this.on || s === this.leaving || s.used)).flatMap(s => Object.keys(s.files))])],

@@ -41,8 +41,24 @@ test('Play takes the Display away, also after Pause', async () => {
   await play('Our story'); await wait(600); await page.click('#play'); await until(s => s.state === 'paused', 'paused'); await page.click('#black'); await until(s => s.black, 'the Display'); await eventually('guests see it', async () => await guests() === 'green'); await wait(300);
   await page.click('#play'); await until(s => s.state === 'playing' && !s.black, 'it plays, without the Display'); await eventually('the video', async () => await guests() !== 'green'); assert.equal(await page.getAttribute('#black', 'aria-pressed'), 'false');
 });
+test('Pause borrows the Display after two seconds. Off lasts until the next pause and Play uncovers the video', async () => {
+  await play('Thank you'); await until(s => s.position > 1, 'video is running'); await page.click('#play');
+  const paused = await until(s => s.state === 'paused', 'paused');
+  await wait(700); assert.equal((await status()).black, false, 'no flash on a short pause');
+  await page.waitForSelector('#black[aria-pressed=true]', { timeout: 5000 }); await page.click('#black');
+  await until(s => !s.black && s.bed?.sound > 0, 'one tap removes the returned picture and music still plays');
+  await wait(400); assert.equal((await status()).black, false);
+  await page.click('#play'); await until(s => s.position > paused.position + 0.7 && !s.bed, 'video resumes');
+  await say('background', { on: false }); await until(s => !s.background, 'background off');
+  await page.click('#play'); const at = (await until(s => s.state === 'paused', 'paused again')).position;
+  await until(s => s.black && s.face === photos.Green && !s.bed, 'display without music');
+  await eventually('guests see the Display', async () => await guests() === 'green');
+  await eventually('the preview holds the paused frame', () => page.$eval('#film', (v, at) => !v.hidden && v.paused && Math.abs(v.currentTime - at) < 0.5, at));
+  await page.click('#play'); await until(s => s.state === 'playing' && !s.black && s.position > at + 0.2, 'resumes without Display');
+  await say('background', { on: true });
+});
 test('after an item, with the background on and off, it is the Display and never black', async () => {
-  await say('fadeOut', { seconds: 0.5 }); await until(s => s.state === 'waiting', 'stopped'); await eventually('the Display', async () => await guests() === 'green'); await say('background', { on: false }); await wait(1500); assert.equal(await guests(), 'green'); await say('background', { on: true });
+  await say('fadeOut', { seconds: 0.5 }); await until(s => s.state === 'waiting' && s.black && s.face === photos.Green, 'stopped with the Display button on'); await eventually('the Display', async () => await guests() === 'green'); await say('background', { on: false }); await wait(1500); assert.equal(await guests(), 'green'); await say('background', { on: true });
   await play('Our story'); await say('play', { id: ids.Cake }); await until(s => s.currentId === ids.Cake && s.state === 'playing', 'a song after a video'); await eventually('the Display with the song', async () => await guests() === 'green');
 });
 test('another picture is chosen in Settings, while something plays, and one can be added there', async () => {
