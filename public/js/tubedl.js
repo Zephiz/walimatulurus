@@ -2,7 +2,8 @@
 // and gives it to state.addFiles so it becomes an ordinary file of the show on this device, like an MP4 added from disk.
 // It then plays offline in the normal player (no YouTube frame, no YouTube logos, and it works in Background).
 
-export const dlJobs = new Map(); // video id of YouTube -> { label: '…' | '42%', done: 0..1 } while a download runs
+export const dlJobs = new Map(); // job key (dlKey) -> { label: '…' | '42%', done: 0..1 } while a download runs
+export const dlKey = (video, audio = false) => audio ? `${video}:a` : `${video}:v`;
 
 const KEY = 'tube-saved-files'; // remembers on this device which local file belongs to which YouTube video
 
@@ -10,9 +11,10 @@ function readMap() { try { const m = JSON.parse(localStorage.getItem(KEY) || '{}
 function writeMap(m) { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* private mode: kept in show.files for this session */ } }
 
 // The id of the downloaded file in show.files, or null when this YouTube video isn't saved here yet.
-export function savedFileId(video, show) {
-  const map = readMap(), id = map[video]; if (!id || typeof id !== 'string' || !show?.files) return null;
-  return Object.hasOwn(show.files, id) && !String(show.files[id].id).startsWith('yt') ? id : null;
+export function savedFileId(video, show, audio = false) {
+  const map = readMap(), id = map[dlKey(video, audio)] || (!audio ? map[video] : null); if (!id || typeof id !== 'string' || !show?.files) return null;
+  const f = show.files[id], want = audio ? 'song' : 'video';
+  return f && !String(f.id).startsWith('yt') && (!f.type || f.type === want) ? id : null;
 }
 
 // The filename the server suggests, clean and safe for the library.
@@ -35,13 +37,14 @@ export async function readStream(res, onBytes = () => {}) {
   return { blob: new Blob(parts, { type: res.headers.get('Content-Type') || 'video/mp4' }), size: got };
 }
 
-export async function downloadTube(x, state, redraw = () => {}) {
-  const video = x?.video; if (!video || dlJobs.has(video)) return null;
+export async function downloadTube(x, state, redraw = () => {}, audio = false) {
+  const video = x?.video, jobKey = dlKey(video, audio); if (!video || dlJobs.has(jobKey)) return null;
   let last = '';
-  const say = (label, done = 0) => { if (label === last) return; last = label; dlJobs.set(video, { label, done }); redraw(); };
+  const say = (label, done = 0) => { if (label === last) return; last = label; dlJobs.set(jobKey, { label, done }); redraw(); };
   say('…', 0);
   try {
-    const res = await fetch(`/tube/save?${new URLSearchParams({ id: video })}`);
+    const qs = new URLSearchParams({ id: video }); if (audio) qs.set('audio', '1');
+    const res = await fetch(`/tube/save?${qs}`);
     if (!res.ok || res.redirected) {
       const raw = await res.text().catch(() => ''); let why = '';
       try { why = JSON.parse(raw).error || ''; } catch { /* plain text from the Worker */ }
@@ -50,14 +53,16 @@ export async function downloadTube(x, state, redraw = () => {}) {
     const { blob } = await readStream(res, (got, total) => {
       say(total ? `${Math.min(99, Math.floor(got / total * 100))}%` : `${Math.floor(got / 1048576)}MB`, total ? got / total : 0);
     });
-    const ctype = blob.type || 'video/mp4', clean = (x.name || video).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim() || video;
-    const fallback = `${clean.slice(0, 90)}.${ctype.includes('webm') ? 'webm' : 'mp4'}`, name = nameFromHeaders(res.headers, fallback);
+    const ctype = audio && !blob.type.startsWith('audio/') ? 'audio/mpeg' : blob.type || (audio ? 'audio/mpeg' : 'video/mp4'), clean = (x.name || video).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim() || video;
+    const fallback = `${clean.slice(0, 90)}.${audio ? 'mp3' : ctype.includes('webm') ? 'webm' : 'mp4'}`;
+    let name = nameFromHeaders(res.headers, fallback);
+    if (audio && !/\.(mp3|m4a|aac|wav|ogg|opus)$/i.test(name)) name = name.replace(/\.[^.]{1,4}$/, '') + '.mp3';
     const file = new File([blob], name, { type: ctype }), before = (state.failures || []).length;
     const added = await state.addFiles([file]);
     if (!added?.length) throw new Error(state.failures?.slice(before).at(-1)?.why || 'The file couldn’t be saved on this device.');
-    const map = readMap(); map[video] = added[0]; writeMap(map); dlJobs.delete(video); redraw(); return added[0];
+    const map = readMap(); map[jobKey] = added[0]; if (!audio) map[video] = added[0]; writeMap(map); dlJobs.delete(jobKey); redraw(); return added[0];
   } catch (error) {
-    dlJobs.delete(video);
+    dlJobs.delete(jobKey);
     if (state.failures && !state.failures.some(f => f.name === (x.name || video) && f.why === error.message)) { state.failures.push({ name: x.name || video, why: error.message }); state.fire?.(); }
     redraw(); return null;
   }
