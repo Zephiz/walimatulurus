@@ -136,6 +136,22 @@ test('Endless needs one song, and the loops that were found travel with the song
   const old = structuredClone(s); old.files.aaaaaaaa.loop = [[40, 10, 0.04, 0.9]]; assert.deepEqual(L.toLoop(L.cleanShow(old)), ['aaaaaaaa'], 'what the old version found is looked for again'); assert.equal(L.cleanShow(old).files.aaaaaaaa.loop.length, 1, 'and stays for a device that still has it');
 });
 
+test('return to Display defaults on and survives saving, reset and older controllers', () => {
+  const on = L.cleanShow(base()), off = { ...on, returnDisplay: false };
+  assert.equal(L.emptyShow().returnDisplay, true);
+  assert.equal(L.cleanShow({ ...off, returnDisplay: undefined }).returnDisplay, true);
+  const change = L.diffShow(on, off);
+  assert.equal(L.applyDiff(on, change).returnDisplay, false);
+  assert.equal(L.applyDiff(on, L.underLock({ ...on, lock: true }, change)).returnDisplay, true);
+  const old = L.snapshot(on); delete old.returnDisplay;
+  const saved = L.applyDiff(off, { v: 7, top: { def: old } });
+  assert.equal(L.usualFades(saved).returnDisplay, false);
+  saved.returnDisplay = true;
+  L.toDefault(saved);
+  assert.equal(saved.returnDisplay, false);
+  assert.equal(L.applyDiff({ ...saved, returnDisplay: true }, { v: 7, top: { reset: old.at } }).returnDisplay, false);
+});
+
 test('an endless song uses the best places, up to the number in Settings, and an older page takes neither away', () => {
   const s = base(), jumps = Array.from({ length: 130 }, (_, i) => [200 - i, 20 + (i % 9), 0.04, 0.9]), turns = jumps.slice(0, 10); s.files.aaaaaaaa.turns = turns; assert.equal(L.loopMost(L.cleanShow(base())), 40); assert.deepEqual([7, 55, 400, 'x'].map(loopMost => L.cleanShow({ ...base(), loopMost }).loopMost), [10, 55, 100, 40]);
   assert.deepEqual(L.jumpsOf(s.files.aaaaaaaa, s), turns, 'the shorter list counts until the long one is there'); s.parts[0].atEnd = 'endless'; assert.deepEqual(L.toLoop(s), ['aaaaaaaa'], 'so it is looked for again');

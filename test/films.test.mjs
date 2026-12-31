@@ -58,6 +58,15 @@ test('the first one may be a video: it goes round behind every song, silent, and
   const [a] = await moving(); await face(1); await on(files['Thank you']); await wait(400); const all = await moving(), at = Math.max(...all.map(v => v.at)); assert.ok(((at - a.at + 6) % 6) < 2.5, `it goes on from there: ${a.at}, ${at}`); await wait(1200); assert.equal((await moving()).length, 1, 'only one of them'); await face(2); await on(green); await display(); await play('First dance'); assert.equal((await status()).face, green, 'the picture is the second one now, so a song leaves it on'); await play('Cake'); await face(0); await until(s => !s.black, 'off'); await video(); await eventually('it goes on', async () => (await moving()).some(v => v.long === 6 && v.silent));
   await play('Our story'); await wait(1500); assert.deepEqual((await moving()).map(v => v.long), [20], 'not behind a video'); await setDisplays([green, files['Thank you']]); await again();
 });
+test('a second Display returns on stop, yields to Cancel and to the next item, and stays silent', async () => {
+  await face(2); await on(files['Thank you']);
+  await play('First dance'); await play('Our story'); await until(s => s.position > 0.8 && !s.black, 'video visible');
+  await say('fadeOut', { seconds: 3 }); await until(s => s.fading && s.face === files['Thank you'], 'the last Display during Stop');
+  await say('keepPlaying'); await until(s => s.state === 'playing' && !s.black, 'Cancel returns to the video');
+  await say('moveTo', { at: 19 }); await until(s => s.state === 'waiting' && s.face === files['Thank you'], 'the last Display at the end');
+  await eventually('silent Display 2', async () => (await moving()).some(v => v.long === 6 && v.silent));
+  await play('First dance'); await until(s => !s.black, 'the next item has its own picture');
+});
 test('Display that was pressed while something plays stays through Pause and Play', async () => {
   await play('Our story'); await wait(700); await face(1); await until(s => s.black, 'Display'); await wait(500); await page.click('#play'); await until(s => s.state === 'paused' && s.black, 'paused'); await wait(500); await page.click('#play'); await until(s => s.state === 'playing' && s.black, 'on, and guests still see the Display'); await display();
   await play('Thank you'); assert.equal((await status()).black, false, 'another video takes it away');
