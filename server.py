@@ -9,10 +9,10 @@ TMP_BASE = tempfile.gettempdir()
 FFMPEG = shutil.which('ffmpeg') or __import__('imageio_ffmpeg').get_ffmpeg_exe()
 FFPROBE = shutil.which('ffprobe') or FFMPEG
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-VERSION = 'v12'
+VERSION = 'v12.1'
 MAX_HEIGHT = int(os.environ.get('MAX_HEIGHT', '480'))
 MP3_BITRATE = os.environ.get('MP3_BITRATE', '160')
-MAX_TRIES = int(os.environ.get('MAX_IP_TRIES', '9'))
+MAX_TRIES = int(os.environ.get('MAX_IP_TRIES', '14'))
 
 
 def clean_msg(e, limit=220):
@@ -198,19 +198,19 @@ def download():
         return jsonify(error='invalid video id'), 400
 
     start = time.time()
-    budget = int(os.environ.get('MP3_BUDGET_S' if audio_only else 'MP4_BUDGET_S', '150' if audio_only else '115'))
+    budget = int(os.environ.get('MP3_BUDGET_S' if audio_only else 'MP4_BUDGET_S', '150' if audio_only else '110'))
     deadline = start + budget
     watch = 'https://www.youtube.com/watch?v=' + vid
     errors = []
 
     for attempt in range(MAX_TRIES):
-        reserve = 95 if audio_only else 22  # keep room for MP3 encoding of long audio
+        reserve = 45 if audio_only else 20
         if time.time() > deadline - reserve:
             break
         proxy = make_proxy()
         folder = os.path.join(TMP_BASE, 'wedding_dl_' + uuid.uuid4().hex)
         os.makedirs(folder, exist_ok=True)
-        dl_cap = min(deadline - (90 if audio_only else 16), time.time() + 38)
+        dl_cap = min(deadline - (45 if audio_only else 16), time.time() + (32 if audio_only else 38))
         try:
             meta_opts = {'quiet': True, 'no_warnings': True, 'noplaylist': True, 'socket_timeout': 16, 'retries': 0}
             if proxy:
@@ -240,7 +240,8 @@ def download():
                 src = os.path.join(folder, 'src_audio')
                 dl_slices(chosen[0]['url'], proxy, src, dl_cap)
                 out = os.path.join(folder, 'out.mp3')
-                run_ff([FFMPEG, '-y', '-v', 'error', '-i', src, '-vn', '-codec:a', 'libmp3lame', '-b:a', MP3_BITRATE + 'k', out], 85)
+                enc_secs = min(85, max(15, int(deadline - time.time()) + 12))
+                run_ff([FFMPEG, '-y', '-v', 'error', '-i', src, '-vn', '-codec:a', 'libmp3lame', '-b:a', MP3_BITRATE + 'k', out], enc_secs)
             else:
                 vp, ap = os.path.join(folder, 'v.mp4'), os.path.join(folder, 'a.m4a')
                 dl_slices(chosen[0]['url'], proxy, vp, dl_cap)
