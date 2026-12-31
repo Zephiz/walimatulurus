@@ -17,6 +17,7 @@
 .slot :is(video,img,canvas){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .slot canvas[hidden]{display:none}
 .slot iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+.tubeSong{position:absolute;inset:0;opacity:0;pointer-events:none}.tubeSong iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
 .slot video:not([src]),.slot img:not([src]){visibility:hidden}
 .slot img{opacity:0;transition:opacity var(--turns,.8s) linear}
 .slot img.on{opacity:1}

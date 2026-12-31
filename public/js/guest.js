@@ -25,7 +25,7 @@ async function reload() {
 }
 
 // The sound of YouTube always goes where Windows wants it. aside: that is another output than the one of the guests.
-const aside = s => !!(windows && hall.name && [s.trackId, player.part(s.nextId)?.video].some(id => id && isTube(id)));
+const aside = s => !!(windows && hall.name && [s.trackId, player.part(s.nextId)?.video, s.bed ? s.bg?.song : null].some(id => id && isTube(id)));
 function tell() {
   const s = player.status(); send({ type: 'status', status: { ...s, ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out, hall: hall.why ? { why: hall.why, name: hall.name, want: hall.want, last: kept().last?.name || '' } : aside(s) ? { why: 'web', name: hall.name, want: windows, last: '' } : null, size: [innerWidth, innerHeight] } });
 }

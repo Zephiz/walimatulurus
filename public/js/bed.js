@@ -1,5 +1,6 @@
-import { evenOf } from './logic.js';
+import { evenOf, isTube } from './logic.js';
 import { isOut, through } from './out.js';
+import { Tube, isTubeUrl } from './tube.js';
 // One background: what guests hear and see while no item is on, and after Pause. It goes round until something is played.
 // Its songs have their own sound, so they are never in the way of the items. Its photos change slowly. A video is silent when there are songs, and without songs its own sound is heard.
 const EACH = 8000; // how long one of several photos stays
@@ -21,15 +22,16 @@ export class Bed {
   // box: its picture, behind everything else. source: the address of a file. say: something changed. begins: the second where a video begins. places: where each background was, so it goes on from there.
   constructor({ box, source, say, places = new Map(), allow = 'Click once on the projector window to allow sound', fixed = false, begins = () => 0 }) {
     this.begins = begins; this.allow = allow; this.fixed = fixed; this.source = source; this.say = say; this.places = places; this.audio = through(new Audio()); this.audio.preload = 'auto';
-    this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt="">'; this.images = [...box.querySelectorAll('img')];
+    this.box = box; box.innerHTML = '<video playsinline loop muted preload="auto" disablepictureinpicture></video><img alt=""><img alt=""><div class="tubeSong"></div>'; this.images = [...box.querySelectorAll('img')]; this.tubeBox = box.querySelector('.tubeSong'); this.tube = null; this.ytPos = 0; this.stillAt = 0; this.stalled = false; this.stallProblem = '';
     this.wire = el => { through(el); el.addEventListener('error', () => { if (el !== this.video || !el.getAttribute('src')) return; if (isOut(el.error)) return this.again(el); this.bad.set(this.film, performance.now()); if (this.own && this.on) this.failed(); this.picture(); }); el.addEventListener('loadeddata', () => { if (el === this.video) this.say(); }); return el; }; this.video = this.wire(box.querySelector('video')); this.video.muted = true;
     this.bg = null; this.own = false; this.songs = []; this.files = {}; this.gone = () => true; this.volume = 0.6; this.bad = new Map(); this.shown = false; this.film = null; this.photo = null; this.face = 0; this.look = 0; this.turn = 0; this.urls = new Map(); this.far = false; this.dry = this.swapped = 0; this.open = 1; this.takes = 0; this.songTime = 1; this.seekTime = 0.3; this.showTime = 0.8; this.hop = null; this.away = this.cue = this.getting = null; this.still(); // far: its video comes from the internet. dry: since when that isn't fast enough. away: the files that aren't on this device. cue: { id, at }, where a song that isn't heard yet has to begin. getting: { id } of the song that is being fetched
     this.audio.addEventListener('ended', () => this.on && !this.own && this.next()); this.audio.addEventListener('error', () => this.audio.getAttribute('src') && !this.own && (isOut(this.audio.error) ? this.again(this.audio) : this.failed()));
   }
   // hush: Mute, for the background alone. It plays on, and goes away and comes back in a moment.
   hush(on, seconds = 0) { this.mute = on; this.takes = seconds; if (!seconds || this.level < 0.03) this.open = on ? 0 : 1; this.volumes(); }
-  still() { this.on = this.wanted = this.going = false; this.level = 0; this.ramp = this.hop = null; this.duck = 1; this.problem = null; }
-  get media() { return this.own ? this.video : this.audio; }
+  still() { this.on = this.wanted = this.going = false; this.level = 0; this.ramp = this.hop = null; this.duck = 1; this.stalled = false; this.problem = null; }
+  get media() { return this.own ? this.video : this.tube || this.audio; }
+  shutTube() { this.tube?.close(); this.tube = null; }
   get heard() { return this.own && (this.on || this.level > 0 && !!this.ramp); } // the sound of its video
   // Is there something to hear, or to see?
   get sounds() { return this.own ? !!this.film : this.songs.length > 0; }
@@ -41,11 +43,11 @@ export class Bed {
   get up() { if (this.own || !this.bg) return null; const was = this.places.get(this.bg.id)?.id; return this.wish || (this.getting && this.songs.includes(this.getting.id) ? this.getting.id : this.song && this.songs.includes(this.song) ? this.song : this.songs.includes(was) ? was : this.pick(this.song)); }
   // Where the song that is up is now, or where it begins the next time, and how long it is.
   get at() {
-    if (this.hop) return this.hop.at; if (this.own) return this.video.currentTime || 0; const id = this.up; if (!id) return 0; if (this.cue?.id === id) return this.cue.at; if (this.here(id)) return this.audio.currentTime;
+    if (this.hop) return this.hop.at; if (this.own) return this.video.currentTime || 0; const id = this.up; if (!id) return 0; if (this.cue?.id === id) return this.cue.at; if (this.here(id)) return this.media.currentTime;
     const was = !this.wish && !this.song && this.places.get(this.bg.id); return was && was.id === id ? was.at : 0;
   }
   get long() { const { media } = this, id = this.own ? this.film : this.up; return (this.own || this.here(id)) && Number.isFinite(media.duration) ? media.duration : id && this.files[id]?.duration || 0; }
-  here(id) { return !!id && !this.wish && !this.getting && id === this.song && !!this.audio.getAttribute('src') && !this.audio.ended && !this.audio.error; }
+  here(id) { const m = this.media; return !!id && !this.wish && !this.getting && id === this.song && !!m.getAttribute('src') && !m.ended && !m.error; }
   get using() { return [this.song, this.film, this.photo].filter(Boolean); }
 
   // Another background comes in here. The one that was here is remembered.
@@ -92,7 +94,7 @@ export class Bed {
   }
 
   // ---- what guests hear ----
-  empty() { this.turn++; this.hop = null; this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); } if (this.url) URL.revokeObjectURL(this.url); this.url = this.song = this.getting = null; }
+  empty() { this.turn++; this.hop = null; this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); } this.shutTube(); if (this.url) URL.revokeObjectURL(this.url); this.url = this.song = this.getting = null; this.stalled = false; }
   // hop: another second of the song that is on, that comes when it is silent. Something else comes first: then at once.
   fade(to, seconds, done, hop = null) {
     const { hop: old } = this; this.hop = hop; if (old && !hop) this.media.currentTime = old.at; this.going = false; if (this.fixed) this.media.muted = !to; this.ramp = { from: this.level, to, start: performance.now(), ms: Math.max(1, seconds * 1000), done };
@@ -102,7 +104,7 @@ export class Bed {
     this.wanted = true; if (this.on) return; if (!this.sounds) { if (this.bg?.songs.length || this.own) { this.problem = 'The background can’t play'; this.say(); } return; } this.on = true; this.problem = null; const turn = ++this.turn; this.say();
     if (this.own) { if (!this.ramp) this.level = 0; this.volumes(); for (let i = 0; i < 100 && turn === this.turn && !this.video.getAttribute('src'); i++) await wait(50); if (turn === this.turn && await this.play(turn)) this.fade(1, seconds); return; }
     if (this.wish) { this.on = true; return this.change(seconds); }
-    if (this.song && this.audio.getAttribute('src') && !this.audio.ended && !this.audio.error) { if (await this.play(turn)) this.fade(1, seconds); return; }
+    if (this.song && this.media.getAttribute('src') && !this.media.ended && !this.media.error) { if (await this.play(turn)) this.fade(1, seconds); return; }
     this.level = 0; const was = this.places.get(this.bg?.id), back = was && this.songs.includes(was.id) && !this.song; if (await this.load(back ? was.id : this.pick(this.song), turn, back ? was.at : 0)) this.fade(1, seconds);
   }
   // Another song of this background. When it is heard, the one that is on goes away softly first. Else it is the first one the next time.
@@ -119,7 +121,7 @@ export class Bed {
   }
   stop(seconds = 1.5) {
     this.wanted = false; if (!this.on) return; this.on = false; const turn = ++this.turn, { own } = this;
-    this.fade(0, seconds, () => { if (turn === this.turn && !own) this.audio.pause(); }); this.say();
+    this.fade(0, seconds, () => { if (turn === this.turn && !own) this.media.pause(); }); this.say();
   }
   // Every background begins with its first song again. What is still heard goes away softly first.
   rewind() {
@@ -131,15 +133,37 @@ export class Bed {
   // The song after this one that can play. One that failed is passed over for a minute.
   pick(after) { const n = this.songs.length, at = this.songs.indexOf(after); for (let i = 1; i <= n; i++) { const id = this.songs[(at + i + n) % n]; if (this.usable(id)) return id; } return null; }
   async load(id, turn, at = 0) {
-    if (!id) { this.on = false; this.empty(); this.problem = this.songs.length ? 'The background can’t play' : null; this.say(); return false; }
-    const get = this.getting = { id }, url = await this.source(this.files[id]).catch(() => null); if (this.getting === get) this.getting = null; if (turn !== this.turn) { if (url) URL.revokeObjectURL(url); return false; }
-    if (this.url) URL.revokeObjectURL(this.url); this.hop = null; this.url = url; this.song = id; this.even = null; if (this.cue?.id === id) ({ at } = this.cue); this.cue = null;
+    if (!id) { this.on = false; this.empty(); this.problem = this.songs.length ? this.songs.some(x => isTube(x)) ? 'YouTube background songs couldn’t play — check the internet, or download them as MP3' : 'The background can’t play' : null; this.say(); return false; }
+    const get = this.getting = { id }, url = await this.source(this.files[id]).catch(() => null); if (this.getting === get) this.getting = null; if (turn !== this.turn) { if (url && !isTubeUrl(url)) URL.revokeObjectURL(url); return false; }
+    if (this.url) URL.revokeObjectURL(this.url); this.hop = null; this.url = url; this.song = id; this.even = null; if (this.cue?.id === id) ({ at } = this.cue); this.cue = null; this.stalled = false;
     if (!url) { this.failed(); return false; }
-    this.audio.src = url; if (at) this.audio.currentTime = at; return this.play(turn);
+    if (isTubeUrl(url)) {
+      // A YouTube song plays in its own frame of sound only; its picture never lies in the background.
+      this.audio.pause(); if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); }
+      this.shutTube(); this.ytPos = at; this.stillAt = performance.now();
+      const t = this.tube = new Tube(this.tubeBox);
+      t.addEventListener('error', () => { if (t === this.tube && this.on && !this.own) this.failed(); }); t.addEventListener('ended', () => { if (t === this.tube && this.on && !this.own) this.next(); });
+      t.src = url; t.volume = 0; if (at) t.currentTime = at; return this.play(turn);
+    }
+    this.shutTube(); this.audio.src = url; if (at) this.audio.currentTime = at; return this.play(turn);
   }
   async play(turn) {
     const { media, own } = this; if (own) media.muted = false;
-    try { await media.play(); if (turn !== this.turn) { if (!this.on && !own) media.pause(); return false; } this.say(); return true; } // it was stopped while it began
+    try {
+      await media.play(); if (turn !== this.turn) { if (!this.on && !own) media.pause(); return false; } // it was stopped while it began
+      if (media === this.tube && media) {
+        // Tube's play() also answers after a timer while an ad or loading still runs: nothing rises until the song itself is in YouTube's playing state.
+        const t = media, from = performance.now(); t.volume = 0;
+        while (!t.began) {
+          if (t !== this.tube || turn !== this.turn) { if (t === this.tube && !this.on) t.pause(); return false; }
+          if (!this.on || t.error) { t.pause(); return false; }
+          if (performance.now() - from > 45000) { this.failed(); return false; }
+          t.volume = 0; await wait(100);
+        }
+        if (turn !== this.turn || t !== this.tube) return false; this.ytPos = t.currentTime; this.stillAt = performance.now(); this.volumes();
+      }
+      this.stalled = false; this.problem = null; this.say(); return true;
+    }
     catch (error) { if (turn !== this.turn || error?.name === 'AbortError') return false; if (own) media.muted = true; if (error?.name === 'NotAllowedError') { this.on = false; this.problem = this.allow; this.say(); return false; } this.failed(); return false; }
   }
   // The speakers went away for a moment. The same song or video goes on from the same second.
@@ -148,10 +172,10 @@ export class Bed {
       if (media.getAttribute('src') !== src) return; media.load(); media.currentTime = at; if (media === this.audio && this.on) media.play().catch(error => error?.name === 'AbortError' || isOut(media.error) || this.failed()); if (this.on && media === this.media && this.level < 1 && !this.ramp) this.fade(1, 1);
     }, 500); // the video is started by tick()
   }
-  next() { if (this.going) return; const id = this.pick(this.song); if (id === this.song) { this.audio.currentTime = 0; this.play(this.turn); return; } this.load(id, ++this.turn); }
+  next() { if (this.going) return; const id = this.pick(this.song); if (id === this.song) { this.media.currentTime = 0; this.play(this.turn); return; } this.load(id, ++this.turn); }
   failed() {
-    if (!this.on || this.failing || isOut(this.media.error)) return; this.bad.set(this.id, performance.now()); if (this.own) { this.still(); this.problem = 'The background can’t play'; return this.say(); }
-    this.failing = true; setTimeout(() => { this.failing = false; if (this.on && !this.going) { const turn = ++this.turn; this.load(this.pick(this.song), turn).then(ok => ok && this.level < 1 && this.fade(1, 2)); } }, 500);
+    if (!this.on || this.failing || isOut(this.media.error)) return; this.bad.set(this.id, performance.now()); this.stalled = false; if (this.own) { this.still(); this.problem = 'The background can’t play'; return this.say(); }
+    this.failing = true; setTimeout(() => { this.failing = false; if (this.on && !this.going) { const turn = ++this.turn; this.level = 0; this.load(this.pick(this.song), turn).then(ok => ok && this.level < 1 && this.fade(1, 2)); } }, 500);
   }
   // How much softer this song has to be, so that all are equally loud. It stays the same while guests hear it.
   evened() { const { id } = this; if (this.even?.id !== id || this.level < 0.03) this.even = { id, by: evenOf(this.files[id]) }; return this.even.by; }
@@ -161,12 +185,23 @@ export class Bed {
     const heardTo = this.mute ? 0 : 1; if (this.open !== heardTo) this.open = this.takes ? heardTo ? Math.min(1, this.open + step / this.takes) : Math.max(0, this.open - step / this.takes) : heardTo;
     const r = this.ramp, wanted = this.on ? loud : this.duck; if (r) { const t = Math.min(1, (now - r.start) / r.ms); this.level = r.from + (r.to - r.from) * t; if (t === 1) { this.ramp = null; r.done?.(); } }
     this.duck = nearer(this.duck, wanted, step, now, till);
-    this.volumes(master); const { heard } = this, run = heard || open && this.shown; // starting it also makes a browser that saves data fetch it
+    this.volumes(master); this.watchSong(now); const { heard } = this, run = heard || open && this.shown; // starting it also makes a browser that saves data fetch it
     if (this.film && this.video.getAttribute('src')) { if (!heard && !this.video.muted) this.video.muted = true; if (run && this.video.paused && !this.trying) { this.trying = true; this.video.play().catch(() => {}).finally(() => setTimeout(() => { this.trying = false; }, 500)); } else if (!run && !this.video.paused) this.video.pause(); }
     this.dry = run && this.film && this.far && this.video.getAttribute('src') && this.video.readyState < 3 ? this.dry || now : 0;
     if (this.film && this.far && this.away && !this.away.has(this.film) && now - this.swapped > 10000) { if (!run || this.stands) { this.swapped = now; const at = this.video.currentTime; this.clear(); this.picture(at); } else if (!heard && !this.refines && this.pictured) { this.swapped = now; this.refine(); } } // it has arrived on this device: from now on without the internet
     if (this.shown && this.film && this.pictured && !this.box.classList.contains('on')) this.box.classList.add('on');
     const list = open && this.shown && !this.film && !this.loading && this.photo && now - this.photoAt > EACH ? this.photos : []; if (list.length > 1) this.turnTo(list[(list.indexOf(this.photo) + 1) % list.length]);
+  }
+  // A YouTube song that stops moving while it should be heard: say so after a moment, and go on to another song when it doesn't come back. Items do the same in watchTube.
+  watchSong(now) {
+    const t = this.tube;
+    if (!t || !this.on || this.going || this.mute || !t.began || t.seeking || t.ended || t.error) { if (!this.on && this.stalled) { this.stalled = false; if (this.problem === this.stallProblem) this.problem = null; } return; }
+    const pos = t.currentTime;
+    if (Math.abs(pos - this.ytPos) > 0.1) { this.ytPos = pos; this.stillAt = now; if (this.stalled) { this.stalled = false; if (this.problem === this.stallProblem) this.problem = null; this.say(); } return; }
+    if (!this.stillAt) this.stillAt = now;
+    const still = now - this.stillAt, limit = navigator.onLine ? 45000 : 8000; // offline a link gives up sooner so songs on this device can play; online a long ad gets its time
+    if (still > limit) { this.failed(); return; }
+    if (still > 6000 && !this.stalled) { this.stalled = true; this.stallProblem = navigator.onLine ? 'The YouTube background song is waiting — it goes on when it is back, or another song follows' : 'The internet is off — the background moves on to a song on this device'; this.problem = this.stallProblem; this.say(); }
   }
 }
 
