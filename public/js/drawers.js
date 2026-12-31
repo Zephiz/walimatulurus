@@ -45,6 +45,8 @@ export function startDrawers(ctx, redraw) {
     const news = !!ahead && !state.show?.lock, gear = $('#gear'); if (gear.classList.contains('news') !== news) { gear.classList.toggle('news', news); gear.setAttribute('aria-label', `Settings, checks and help${news ? '. New update available' : ''}`); gear.title = news ? 'New update available' : ''; } // not while it is locked for the event
     if (!which || !state.show) return; for (const b of $$('.tab', box)) b.setAttribute('aria-selected', String(b.dataset.part === tab));
     if (which === 'offline') return put(inside, offline()); const html = { checks, help, settings }[tab](); put(inside, html); for (const el of inside.querySelectorAll('[data-fade]')) { const v = el.dataset.fade === 'all' ? longestFade(state.show) : state.show[el.dataset.fade]; setSlide(el, v); words(el.nextElementSibling, `${v && Math.max(0.1, Math.round(v * 10) / 10)} s`); } const limit = $('#speechMost', inside); if (limit) { const v = Math.round(speechMost(state.show) * 100); setSlide(limit, v); words(limit.nextElementSibling, `${v}%`); const loops = $('#loopMost', inside); setSlide(loops, loopMost(state.show)); words(loops.nextElementSibling, `${loopMost(state.show)}`); }
+    const info = $('[data-gear=limitSays]', inside);
+    if (info && !info.onclick) speechHelp(info);
   }
 
   // ---- Checks ----
@@ -84,7 +86,17 @@ export function startDrawers(ctx, redraw) {
   });
   const FADE_NAMES = { fade: ['Change item', 'Fade when you change the item'], fadeSong: ['Change song', 'Fade when you change the song inside an item'], fadePause: ['Pause and Play', 'Fade when you press Pause, and when you press Play after it'], fadeSeek: ['Timeline and Restart', 'Fade when you go to another place on the timeline, or press Restart'], fadeMute: ['Mute and Speech', 'Fade when you press Mute or Speech'], fadeBed: ['Background', 'Fade when the background comes and goes'], fadeDisplay: ['Display and photos', 'Fade when you press Display, and from one photo to the next'] };
   // shape: how the fades were before the slider for all of them moved, and what it made of them. So they keep their proportions, however often it moves.
-  let fades = false, told = false, shape = null; // told: what the speech sound limit is, asked for with the sign i
+  let fades = false, shape = null;
+  function speechHelp(button) {
+    const note = $('#speechHelp', inside);
+    const show = on => { note.hidden = !on; button.setAttribute('aria-expanded', String(on)); };
+    let hovering = false;
+    button.onpointerenter = e => { if (e.pointerType === 'mouse') { hovering = true; show(true); } };
+    button.onpointerleave = e => { if (e.pointerType === 'mouse') { hovering = false; show(button.matches(':focus-visible')); } };
+    button.onfocus = () => { if (button.matches(':focus-visible')) show(true); };
+    button.onblur = () => show(hovering);
+    button.onclick = e => { e.stopPropagation(); if (!hovering) show(note.hidden); };
+  }
    const fader = (k, says) => `<input type="range" id="fade-${k}" data-fade="${k}" min="0" max="${mostFade(k)}" step="${mostFade(k) > 5 ? 0.5 : 0.1}" aria-label="${says}, seconds"${state.locked ? ' disabled' : ''}><output></output>`;
   function settings() {
     const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show), later = laterFiles(show).length;
@@ -92,7 +104,7 @@ export function startDrawers(ctx, redraw) {
     return `${!ahead ? '' : `<section id="newer"><h3>New update available</h3>${note ? `<p>${esc(note)}</p>` : ''}<p>Don’t update on the wedding day</p><div class="pair">${key('update', 'Get the newest version', { sign: 'download', off: updating, cls: 'go' })}</div></section>`}
     ${link.barred ? `<section><p class="tag">${icon('warn')} ${esc(link.outWords)}</p></section>` : ''}
     ${displays(show)}
-    <section id="limit"><div class="fader"><h3><label for="speechMost">Speech sound limit</label><button class="about" data-gear="limitSays" aria-label="What is the speech sound limit?" aria-expanded="${told}">${icon('info')}</button></h3><input type="range" id="speechMost" min="0" max="100" step="5" aria-label="The loudest that music can be during a speech, percent"${link.barred ? ' disabled' : ''}><output></output></div>${told ? '<p>The loudest that the song and the background can be while Speech is on. If you move a slider during a speech, the next speech starts at that level again. When Speech goes off, both go back to where they were.</p>' : ''}</section>
+    <section id="limit"><div class="fader"><h3><label for="speechMost">Speech sound limit</label><button class="about" data-gear="limitSays" aria-label="What is the speech sound limit?" aria-controls="speechHelp" aria-describedby="speechHelp" aria-expanded="false">${icon('info')}</button></h3><input type="range" id="speechMost" min="0" max="100" step="5" aria-label="The loudest that music can be during a speech, percent"${link.barred ? ' disabled' : ''}><output></output></div><p id="speechHelp" hidden>Limits music during Speech and restores normal volume afterward. Changes are saved for the next speech.</p></section>
     <section id="fades"><div class="fader"><h3><button class="opens" data-gear="fades" aria-expanded="${fades}">Fades${icon('down')}</button></h3>${fader('all', 'All fades together')}</div>${fades ? `<div>${Object.entries(FADE_NAMES).map(([k, [name, says]]) => `<label class="fader"><span>${name}</span>${fader(k, says)}</label>`).join('')}</div>${lever('returnDisplay', 'Return to Display on pause or stop', show.returnDisplay, state.locked ? 'disabled' : '')}<div class="pair">${key('fadesBack', 'Reset to default', { sign: 'back', off: state.locked || Object.entries(usualFades(show)).every(([k, v]) => show[k] === v) })}</div>` : ''}</section>
     <section id="loops"><div class="fader"><h3><label for="loopMost">Best loops up to</label></h3><input type="range" id="loopMost" min="${LOOPS.least}" max="${LOOPS.most}" step="10" aria-label="The most places where an endless song goes back"${state.locked ? ' disabled' : ''}><output></output></div></section>
     ${phones()}
@@ -136,7 +148,7 @@ export function startDrawers(ctx, redraw) {
   // ---- presses ----
   const tried = work => Promise.resolve(work).catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The shared folder', why: error.message }]; state.fire(); } });
   const jobs = {
-    close, limitSays: () => { told = !told; }, fades: () => { fades = !fades; }, fadesBack: () => state.edit(show => Object.assign(show, usualFades(show))), mine: async () => { const to = await askText(`Name of ${THIS}`, me.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (to !== null) link.rename(to); }, face: () => { trouble = ''; if (!picking && !choices(state.show).length) return file.click(); picking = !picking; }, faceFile: () => file.click(), again: look, sound: () => ctx.say('testSound'), clear: async () => {
+    close, fades: () => { fades = !fades; }, fadesBack: () => state.edit(show => Object.assign(show, usualFades(show))), mine: async () => { const to = await askText(`Name of ${THIS}`, me.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (to !== null) link.rename(to); }, face: () => { trouble = ''; if (!picking && !choices(state.show).length) return file.click(); picking = !picking; }, faceFile: () => file.click(), again: look, sound: () => ctx.say('testSound'), clear: async () => {
       const { s } = ctx, n = s?.doneIds?.filter(id => partOf(ctx.show, id)).length || 0, on = s && s.state !== 'waiting' && (partOf(ctx.show, s.currentId)?.name || s.gone?.name || 'The item'); if ((n || on) && await ask('Start from the top?', [['yes', 'Start from the top', 'go'], ['no', 'Cancel']], [...(on ? [warns(`“${esc(on)}” stops`)] : []), `<li>${n ? `Takes away ${count(n, 'tick')} and goes` : 'Goes'} back to item 01</li>`]) !== 'yes') return;
       ctx.say('startOver'); cleared = true; setTimeout(() => { cleared = false; redraw(); }, 3000); }, door: () => letThemIn(redraw), reset, default: keep, update, ears: () => ctx.ears.choose(), noEars: () => ctx.ears.forget(),
     usb: () => state.backup().catch(error => { if (error.name !== 'AbortError') { state.busy = null; state.failures = [{ name: 'The backup', why: error.message }]; } }), stop: () => state.stop(), seen: () => { state.failures = []; }, download: () => tried(state.download()), desk: () => state.job('download'),

@@ -107,7 +107,11 @@ test('on a phone by itself: the gear is at the top right in every mode, and the 
   const corner = async () => { const r = await phone.locator('#gear').boundingBox(); assert.ok(r.x + r.width > 380 && r.x + r.width <= 412 && r.y < 60 && r.width >= 40, JSON.stringify(r)); assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); }, touch = async (id, part) => { await phone.locator(id).evaluate(e => e.scrollIntoView({ block: 'center' })); const r = await phone.locator(id).boundingBox(); await phone.touchscreen.tap(r.x + r.width * part, r.y + r.height / 2); await phone.waitForTimeout(200); };
   await corner(); await phone.tap('[data-edit=arrange]'); await phone.waitForSelector('body[data-mode=arrange]'); await phone.evaluate(() => scrollTo(0, 0)); await corner(); await phone.locator('#list .square[data-open]').first().tap(); await phone.waitForSelector('body[data-mode=edit]'); await phone.evaluate(() => scrollTo(0, 0)); await corner(); await phone.tap('[data-edit=back]'); await phone.tap('[data-edit=done]');
   const heard = () => phone.evaluate(() => Math.max(0, ...songs.filter(a => !a.paused).map(a => a.volume))), sound = v => eventually(async () => near(await heard(), v), `as loud as ${v}`); await eventually(() => phone.locator('#play').isEnabled(), 'it can start'); await phone.tap('#play'); await sound(0.4); await phone.waitForTimeout(700); await phone.tap('#speech'); await sound(0.1); await phone.tap('#loud'); await touch('#master', 0.2); const v = Number(await phone.inputValue('#master')); assert.ok(v >= 8 && v <= 18, `${v}`); await sound(v / 200); await phone.tap('#loud'); await phone.tap('#speech'); await sound(0.4);
-  await phone.evaluate(() => scrollTo(0, 0)); await phone.tap('#gear'); await phone.tap('[data-part=settings]'); await phone.waitForTimeout(200); await touch('#fade-all', 0.75); assert.match(await phone.textContent('#fade-all + output'), /^1[12](\.5)? s$/); await phone.screenshot({ path: join(shots, 'settings-phone.png') }); const r = await phone.locator('.drawer').boundingBox(); assert.ok(r.x >= 0 && r.x + r.width <= 412, JSON.stringify(r)); await phone.tap('[data-gear=close]'); assert.equal(await phone.locator('.drawer').isVisible(), false);
+  await phone.evaluate(() => scrollTo(0, 0)); await phone.tap('#gear'); await phone.tap('[data-part=settings]'); await phone.waitForTimeout(200);
+  const info = phone.locator('[data-gear=limitSays]'), hint = phone.locator('#speechHelp');
+  await info.tap(); assert.ok(await hint.isVisible());
+  await info.tap(); assert.ok(await hint.isHidden());
+  await touch('#fade-all', 0.75); assert.match(await phone.textContent('#fade-all + output'), /^1[12](\.5)? s$/); await phone.screenshot({ path: join(shots, 'settings-phone.png') }); const r = await phone.locator('.drawer').boundingBox(); assert.ok(r.x >= 0 && r.x + r.width <= 412, JSON.stringify(r)); await phone.tap('[data-gear=close]'); assert.equal(await phone.locator('.drawer').isVisible(), false);
   await phone.waitForTimeout(500); await phone.tap('#gear'); await phone.waitForTimeout(500); await phone.tap('[data-part=settings]'); await phone.tap('#themes [data-theme=dewan]'); const kept = () => phone.evaluate(() => [document.documentElement.dataset.theme, document.querySelector('meta[name=theme-color]').content]); assert.deepEqual(await kept(), ['dewan', '#231a14']); await phone.reload(); await phone.waitForSelector('#list .row'); assert.deepEqual(await kept(), ['dewan', '#231a14'], 'it stays when the page opens again'); const plan = await phone.context().newPage(); await plan.goto(`${app.at}/backup-plan.html`); await plan.waitForSelector('#plan table'); const looks = () => plan.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('#plan')).backgroundColor]); assert.deepEqual(await looks(), ['dewan', 'rgb(35, 26, 20)', 'rgb(235, 227, 211)'], 'the backup plan too'); await plan.emulateMedia({ media: 'print' }); assert.equal((await looks())[1], 'rgb(255, 255, 255)', 'on paper it stays white'); await plan.close();
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); assert.equal((await own()).id, show.id); await c.close();
 });
@@ -128,8 +132,20 @@ test('Best loops up to: 10 to 100, saved for every device, and not to be changed
   const [name, line, loops] = await page.evaluate(() => ['#loops label', '#loopMost', '#speechMost'].map(q => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.right]; })); assert.ok(name[1] < line[0], 'the words end before the line'); assert.ok(Math.abs(line[0] - loops[0]) < 1.5, 'the lines stand under each other'); await page.screenshot({ path: join(shots, 'settings-loops.png') }); await page.click('.drawer [data-gear=close]');
   await page.click('#lock'); await eventually(async () => (await saved(page)).lock, 'locked'); await settings(); assert.equal(await page.isDisabled('#loopMost'), true); await page.click('.drawer [data-gear=close]'); await page.click('#lock'); await page.waitForSelector('dialog.ask'); await wait(450); await page.locator('dialog.ask button', { hasText: 'Unlock' }).click(); await eventually(async () => !(await saved(page)).lock, 'open again');
 });
-test('Speech sound limit says what it is, only when somebody asks', async () => {
-  await settings(); const says = page.locator('#limit > p'), sign = page.locator('[data-gear=limitSays]'); assert.equal(await says.count(), 0); await sign.click(); await eventually(async () => await says.count() === 1, 'it says it'); assert.match(await says.textContent(), /while Speech is on.*next speech starts at that level again/); assert.equal(await sign.getAttribute('aria-expanded'), 'true'); await sign.click(); await eventually(async () => await says.count() === 0, 'and it goes again'); await page.click('.drawer [data-gear=close]');
+test('Speech help follows the mouse or keyboard focus without pinning on click', async () => {
+  await settings();
+  const hint = page.locator('#speechHelp'), info = page.locator('[data-gear=limitSays]');
+  assert.ok(await hint.isHidden());
+  await info.hover(); await hint.waitFor();
+  assert.match(await hint.textContent(), /Limits music during Speech.*next speech/);
+  assert.equal(await info.getAttribute('aria-expanded'), 'true');
+  await info.click(); await page.hover('#speechMost');
+  await hint.waitFor({ state: 'hidden' });
+  assert.equal(await info.getAttribute('aria-expanded'), 'false');
+  await page.focus('#speechMost'); await page.keyboard.press('Shift+Tab');
+  await hint.waitFor(); await page.keyboard.press('Tab');
+  await hint.waitFor({ state: 'hidden' });
+  await page.click('.drawer [data-gear=close]');
 });
 test('no errors on the pages', () => assert.deepEqual(app.errors, []));
 test('a phone that stays open says by itself that there is a new update, and gets it with the same button', async () => {
