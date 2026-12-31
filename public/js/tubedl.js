@@ -5,6 +5,11 @@
 export const dlJobs = new Map(); // job key (dlKey) -> { label: '…' | '42%', done: 0..1 } while a download runs
 export const dlKey = (video, audio = false) => audio ? `${video}:a` : `${video}:v`;
 
+// While replacing a file in the lists with a download from YouTube: { oldId, audio, title }
+export const ytReplace = { oldId: null, audio: false, title: '' };
+export function beginYtReplace(oldId, audio, title) { ytReplace.oldId = oldId; ytReplace.audio = !!audio; ytReplace.title = title || ''; }
+export function endYtReplace() { ytReplace.oldId = null; ytReplace.audio = false; ytReplace.title = ''; }
+
 const KEY = 'tube-saved-files'; // remembers on this device which local file belongs to which YouTube video
 
 function readMap() { try { const m = JSON.parse(localStorage.getItem(KEY) || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch { return {}; } }

@@ -255,7 +255,7 @@ body[data-web] :is(#tabs,#cat,#tools){display:none}body[data-web] .librow{grid-t
 
 /* ---- what is going on, and what needs an answer ---- */
 .says{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem .75rem;border:1px solid var(--border);border-radius:.8125rem;background:var(--surface);padding:.625rem .875rem;min-height:3.25rem;font-size:.9375rem}
-.says p{flex:1 1 14rem;min-width:0;overflow-wrap:anywhere}
+.says p{flex:1 1 14rem;min-width:0;overflow-wrap:anywhere}.says .ytCancel{flex:none;margin-left:auto}
 .says.bad{background:var(--warn-bg);border-color:var(--warn-edge);--hole:var(--warn-bg)}.says.bad > svg.i{color:var(--warn)}
 .load{flex:1 1 6rem;height:.375rem;border-radius:.1875rem;background:var(--track);overflow:hidden}.load i{display:block;height:100%;background:var(--a)}
 #warn,#news{display:grid;gap:.5rem;grid-template-columns:minmax(0,1fr)}#news:empty,#warn:empty{display:none}
@@ -301,6 +301,7 @@ input[type=time]::-webkit-calendar-picker-indicator{cursor:pointer}
 .photo.drop{height:auto;border:1.5px dashed var(--a)}
 
 /* ---- menus, the drawers and questions ---- */
+.dlmenu{min-width:13.5rem}.dlopt{display:flex;align-items:center;gap:.75rem;width:100%;text-align:left;padding:.625rem .75rem;border-radius:.55rem;background:transparent;border:0;color:var(--tab);cursor:pointer;font:inherit}.dlopt:hover:not(:disabled),.dlopt:focus-visible{background:var(--hover)}.dlopt:disabled{opacity:.65;cursor:default}.dlopt>svg{width:1.35rem;height:1.35rem;flex:none;color:var(--a)}.dlopt>svg:last-child{color:var(--a);width:1rem;height:1rem;margin-left:auto}.dlopt span{flex:1;min-width:0}.dlopt b,.dlopt small{display:block}.dlopt small{color:var(--soft);font-size:.8125rem;margin-top:.1rem}
 .menu{position:absolute;z-index:40;grid-template-columns:minmax(0,1fr);min-width:12.5rem;padding:.375rem;border:1px solid var(--edge);border-radius:.8125rem;background:var(--menu);box-shadow:0 1rem 2.5rem #000b;display:grid;gap:.125rem}
 .menu > button{display:flex;align-items:center;gap:.6875rem;min-height:2.75rem;padding:.25rem .75rem;border-radius:var(--r2);font-weight:600;font-size:.9375rem}
 .menu > button small{display:block;font-weight:450}.menu .words{min-width:0}

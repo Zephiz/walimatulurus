@@ -10,6 +10,7 @@ import { moved, timeNow } from './late.js';
 import { MORE, act, catTag, choices, library, timesNow, waySign } from './screen.js';
 import { HERE, onlinePart, thumbOf, tubeThumb } from './store.js';
 import { Tube } from './tube.js';
+import { downloadTube, savedFileId, ytReplace, beginYtReplace, endYtReplace } from './tubedl.js';
 import { $, $$, FACES, ask, askText, bedLine, bedTile, esc, faceFiles, faceOf, fileWords, icon, itemWords, lasts, lever, put, setLever, setSlide, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
 
 const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*', still: 'image/*,video/*,.mp4,.mkv' }; // still: what guests see while songs play
@@ -53,7 +54,7 @@ export function startEditor(ctx, redraw) {
     close(to); return true;
   }
   let from = 0, early = 0; // from: where the page of a phone was. early: a double press on + is one press, so the second one does nothing in the form
-  function close(to) { if (goal && !library.day) { library.day = true; library.query = $('#search').value = ''; $('#noSearch').hidden = true; } goalOff(); stopListening(); closeMenu(); choosing(false); noWeb(); const id = draft?.id; draft = was = null; form.innerHTML = ''; setMode(to); redraw(); if (ctx.phone && to) scrollTo(0, from); if (to && id) show(id); }
+  function close(to) { endYtReplace(); if (goal && !library.day) { library.day = true; library.query = $('#search').value = ''; $('#noSearch').hidden = true; } goalOff(); stopListening(); closeMenu(); choosing(false); noWeb(); const id = draft?.id; draft = was = null; form.innerHTML = ''; setMode(to); redraw(); if (ctx.phone && to) scrollTo(0, from); if (to && id) show(id); }
   function save(to = 'arrange') {
     if (state.locked) return false; if (hint?.at === 'fOops' && !hint.read && Date.now() - hint.made < 800) { hint.read = true; return false; } // this very press changed a time in another way than it was typed: that is read first
     for (const c of coming) if (c.draft === draft) c.saved = draft.id; // a file for it is still coming in, and goes into it then
@@ -323,9 +324,31 @@ export function startEditor(ctx, redraw) {
   // Replace was pressed for one file: with another one from its list, or with a new one.
   async function swapOut(id) {
     const f = file(id), used = usedIn(state.show, id); if (!f || state.locked || !used.length) return; const type = { song: 'music', photo: 'photos', video: 'videos' }[f.type], others = listsOf(state.show)[type].filter(x => x.id !== id && !isPlaceholder(x) && !gone(x.id) && !(isTube(x) && isShown(state.show, id)));
-    const asked = ask(`Replace “${fileWords(f).title}”`, [...(others.length ? [['yes', 'Replace', 'go', true]] : []), ['new', 'New file', others.length ? '' : 'go'], ['no', 'Cancel']], [...(isOn(id) ? [warns('It is on now')] : []), `<li>In ${esc(some(used))}</li>`, ...(others.length ? [`<li class="others" role="radiogroup" aria-label="Files">${others.map(x => { const w = fileWords(x), t = thumbOf(x); return `<label><input type="radio" name="other" value="${x.id}"><span class="tile">${icon({ song: 'music', photo: 'photos', video: 'video' }[x.type])}${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : ''}</span><span class="words"><b>${esc(w.title)}</b><small>${esc([w.length, w.more].filter(Boolean).join(' · '))}</small></span></label>`; }).join('')}</li>`] : [])]), box = $('dialog.ask:last-of-type');
+    const ytBtn = f.type !== 'photo' ? [['yt', 'YouTube', others.length ? '' : 'go']] : [];
+    const asked = ask(`Replace “${fileWords(f).title}”`, [...(others.length ? [['yes', 'Replace', 'go', true]] : []), ['new', 'New file', others.length ? '' : 'go'], ...ytBtn, ['no', 'Cancel']], [...(isOn(id) ? [warns('It is on now')] : []), `<li>In ${esc(some(used))}</li>`, ...(others.length ? [`<li class="others" role="radiogroup" aria-label="Files">${others.map(x => { const w = fileWords(x), t = thumbOf(x); return `<label><input type="radio" name="other" value="${x.id}"><span class="tile">${icon({ song: 'music', photo: 'photos', video: 'video' }[x.type])}${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : ''}</span><span class="words"><b>${esc(w.title)}</b><small>${esc([w.length, w.more].filter(Boolean).join(' · '))}</small></span></label>`; }).join('')}</li>`] : [])]), box = $('dialog.ask:last-of-type');
     box.classList.add('swaps'); box.addEventListener('change', () => { box.querySelector('[value=yes]').disabled = false; }); const said = await asked, to = box.querySelector('[name=other]:checked')?.value;
+    if (said === 'yt') return startYtReplace(f);
     if (said === 'new') pick({ song: FILES.songs, video: FILES.video, photo: FILES.photos }[f.type], { swap: id }); else if (said === 'yes' && to) { swapped(id, to); redraw(); }
+  }
+  // Replace from YouTube: open YouTube search with the song's name typed in, and swap the downloaded file in everywhere.
+  function startYtReplace(f) {
+    const audio = f.type === 'song', q = fileWords(f).title || titleOf(f) || '';
+    endYtReplace(); ctx.openTab(LIST[f.type], q); beginYtReplace(f.id, audio, q); redraw();
+    setTimeout(() => { const b = $('#toTube button') || $('#tubeBar button[data-do=tubeGo]'); if (b && !b.disabled) b.click(); }, 60);
+  }
+  async function ytFromTube(video) {
+    if (!ytReplace.oldId) return;
+    const old = file(ytReplace.oldId); if (!old) { endYtReplace(); return redraw(); }
+    const audio = ytReplace.audio, x = (library.tube?.list || []).find(x => x.video === video) || { video, name: ytReplace.title };
+    let id = savedFileId(x.video, state.show, audio);
+    if (id && (!file(id) || file(id).type !== old.type)) id = null;
+    if (!id) id = await downloadTube(x, state, redraw, audio);
+    if (!id) return; // downloadTube has already put the reason in the news banner
+    if (!file(id) || file(id).type !== old.type) { state.failures.push({ name: x.name || video, why: `It can’t replace a ${old.type}.` }); redraw(); return; }
+    endYtReplace(); state.swap(old.id, id);
+    library.tube = null; library.query = $('#search').value = ''; $('#noSearch').hidden = true;
+    const list = LIST[old.type]; if (list && (library.day || library.which !== list)) ctx.openTab(list);
+    seen(id); redraw();
   }
   // The name, and the small line under it: an artist, who sings, or anything else.
   async function rename(id) { const f = file(id); if (!f || state.locked) return; const [name, details] = nameParts(titleOf(f).replace(/\u2060/g, '')), said = await askText(`Rename “${name}”`, name, { most: 60, names: ['Name', 'Details'], second: details, hint: f.type === 'photo' ? '' : 'Artist, singer or version' }); if (said) { state.rename(id, nameWith(said[0].trim() || name, said[1])); redraw(); } }
@@ -378,6 +401,7 @@ export function startEditor(ctx, redraw) {
   let turn = -9999; const turned = () => performance.now() - turn > 400 && !!(turn = performance.now()); // the pencil and Done stand in the same place: a double click is one press
   const edits = {
     arrange: () => turned() && arrange(), noSwap: () => toItem(), done: () => { if (!turned()) return; setMode(null); state.adds = []; redraw(); }, undo: () => { if (!turned()) return; state.goBack(); setMode(null); redraw(); }, add: () => open(null), back: () => goal && !library.day ? toItem() : leave('arrange').then(redraw), save: () => save(), remove: async () => { const { id, name } = draft, bed = back(), on = bed && ctx.s?.bg?.id === id && !!(ctx.s.bed || ctx.s.bg.seen), mine = draft; if (on && await ask(`Remove “${name}”?`, [['yes', 'Remove', 'bad'], ['no', 'Cancel']], [warns('It is on now')]) !== 'yes' || draft !== mine) return; close('arrange'); if (bed) { state.removeBed(id); if (on && state.removed) state.removed.on = true; } else state.remove(id); redraw(); if (ctx.phone) scrollTo(0, from); },
+    ytSwapOff: () => { endYtReplace(); redraw(); },
     addBed: () => open('bed'), beds: async () => { library.day = true; ctx.noSearch(); if (!await leave('arrange')) return; redraw(); requestAnimationFrame(() => $('#beds').scrollIntoView({ block: ctx.phone ? 'center' : 'nearest' })); }, files: () => pick('', { at: 0 }),
   };
   // A message that was answered goes, and something else moves into its place. Presses that go on there, such as one Undo too many, were meant for the message.
@@ -388,7 +412,7 @@ export function startEditor(ctx, redraw) {
     if (performance.now() < early) return; const b = e.target.closest('button'); if (!b || b.disabled) return void (e.target.closest('#fWave') && hearAt(e)); // also a touch on a line that isn't moved: two lines close together cover what is between them
     const d = b.dataset;
     if (d.edit) return edits[d.edit](); if (d.open) return open(d.open); if (d.remove) return state.remove(d.remove); if (d.job && jobs[d.job]) { if (e.detail) answered = { x: e.clientX, y: e.clientY, at: performance.now(), job: d.job }; await jobs[d.job](d.taken); return redraw(); }
-    if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.rename) return rename(d.rename); if (d.put && isTube(d.put)) state.keepTube(d.put); if (d.put && swaps()) { const { replace } = goal; if (turned()) { use([d.put], { replace }); toItem(); } return; } if (d.put) return mode === 'edit' ? use([d.put], 'draft').then(redraw) : open(null, d.put);
+    if (d.erase) return erase(d.erase); if (d.swap) return swapOut(d.swap); if (d.tubeswap) return ytFromTube(d.tubeswap); if (d.rename) return rename(d.rename); if (d.put && isTube(d.put)) state.keepTube(d.put); if (d.put && swaps()) { const { replace } = goal; if (turned()) { use([d.put], { replace }); toItem(); } return; } if (d.put) return mode === 'edit' ? use([d.put], 'draft').then(redraw) : open(null, d.put);
     if (b.id === 'addFiles') return library.choose ? pick(FILES.songs, 'draft') : pick('', null);
     if (mode !== 'edit') return; if (d.songs) return songPress(d.songs); if (d.tick) return change(p => { p.songs = p.songs.includes(d.tick) ? p.songs.filter(id => id !== d.tick) : [...p.songs, d.tick]; }); if (d.cutsong) return change(p => { p.songs.splice(Number(d.cutsong), 1); }); if (d.more) return openMenu(b, Number(d.more)); if (d.songway) return change(p => { const id = tracksOf(p)[Number(d.songway)], on = wayOf(p, id), at = p.atEnd; setWay(p, id, on ? null : 'endless'); if (on && at === 'endless' && loopedFrom) p.atEnd = loopedFrom; else if (!on && p.atEnd === 'endless') loopedFrom = at; }); if (d.asface) { facing = false; return use([d.asface], { face: true }); } if (d.add === 'still' && (facing || $('#fFaces').dataset.any === 'yes')) { facing = !facing; fill(); return facing && $('#fFaces').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } if (d.add === 'still' || d.add === 'faceFile') return pick(FILES.still, { face: true }); if (d.out) return change(p => { stopListening(); if (p.songs.includes(d.out)) cutSong(p, p.songs.indexOf(d.out)); }); if (d.add) return openFrom(b, { songs: 'song', video: 'video', photos: 'photo' }[d.add]); if (d.drop && back()) return change(p => { if (p.video) p.video = null; else p.photos.splice(Number(d.drop), 1); }); if (d.drop && draft.kind === 'video') return change(p => { p.cover = false; p.face = null; }); if (d.drop) return change(p => picturesOf(p, (p.kind === 'photos' ? [...p.photos] : [p.picture]).filter((_, i) => i !== Number(d.drop))));
     if (b.id === 'fRepeat') return change(p => { p.atEnd = goesRound(p) ? 'stop' : 'repeat'; }); if (b.id === 'fQuiet') return change(p => { p.atEnd = p.atEnd === 'silence' ? 'stop' : 'silence'; }); if (b.id === 'fFill') return change(p => { p.fill = !p.fill; });
@@ -465,7 +489,7 @@ export function startEditor(ctx, redraw) {
 
   let heard = null; // what guests hear, or what this phone plays by itself
   return {
-    sortFile,
+    sortFile, ytFromTube, clearYtSwap: () => { if (ytReplace.oldId) { endYtReplace(); redraw(); } },
     get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, get tab() { return back() ? 'Background' : at() < 0 && !runWith(state.show, draft.id) ? 'New item' : 'Item'; }, get holds() { return draft ? draft.songs.length + draft.photos.length + !!draft.video + !!draft.picture : 0; }, has, rows, open, arrange, leave, escape, take, stopListening, takes, get aims() { return !!goal && !library.day; }, get webs() { return webs(); }, cuts: f => mode === 'edit' && !swaps() && f.type === 'song' && !!draft?.songs.includes(f.id),
     draw() {
       const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard && (!ears.alone || ear && ear.el === web)) stopListening(); heard = now; // the show starts, so listening here stops: both come out of the same speakers. In headphones it goes on

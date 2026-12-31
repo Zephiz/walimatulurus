@@ -43,6 +43,9 @@ test('the download button sits next to Play and downloads a real file into the l
   assert.equal(await row.locator('.press').last().getAttribute('data-tubedl'), null, 'Play stays the last press button');
 
   await dl.click();
+  await page.locator('.dlmenu [data-fmt="mp3"]').waitFor();
+  assert.equal(await page.locator('.dlmenu [data-fmt="mp4"]').count(), 1, 'both MP3 and MP4 offered');
+  await page.click('.dlmenu [data-fmt="mp4"]');
   await row.locator('.press.dl.done').waitFor({ timeout: 30000 });
 
   const info = await page.evaluate(async () => {
@@ -75,6 +78,7 @@ test('pressing Play on a downloaded row plays the local file offline, with no Yo
 test('a failing helper says why and leaves the button ready to try again', async () => {
   const row = page.locator('.card.hit', { hasText: 'A short one' });
   const dl = row.locator('[data-tubedl="shortshort1"]'); await dl.waitFor(); await dl.click();
+  await page.locator('.dlmenu [data-fmt="mp4"]').waitFor(); await page.click('.dlmenu [data-fmt="mp4"]');
   await until('the failure is shown in the app', async () => /helper doesn’t answer|start\.bat/.test(await page.innerText('#news')), 10000);
   await until('the download button is ready again', async () => await row.locator('[data-tubedl="shortshort1"]:not(:disabled)').count() === 1, 5000);
 });
@@ -87,6 +91,8 @@ test('Music tab downloads MP3 into songs on this device, kept apart from the MP4
   const dl = row.locator('[data-tubedl="pianopiano1"]'); await dl.waitFor();
   assert.equal(await dl.isEnabled(), true);
   await dl.click();
+  await page.locator('.dlmenu [data-fmt="mp3"]').waitFor();
+  await page.click('.dlmenu [data-fmt="mp3"]');
   await row.locator('.press.dl.done').waitFor({ timeout: 30000 });
 
   const info = await page.evaluate(async () => {
@@ -98,4 +104,51 @@ test('Music tab downloads MP3 into songs on this device, kept apart from the MP4
   assert.equal(info.legacy, info.vid); assert.equal(info.type, 'song'); assert.match(info.name, /\.mp3$/);
   assert.equal(info.size, mp3().length); assert.equal(info.localSize, mp3().length); assert.equal(info.inMusic, true); assert.equal(info.inVideos, true);
   assert.ok(dlUrls.some(u => new URL(u).searchParams.get('audio') === '1') && dlUrls.some(u => !new URL(u).searchParams.get('audio')), 'page asked for audio=1 on Music and MP4 on Videos');
+});
+
+test('Replace dialog offers YouTube, downloads an MP3 and swaps it in everywhere', async () => {
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
+  if (await page.evaluate(() => document.body.dataset.mode !== 'arrange')) await page.click('#tools [data-edit=arrange]');
+  await page.click('#tabs [data-tab=music]');
+  const oldId = await page.evaluate(async () => {
+    const show = await (await import('/js/store.js')).loadShow();
+    return Object.values(show.files).find(f => f.name === 'Song 1.mp3' || f.name.startsWith('Song 1'))?.id;
+  });
+  assert.ok(oldId, 'seeded Song 1 exists');
+  await page.click(`[data-swap="${oldId}"]`);
+  await page.locator('dialog.ask', { hasText: 'Replace' }).waitFor();
+  await page.waitForTimeout(450); await page.locator('dialog.ask button', { hasText: 'YouTube' }).click();
+
+  await page.locator('.says.ytrep').waitFor({ timeout: 10000 });
+  await page.locator('.card.hit').first().waitFor({ timeout: 10000 }); // search started on its own with the file's name
+  assert.ok(await page.inputValue('#search'), 'YouTube search box prefilled with song name');
+
+  const row = page.locator('.card.hit', { hasText: '<img src=x' }); // evilevilev1: never downloaded before
+  await row.locator('[data-tubeswap="evilevilev1"]').click();
+  await until('the MP3 was swapped into every place of Song 1', async () => page.evaluate(async (oid) => {
+    const show = await (await import('/js/store.js')).loadShow(), part = show.parts.find(p => p.name === 'Guests arrive');
+    return !!part && !part.songs.includes(oid) && part.songs.length === 2 && show.backgrounds[0].songs.length === 1 && show.backgrounds[0].songs[0] !== oid;
+  }, oldId), 30000);
+
+  const after = await page.evaluate(async (oid) => {
+    const st = await import('/js/store.js'), show = await st.loadShow(), part = show.parts.find(p => p.name === 'Guests arrive');
+    const nid = show.backgrounds[0].songs[0], f = show.files[nid], local = await st.getFile(f);
+    return { nid, inPart: part.songs.includes(nid), type: f?.type, name: f?.name, local: !!local, bannerGone: !document.querySelector('.says.ytrep') };
+  }, oldId);
+  assert.ok(after.nid && after.nid !== oldId && after.inPart, 'new MP3 id is in the part and background');
+  assert.equal(after.type, 'song'); assert.match(after.name, /\.mp3$/); assert.equal(after.local, true); assert.equal(after.bannerGone, true);
+
+  // Cancel leaves nothing pending
+  const s3 = await page.evaluate(async () => {
+    const show = await (await import('/js/store.js')).loadShow();
+    return Object.values(show.files).find(f => /^Song 3/.test(f.name))?.id;
+  });
+  await page.click(`[data-swap="${s3}"]`);
+  await page.waitForTimeout(450); await page.locator('dialog.ask button', { hasText: 'YouTube' }).click();
+  await page.locator('.says.ytrep').waitFor({ timeout: 10000 });
+  await page.click('[data-edit=ytSwapOff]');
+  await page.waitForSelector('.says.ytrep', { state: 'detached' });
+
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
+  await page.click('#tools [data-edit=done]');
 });

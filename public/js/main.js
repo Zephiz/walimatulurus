@@ -6,7 +6,7 @@ import { startEars } from './ears.js';
 import { Mirror } from './mirror.js';
 import { askedNow, build, dayHits, draw as paint, found, lentOf, library, phonesOn, bedSlideTo, choseSong, slideTo, songsStill, followAgain, touchedSongs, viewTo, faceWays, tick, wentBack } from './screen.js';
 import { $, $$, AGAIN, ask, bedLine, bedTile, esc, fileWords, fill, fingerOn, icon, onlyCloses, put, takes, whenFree } from './ui.js';
-import { downloadTube } from './tubedl.js';
+import { downloadTube, endYtReplace, savedFileId } from './tubedl.js';
 
 // ctx: { phone, state, link, show, s, can, own, position(), bedAt(), say() }. warns: lines above the player. after: what else a page draws.
 export function start(ctx, { warns, after = () => {}, jobs = {} }) {
@@ -84,7 +84,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // On a phone the page scrolls. A list opens where it was left, and its bar stays where it is.
   const field = $('#search'), left = {}, run = $('#run'), placeOf = () => library.day ? 'day' : library.which;
   function openTab(which, keep = '') { // keep: what was typed in the search
-    const y = ctx.phone ? scrollY : 0, top = ctx.phone ? run.getBoundingClientRect().top + y : 0; left[placeOf()] = y > top ? y : 0; library.day = which === 'day'; if (!library.day) library.which = which; library.query = field.value = keep; $('#noSearch').hidden = !keep; library.tube = null;
+    const y = ctx.phone ? scrollY : 0, top = ctx.phone ? run.getBoundingClientRect().top + y : 0; left[placeOf()] = y > top ? y : 0; library.day = which === 'day'; if (!library.day) library.which = which; library.query = field.value = keep; $('#noSearch').hidden = !keep; library.tube = null; endYtReplace(); closeDlMenu();
     draw(); if (ctx.phone) { if (y > top) scrollTo(0, Math.max(top, left[placeOf()] || 0)); } else if (!library.day) $('#lib').scrollTop = 0;
   }
   ctx.openTab = openTab; ctx.noSearch = () => { if (library.query || library.cat) { library.query = field.value = library.cat = ''; $('#noSearch').hidden = true; draw(); } };
@@ -176,7 +176,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     if (d.say && b.closest('.card')) { if (d.say === 'choose') picked = performance.now(); else if (e.detail && performance.now() - picked < 400) return; }
     if (b.closest('.mine')) { if (e.detail && b.closest('#stage')) { if (b.closest('.psong') && !songsStill() && !(sameAs(e) && nexted.id === b.id && later())) return; if (['again', 'skipSong'].includes(b.id)) nowAs(b.id, e); } followAgain(); } else if (b.closest('.psong')) { if (b.closest('.psong.on') && v.live || e.detail && !songsStill()) return; choseSong(); }
     if (d.view) { if (ctx.own) turned.black.mine = Date.now(); viewTo(d.view, ctx.own); return draw(); }
-    if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.tubedl) { const x = (library.tube?.list || []).find(x => x.video === d.tubedl); if (x) downloadTube(x, state, draw, library.which === 'music'); return; } if (d.keeps) { state.keepTube(d.keeps); return draw(); } if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
+    if (d.say) return ctx.say(d.say, d.extra ? JSON.parse(d.extra) : {}); if (d.do) return jobs[d.do]?.(b); if (d.look !== undefined) { ctx.looked = d.look || null; return draw(); } if (d.hear) return ears.hear(d.hear); if (d.tubedl) { const x = (library.tube?.list || []).find(x => x.video === d.tubedl); if (x) openDlMenu(b, x); return; } if (d.keeps) { state.keepTube(d.keeps); return draw(); } if (d.key) return key(d.of, Number(d.key), !!b.closest('.card')); // in the library the key counts for everyone
     if (d.face !== undefined) { closeWays(!e.detail); const { display2 } = ctx.show; return ctx.say('black', { on: !!d.face, which: d.face || null, second: !!d.face && d.face === display2 }); } // second: for a projector window from before
     if (d.bg) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { id: d.bg }); } if (d.bgsong) { if (!ctx.phone) closeMenu(!e.detail); return ctx.say('setBed', { song: d.bgsong }); } if (d.event) { closeMenu(!e.detail); return toEvent(d.event); } if (menu && d.edit) closeMenu();
     if (d.tab) { openTab(d.tab); return library.day ? undefined : listOpened(); } const job = d.press || b.id; if (Object.hasOwn(presses, job)) return presses[job](b, e);
@@ -197,8 +197,31 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     if (library.tube !== mine) return; Object.assign(mine, { list, error, busy: false }); if (error) mine.asked = ''; draw();
   }
   function toTop() { if (!ctx.phone) return void ($('#lib').scrollTop = 0); const top = run.getBoundingClientRect().top; if (top < 0) scrollTo(0, scrollY + top); }
+  // Tapping download on a YouTube result asks which format to save: MP3 song or MP4 video.
+  let dlMenuEl = null, dlMenuOff = null;
+  function closeDlMenu() { if (dlMenuOff) dlMenuOff(); if (dlMenuEl) { dlMenuEl.remove(); dlMenuEl = null; } }
+  function openDlMenu(btn, x) {
+    const wasSame = dlMenuEl?.dataset?.for === x.video; closeDlMenu(); if (wasSame) return; // second tap on same button closes it
+    dispatchEvent(new Event('closemenus'));
+    const hasLocal = audio => { const id = savedFileId(x.video, state.show, audio); return !!(id && state.show.files[id]); };
+    const mp3Saved = hasLocal(true), mp4Saved = hasLocal(false), el = document.createElement('div');
+    el.className = 'menu dlmenu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', 'Choose download format'); el.dataset.for = x.video;
+    el.innerHTML = `<button type="button" class="dlopt" role="menuitem" data-fmt="mp3"${mp3Saved ? ' disabled' : ''}>${icon('music')}<span><b>MP3</b><small>${mp3Saved ? 'Already on this device · in Music' : 'Audio only · saved to Music'}</small></span>${mp3Saved ? icon('tick') : ''}</button><button type="button" class="dlopt" role="menuitem" data-fmt="mp4"${mp4Saved ? ' disabled' : ''}>${icon('video')}<span><b>MP4</b><small>${mp4Saved ? 'Already on this device · in Videos' : 'Video with sound · saved to Videos'}</small></span>${mp4Saved ? icon('tick') : ''}</button>`;
+    document.body.append(el); dlMenuEl = el;
+    const r = btn.getBoundingClientRect(), mw = Math.max(el.offsetWidth, 215), mh = el.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw)), top = r.bottom + mh + 10 < window.innerHeight ? r.bottom + 4 : Math.max(8, r.top - mh - 4);
+    el.style.cssText += `;position:fixed;left:${left}px;top:${top}px;width:${mw}px;z-index:60;margin:0`;
+    el.addEventListener('click', ev => { const opt = ev.target.closest('[data-fmt]'); if (!opt || opt.disabled) return; const audio = opt.dataset.fmt === 'mp3'; closeDlMenu(); downloadTube(x, state, draw, audio); });
+    const onDown = ev => { if (!el.contains(ev.target) && !ev.target.closest('[data-tubedl]')) closeDlMenu(); };
+    const onKey = ev => { if (ev.key === 'Escape') { ev.stopImmediatePropagation(); ev.preventDefault(); closeDlMenu(); btn.isConnected && btn.focus({ preventScroll: true }); } };
+    const onClose = () => closeDlMenu(), timer = setTimeout(() => {
+      document.addEventListener('pointerdown', onDown, true); document.addEventListener('keydown', onKey, true);
+      document.addEventListener('closemenus', onClose); document.addEventListener('scroll', onClose, true); window.addEventListener('resize', onClose);
+    }, 0);
+    dlMenuOff = () => { clearTimeout(timer); document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey, true); document.removeEventListener('closemenus', onClose); document.removeEventListener('scroll', onClose, true); window.removeEventListener('resize', onClose); dlMenuOff = null; };
+  }
   const tubeOpen = () => !!library.tube && !library.day; // Back keeps the words for the search in the files, and x clears them
-  function tubeBack(clear = false) { library.tube = null; ears.stop(); if (clear === true) { library.query = field.value = ''; $('#noSearch').hidden = true; } draw(); toTop(); }
+  function tubeBack(clear = false) { closeDlMenu(); endYtReplace(); library.tube = null; ears.stop(); if (clear === true) { library.query = field.value = ''; $('#noSearch').hidden = true; } draw(); toTop(); }
   Object.assign(jobs, { tube: askTube, tubeGo: askTube, tubeBack: () => tubeBack(), tubeOff: () => tubeBack(true) });
   jobs.inFiles = () => { const q = library.query; openTab(library.which, q); };
   let away = false, timer = 0; const letGo = () => { clearTimeout(timer); if (!ctx.phone) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; timer = setTimeout(() => { away = false; }, 5000); } }, 6000); };
