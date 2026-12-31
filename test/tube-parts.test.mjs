@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as L from '../public/js/logic.js';
 import worker from '../worker/worker.js';
 import { forget, secondsOf, tube } from '../worker/tube.js';
-import { nameFromHeaders, readStream } from '../public/js/tubedl.js';
+import { dlJobs, downloadTube, nameFromHeaders, readStream } from '../public/js/tubedl.js';
 import { doorHere } from '../scripts/serve.mjs';
 
 const real = globalThis.fetch, KEY = 'the-secret-key', at = 'https://show.test'; let asked = [];
@@ -121,4 +121,30 @@ test('the page stream reader counts bytes to 100% and names files from headers s
   assert.equal(nameFromHeaders(new Headers({ 'Content-Disposition': `attachment; filename="plain.mp4"; filename*=UTF-8''Anugerah%20Terindah.mp4` })), 'Anugerah Terindah.mp4');
   assert.equal(nameFromHeaders(new Headers({ 'Content-Disposition': 'attachment; filename="A:B/C?.mp4"' })), 'ABC.mp4');
   assert.equal(nameFromHeaders(new Headers(), 'fallback.mp4'), 'fallback.mp4');
+});
+
+test('a new-route retry passes avoided ports to the helper and returns its failed ports to the phone', async () => {
+  let gotUrl = '';
+  globalThis.fetch = async url => { gotUrl = String(url); return Response.json({ error: 'busy', ports: [13005, 11001] }, { status: 422 }); };
+  const env = { TUBE_CLOUD_URL: 'https://cloud.helper.test', TUBE_CLOUD_KEY: 'ck' };
+  const r = await ask('/tube/save?id=aaaaaaaaaaa&audio=1&avoid=10001,12002,999', { env });
+  assert.equal(r.status, 422);
+  assert.equal(new URL(gotUrl).searchParams.get('avoid'), '10001,12002', 'only valid sticky ports are forwarded');
+  assert.deepEqual(await r.json(), { error: 'busy', ports: [13005, 11001] }, 'failed ports come back for the next retry');
+  globalThis.fetch = async () => Response.json({ error: 'busy again' }, { status: 422 });
+  const r2 = await ask('/tube/save?id=aaaaaaaaaaa&avoid=10001', { env });
+  assert.deepEqual(await r2.json(), { error: 'busy again' }, 'no empty ports field when helper sends none');
+});
+
+test('downloadTube remembers failed routes on the error entry and merges them into the next retry', async () => {
+  const urls = [], st = { failures: [], fire() {} };
+  globalThis.fetch = async url => { urls.push(String(url)); return Response.json({ error: 'Routes were busy', ports: [12000] }, { status: 422 }); };
+  assert.equal(await downloadTube({ video: 'aaaaaaaaaaa', name: 'Song' }, st, () => {}, true), null);
+  assert.equal(st.failures.length, 1); assert.deepEqual(st.failures[0].tubeRetry, { video: 'aaaaaaaaaaa', name: 'Song', audio: true, avoid: [12000] });
+  globalThis.fetch = async url => { urls.push(String(url)); return Response.json({ error: 'Routes were busy', ports: [12001] }, { status: 422 }); };
+  assert.equal(await downloadTube({ video: 'aaaaaaaaaaa', name: 'Song' }, st, () => {}, true, st.failures[0].tubeRetry.avoid), null);
+  assert.equal(st.failures.length, 1, 'replaced the old banner line for the same format');
+  assert.deepEqual(st.failures[0].tubeRetry.avoid, [12000, 12001]);
+  assert.equal(new URL(urls[0], 'https://show.test').searchParams.get('avoid'), null); assert.equal(new URL(urls[1], 'https://show.test').searchParams.get('avoid'), '12000'); assert.equal(dlJobs.size, 0, 'job slot freed after failure');
+
 });

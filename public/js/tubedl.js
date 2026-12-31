@@ -42,18 +42,18 @@ export async function readStream(res, onBytes = () => {}) {
   return { blob: new Blob(parts, { type: res.headers.get('Content-Type') || 'video/mp4' }), size: got };
 }
 
-export async function downloadTube(x, state, redraw = () => {}, audio = false) {
+export async function downloadTube(x, state, redraw = () => {}, audio = false, avoid = []) {
   const video = x?.video, jobKey = dlKey(video, audio); if (!video || dlJobs.has(jobKey)) return null;
   let last = '';
   const say = (label, done = 0) => { if (label === last) return; last = label; dlJobs.set(jobKey, { label, done }); redraw(); };
   say('…', 0);
   try {
-    const qs = new URLSearchParams({ id: video }); if (audio) qs.set('audio', '1');
+    const qs = new URLSearchParams({ id: video }); if (audio) qs.set('audio', '1'); if (avoid?.length) qs.set('avoid', [...new Set(avoid)].join(','));
     const res = await fetch(`/tube/save?${qs}`);
     if (!res.ok || res.redirected) {
-      const raw = await res.text().catch(() => ''); let why = '';
-      try { why = JSON.parse(raw).error || ''; } catch { /* plain text from the Worker */ }
-      throw new Error(res.redirected || res.status === 401 ? 'Sign in again, then press Download' : why || (raw && raw.length < 300 ? raw : `The download helper answered ${res.status}`));
+      const raw = await res.text().catch(() => ''); let why = '', ports = [];
+      try { const j = JSON.parse(raw); why = j.error || ''; if (Array.isArray(j.ports)) ports = j.ports.filter(n => Number.isInteger(n)); } catch { /* plain text from the Worker */ }
+      const err = new Error(res.redirected || res.status === 401 ? 'Sign in again, then press Download' : why || (raw && raw.length < 300 ? raw : `The download helper answered ${res.status}`)); err.ports = ports; throw err;
     }
     const { blob } = await readStream(res, (got, total) => {
       say(total ? `${Math.min(99, Math.floor(got / total * 100))}%` : `${Math.floor(got / 1048576)}MB`, total ? got / total : 0);
@@ -65,10 +65,16 @@ export async function downloadTube(x, state, redraw = () => {}, audio = false) {
     const file = new File([blob], name, { type: ctype }), before = (state.failures || []).length;
     const added = await state.addFiles([file]);
     if (!added?.length) throw new Error(state.failures?.slice(before).at(-1)?.why || 'The file couldn’t be saved on this device.');
-    const map = readMap(); map[jobKey] = added[0]; if (!audio) map[video] = added[0]; writeMap(map); dlJobs.delete(jobKey); redraw(); return added[0];
+    const map = readMap(); map[jobKey] = added[0]; if (!audio) map[video] = added[0]; writeMap(map); dlJobs.delete(jobKey);
+    if (state.failures?.length) { const left = state.failures.filter(f => !(f.tubeRetry?.video === video && f.tubeRetry.audio === !!audio)); if (left.length !== state.failures.length) { state.failures = left; state.fire?.(); } }
+    redraw(); return added[0];
   } catch (error) {
     dlJobs.delete(jobKey);
-    if (state.failures && !state.failures.some(f => f.name === (x.name || video) && f.why === error.message)) { state.failures.push({ name: x.name || video, why: error.message }); state.fire?.(); }
+    if (state.failures) {
+      const prior = state.failures.find(f => f.tubeRetry?.video === video && f.tubeRetry.audio === !!audio)?.tubeRetry?.avoid || [], merged = [...new Set([...(avoid || []), ...prior, ...(error.ports || [])])];
+      state.failures = state.failures.filter(f => !(f.tubeRetry?.video === video && f.tubeRetry.audio === !!audio) && !(f.name === (x.name || video) && f.why === error.message));
+      state.failures.push({ name: x.name || video, why: error.message, tubeRetry: { video, name: x.name || video, audio: !!audio, avoid: merged } }); state.fire?.();
+    }
     redraw(); return null;
   }
 }

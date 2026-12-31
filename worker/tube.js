@@ -34,33 +34,34 @@ function helpersFor(env) {
   add(env.TUBE_DL_URL, env.TUBE_DL_KEY); // optional home-PC helper kept as a fallback
   return list;
 }
-async function fetchHelper(h, vid, audio, ms) {
+async function fetchHelper(h, vid, audio, ms, avoid = []) {
   const target = new URL(h.base + '/api/download');
-  target.searchParams.set('id', vid); if (audio) target.searchParams.set('audio', '1'); if (h.key) target.searchParams.set('key', h.key);
+  target.searchParams.set('id', vid); if (audio) target.searchParams.set('audio', '1'); if (h.key) target.searchParams.set('key', h.key); if (avoid.length) target.searchParams.set('avoid', avoid.join(','));
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms); // limits only the wait for the first answer; the file stream itself can run longer
   let r; try { r = await fetch(target.href, { signal: ctl.signal }); } catch (err) { const late = err?.name === 'TimeoutError' || err?.name === 'AbortError'; return { ok: false, error: late ? 'The download helper didn’t answer in time (long videos can take a little longer). Press Download once more to try again.' : 'The download helper didn’t answer (network connection). Try again in a moment.' }; } finally { clearTimeout(timer); }
   if (r.ok) return { ok: true, r };
-  const raw = await r.text().catch(() => ''); let msg = '';
-  try { msg = JSON.parse(raw).error || ''; } catch { msg = raw && raw.length < 400 ? raw : ''; }
+  const raw = await r.text().catch(() => ''); let msg = '', ports = [];
+  try { const j = JSON.parse(raw); msg = j.error || ''; if (Array.isArray(j.ports)) ports = j.ports.filter(n => Number.isInteger(n)); } catch { msg = raw && raw.length < 400 ? raw : ''; }
   try { await r.body?.cancel(); } catch { /* already closed */ }
-  return { ok: false, error: msg || `The download helper answered ${r.status}.` };
+  return { ok: false, error: msg || `The download helper answered ${r.status}.`, ports };
 }
 async function download(url, env) {
   const vid = url.searchParams.get('id') || ''; if (!/^[\w-]{11}$/.test(vid)) return Response.json({ error: 'Which video? Give its 11-letter id.' }, { status: 400 });
   const audio = url.searchParams.get('audio') === '1', helpers = helpersFor(env); // audio=1 asks for MP3 (Music tab); otherwise MP4 (Videos tab)
+  const avoid = (url.searchParams.get('avoid') || '').split(',').map(Number).filter(n => Number.isInteger(n) && n >= 10000 && n <= 19999).slice(0, 60);
   if (!helpers.length) return Response.json({ error: 'The download helper isn’t set up yet.' }, { status: 503 });
-  let lastError = '';
+  let lastError = '', lastPorts = [];
   for (const h of helpers) {
-    const got = await fetchHelper(h, vid, audio, 190e3);
+    const got = await fetchHelper(h, vid, audio, 190e3, avoid);
     if (got.ok) {
       const r = got.r, headers = { 'Content-Type': r.headers.get('Content-Type') || (audio ? 'audio/mpeg' : 'video/mp4'), 'Cache-Control': 'no-store', 'Content-Disposition': r.headers.get('Content-Disposition') || `attachment; filename="${vid}.${audio ? 'mp3' : 'mp4'}"` };
       if (r.headers.get('Content-Length')) headers['Content-Length'] = r.headers.get('Content-Length');
       return new Response(r.body, { status: 200, headers });
     }
-    lastError = got.error;
+    lastError = got.error; lastPorts = got.ports || [];
   }
   // 422 rather than 502: Cloudflare swaps origin 502 pages for its own HTML page and hides our reason
-  return Response.json({ error: lastError || 'The download helper couldn’t fetch this one. Try again in a moment.' }, { status: 422 });
+  return Response.json({ error: lastError || 'The download helper couldn’t fetch this one. Try again in a moment.', ...(lastPorts.length ? { ports: lastPorts } : {}) }, { status: 422 });
 }
 
 export async function tube(request, env, url, now = Date.now()) {

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { media, playFile, seed, start } from './help.mjs';
 import { youtube } from './youtube.mjs';
 
-let app, page, big; const dlUrls = [];
+let app, page, big; const dlUrls = []; let shortTries = 0;
 const wait = ms => page.waitForTimeout(ms);
 const until = async (what, fn, ms = 15000) => {
   const end = Date.now() + ms; let last;
@@ -20,7 +20,10 @@ before(async () => {
   await youtube(app.context); // the search and thumbnails; the newest /tube/save route below wins for downloads
   await app.context.route(u => u.pathname === '/tube/save', async r => {
     const u = new URL(r.request().url()), id = u.searchParams.get('id'); dlUrls.push(u.href);
-    if (id === 'shortshort1') return r.fulfill({ status: 502, contentType: 'text/plain', body: 'The download helper doesn’t answer. Is start.bat running on the helper computer?' });
+    if (id === 'shortshort1' && shortTries < 2) {
+      shortTries++;
+      return r.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'Routes were busy or blocked for this one.', ports: [shortTries === 1 ? 11001 : 12002] }) });
+    }
     if (u.searchParams.get('audio') === '1') {
       const b = mp3();
       return r.fulfill({ status: 200, body: b, headers: { 'Content-Type': 'audio/mpeg', 'Content-Length': String(b.length), 'Content-Disposition': 'attachment; filename="Piano for a wedding.mp3"' } });
@@ -79,12 +82,24 @@ test('pressing Play on a downloaded row plays the local file offline, with no Yo
   await app.context.setOffline(false);
 });
 
-test('a failing helper says why and leaves the button ready to try again', async () => {
-  const row = page.locator('.card.hit', { hasText: 'A short one' });
+test('a failing helper shows Retry new route, avoids the failed routes and saves the file when retried', async () => {
+  const row = page.locator('.card.hit', { hasText: 'A short one' }), before = dlUrls.length;
   const dl = row.locator('[data-tubedl="shortshort1"]'); await dl.waitFor(); await dl.click();
   await page.locator('.dlmenu [data-fmt="mp4"]').waitFor(); await page.click('.dlmenu [data-fmt="mp4"]');
-  await until('the failure is shown in the app', async () => /helper doesn’t answer|start\.bat/.test(await page.innerText('#news')), 10000);
+  await until('the failure and Retry button are shown', async () => (await page.innerText('#news')).includes('Routes were busy') && await page.locator('#news [data-job="retryTube"]').count() === 1, 10000);
   await until('the download button is ready again', async () => await row.locator('[data-tubedl="shortshort1"]:not(:disabled)').count() === 1, 5000);
+
+  await page.click('#news [data-job="retryTube"]');
+  await until('the first retry also failed and brought a fresh Retry button', async () => await page.locator('#news [data-job="retryTube"]').count() === 1 && (await page.innerText('#news')).includes('Routes were busy'), 10000);
+  const firstTwo = dlUrls.slice(before, before + 2).map(h => new URL(h));
+  assert.equal(firstTwo.length, 2, 'one retry ran'); assert.equal(firstTwo[0].searchParams.get('avoid'), null, 'first press had no avoid list'); assert.equal(firstTwo[1].searchParams.get('avoid'), '11001', 'retry avoided the first failed route');
+  await until('retry button clickable after guard window', async () => !(await page.locator('#news [data-job="retryTube"]').isDisabled()), 2000); await wait(800);
+
+  await page.click('#news [data-job="retryTube"]');
+  await until('the second retry downloaded the MP4, ticked it and cleared the error', async () => await row.locator('.press.dl.done').count() === 1 && !(await page.innerText('#news')).includes('Routes were busy'), 20000);
+  assert.equal(dlUrls.length - before, 3, 'third attempt ran');
+  const thirdAvoid = (new URL(dlUrls[dlUrls.length - 1]).searchParams.get('avoid') || '').split(',');
+  assert.ok(thirdAvoid.includes('11001') && thirdAvoid.includes('12002'), 'second retry avoided both failed routes');
 });
 
 test('Music tab downloads MP3 into songs on this device, kept apart from the MP4', async () => {

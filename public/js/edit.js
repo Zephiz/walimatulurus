@@ -10,7 +10,7 @@ import { moved, timeNow } from './late.js';
 import { MORE, act, catTag, choices, library, timesNow, waySign } from './screen.js';
 import { HERE, onlinePart, thumbOf, tubeThumb } from './store.js';
 import { Tube } from './tube.js';
-import { downloadTube, savedFileId, ytReplace, beginYtReplace, endYtReplace } from './tubedl.js';
+import { dlJobs, dlKey, downloadTube, savedFileId, ytReplace, beginYtReplace, endYtReplace } from './tubedl.js';
 import { $, $$, FACES, ask, askText, bedLine, bedTile, esc, faceFiles, faceOf, fileWords, icon, itemWords, lasts, lever, put, setLever, setSlide, tile, timeCell, timeLine, two, under, wave, words } from './ui.js';
 
 const FILES = { songs: 'audio/*,.mp3,.m4a,.wav,.ogg,.flac', video: 'video/*,.mp4,.mkv', photos: 'image/*', still: 'image/*,video/*,.mp4,.mkv' }; // still: what guests see while songs play
@@ -288,7 +288,7 @@ export function startEditor(ctx, redraw) {
     if (shift) says.push(`<div class="says"><p>Times moved <b>${shift}</b></p><button class="little" ${act('late', { original: true })}${ctx.can ? '' : ' disabled'}>Original times</button></div>`);
     if (busy) says.push(`<div class="says"><p>${esc(busy.text)}</p><span class="load"><i style="width:${Math.round(busy.done * 100)}%"></i></span>${state.busy?.canStop ? '<button class="little" data-job="stop">Stop</button>' : ''}</div>`);
     if (state.making) says.push(`<div class="says"><p>Making a smaller copy of ${esc(state.making.name)}${state.making.left ? ` (${state.making.left} more)` : ''}. Keep this page open.</p><span class="load"><i style="width:${Math.round(state.making.done * 100)}%"></i></span></div>`);
-    if (failures.length) says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p><button class="little" data-job="seen">OK</button></div>`);
+    if (failures.length) { const retryBtns = state.failures.length ? state.failures.slice(0, 4).map(x => x.tubeRetry && !dlJobs.has(dlKey(x.tubeRetry.video, x.tubeRetry.audio)) ? `<button class="little dlRetry" data-job="retryTube" data-taken="${esc(`${x.tubeRetry.video}|${x.tubeRetry.audio ? '1' : '0'}`)}">${icon('download')}Retry ${x.tubeRetry.audio ? 'MP3' : 'MP4'} · new route</button>` : '').join('') : ''; says.push(`<div class="says bad">${icon('warn')}<p>${failures.slice(0, 4).map(x => `<b>${esc(x.name)}</b>: ${esc(x.why)}`).join('<br>')}${failures.length > 4 ? `<br>and ${failures.length - 4} more` : ''}</p>${retryBtns}<button class="little" data-job="seen">OK</button></div>`); }
     if (theirs) says.push(`<div class="says"><p>Someone else changed the order in the shared folder${theirs.changed ? ` (${new Date(theirs.changed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${count(theirs.parts.length ?? theirs.parts, 'item')})` : ''}</p><button class="little" data-job="theirs">Use that order</button><button class="little" data-job="mine">Keep mine and send it</button></div>`);
     if (state.filled?.length) says.push(`<div class="says"><p>${state.filled[0].was ? `“${esc(state.filled[0].was)}” replaced by ` : 'Placeholders replaced: '}${state.filled.map(x => `“${esc(x.name)}” in ${esc(joined(x.names))}`).join(', ')}</p><button class="little" data-job="forgetFilled">OK</button></div>`);
     if (state.madeWay) here.push(`<div class="says"><p><b>${esc(state.madeWay.name)}</b>: ${state.madeWay.text}</p><button class="little" data-job="wayBack">Undo</button><button class="little" data-job="forgetWay">OK</button></div>`);
@@ -359,7 +359,12 @@ export function startEditor(ctx, redraw) {
   // The button that was pressed has gone. The one that took its place has the focus then, so a second Enter never goes to the show.
   const binAt = id => $$('[data-erase]').findIndex(b => b.dataset.erase === id), refocus = n => setTimeout(() => { if (document.activeElement === document.body) { const all = $$('[data-erase]'); (all[n] || all.at(-1) || $('#addFiles'))?.focus({ preventScroll: true }); } }, 500);
   const jobs = {
-    stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
+    stop: () => state.stop(), seen: () => { state.failures = []; if (ctx.phone) state.job('seen'); }, retryTube: async taken => {
+      const [vid, a] = String(taken || '').split('|'), audio = a === '1', i = (state.failures || []).findIndex(x => x.tubeRetry?.video === vid && x.tubeRetry.audio === audio), r = i >= 0 ? state.failures[i].tubeRetry : null;
+      if (!r || dlJobs.has(dlKey(r.video, r.audio))) return;
+      state.failures.splice(i, 1); state.fire?.(); redraw();
+      await downloadTube({ video: r.video, name: r.name }, state, redraw, r.audio, r.avoid);
+    }, theirs: () => state.useTheirs(), mine: () => tried(state.send(true)), save: () => state.save(),
     undo: () => { if (Date.now() - putBackAt < 700) return; putBackAt = Date.now(); const on = state.removed?.on, id = state.putBack(); if (id) show(id); if (on && ctx.s && ctx.s.state !== 'playing') { ctx.say('setBed', { id }); ctx.say('backup'); } }, forgetRemoved: () => { state.removed = null; }, goForth: () => state.goForth(), forgetUndone: () => { state.undone = null; }, forgetClash: () => { state.clash = null; }, forgetFilled: () => { state.filled = null; }, forgetAdded: () => { state.adds = []; },
     forgetWay: () => { state.madeWay = null; }, wayBack: () => { const { id, photos, video } = state.madeWay; state.madeWay = null; state.edit(show => { const b = bedOf(show, id); if (b) Object.assign(b, { photos, video }); }); },
     deleted: () => { deleted = !deleted; }, keepTaken: () => state.keepTaken(), dropTaken: () => state.dropTaken(), oneBack: id => state.keepTaken(state.asks.filter(x => x.f.id === id)), oneGone: id => state.dropTaken(state.asks.filter(x => x.f.id === id)),
