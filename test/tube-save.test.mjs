@@ -244,7 +244,7 @@ test('the + button saves YouTube as MP3 in Music (not a file) and it can still b
   }), 30000);
 });
 
-test('a YouTube entry added via + as MP4 plays online and the live preview on the following device moves', async () => {
+test('a YouTube entry added via + as MP4 plays online once: the laptop shows its picture, and the preview on a device that follows moves', async () => {
   if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
   await page.click('#tabs [data-tab=videos]'); await page.fill('#search', 'With something before it'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
   const row = page.locator('.card.hit', { hasText: 'With something before it' });
@@ -264,12 +264,16 @@ test('a YouTube entry added via + as MP4 plays online and the live preview on th
   await card.locator('.press:not(.hear)').first().click();
   await until('projector plays YouTube video', () => big.evaluate(id => (window.tubes || []).some(t => t.id === id && t.state === 1), ytVid), 18000);
 
-  await page.waitForSelector('#ytMirror:not([hidden])', { state: 'attached', timeout: 10000 });
-  await until('preview YouTube player on this device is playing past any ad', (id) => page.evaluate(id => { const m = document.querySelector('#ytMirror'); return (window.tubes || []).some(t => !t.gone && t.id === id && t.state === 1 && (!m || m.contains(t.frame))); }, ytVid), 18000);
-  const tA = await page.evaluate(id => Math.max(0, ...(window.tubes || []).filter(t => !t.gone && t.id === id && t.state === 1).map(t => t.getCurrentTime())), ytVid);
-  await page.waitForTimeout(1200);
-  const info = await page.evaluate(id => { const ts = (window.tubes || []).filter(t => !t.gone && t.id === id); return { max: Math.max(0, ...ts.map(t => t.getCurrentTime())) }; }, ytVid);
-  assert.ok(info.max > tA, `preview player time advances (${tA} -> ${info.max})`);
+  // The laptop with the projector plays it only there: its own preview is the picture, so it takes no internet from what guests see. Also under the Display.
+  const here = () => page.evaluate(() => ({ tubes: (window.tubes || []).filter(t => !t.gone).length, frames: document.querySelectorAll('iframe').length, hidden: document.querySelector('#film').hidden, picture: document.querySelector('#film').getAttribute('poster') || '' }));
+  await until('the laptop shows its picture', async () => { const h = await here(); return !h.hidden && h.picture.includes(ytVid); }); assert.deepEqual([(await here()).tubes, (await here()).frames], [0, 0], 'no second player on the laptop');
+  await page.click('#black'); await page.waitForTimeout(900); assert.deepEqual([(await here()).tubes, (await here()).frames, (await here()).hidden], [0, 0, false], 'under the Display too'); await page.click('#black'); await page.waitForTimeout(600);
+  // A phone or tablet that follows plays it along without sound: somebody reads the words of a song from it.
+  const moved = await page.evaluate(async id => {
+    const { Mirror } = await import('/js/mirror.js'), S = await import('/js/store.js'), f = Object.values((await S.loadShow()).files).find(f => f.id === id), box = document.createElement('div'), el = document.createElement('video'); box.append(el); document.body.append(box);
+    const m = new Mirror(el, {}); m.show({ f, at: 1, when: Date.now(), plays: true, still: false }); const end = Date.now() + 15000, now = () => m.ytT?.currentTime || 0; let from = 0; while (Date.now() < end && !(m.ytT?.state === 1 && (from = now()) > 1)) await new Promise(r => setTimeout(r, 100)); await new Promise(r => setTimeout(r, 1200)); const to = now(), muted = m.ytT?.muted; m.show(null); box.remove(); return { from, to, muted };
+  }, wantId);
+  assert.ok(moved.from > 1 && moved.to > moved.from && moved.muted, JSON.stringify(moved));
   await page.evaluate(() => { document.querySelector('#tabs [data-tab=day]')?.click(); });
 });
 
