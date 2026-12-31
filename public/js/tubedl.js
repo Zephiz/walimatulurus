@@ -2,6 +2,8 @@
 // and gives it to state.addFiles so it becomes an ordinary file of the show on this device, like an MP4 added from disk.
 // It then plays offline in the normal player (no YouTube frame, no YouTube logos, and it works in Background).
 
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 export const dlJobs = new Map(); // job key (dlKey) -> { label: '…' | '42%', done: 0..1 } while a download runs
 export const dlKey = (video, audio = false) => audio ? `${video}:a` : `${video}:v`;
 
@@ -31,6 +33,31 @@ export function nameFromHeaders(headers, fallback = 'video.mp4') {
   return name || fallback;
 }
 
+// Updates only the download buttons for this video in place while bytes arrive. Re-rendering the whole
+// list on every percent makes Safari on iPhone jump or flicker (cards, thumbnails and touch all get replaced).
+export function paintJobButtons(video, audio = false) {
+  if (typeof document === 'undefined') return;
+  const job = dlJobs.get(dlKey(video, audio)); if (!job) return;
+  const pct = Math.round((job.done || 0) * 100), inner = `${esc(job.label)}<span class="dlbar"><i style="width:${pct}%"></i></span>`;
+  const escSel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(video) : video;
+  for (const btn of document.querySelectorAll(`button[data-tubedl="${escSel}"], button[data-tubeswap="${escSel}"]`)) {
+    btn.classList.add('work'); btn.disabled = true;
+    if (btn.dataset.dlInner !== inner) {
+      btn.dataset.dlInner = inner; btn.textContent = job.label || '';
+      const bar = document.createElement('span'), fill = document.createElement('i'); bar.className = 'dlbar'; bar.append(fill); btn.append(bar);
+      const putFill = btn.querySelector('.dlbar i'); if (putFill) putFill.style.width = `${pct}%`;
+      // Keep put()'s cached html string matching what drawTube will render, so an unrelated redraw skips innerHTML on the list
+      for (let host = btn.parentElement; host; host = host.parentElement) {
+        if (typeof host.kept === 'string' && host.kept.includes('</button>')) {
+          const marker = btn.hasAttribute('data-tubedl') ? `data-tubedl="${video}"` : `data-tubeswap="${video}"`, at = host.kept.indexOf(marker);
+          if (at >= 0) { const st = host.kept.indexOf('>', at) + 1, en = host.kept.indexOf('</button>', st); if (st > 0 && en > st) host.kept = host.kept.slice(0, st) + inner + host.kept.slice(en); }
+          break;
+        }
+      }
+    }
+  }
+}
+
 // Reads the whole response stream, reporting (bytesSoFar, totalBytes) along the way. totalBytes is 0 if unknown.
 export async function readStream(res, onBytes = () => {}) {
   const total = Number(res.headers.get('Content-Length')) || 0, parts = [];
@@ -44,9 +71,9 @@ export async function readStream(res, onBytes = () => {}) {
 
 export async function downloadTube(x, state, redraw = () => {}, audio = false, avoid = []) {
   const video = x?.video, jobKey = dlKey(video, audio); if (!video || dlJobs.has(jobKey)) return null;
-  let last = '';
-  const say = (label, done = 0) => { if (label === last) return; last = label; dlJobs.set(jobKey, { label, done }); redraw(); };
-  say('…', 0);
+  let last = '', lastPct = -1;
+  const say = (label, done = 0) => { const pct = Math.round(done * 100); if (label === last && pct === lastPct) return; last = label; lastPct = pct; dlJobs.set(jobKey, { label, done }); paintJobButtons(video, audio); };
+  say('…', 0); redraw();
   try {
     const qs = new URLSearchParams({ id: video }); if (audio) qs.set('audio', '1'); if (avoid?.length) qs.set('avoid', [...new Set(avoid)].join(','));
     const res = await fetch(`/tube/save?${qs}`);

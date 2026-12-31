@@ -64,6 +64,27 @@ test('the download button sits next to Play and downloads a real file into the l
   await page.locator('.card.hit[data-file] .press.dl.done').first().waitFor();
 });
 
+
+test('while downloading, progress updates the button in place without re-rendering cards or stealing the row', async () => {
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
+  await page.click('#tabs [data-tab=videos]'); await page.fill('#search', 'breaks'); await page.click('#toTube button'); await page.waitForSelector('#cards .card.hit');
+  await app.context.route(u => u.pathname === '/tube/save' && u.searchParams.get('id') === 'breaksbrea1', async r => {
+    await new Promise(ok => setTimeout(ok, 2000));
+    const b = mp4();
+    return r.fulfill({ status: 200, body: b, headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(b.length), 'Content-Disposition': 'attachment; filename="Breaks.mp4"' } });
+  });
+  try {
+    const row = page.locator('#cards .card[data-file]', { hasText: 'Breaks in the middle' });
+    await row.locator('[data-tubedl="breaksbrea1"]').click(); await page.locator('.dlmenu [data-fmt="mp4"]').waitFor();
+    await page.click('.dlmenu [data-fmt="mp4"]');
+    await page.waitForSelector('[data-tubedl="breaksbrea1"] .dlbar', { timeout: 5000 });
+    await page.evaluate(() => { const row = document.querySelector('[data-tubedl="breaksbrea1"]')?.closest('.card'); window.__keepRow = row; window.__keepBtn = row?.querySelector('[data-tubedl="breaksbrea1"]'); window.__keepCount = document.querySelector('#cards').childElementCount; });
+    await page.waitForTimeout(1400); // well past several projector/status redraws and still before the slow mock answers
+    const stable = await page.evaluate(() => { const b = document.querySelector('[data-tubedl="breaksbrea1"]'); return { rowSame: window.__keepRow?.isConnected && b?.closest('.card') === window.__keepRow, btnSame: b === window.__keepBtn, countSame: document.querySelector('#cards').childElementCount === window.__keepCount, work: b?.classList.contains('work'), hasBar: !!b?.querySelector('.dlbar') }; });
+    assert.deepEqual(stable, { rowSame: true, btnSame: true, countSame: true, work: true, hasBar: true }, 'no card or button was replaced during download');
+    await row.locator('.press.dl.done').waitFor({ timeout: 20000 });
+  } finally { await app.context.unroute(u => u.pathname === '/tube/save' && u.searchParams.get('id') === 'breaksbrea1'); }
+});
 test('pressing Play on a downloaded row plays the local file offline, with no YouTube player', async () => {
   const row = page.locator('.card.hit', { hasText: 'Piano for a wedding' });
   const fileId = await page.evaluate(() => JSON.parse(localStorage.getItem('tube-saved-files')).pianopiano1), want = `file:${fileId}`;
