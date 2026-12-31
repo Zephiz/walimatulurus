@@ -34,14 +34,14 @@ async function readJson(dir, name) {
 export async function loadShow() {
   const dir = await root();
   const [a, b] = [await readJson(dir, 'show.json'), await readJson(dir, 'show-before.json')];
-  const kept = a?.parts ? a : b?.parts ? b : null, show = cleanShow(kept || emptyShow()); if (!kept || kept.knows >= 6) return show;
-  const seen = await loadOnline(); if (seen?.id !== show.id) return show; const five = kept.knows >= 4, six = kept.knows >= 5; keepFades(show, seen, five, six); if (show.def && seen.def) keepFades(show.def, seen.def, five, six); return kept.knows >= 3 ? show : keepUnseen(show, seen, kept.knows !== 2); // another tab that is still open here has the version before, and saved it
+  const kept = a?.parts ? a : b?.parts ? b : null, show = cleanShow(kept || emptyShow()); if (!kept || kept.knows >= 7) return show;
+  const seen = await loadOnline(); if (seen?.id !== show.id) return show; const five = kept.knows >= 4, six = kept.knows >= 5, seven = kept.knows >= 6; keepFades(show, seen, five, six, seven); if (show.def && seen.def) keepFades(show.def, seen.def, five, six, seven); return kept.knows >= 3 ? show : keepUnseen(show, seen, kept.knows !== 2); // another tab that is still open here has the version before, and saved it
 }
 
 let saving = Promise.resolve();
 export function saveShow(show) {
   show.changed = new Date().toISOString();
-  const text = JSON.stringify({ ...show, knows: 6 }, null, 1); // knows: an older version leaves this out, or writes a lower number
+  const text = JSON.stringify({ ...show, knows: 7 }, null, 1); // knows: an older version leaves this out, or writes a lower number
   saving = saving.catch(() => {}).then(async () => {
     const dir = await root();
     const last = await readJson(dir, 'show.json');

@@ -93,7 +93,7 @@ export function startDrawers(ctx, redraw) {
     ${link.barred ? `<section><p class="tag">${icon('warn')} ${esc(link.outWords)}</p></section>` : ''}
     ${displays(show)}
     <section id="limit"><div class="fader"><h3><label for="speechMost">Speech sound limit</label><button class="about" data-gear="limitSays" aria-label="What is the speech sound limit?" aria-expanded="${told}">${icon('info')}</button></h3><input type="range" id="speechMost" min="0" max="100" step="5" aria-label="The loudest that music can be during a speech, percent"${link.barred ? ' disabled' : ''}><output></output></div>${told ? '<p>The loudest that the song and the background can be while Speech is on. If you move a slider during a speech, the next speech starts at that level again. When Speech goes off, both go back to where they were.</p>' : ''}</section>
-    <section id="fades"><div class="fader"><h3><button class="opens" data-gear="fades" aria-expanded="${fades}">Fades${icon('down')}</button></h3>${fader('all', 'All fades together')}</div>${fades ? `<div>${Object.entries(FADE_NAMES).map(([k, [name, says]]) => `<label class="fader"><span>${name}</span>${fader(k, says)}</label>`).join('')}</div><div class="pair">${key('fadesBack', 'Reset to default', { sign: 'back', off: state.locked || Object.entries(usualFades(show)).every(([k, v]) => show[k] === v) })}</div>` : ''}</section>
+    <section id="fades"><div class="fader"><h3><button class="opens" data-gear="fades" aria-expanded="${fades}">Fades${icon('down')}</button></h3>${fader('all', 'All fades together')}</div>${fades ? `<div>${Object.entries(FADE_NAMES).map(([k, [name, says]]) => `<label class="fader"><span>${name}</span>${fader(k, says)}</label>`).join('')}</div>${lever('returnDisplay', 'Return to Display on pause or stop', show.returnDisplay, state.locked ? 'disabled' : '')}<div class="pair">${key('fadesBack', 'Reset to default', { sign: 'back', off: state.locked || Object.entries(usualFades(show)).every(([k, v]) => show[k] === v) })}</div>` : ''}</section>
     <section id="loops"><div class="fader"><h3><label for="loopMost">Best loops up to</label></h3><input type="range" id="loopMost" min="${LOOPS.least}" max="${LOOPS.most}" step="10" aria-label="The most places where an endless song goes back"${state.locked ? ' disabled' : ''}><output></output></div></section>
     ${phones()}
     ${ctx.ears.settings()}
@@ -167,6 +167,7 @@ export function startDrawers(ctx, redraw) {
     if (b.id === 'phonesNew') { const fresh = b.getAttribute('aria-checked') !== 'true'; ctx.say('phones', { fresh }); if (link.relay) link.relay.fresh = fresh; return redraw(); }
     if (d.theme) { theme.now = d.theme; return redraw(); }
     if (b.id === 'autoSync') { state.autoSync = !state.autoSync; return redraw(); }
+    if (b.id === 'returnDisplay') { state.edit(show => { show.returnDisplay = !show.returnDisplay; }); return redraw(); }
     if (b.id === 'keyOn') { state.edit(show => { show.showKey = !show.showKey; }, true); return redraw(); } if (d.gear) { await jobs[d.gear](); redraw(); }
   });
   let before = null; box.addEventListener('change', e => { if (e.target.id === 'speechMost') before = null; }); box.addEventListener('pointerdown', () => { before = null; }); // the limit for a speech, and how it was before its slider moved
