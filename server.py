@@ -9,7 +9,7 @@ TMP_BASE = tempfile.gettempdir()
 FFMPEG = shutil.which('ffmpeg') or __import__('imageio_ffmpeg').get_ffmpeg_exe()
 FFPROBE = shutil.which('ffprobe') or FFMPEG
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-VERSION = 'v12.2'
+VERSION = 'v12.3'
 MAX_HEIGHT = int(os.environ.get('MAX_HEIGHT', '480'))
 MP3_BITRATE = os.environ.get('MP3_BITRATE', '160')
 MAX_TRIES = int(os.environ.get('MAX_IP_TRIES', '14'))
@@ -57,7 +57,7 @@ def probe_ok_file(path, audio_only):
         return False
 
 
-def make_proxy():
+def make_proxy(avoid=None):
     raw = os.environ.get('PROXY_URL', '').strip()
     if not raw:
         return None
@@ -70,7 +70,11 @@ def make_proxy():
     port = parts.port
     # Port-based sticky session on 10000-19999 is DataImpulse's primary sticky mechanism
     if port == 823 and os.environ.get('PROXY_STICKY', '1') != '0':
-        port = __import__('random').randint(10000, 19999)
+        avoid = avoid or set()
+        for _ in range(60):
+            port = __import__('random').randint(10000, 19999)
+            if port not in avoid:
+                break
     netloc = (user + (':' + pw if pw else '')) + '@' + parts.hostname + (f':{port}' if port else '')
     return urllib.parse.urlunsplit((parts.scheme or 'http', netloc, '', '', ''))
 
@@ -202,12 +206,21 @@ def download():
     deadline = start + budget
     watch = 'https://www.youtube.com/watch?v=' + vid
     errors = []
+    avoid_ports = {int(p.strip()) for p in request.args.get('avoid', '').split(',') if p.strip().isdigit() and 10000 <= int(p.strip()) <= 19999}
+    used_ports = set()
 
     for attempt in range(MAX_TRIES):
         reserve = 45 if audio_only else 20
         if time.time() > deadline - reserve:
             break
-        proxy = make_proxy()
+        proxy = make_proxy(avoid_ports)
+        if proxy:
+            try:
+                pp = urllib.parse.urlsplit(proxy).port
+                if pp:
+                    used_ports.add(pp); avoid_ports.add(pp)
+            except Exception:
+                pass
         folder = os.path.join(TMP_BASE, 'wedding_dl_' + uuid.uuid4().hex)
         os.makedirs(folder, exist_ok=True)
         dl_cap = min(deadline - (45 if audio_only else 16), time.time() + (24 if audio_only else 36))
@@ -274,7 +287,7 @@ def download():
             continue
 
     msg = 'Routes were busy or blocked for this one — press Download once more for a fresh attempt.'
-    return jsonify(error=msg, recent=errors[-3:]), 422
+    return jsonify(error=msg, recent=errors[-3:], ports=sorted(used_ports)), 422
 
 
 if __name__ == '__main__':
