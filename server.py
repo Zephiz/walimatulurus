@@ -9,7 +9,7 @@ API_SECRET = os.environ.get('DL_SECRET', '')
 TMP_BASE = tempfile.gettempdir()
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-VERSION = 'v9'
+VERSION = 'v9.1'
 MAX_TRIES = int(os.environ.get('MAX_IP_TRIES', '5'))
 TOTAL_BUDGET_S = int(os.environ.get('TOTAL_BUDGET_S', '95'))
 MAX_HEIGHT = int(os.environ.get('MAX_HEIGHT', '720'))
@@ -237,13 +237,13 @@ def download():
             return resp
 
         except Exception as e:
-            errors.append(clean_msg(e, 90))
+            errors.append(f'a{attempt+1}:{time.time()-start:.0f}s:{clean_msg(e, 120)}')
             shutil.rmtree(folder, ignore_errors=True)
             time.sleep(1.5)  # gentle spacing so YouTube never sees a burst
             continue
 
     msg = errors[-1] if errors else 'network busy'
-    return jsonify(error=f'Couldn’t fetch this one cleanly right now. Please press Download once more to try fresh routes.'), 422
+    return jsonify(error='Couldn’t fetch this one cleanly right now. Please press Download once more to try fresh routes.', errors=errors[:8]), 422
 
 
 if __name__ == '__main__':
