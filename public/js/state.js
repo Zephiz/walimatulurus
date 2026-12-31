@@ -5,7 +5,8 @@ import { removeOnline } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
-import { LONG_SONG, RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, displayName, filesOfBed, filmIn, isPlaceholder, isTube, keepStarts, keepTube, lend, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, tellDisplays, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, tubeFile, usesOf } from './logic.js';
+import { LONG_SONG, RUNS, allParts, applyDiff, bedOf, calledIn, cantPlay, diffShow, displayName, filesOfBed, filmIn, isPlaceholder, isTube, keepStarts, keepTube, lend, listOnly, mergePart, needs, noChange, partProblem, partsFrom, partsOf, placeByTime, placeholderFor, putAgain, tellDisplays, putIn, renamed, replaceIn, runOf, runWith, sameName, snapshot, soundsOf, swapFile, markDeleted, takeOut, titleOf, toDefault, toLoop, tracksOf, tubeFile, tubeIdOf, tubeOf, usesOf } from './logic.js';
+import { savedFileId } from './tubedl.js';
 
 
 export class State extends EventTarget {
@@ -79,7 +80,23 @@ export class State extends EventTarget {
   borrow(list) { for (const x of list || []) { if (this.lent.has(x?.id)) continue; const f = tubeFile(x); if (f) this.lent.set(f.id, f); } while (this.lent.size > 300) this.lent.delete(this.lent.keys().next().value); }
   lendTo(show) { if (show) for (const f of this.lent.values()) lend(show, f); return show; }
   // Now it belongs to the show, and stands in Videos.
-  keepTube(id, audio = false) { const f = this.lent.get(id); if (!f || this.locked) return false; this.mine(id); this.quietly(() => this.edit(show => keepTube(show, { ...structuredClone(f), type: audio ? 'song' : 'video', category: this.only }))); return true; }
+  keepTube(id, audio = false) {
+    const vid = tubeOf(id), key = vid ? tubeIdOf(vid) : id, f = this.lent.get(key) || this.lent.get(id); if (!f || this.locked) return false;
+    const video = tubeOf(f.id); if (!video) return false;
+    const targetId = tubeIdOf(video, audio), fType = audio ? 'song' : 'video', realId = savedFileId(video, this.show, audio); if (!targetId) return false;
+    this.mine(realId || targetId);
+    this.quietly(() => this.edit(show => {
+      const links = Object.keys(show.files).filter(x => isTube(x) && tubeOf(x) === video && show.files[x]?.type === fType);
+      if (realId && show.files[realId]) {
+        // The downloaded file of this type is already in our library: use it, never keep a second YouTube link of the same type.
+        for (const lid of links) { swapFile(show, lid, realId); delete show.files[lid]; }
+        return;
+      }
+      for (const lid of links.filter(x => x !== targetId)) { swapFile(show, lid, targetId); delete show.files[lid]; }
+      keepTube(show, { ...structuredClone(f), id: targetId, type: fType, category: this.only });
+    }));
+    return true;
+  }
 
   // Every change goes through here: it is shown at once, saved, and sent to the big screen.
   // locked: this change is also allowed while the show is locked for the event.
@@ -237,7 +254,7 @@ export class State extends EventTarget {
   goesHere(ids) { const was = JSON.parse(localStorage.getItem('deletedHere') || '{}'), now = Date.now(); localStorage.setItem('deletedHere', JSON.stringify({ ...Object.fromEntries(Object.entries(was).filter(([, at]) => now - at < 300000)), ...Object.fromEntries(ids.map(id => [id, now])) })); }
   // Deleted on another device. A copy on this one stays until somebody answers, whatever else is cleaned up meanwhile. A part of a download goes.
   letGo(old) {
-    if (old?.id !== this.show.id) return; const gone = Object.values(old.files).filter(f => !this.show.files[f.id]); if (!gone.length) return; const here = JSON.parse(localStorage.getItem('deletedHere') || '{}'), mine = f => Date.now() - here[f.id] < 300000 || isPlaceholder(f);
+    if (old?.id !== this.show.id) return; const gone = Object.values(old.files).filter(f => !this.show.files[f.id]); if (!gone.length) return; const here = JSON.parse(localStorage.getItem('deletedHere') || '{}'), mine = f => Date.now() - here[f.id] < 300000 || isPlaceholder(f) || isTube(f);
     (this.leftover ||= []).push(...gone.filter(mine).map(f => ({ ...f, online: false }))); const list = gone.filter(f => !mine(f)).map(f => ({ f: { ...f, online: false }, uses: usesOf(old, f.id), unsure: true })); this.taken.push(...list.filter(x => !this.taken.some(y => y.f.id === x.f.id)));
     if (list.length) this.sure(list).catch(error => console.warn(error));
   }

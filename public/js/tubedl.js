@@ -2,6 +2,8 @@
 // and gives it to state.addFiles so it becomes an ordinary file of the show on this device, like an MP4 added from disk.
 // It then plays offline in the normal player (no YouTube frame, no YouTube logos, and it works in Background).
 
+import { isTube, tubeOf } from './logic.js';
+
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const dlJobs = new Map(); // job key (dlKey) -> { label: '…' | '42%', done: 0..1 } while a download runs
@@ -93,6 +95,13 @@ export async function downloadTube(x, state, redraw = () => {}, audio = false, a
     const added = await state.addFiles([file]);
     if (!added?.length) throw new Error(state.failures?.slice(before).at(-1)?.why || 'The file couldn’t be saved on this device.');
     const map = readMap(); map[jobKey] = added[0]; if (!audio) map[video] = added[0]; writeMap(map); dlJobs.delete(jobKey);
+    // Once the real file is in our library (uploaded to cloud on phones, auto-uploaded from laptops), replace the YouTube link kept earlier with it everywhere.
+    const realId = added[0], wantType = audio ? 'song' : 'video', linkIds = Object.keys(state.show.files || {}).filter(fid => isTube(fid) && tubeOf(fid) === video && state.show.files[fid]?.type === wantType && fid !== realId);
+    if (linkIds.length) {
+      for (const lid of linkIds) state.swap(lid, realId);
+      state.edit(show => { for (const lid of linkIds) if (show.files[lid] && isTube(lid)) delete show.files[lid]; });
+      if (state.save) await state.save();
+    }
     if (state.failures?.length) { const left = state.failures.filter(f => !(f.tubeRetry?.video === video && f.tubeRetry.audio === !!audio)); if (left.length !== state.failures.length) { state.failures = left; state.fire?.(); } }
     redraw(); return added[0];
   } catch (error) {

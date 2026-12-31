@@ -320,12 +320,12 @@ export function endAction(part, goes = null) { return (goes ?? repeats(part)) ? 
 // ---- videos of YouTube ----
 // They are videos like any other in the lists and in the tentative, but their picture and sound come out of YouTube's own player. No file of them is ever on a device or online, so there is nothing to download and no size.
 // The id holds the one that YouTube uses, as numbers and letters that every version accepts: a page from before shows it too, only it can't play it.
-const TUBE = /^yt([0-9a-f]{22})$/;
+const TUBE = /^yt([0-9a-f]{22})a?$/;
 export const isTube = f => TUBE.test(typeof f === 'string' ? f : f?.id || '');
 // Is this file seen somewhere without its sound: as a display, in a background or as the picture of songs? A video of YouTube can't take its place there, because it can only be played as it is.
 export const isShown = (show, id) => !!show.displays?.includes(id) || show.backgrounds.some(b => filesOfBed(b).includes(id)) || allParts(show).some(p => p.picture === id || p.face === id || p.photos.includes(id));
 export const tubeOf = id => { const m = TUBE.exec(id || ''); return m && String.fromCharCode(...m[1].match(/../g).map(x => parseInt(x, 16))); };
-export const tubeIdOf = video => /^[\w-]{11}$/.test(video) ? `yt${[...video].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')}` : null;
+export const tubeIdOf = (video, audio = false) => /^[\w-]{11}$/.test(video) ? `yt${[...video].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')}${audio ? 'a' : ''}` : null;
 // loud: YouTube makes everything about equally loud by itself, at -14. Here it goes down to the level of the other files.
 export const tubeFile = ({ id, name, duration, type = 'video' } = {}) => /^[\w-]{11}$/.test(tubeOf(id) || '') ? { id, type: type === 'song' ? 'song' : 'video', name: `${String(name || '').replace(/\.yt$/, '').replace(/\s+/g, ' ').trim().slice(0, 190) || 'YouTube video'}.yt`, ext: 'yt', mime: '', path: null, resized: false, online: true, small: 0, size: 0, duration: Math.min(1e6, Math.max(0, Number(duration) || 0)), key: 0, category: '', loop: null, turns: null, jumps: null, shape: null, loud: -14, width: 1920, height: 1080, thumb: null } : null;
 // A video that is played straight from the search isn't in the show, and that stays so: it can be found by its id, but it is in no list, and it is never saved.

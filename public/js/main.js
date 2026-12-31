@@ -1,5 +1,5 @@
 // What the laptop page and the phone page share: they draw the same screen, and the same presses do the same things.
-import { KEYS_MOST, RUNS, bedAt, bedOf, bedsInOrder, dayTime, openRun, partOf, partsOf, pickId, runOf, speechMost, tubeIdOf } from './logic.js';
+import { KEYS_MOST, RUNS, bedAt, bedOf, bedsInOrder, dayTime, isTube, openRun, partOf, partsOf, pickId, runOf, speechMost, tubeIdOf, tubeOf } from './logic.js';
 import { startEditor } from './edit.js';
 import { startDrawers } from './drawers.js';
 import { startEars } from './ears.js';
@@ -204,11 +204,11 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   function openDlMenu(btn, x, keepMode = false) {
     const tag = (keepMode ? 'keep:' : 'dl:') + x.video, wasSame = dlMenuEl?.dataset?.for === tag; closeDlMenu(); if (wasSame) return; // second tap on same button closes it
     dispatchEvent(new Event('closemenus'));
-    const hasLocal = audio => { if (keepMode) return false; const id = savedFileId(x.video, state.show, audio); return !!(id && state.show.files[id]); };
-    const mp3Saved = hasLocal(true), mp4Saved = hasLocal(false), el = document.createElement('div');
+    const hasLocal = audio => { if (keepMode) return false; const id = savedFileId(x.video, state.show, audio); return !!(id && state.show.files[id]); }, realFile = audio => { if (!keepMode) return false; const id = savedFileId(x.video, state.show, audio); return !!(id && state.show.files[id]); }, hasLink = audio => keepMode && Object.keys(state.show.files || {}).some(fid => isTube(fid) && tubeOf(fid) === x.video && state.show.files[fid]?.type === (audio ? 'song' : 'video'));
+    const mp3Real = realFile(true), mp4Real = realFile(false), mp3Saved = hasLocal(true) || hasLink(true) || mp3Real, mp4Saved = hasLocal(false) || hasLink(false) || mp4Real, el = document.createElement('div');
     el.className = 'menu dlmenu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', 'Choose download format'); el.dataset.for = tag;
-    const mp3small = keepMode ? 'Save YouTube in Music · plays online' : mp3Saved ? 'Already on this device · in Music' : 'Audio only · saved to Music';
-    const mp4small = keepMode ? 'Save YouTube in Videos · plays online' : mp4Saved ? 'Already on this device · in Videos' : 'Video with sound · saved to Videos';
+    const mp3small = keepMode ? (mp3Real ? 'Already in your library · downloaded MP3 file' : mp3Saved ? 'Already in Music · YouTube link (streams online)' : 'Save YouTube in Music · plays online') : mp3Saved ? 'Already on this device · in Music' : 'Audio only · saved to Music';
+    const mp4small = keepMode ? (mp4Real ? 'Already in your library · downloaded MP4 file' : mp4Saved ? 'Already in Videos · YouTube link (streams online)' : 'Save YouTube in Videos · plays online') : mp4Saved ? 'Already on this device · in Videos' : 'Video with sound · saved to Videos';
     el.innerHTML = `<button type="button" class="dlopt" role="menuitem" data-fmt="mp3"${mp3Saved ? ' disabled' : ''}>${icon('music')}<span><b>MP3</b><small>${mp3small}</small></span>${mp3Saved ? icon('tick') : ''}</button><button type="button" class="dlopt" role="menuitem" data-fmt="mp4"${mp4Saved ? ' disabled' : ''}>${icon('video')}<span><b>MP4</b><small>${mp4small}</small></span>${mp4Saved ? icon('tick') : ''}</button>`;
     document.body.append(el); dlMenuEl = el;
     const r = btn.getBoundingClientRect(), mw = Math.max(el.offsetWidth, 215), mh = el.offsetHeight;

@@ -43,7 +43,7 @@ test('lengths', () => { for (const [text, s] of [['PT1H2M3S', 3723], ['PT45S', 4
 
 test('a video of YouTube is a video of the show, with an id that every version accepts', () => {
   const id = L.tubeIdOf('aqz-KE-bpKQ'), f = L.tubeFile({ id, name: '  Big   Buck Bunny ', duration: 635 }); assert.match(id, /^[\w]{24}$/); assert.equal(L.tubeOf(id), 'aqz-KE-bpKQ'); assert.ok(L.isTube(f) && L.isTube(id)); assert.equal(L.titleOf(f), 'Big Buck Bunny'); assert.equal(f.type, 'video');
-  for (const bad of ['', null, 'short', 'aqz-KE-bpK', '<script>abc', 'aqz-KE-bpKQQ']) assert.equal(L.tubeIdOf(bad), null); assert.equal(L.isTube('0123456789abcdef'), false); assert.equal(L.tubeFile({ id: 'yt00' }), null);
+  for (const bad of ['', null, 'short', 'aqz-KE-bpK', '<script>abc', 'aqz-KE-bpKQQ']) assert.equal(L.tubeIdOf(bad), null); const aId = L.tubeIdOf('aqz-KE-bpKQ', true); assert.equal(aId.length, 25); assert.equal(L.tubeOf(aId), 'aqz-KE-bpKQ'); assert.ok(L.isTube(aId)); assert.equal(L.tubeFile({ id: aId, type: 'song' }).type, 'song'); assert.notEqual(aId, id); assert.equal(L.isTube('0123456789abcdef'), false); assert.equal(L.tubeFile({ id: 'yt00' }), null);
 });
 test('a video that is only lent is found by its id, and never listed or saved', () => {
   const show = L.emptyShow(), f = L.tubeFile({ id: L.tubeIdOf('aqz-KE-bpKQ'), name: 'Bunny', duration: 60 }); L.lend(show, f); assert.equal(show.files[f.id], f); assert.equal(L.keeps(show, f.id), false); assert.deepEqual(Object.keys(show.files), []); assert.equal(JSON.stringify(show.files), '{}'); assert.deepEqual(Object.keys(structuredClone(show).files), []); assert.equal(L.partOf(show, L.pickId(f.id))?.video, f.id, 'it can be played by its id');

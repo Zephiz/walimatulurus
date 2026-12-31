@@ -245,8 +245,8 @@ test('the + button saves YouTube as MP3 in Music (not a file) and it can still b
 
 test('a YouTube entry added via + as MP4 plays online and the live preview on the following device moves', async () => {
   if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
-  await page.click('#tabs [data-tab=videos]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
-  const row = page.locator('.card.hit', { has: page.locator('[data-keeps]') }).first();
+  await page.click('#tabs [data-tab=videos]'); await page.fill('#search', 'With something before it'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');
+  const row = page.locator('.card.hit', { hasText: 'With something before it' });
   const wantId = await row.locator('[data-keeps]').getAttribute('data-keeps'); // lend.id; match YouTube video via title
   const title = (await row.locator('b').innerText()).replace(/\.yt$/, '');
   const ytCode = await row.locator('img').getAttribute('src'); const ytVid = /\/tube\/([\w-]{11})\.jpg/.exec(ytCode || '')?.[1];
@@ -264,10 +264,63 @@ test('a YouTube entry added via + as MP4 plays online and the live preview on th
   await until('projector plays YouTube video', () => big.evaluate(id => (window.tubes || []).some(t => t.id === id && t.state === 1), ytVid), 18000);
 
   await page.waitForSelector('#ytMirror:not([hidden])', { state: 'attached', timeout: 10000 });
-  await until('preview YouTube player on this device starts running', (id) => page.evaluate(id => (window.tubes || []).some(t => t.id === id && (t.state === 1 || t.state === 3)), ytVid), 18000);
-  const tA = await page.evaluate(id => (window.tubes || []).filter(t => t.id === id).map(t => t.getCurrentTime()).reduce((a, b) => Math.max(a, b), 0), ytVid);
-  await page.waitForTimeout(1500);
-  const info = await page.evaluate(id => { const ts = (window.tubes || []).filter(t => t.id === id); return { max: Math.max(0, ...ts.map(t => t.getCurrentTime())), state: ts.map(t => t.state) }; }, ytVid);
-  assert.ok(info.max > tA - 1 && info.max > 0, `preview player time should advance (${tA} -> ${info.max})`);
+  await until('preview YouTube player on this device is playing past any ad', (id) => page.evaluate(id => { const m = document.querySelector('#ytMirror'); return (window.tubes || []).some(t => !t.gone && t.id === id && t.state === 1 && (!m || m.contains(t.frame))); }, ytVid), 18000);
+  const tA = await page.evaluate(id => Math.max(0, ...(window.tubes || []).filter(t => !t.gone && t.id === id && t.state === 1).map(t => t.getCurrentTime())), ytVid);
+  await page.waitForTimeout(1200);
+  const info = await page.evaluate(id => { const ts = (window.tubes || []).filter(t => !t.gone && t.id === id); return { max: Math.max(0, ...ts.map(t => t.getCurrentTime())) }; }, ytVid);
+  assert.ok(info.max > tA, `preview player time advances (${tA} -> ${info.max})`);
   await page.evaluate(() => { document.querySelector('#tabs [data-tab=day]')?.click(); });
+});
+
+test('+ adds both YouTube link types (MP3 in Music and MP4 in Videos), and downloading each replaces its link with the real file', async () => {
+  if (await page.isVisible('#tubeBar')) if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]');
+  await page.click('#tabs [data-tab=videos]'); await page.fill('#search', 'Not outside YouTube'); await page.click('#toTube button'); await page.waitForSelector('#cards .card.hit');
+  const row = page.locator('.card.hit', { hasText: 'Not outside YouTube' }), vid = 'refusedref1';
+  const baseId = await row.locator('[data-keeps]').getAttribute('data-keeps'); assert.ok(baseId.startsWith('yt'));
+  const audioId = baseId + 'a', load = () => page.evaluate(async () => (await import('/js/store.js')).loadShow());
+
+  // 1) Add MP4 link in Videos via +
+  await wait(450); await row.locator('[data-keeps]').click(); await page.locator('.dlmenu [data-fmt="mp4"]').waitFor();
+  assert.equal(await page.locator('.dlmenu [data-fmt="mp4"]:not(:disabled)').count(), 1);
+  await page.click('.dlmenu [data-fmt="mp4"]');
+  await until('MP4 link saved', async () => (await load()).files[baseId]?.type === 'video' && Object.keys((await load()).files).includes(baseId));
+
+  // 2) Press + again: MP4 marked already in Videos, MP3 still addable -> adds a separate Music song link without removing the video link
+  await wait(450); await row.locator('[data-keeps]').click(); await page.locator('.dlmenu [data-fmt="mp3"]').waitFor();
+  assert.equal(await page.locator('.dlmenu [data-fmt="mp4"]:disabled').count(), 1, 'MP4 already added is disabled');
+  assert.equal(await page.locator('.dlmenu [data-fmt="mp3"]:not(:disabled)').count(), 1, 'MP3 can still be added');
+  await page.click('.dlmenu [data-fmt="mp3"]');
+  await until('both YouTube links coexist in Music and Videos', async () => { const sh = await load(), ks = Object.keys(sh.files); return ks.includes(baseId) && sh.files[baseId]?.type === 'video' && ks.includes(audioId) && sh.files[audioId]?.type === 'song'; });
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#tabs [data-tab=videos]');
+  await page.locator(`#cards .card[data-file="${baseId}"]`).waitFor();
+  await page.click('#tabs [data-tab=music]');
+  await page.locator(`#cards .card[data-file="${audioId}"]`).waitFor();
+
+  // 3) Download MP4 -> replaces only the Videos YouTube link with the real MP4 file
+  await page.click('#tabs [data-tab=videos]'); await page.fill('#search', 'Not outside YouTube'); await page.click('#toTube button'); await page.waitForSelector('#cards .card.hit');
+  const vrow = page.locator('.card.hit', { hasText: 'Not outside YouTube' });
+  await vrow.locator('[data-tubedl]').click(); await page.locator('.dlmenu [data-fmt="mp4"]').waitFor(); await page.click('.dlmenu [data-fmt="mp4"]');
+  await until('video YouTube link was replaced by downloaded MP4 file while MP3 link stays', async () => {
+    const sh = await load(), ks = Object.keys(sh.files);
+    return !ks.includes(baseId) && ks.includes(audioId) && ks.some(id => !id.startsWith('yt') && sh.files[id]?.type === 'video');
+  }, 30000);
+
+  // After MP4 download replaced the video link, + menu refuses to add a second MP4 link of that type
+  assert.equal(await vrow.locator('[data-keeps]').count(), 1, '+ button still available for other format');
+  await wait(450); await vrow.locator('[data-keeps]').click(); await page.locator('.dlmenu [data-fmt="mp4"]').waitFor();
+  assert.equal(await page.locator('.dlmenu [data-fmt="mp4"]:disabled').count(), 1, 'MP4 already downloaded cannot be added again as a link');
+  assert.ok((await page.locator('.dlmenu [data-fmt="mp4"] small').innerText()).includes('downloaded MP4 file'));
+  await page.keyboard.press('Escape'); await wait(200);
+
+  // 4) Download MP3 -> replaces the Music YouTube song link with the real MP3 file
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#tabs [data-tab=music]');
+  await page.fill('#search', 'Not outside YouTube'); await page.click('#toTube button'); await page.waitForSelector('#cards .card[data-file]');
+  const mrow = page.locator('#cards .card[data-file]', { hasText: 'Not outside YouTube' });
+  await mrow.locator('[data-tubedl]').click(); await page.locator('.dlmenu [data-fmt="mp3"]').waitFor(); await page.click('.dlmenu [data-fmt="mp3"]');
+  await until('MP3 YouTube link was replaced by downloaded MP3 file', async () => {
+    const sh = await load(), ks = Object.keys(sh.files);
+    return !ks.includes(audioId) && !ks.includes(baseId) && ks.some(id => !id.startsWith('yt') && sh.files[id]?.type === 'song' && /\.mp3$/i.test(sh.files[id].name));
+  }, 30000);
+  if (await page.isVisible('#tubeBar')) await page.click('#tubeBar [data-do=tubeOff]'); await page.click('#tabs [data-tab=music]'); await page.fill('#search', '');
+  assert.equal(await page.locator(`#cards .card[data-file="${baseId}"], #cards .card[data-file="${audioId}"]`).count(), 0, 'neither YouTube link remains in the library once downloaded');
 });
