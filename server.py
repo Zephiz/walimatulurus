@@ -1,25 +1,19 @@
-import os, re, random, shutil, tempfile, threading, uuid, urllib.parse
-import requests
-import imageio_ffmpeg
+import os, re, uuid, time, shutil, subprocess, tempfile, threading, urllib.parse, concurrent.futures
 from flask import Flask, jsonify, request, send_file
 from yt_dlp import YoutubeDL
+import imageio_ffmpeg
+from curl_cffi import requests as creq
 
 app = Flask(__name__)
 API_SECRET = os.environ.get('DL_SECRET', '')
 TMP_BASE = tempfile.gettempdir()
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-VERSION = 'v6'
-
-COOKIE_FILE = None
-_b64 = os.environ.get('YOUTUBE_COOKIES_B64', '')
-if _b64:
-    import base64
-    COOKIE_FILE = '/tmp/yt_cookies.txt'
-    with open(COOKIE_FILE, 'wb') as _f:
-        _f.write(base64.b64decode(_b64))
-elif os.path.exists('/app/cookies.txt'):
-    COOKIE_FILE = '/app/cookies.txt'
+VERSION = 'v9'
+MAX_TRIES = int(os.environ.get('MAX_IP_TRIES', '5'))
+TOTAL_BUDGET_S = int(os.environ.get('TOTAL_BUDGET_S', '95'))
+MAX_HEIGHT = int(os.environ.get('MAX_HEIGHT', '720'))
+SLICES = int(os.environ.get('DL_SLICES', '8'))
 
 
 def clean_msg(e, limit=200):
@@ -29,8 +23,8 @@ def clean_msg(e, limit=200):
         parts = urllib.parse.urlsplit(pu)
         if parts.password:
             s = s.replace(parts.password, '***')
-        if parts.username and parts.password:
-            s = s.replace(f'{parts.username}:{parts.password}@', '')
+        if parts.username:
+            s = s.replace(parts.username, '***')
     return s.replace('ERROR: ', '').strip()[:limit]
 
 
@@ -39,93 +33,104 @@ def on_error(e):
     return jsonify(error=clean_msg(e)), 422
 
 
-def session_proxy():
-    """Builds the proxy URL for ONE download. For DataImpulse's rotating HTTP port (823),
-    switches to a random sticky port (10000-19999) so extraction, URL pre-check and the
-    file download all use the same residential IP (googlevideo URLs are IP-bound)."""
+def make_proxy():
+    """Fresh sticky residential proxy for ONE download (same sessid = same exit IP across all range slices)."""
     raw = os.environ.get('PROXY_URL', '').strip()
     if not raw:
         return None
     parts = urllib.parse.urlsplit(raw)
-    host, port = parts.hostname, parts.port
     user = parts.username or ''
+    pw = parts.password or ''
     country = os.environ.get('PROXY_COUNTRY', '').strip().lower()
     if country and '__cr.' not in user:
         user = f'{user}__cr.{country}'
-    sticky = os.environ.get('PROXY_STICKY', '1') != '0'
-    if sticky and port == 823 and os.environ.get('PROXY_MODE') != 'rotating':
-        port = random.randint(10000, 19999)
-    netloc = ''
-    if user:
-        netloc = urllib.parse.quote(user, safe='_@.-;') + (':' + urllib.parse.quote(parts.password, safe='') if parts.password else '') + '@'
-    netloc += host + (f':{port}' if port else '')
+    port = parts.port
+    if port == 823 and os.environ.get('PROXY_STICKY', '1') != '0':
+        user = f'{user}__sessid.{uuid.uuid4().hex[:14]}'
+    netloc = (user + (':' + pw if pw else '')) + '@' + parts.hostname + (f':{port}' if port else '')
     return urllib.parse.urlunsplit((parts.scheme or 'http', netloc, '', '', ''))
 
 
-def url_ok(u, hdrs, proxy_url=None):
-    if not u:
-        return False
-    h = dict(hdrs or {})
-    h['Range'] = 'bytes=0-1023'
-    px = {'http': proxy_url, 'https': proxy_url} if proxy_url else None
-    try:
-        r = requests.get(u, headers=h, stream=True, timeout=(8, 12), proxies=px)
-        try:
-            next(r.iter_content(256), b'')
-            return r.status_code in (200, 206)
-        finally:
-            r.close()
-    except Exception:
-        return False
+def px_dict(proxy):
+    return {'http': proxy, 'https': proxy} if proxy else None
 
 
-def rank_video(f):
-    vc = f.get('vcodec') or ''
-    avc = 1 if vc.startswith('avc1') else 0
-    h = f.get('height') or 0
-    return (avc, h, f.get('tbr') or 0)
+def get_total_size(url, proxy):
+    r = creq.get(url, headers={'Range': 'bytes=0-0'}, impersonate='chrome', stream=True, timeout=15, proxies=px_dict(proxy))
+    cr = r.headers.get('Content-Range') or ''
+    r.close()
+    if '/' in cr and cr.split('/')[-1].isdigit():
+        return int(cr.split('/')[-1])
+    return 0
 
 
-def rank_audio(f):
-    ext = 1 if f.get('ext') == 'm4a' else 0
-    m4a_codec = 1 if (f.get('acodec') or '').startswith('mp4a') else 0
-    return (ext, m4a_codec, f.get('abr') or f.get('tbr') or 0)
+def dl_slices(url, proxy, dest, slices=SLICES, deadline=None):
+    """Downloads file in N parallel Range slices via ONE sticky proxy IP, resuming each slice on failure."""
+    total = get_total_size(url, proxy)
+    if not total or total < 20_000:
+        raise RuntimeError('could not get file size')
+    parts_dir = dest + '_parts'
+    os.makedirs(parts_dir, exist_ok=True)
+    step = (total + slices - 1) // slices
+    bounds = [(k, k * step, min(total - 1, (k + 1) * step - 1)) for k in range(slices)]
+    bounds = [(k, s, e) for k, s, e in bounds if s <= e]
+
+    def fetch(bounds_item):
+        k, s, e = bounds_item
+        path = os.path.join(parts_dir, f'p{k}')
+        want = e - s + 1
+        for _ in range(6):
+            if deadline and time.time() > deadline:
+                raise RuntimeError('deadline reached')
+            try:
+                have = os.path.getsize(path) if os.path.exists(path) else 0
+                if have > want:
+                    os.remove(path); have = 0
+                if have == want:
+                    return k, path
+                rr = creq.get(url, headers={'Range': f'bytes={s + have}-{e}'}, impersonate='chrome', stream=True, timeout=30, proxies=px_dict(proxy))
+                if rr.status_code not in (200, 206):
+                    rr.close(); time.sleep(0.5); continue
+                with open(path, 'ab' if have else 'wb') as f:
+                    for ch in rr.iter_content(131072):
+                        f.write(ch); have += len(ch)
+                        if deadline and time.time() > deadline:
+                            rr.close(); raise RuntimeError('deadline reached')
+                rr.close()
+                if have == want:
+                    return k, path
+            except Exception:
+                time.sleep(0.6)
+        raise RuntimeError(f'part {k} incomplete ({os.path.getsize(path) if os.path.exists(path) else 0}/{want})')
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(bounds)) as ex:
+        futs = [ex.submit(fetch, b) for b in bounds]
+        results = [f.result() for f in futs]
+
+    results.sort(key=lambda x: x[0])
+    with open(dest, 'wb') as out:
+        for _, p in results:
+            with open(p, 'rb') as f:
+                shutil.copyfileobj(f, out)
+    shutil.rmtree(parts_dir, ignore_errors=True)
+    if os.path.getsize(dest) != total:
+        raise RuntimeError('assembled size mismatch')
+    return total
 
 
-def get_plans(formats, base_headers, proxy_url=None, audio_only=False):
-    vids = [f for f in formats if f.get('ext') != 'mhtml' and f.get('vcodec') not in (None, 'none')]
-    cache = {}
-
-    def ok(f):
-        fid = f.get('format_id')
-        if fid not in cache:
-            cache[fid] = url_ok(f.get('url'), {**base_headers, **(f.get('http_headers') or {})}, proxy_url)
-        return cache[fid]
+def pick_plan(formats, audio_only):
+    def sz(f):
+        return f.get('filesize') or f.get('filesize_approx') or 0
 
     if audio_only:
-        auds = sorted([f for f in formats if f.get('vcodec') in (None, 'none') and f.get('acodec') not in (None, 'none') and f.get('ext') != 'mhtml'], key=rank_audio, reverse=True)
-        good = [a['format_id'] for a in auds[:6] if ok(a)]
-        good.append('bestaudio/best')
-        return [(g, 0) for g in dict.fromkeys(good)][:4]
+        auds = [f for f in formats if f.get('vcodec') in (None, 'none') and f.get('acodec') not in (None, 'none') and f.get('ext') == 'm4a']
+        auds.sort(key=lambda f: f.get('abr') or 0, reverse=True)
+        return [[a] for a in auds[:4]]
 
-    combined = sorted([f for f in vids if f.get('acodec') not in (None, 'none') and (f.get('height') or 999) <= 720], key=rank_video, reverse=True)
-    dash_v = sorted([f for f in vids if f.get('acodec') in (None, 'none') and (f.get('height') or 999) <= 720], key=rank_video, reverse=True)
-    auds = sorted([f for f in formats if f.get('vcodec') in (None, 'none') and f.get('acodec') not in (None, 'none') and f.get('ext') != 'mhtml'], key=rank_audio, reverse=True)
-
-    plans = []
-    good_a = [a for a in auds[:4] if ok(a)]
-    for v in dash_v[:8]:
-        if ok(v):
-            for a in good_a[:2]:
-                spec = f"{v['format_id']}+{a['format_id']}"
-                if spec not in [p[0] for p in plans]:
-                    plans.append((spec, v.get('height') or 0))
-    for f in combined:
-        if ok(f):
-            spec = f['format_id']
-            if spec not in [p[0] for p in plans]:
-                plans.append((spec, f.get('height') or 0))
-    return plans[:5]
+    vids = [f for f in formats if f.get('ext') == 'mp4' and f.get('vcodec', '').startswith('avc1') and f.get('acodec') in (None, 'none') and (f.get('height') or 999) <= MAX_HEIGHT and (sz(f) == 0 or sz(f) > 500_000)]
+    vids.sort(key=lambda f: (1 if sz(f) > 500_000 else 0, f.get('height') or 0), reverse=True)
+    auds = sorted([f for f in formats if f.get('vcodec') in (None, 'none') and f.get('acodec', '').startswith('mp4a') and f.get('ext') == 'm4a'], key=lambda f: f.get('abr') or 0, reverse=True)
+    return [[v, auds[0]] for v in vids[:4]] if auds else []
 
 
 @app.route('/health')
@@ -137,15 +142,14 @@ def health():
 def check():
     if API_SECRET and request.args.get('key') != API_SECRET:
         return jsonify(error='unauthorized'), 401
-    pu = session_proxy()
+    pu = make_proxy()
     exit_ip = None
     try:
-        px = {'http': pu, 'https': pu} if pu else None
-        r = requests.get('https://api.ipify.org?format=json', timeout=15, proxies=px)
-        exit_ip = r.json().get('ip') if r.ok else f'HTTP {r.status_code}'
+        r = creq.get('https://api.ipify.org?format=json', timeout=15, proxies=px_dict(pu))
+        exit_ip = r.json().get('ip') if r.status_code == 200 else f'HTTP {r.status_code}'
     except Exception as e:
         exit_ip = clean_msg(e, 80)
-    return jsonify(ok=True, version=VERSION, proxy_set=bool(os.environ.get('PROXY_URL')), exit_ip=exit_ip, ffmpeg=os.path.basename(FFMPEG))
+    return jsonify(ok=True, version=VERSION, proxy_set=bool(os.environ.get('PROXY_URL')), exit_ip=exit_ip)
 
 
 @app.route('/api/download')
@@ -157,78 +161,89 @@ def download():
     if not re.fullmatch(r'[A-Za-z0-9_-]{11}', vid):
         return jsonify(error='invalid video id'), 400
 
-    proxy_url = session_proxy()
-    px_opts = {'proxy': proxy_url} if proxy_url else {}
+    start = time.time()
+    deadline = start + TOTAL_BUDGET_S
     watch = 'https://www.youtube.com/watch?v=' + vid
-    meta_opts = {'quiet': True, 'no_warnings': True, 'noplaylist': True, 'socket_timeout': 30, 'retries': 2, **px_opts}
-    if COOKIE_FILE:
-        meta_opts['cookiefile'] = COOKIE_FILE
-    try:
-        with YoutubeDL(meta_opts) as ydl:
-            info = ydl.extract_info(watch, download=False)
-    except Exception as e:
-        return jsonify(error='info: ' + clean_msg(e)), 422
+    errors = []
 
-    title = info.get('title') or vid
-    plans = get_plans(info.get('formats') or [], info.get('http_headers') or {}, proxy_url, audio_only)
-    if not plans:
-        return jsonify(error='No reachable video streams on the helper right now. Try again in a minute.'), 422
-
-    errors, found_file, folder = [], None, None
-    for spec, _h in plans:
+    # Gentle sequential IP attempts: never parallel extract_info bursts (triggers YouTube rate limits)
+    for attempt in range(MAX_TRIES):
+        if time.time() > deadline - 25:
+            break
+        proxy = make_proxy()
         folder = os.path.join(TMP_BASE, 'wedding_dl_' + uuid.uuid4().hex)
         os.makedirs(folder, exist_ok=True)
-        opts = {
-            'outtmpl': os.path.join(folder, '%(title).60s.%(ext)s'),
-            'noplaylist': True, 'quiet': True, 'no_warnings': True,
-            'format': spec, 'retries': 2, 'fragment_retries': 2,
-            'socket_timeout': 30, 'ffmpeg_location': FFMPEG,
-            **px_opts,
-        }
-        if COOKIE_FILE:
-            opts['cookiefile'] = COOKIE_FILE
-        if audio_only:
-            opts['postprocessors'] = [{'key': 'FFmpegExtractAudio', 'preferredcodec': 'mp3', 'preferredquality': os.environ.get('MP3_BITRATE', '192')}]
-        else:
-            opts['merge_output_format'] = 'mp4'
         try:
-            with YoutubeDL(opts) as ydl:
-                ydl.download([watch])
-            files = [os.path.join(folder, f) for f in os.listdir(folder)
-                     if os.path.isfile(os.path.join(folder, f)) and not f.endswith(('.part', '.ytdl', '.temp', '.webp', '.jpg'))]
-            want_ext = '.mp3' if audio_only else '.mp4'
-            good = [f for f in files if f.lower().endswith(want_ext) and os.path.getsize(f) > 10000]
-            if not good:
-                raise RuntimeError('helper produced no complete file')
-            found_file = good[0]
-            break
+            meta_opts = {'quiet': True, 'no_warnings': True, 'noplaylist': True, 'socket_timeout': 18, 'retries': 0}
+            if proxy:
+                meta_opts['proxy'] = proxy
+            with YoutubeDL(meta_opts) as ydl:
+                info = ydl.extract_info(watch, download=False)
+
+            title = info.get('title') or vid
+            plans = pick_plan(info.get('formats') or [], audio_only)
+            if not plans:
+                raise RuntimeError('no suitable formats listed')
+
+            chosen = None
+            for plan in plans[:3]:
+                try:
+                    if audio_only:
+                        sz0 = get_total_size(plan[0]['url'], proxy)
+                        if sz0 > 300_000:
+                            chosen = plan; break
+                    else:
+                        szv = get_total_size(plan[0]['url'], proxy)
+                        sza = get_total_size(plan[1]['url'], proxy)
+                        if szv > 500_000 and sza > 300_000:
+                            chosen = plan; break
+                except Exception:
+                    continue
+            if not chosen:
+                raise RuntimeError('stream URLs unreachable on this IP')
+
+            if audio_only:
+                src = os.path.join(folder, 'src_audio')
+                # 4 slices for audio is plenty (audio is small)
+                dl_slices(chosen[0]['url'], proxy, src, slices=min(SLICES, 4), deadline=deadline)
+                out = os.path.join(folder, 'out.mp3')
+                subprocess.run([FFMPEG, '-y', '-v', 'error', '-i', src, '-vn', '-codec:a', 'libmp3lame', '-b:a', os.environ.get('MP3_BITRATE', '192') + 'k', out], check=True, timeout=30)
+            else:
+                vp, ap = os.path.join(folder, 'v.mp4'), os.path.join(folder, 'a.m4a')
+                # Video and audio slices downloaded together via ThreadPoolExecutor
+                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex2:
+                    fv = ex2.submit(dl_slices, chosen[0]['url'], proxy, vp, SLICES, deadline)
+                    fa = ex2.submit(dl_slices, chosen[1]['url'], proxy, ap, max(3, SLICES // 2), deadline)
+                    fv.result(); fa.result()
+                out = os.path.join(folder, 'out.mp4')
+                subprocess.run([FFMPEG, '-y', '-v', 'error', '-i', vp, '-i', ap, '-c', 'copy', '-movflags', '+faststart', out], check=True, timeout=40)
+
+            if not os.path.isfile(out) or os.path.getsize(out) < 50_000:
+                raise RuntimeError('output file empty')
+
+            ext = '.mp3' if audio_only else '.mp4'
+            clean = re.sub(r'[^\w\s\-\(\)\[\]&.,]', '', title).strip() or vid
+            filename = clean[:90] + ext
+            ascii_name = re.sub(r'[^\x20-\x7e]', '', filename).replace('"', '') or (vid + ext)
+            ctype = 'audio/mpeg' if audio_only else 'video/mp4'
+            _t = threading.Timer(600, lambda p=folder: shutil.rmtree(p, ignore_errors=True))
+            _t.daemon = True; _t.start()
+
+            resp = send_file(out, mimetype=ctype, as_attachment=False, conditional=False)
+            resp.headers['Content-Length'] = str(os.path.getsize(out))
+            resp.headers['Content-Disposition'] = 'attachment; filename="' + ascii_name + '"; filename*=UTF-8\'\'' + urllib.parse.quote(filename)
+            resp.headers['Access-Control-Allow-Origin'] = '*'
+            resp.headers['Cache-Control'] = 'no-store'
+            return resp
+
         except Exception as e:
+            errors.append(clean_msg(e, 90))
             shutil.rmtree(folder, ignore_errors=True)
-            folder = None
-            errors.append(clean_msg(e, 110))
+            time.sleep(1.5)  # gentle spacing so YouTube never sees a burst
             continue
 
-    if not found_file:
-        return jsonify(error='download failed: ' + (errors[0] if errors else 'unknown')), 422
-
-    t = threading.Timer(900, lambda p=folder: shutil.rmtree(p, ignore_errors=True))
-    t.daemon = True
-    t.start()
-
-    ext = os.path.splitext(found_file)[1].lower()
-    clean = re.sub(r'[^\w\s\-\(\)\[\]&.,]', '', title).strip() or vid
-    filename = clean[:90] + ext
-    ascii_name = re.sub(r'[^\x20-\x7e]', '', filename).replace('"', '') or (vid + ext)
-    ctype = 'audio/mpeg' if ext == '.mp3' else ('video/mp4' if ext == '.mp4' else 'application/octet-stream')
-
-    resp = send_file(found_file, mimetype=ctype, as_attachment=False, conditional=False)
-    resp.headers['Content-Length'] = str(os.path.getsize(found_file))
-    resp.headers['Content-Disposition'] = (
-        'attachment; filename="' + ascii_name + '"; filename*=UTF-8\'\'' + urllib.parse.quote(filename)
-    )
-    resp.headers['Access-Control-Allow-Origin'] = '*'
-    resp.headers['Cache-Control'] = 'no-store'
-    return resp
+    msg = errors[-1] if errors else 'network busy'
+    return jsonify(error=f'Couldn’t fetch this one cleanly right now. Please press Download once more to try fresh routes.'), 422
 
 
 if __name__ == '__main__':
