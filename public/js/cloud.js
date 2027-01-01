@@ -23,8 +23,9 @@ async function often(work, stopped, tries = 45) {
     try { return await work(); } catch (error) { if (error.held) { n--; continue; } if (error.final || n >= tries) throw error.final ? error : new Error('The internet stopped. Add the file again.'); await pause(Math.min(15000, 500 * 2 ** n)); }
   }
 }
+export const uploadThumb = (f, stopped = () => false) => often(() => ask('PUT', `/thumb/${f.id}`, Uint8Array.from(atob(f.thumb.split(',')[1]), c => c.charCodeAt(0))), stopped, 2);
 export async function upload(f, data, onProgress = () => {}, stopped = () => false, url = mediaUrl(f)) {
-  if (url === mediaUrl(f) && f.thumb?.startsWith('data:')) await often(() => ask('PUT', `/thumb/${f.id}`, Uint8Array.from(atob(f.thumb.split(',')[1]), c => c.charCodeAt(0))), stopped, 2).catch(error => { if (error.final) throw error; });
+  if (url === mediaUrl(f) && f.thumb?.startsWith('data:')) await uploadThumb(f, stopped).catch(error => { if (error.final) throw error; });
   const there = await fetch(url, { method: 'HEAD', cache: 'no-store' }).catch(() => null);
   if (there?.ok && Number(there.headers.get('Content-Length')) === data.size) return; // sent before, by this or another device
   const { upload: id } = await often(() => ask('POST', `${url}?start`), stopped), count = Math.ceil(data.size / PIECE), done = new Array(count).fill(0), parts = []; let next = 0;

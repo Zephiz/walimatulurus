@@ -140,6 +140,7 @@ export function cleanShow(raw) {
       size: num(f.size, 0, 1e13, 0), duration: num(f.duration, 0, 1e6, 0),
       key: Math.round(num(f.key, -KEYS_MOST, KEYS_MOST, 0)), category: cleanCategory(f.category),
       loop: cleanLoop(f.loop), turns: cleanLoop(f.turns), jumps: cleanLoop(f.jumps, LOOPS.most), shape: SHAPE.test(f.shape) ? f.shape : null, loud: Number.isFinite(f.loud) ? Math.round(num(f.loud, -70, 10, 0) * 10) / 10 : null, width: num(f.width, 0, 1e5, 0), height: num(f.height, 0, 1e5, 0),
+      thumbAt: f.type === 'video' ? num(f.thumbAt, 0, 1e6, 0) : 0, // the second of the video that somebody chose as its thumbnail
       thumb: typeof f.thumb === 'string' && f.thumb.startsWith('data:image/jpeg;base64,') ? f.thumb : null,
     };
   }
@@ -456,7 +457,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'speechMost', 'loopMost', ...FADES, 'returnDisplay', 'showKey', 'noCats', 'lock', 'def', 'reset', 'displays', 'current', 'display', 'display2'], MARKS = ['key', 'category'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'], FACE = ['cover', 'face'];
+const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'speechMost', 'loopMost', ...FADES, 'returnDisplay', 'showKey', 'noCats', 'lock', 'def', 'reset', 'displays', 'current', 'display', 'display2'], MARKS = ['key', 'category', 'thumbAt'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'], FACE = ['cover', 'face'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {}, other = k => k === 'ways' ? Object.keys({ ...was.ways, ...p.ways }).some(id => was.ways?.[id] !== p.ways?.[id]) : text(was[k]) !== text(p[k]);
@@ -505,7 +506,7 @@ export function diffShow(before, now) {
     for (const id of was.keys()) if (!is.has(id)) d.gone.push(id);
     if (text([...was.keys()]) !== text([...is.keys()])) if (run === open) d.order = [...is.keys()]; else (d.orders ||= {})[run] = [...is.keys()];
   }
-  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || before.files[id].name !== f.name || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.turns && !before.files[id].turns || f.jumps && !before.files[id].jumps || f.shape && !before.files[id].shape || hasLoud(f) && !hasLoud(before.files[id])) d.files[id] = f;
+  for (const [id, f] of Object.entries(now.files)) if (!before.files[id] || before.files[id].path !== f.path || before.files[id].name !== f.name || f.online && !before.files[id].online || f.small && !before.files[id].small || f.loop && !before.files[id].loop || f.turns && !before.files[id].turns || f.jumps && !before.files[id].jumps || f.shape && !before.files[id].shape || hasLoud(f) && !hasLoud(before.files[id]) || !f.online && f.thumb && (f.thumbAt || 0) !== (before.files[id].thumbAt || 0)) d.files[id] = f;
   for (const [id, f] of Object.entries(now.files)) for (const k of MARKS) if ((before.files[id]?.[k] || 0) !== (f[k] || 0)) (d.marks[id] ||= {})[k] = f[k] || 0;
   return d;
 }
@@ -554,8 +555,8 @@ export function applyDiff(show, d) {
   if (faces) { out.displays = faces; if (d.top.display && d.top.display !== show.display) out.current = d.top.display; else if (d.top.display2 && show.current && show.current === show.display2) out.current = d.top.display2; } if (two && d?.top?.def?.parts && out.def) out.def = { ...structuredClone(out.def), displays: [...out.displays], current: out.current, files: { ...out.def.files, ...Object.fromEntries(out.displays.filter(id => out.files[id] && !out.def.files?.[id]).map(id => [id, out.files[id]])) } };
   if (d?.beds) applyBeds(out, d.beds); else if (d?.top && (d.top.backup || 'restPicture' in d.top)) olderBed(out, d.top);
   if (older && d?.top?.reset && Array.isArray(out.def?.backgrounds)) out.backgrounds = structuredClone(out.def.backgrounds);
-  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, turns: f?.turns || out.files[id]?.turns || null, jumps: f?.jumps || out.files[id]?.jumps || null, shape: f?.shape || out.files[id]?.shape || null, loud: hasLoud(f) ? f.loud : out.files[id]?.loud ?? null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, category: out.files[id].category } : {}) };
-  for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) out.files[id][k] = k === 'category' ? m[k] || '' : m[k]; // the key of a song and the category travel on their own, so a file that was saved somewhere else never brings an old key back
+  for (const [id, f] of Object.entries(d?.files || {})) out.files[id] = { ...f, online: f?.online === true || out.files[id]?.online === true, small: f?.small || out.files[id]?.small || 0, loop: f?.loop || out.files[id]?.loop || null, turns: f?.turns || out.files[id]?.turns || null, jumps: f?.jumps || out.files[id]?.jumps || null, shape: f?.shape || out.files[id]?.shape || null, loud: hasLoud(f) ? f.loud : out.files[id]?.loud ?? null, thumb: f?.thumb || out.files[id]?.thumb || null, ...(out.files[id] ? { key: out.files[id].key, category: out.files[id].category, thumbAt: out.files[id].thumbAt || 0 } : {}) };
+  for (const [id, m] of Object.entries(d?.marks || {})) if (out.files[id]) for (const k of MARKS) if (Object.hasOwn(m, k)) { if (k === 'thumbAt' && (out.files[id].thumbAt || 0) !== m.thumbAt) out.files[id].thumb = d.files?.[id]?.thumbAt === m.thumbAt && d.files[id].thumb || null; out.files[id][k] = k === 'category' ? m[k] || '' : m[k]; } // the key of a song and the category travel on their own, so a file that was saved somewhere else never brings an old key back
   for (const id of d?.noFiles || []) {
     if (blind && (out.display2 === id || out.files[id]?.type === 'video' && allParts(out).some(p => p.kind === 'music' && p.picture === id))) continue; // that page believes that nobody uses it
     if (two && (out.displays.includes(id) && ![show.display, show.display2].includes(id) || allParts(out).some(p => p.face === id))) continue; // the same
