@@ -37,7 +37,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     state.edit(show => { show.lock = on; }, true);
   }
   // A phone that plays by itself keeps the background for itself.
-  function flip(order, field) { const s = ctx.s, on = !(s ? s[field] : state.show[field]); ctx.say(order, { on }); if (ctx.own) return draw(); if (s) s[field] = on; state.edit(show => { show[field] = on; }, true); }
+  function flip(order, field) { const s = ctx.s, on = field === 'background' && !!s?.silent || !(s ? s[field] : state.show[field]); ctx.say(order, { on }); if (ctx.own) return draw(); if (s) { s[field] = on; if (field === 'background') s.silent = false; } state.edit(show => { show[field] = on; }, true); }
   function key(id, by, all) { const value = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, ((all ? state : ctx).show.files[id]?.key || 0) + by)); if (ctx.own && !all) { ctx.say('key', { id, value }); draw(); } else state.setKey(id, value); }
 
   // ---- sliders. While a finger moves one, the sound follows it a few times a second ----

@@ -16,6 +16,7 @@ export function newPart(kind, name) {
     fadeIn: kind === 'music' ? 1 : 0, fadeOut: kind === 'video' ? 1 : 3,
     atEnd: 'stop', photoSeconds: null, time: null,
     cover: false, fill: false, face: null, // cover: guests see a display while this video plays, and only the team watches the video. face: which picture or video that is. null: the one that is chosen in Settings
+    silent: false, // the background stays off while this item is on, when it is paused, and after it, until another item begins
     ways: {}, // what a song does at its end, by its id: 'repeat' or 'endless'. The only song of an item is endless by atEnd
     wait: false, // only the earlier version, which has Autoplay, uses this and show.autoplay
   };
@@ -165,7 +166,7 @@ export function cleanShow(raw) {
     base.atEnd = AT_END[p.atEnd] ? p.atEnd : 'stop';
     base.photoSeconds = num(p.photoSeconds, 2, 120, null);
     base.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : null;
-    base.wait = p.wait === true; base.cover = p.cover === true; base.fill = p.fill === true; base.face = base.cover && base.kind === 'video' && p.face !== base.video && (has(p.face, 'photo') || has(p.face, 'video')) ? p.face : null; base.ways = Object.fromEntries(Object.entries(p.ways && typeof p.ways === 'object' ? p.ways : {}).filter(([, way]) => WAYS.includes(way))); tidyWays(base); base.category = cleanCategory(p.category);
+    base.silent = p.silent === true || base.atEnd === 'silence'; base.wait = p.wait === true; base.cover = p.cover === true; base.fill = p.fill === true; base.face = base.cover && base.kind === 'video' && p.face !== base.video && (has(p.face, 'photo') || has(p.face, 'video')) ? p.face : null; base.ways = Object.fromEntries(Object.entries(p.ways && typeof p.ways === 'object' ? p.ways : {}).filter(([, way]) => WAYS.includes(way))); tidyWays(base); base.category = cleanCategory(p.category);
     into.push(base);
   } return into; };
   if (RUNS.some(r => r.id === raw.run)) show.run = raw.run; clean(raw.parts, show.parts, true);
@@ -304,6 +305,10 @@ export function setWay(part, id, way) { if (endless(part)) part.atEnd = 'stop'; 
 function tidyWays(part) { part.ways = part.kind === 'video' ? {} : Object.fromEntries(part.songs.filter(id => part.ways?.[id]).map(id => [id, part.ways[id]])); if (canLoop(part) && part.ways[part.songs[0]] === 'endless') { part.ways = {}; part.atEnd = 'endless'; } }
 export const endless = part => part.atEnd === 'endless' && canLoop(part);
 // The whole item begins again after its last song. An endless song never gets there.
+// "Keep silent (no BGM)". An item that ends also says it in atEnd, the word that older pages know. Photos without a song only keep the background from coming after them.
+export const silent = part => !!part && (!!part.silent || part.atEnd === 'silence');
+export const holdsBed = part => silent(part) && tracksOf(part).length > 0;
+export function setSilent(part, on) { part.silent = on; if (on && part.atEnd === 'stop') part.atEnd = 'silence'; else if (!on && part.atEnd === 'silence') part.atEnd = 'stop'; }
 export const goesRound = part => repeats(part) && !endless(part);
 export const repeats = part => part.atEnd === 'repeat' || part.atEnd === 'endless';
 // An endless song is kept in memory in full. A longer one would take gigabytes, so it starts again at its end instead.
