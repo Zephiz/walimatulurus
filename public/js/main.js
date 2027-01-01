@@ -58,11 +58,11 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   const louder = value => { ctx.say('speech', { value }); keepTalk('quietTo', value * 100); }; // the keys + and -
   let stepped = null; const bedStep = step => { const { s } = ctx; if (s.bedMuted) return step > 0 && muteBed(); const was = stepped?.v ?? (s.quiet ? s.bedSpeech ?? s.speech : s.bedVolume) * 100, v = Math.min(s.quiet ? Math.round(speechMost(ctx.show) * 100) : 100, Math.max(0, Math.round((was + step) / 5) * 5)); clearTimeout(stepped?.timer); stepped = { v, timer: setTimeout(() => { stepped = null; }, 700) }; slides.bedVol.input(v); slides.bedVol.change(v); };
   const slides = {
-    seek: { input: v => { clearInterval(seeking); slideTo(v); draw(); }, change: value => { // the line stays under the finger until the player is there. In a preview it sets only where the looked-at item will begin
-      if (v?.peek) { const id = v.peek.id; if (value <= 0.05) { ctx.say('moveTo', { at: 0, next: true, id }); if (ctx.s) ctx.s.nextAt = null; seekDone(); return; } ctx.say('moveTo', { at: value, next: true, id }); if (ctx.s) ctx.s.nextAt = { id, at: value }; const from = Date.now(); clearInterval(seeking); seeking = setInterval(() => { const n = ctx.s?.nextAt; if (n?.id === id && Math.abs(n.at - value) < 1.5 || Date.now() - from > 2000) seekDone(); }, 100); draw(); return; }
+    seek: { input: v => { clearInterval(seeking); slideTo(v); draw(); }, change: value => { // the line stays under the finger until the player is there. In a preview it sets only where the looked-at item will begin — and only on a player that knows nextAt (an older one would seek what guests hear)
+      if (v?.peek) { const id = v.peek.id, s = ctx.s; if (!s || !('nextAt' in s)) { seekDone(); return; } if (value <= 0.05) { ctx.say('moveTo', { at: 0, next: true, id }); s.nextAt = null; seekDone(); return; } ctx.say('moveTo', { at: value, next: true, id }); s.nextAt = { id, at: value }; const from = Date.now(); clearInterval(seeking); seeking = setInterval(() => { const n = ctx.s?.nextAt; if (n?.id === id && Math.abs(n.at - value) < 1.5 || Date.now() - from > 2000) seekDone(); }, 100); draw(); return; }
       ctx.say('moveTo', { at: value }); const from = Date.now(); clearInterval(seeking); seeking = setInterval(() => { if (Math.abs(ctx.position() - value) < 1.5 || Date.now() - from > 2500) seekDone(); }, 100);
     } },
-    master: { input: value => { if (v?.peek) { const id = v.peek.id; state.edit(show => { const p = partOf(show, id); if (p) p.volume = value / 100; }, true); draw(); return; } if (under('master')) return talk('master', 'speech', value); if (ctx.s) Object.assign(ctx.s, { master: value / 100, muted: null }); soon('master', { value: value / 100 }); draw(); }, change: value => { if (v?.peek) return; const speech = under('master'); delete held.master; if (speech) keepTalk('quietTo', value); } },
+    master: { input: value => { if (under('master')) return talk('master', 'speech', value); if (ctx.s) Object.assign(ctx.s, { master: value / 100, muted: null }); soon('master', { value: value / 100 }); draw(); }, change: value => { const speech = under('master'); delete held.master; if (speech) keepTalk('quietTo', value); } }, // the volume slider is always the hall's volume, also while an item is only previewed
     bedSeek: { input: v => { clearInterval(bedSeeking); bedSlideTo(v); draw(); }, change: v => { ctx.say('bedMoveTo', { at: v, song: ctx.s?.bg?.song }); const from = Date.now(); clearInterval(bedSeeking); bedSeeking = setInterval(() => { if (Math.abs(ctx.bedAt() - v) < 1.5 || Date.now() - from > 2500) { clearInterval(bedSeeking); bedSlideTo(null); draw(); } }, 100); } },
     earSeek: { input: v => ears.seek(v), change: v => ears.seek(v, true) },
     bedVol: { input: v => { if (under('bedVol')) return talk('bedVol', 'bedSpeech', v); if (ctx.s?.quiet) v = most('bedVol', v) * 100; if (ctx.s) { Object.assign(ctx.s, { bedVolume: v / 100, bedMuted: false }); soon('bedVolume', { value: v / 100 }); } draw(); }, change: v => { const speech = under('bedVol'); delete held.bedVol; if (speech) return keepTalk('bedQuiet', v); if (ctx.s?.quiet) v = most('bedVol', v) * 100; if (!ctx.own) state.edit(show => { const b = bedNow(show); if (b) b.volume = v / 100; }, true); } },
@@ -155,16 +155,16 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // ---- presses ----
   const pLoopFrom = new Map(); // what a previewed item did at its end before its Loop was pressed here, so unlooping brings it back
   const presses = {
-    // Loop and Repeat in a preview prepare the item that is looked at (for when it plays). Nothing is sent to the player, so what guests hear never changes.
+    // Loop and Repeat in a preview prepare the item that is looked at (for when it plays). Nothing is sent to the player, so what guests hear never changes. Like other item edits, never while the show is locked.
     pLoop: () => {
-      const id = v?.peek?.id; if (!id || !ctx.can) return;
+      const id = v?.peek?.id; if (!id || !ctx.can || state.locked) return;
       state.edit(show => {
         const p = partOf(show, id), song = p && tracksOf(p)[0]; if (!p || !song || p.kind === 'video') return;
         const on = !!wayOf(p, song), at = p.atEnd; setWay(p, song, on ? null : 'endless');
         if (on && at === 'endless' && pLoopFrom.has(p.id)) { const back = pLoopFrom.get(p.id); pLoopFrom.delete(p.id); if (back && back !== 'endless') p.atEnd = back; } else if (!on && p.atEnd === 'endless') pLoopFrom.set(p.id, at);
-      }, true); draw();
+      });
     },
-    pRound: () => { const id = v?.peek?.id; if (!id || !ctx.can) return; state.edit(show => { const p = partOf(show, id); if (p) p.atEnd = goesRound(p) ? 'stop' : 'repeat'; }, true); draw(); },
+    pRound: () => { const id = v?.peek?.id; if (!id || !ctx.can || state.locked) return; state.edit(show => { const p = partOf(show, id); if (p) p.atEnd = goesRound(p) ? 'stop' : 'repeat'; }); },
     lock, phones: () => { const on = !phonesOn(ctx); ctx.say('phones', { on }); if (ctx.link.relay) ctx.link.relay.allowed = on; draw(); }, keep: () => ctx.say('keep', { on: !v.ways.song, one: true, how: 'endless' }), round: () => { ctx.say('keep', { on: !v.ways.item, one: false }); if (v.ways.item && !v.ways.song && ctx.s?.song) ctx.say('keep', { on: false, one: true }); },  full, less: full, speech: () => ctx.say('quiet', { on: !ctx.s?.quiet }), mute: () => turnSound(!ctx.s?.master), soundOn: () => turnSound(true), bedMute: muteBed, earPlay: ears.press, earClose: ears.stop, earMute: () => ears.mute(), earFull: () => ears.full(), earPrev: () => ears.go(-1), earNext: () => ears.go(1), loud: () => { if (ctx.s?.muted) { turnSound(true); $('#vol').classList.remove('open'); } const on = $('#vol').classList.toggle('open'); $('#loud').setAttribute('aria-expanded', String(on)); },
     // The arrow of the preview. What was looked at isn't next any more, so Next follows the tentative again.
     pBack: () => { ctx.looked = null; draw(); return ctx.say('cancel'); },

@@ -79,13 +79,14 @@ test('after Pause it is the same: Restart song waits at its beginning, and Previ
   // One that was meant for an item that is over by now does nothing.
   const { position } = await status(); await say('moveTo', { at: 40.02, of: ids.Cake, no: 5 }); await wait(700); assert.ok(Math.abs((await status()).position - position) < 3); await say('moveTo', { at: 12, of: ids['Guests arrive'], no: 5 }); await until('and for this one it goes there', async () => (await status()).track === 5);
 });
-test('while the next item is looked at, its line and Loop, Repeat, volume and timeline prepare it and leave the playing song alone', async () => {
+test('while the next item is looked at, its line and Loop and Repeat prepare it, and the volume slider still turns the hall down', async () => {
   const under = () => page.locator('#ofItem button').allInnerTexts(); assert.deepEqual(await under(), ['Restart all 10 songs', 'Repeat all 10 songs']);
   const before = await status(), cakeOf = async () => page.evaluate(async id => { const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow(), p = show.parts.find(x => x.id === id); return { atEnd: p.atEnd, loop: L.wayOf(p, p.songs[0]), volume: p.volume, length: L.partLength(p, show.files) }; }, ids.Cake), c0 = await cakeOf();
   await page.locator('#list .row', { hasText: 'Cake' }).locator('.pick').click(); await until('Up next', async () => /Up next/.test(await page.textContent('#pState')));
   await until('the looked-at item’s own buttons', async () => (await under()).join() === 'Restart song,Repeat song,Loop song');
   const dis = await page.locator('#ofItem button').evaluateAll(bs => bs.map(b => b.disabled)); assert.deepEqual(dis, [true, false, false], 'Restart is info only; Repeat and Loop can be pressed early');
   assert.match(await page.textContent('#pTime'), /^0:00\s*\/\s*0:03/, 'the line is of the looked-at item (Cake 3s), not of the playing playlist'); assert.equal(await page.isDisabled('#seek'), false, 'its timeline can be set early');
+  assert.equal(Math.round(Number(await page.locator('#master').inputValue())), Math.round(before.master * 100), 'volume slider still shows the hall master volume');
 
   // Loop for Cake (a single-song item keeps it in atEnd 'endless'), never on the live player.
   await page.locator('[data-press="pLoop"]').click();
@@ -97,10 +98,12 @@ test('while the next item is looked at, its line and Loop, Repeat, volume and ti
   await until('Cake repeat prepared', async () => (await cakeOf()).atEnd === 'repeat' && await page.locator('[data-press="pRound"]').getAttribute('aria-pressed') === 'true');
   assert.equal((await status()).rounds, before.rounds, 'live Repeat state untouched by preview Repeat');
 
-  // Item volume for Cake on the volume slider, while the speakers keep their master volume.
-  await page.locator('#master').evaluate(el => { el.value = '35'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
-  await until('Cake volume saved', async () => Math.abs(((await cakeOf()).volume ?? 1) - 0.35) < 0.001);
-  assert.equal(await page.locator('#master').inputValue(), '35'); assert.equal((await status()).master, before.master, 'live master volume untouched');
+  // Volume slider during preview turns the hall master volume down and leaves Cake's own item volume untouched.
+  await page.locator('#master').evaluate(el => { el.value = '55'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await until('hall master lowered to 0.55 during preview', async () => Math.abs((await status()).master - 0.55) < 0.005);
+  const cAfterVol = await cakeOf(); assert.ok(Math.abs((cAfterVol.volume ?? 1) - (c0.volume ?? 1)) < 0.001, 'Cake item volume not saved by hall slider');
+  await page.locator('#master').evaluate((el, val) => { el.value = String(val); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, Math.round(before.master * 100));
+  await until('hall master restored', async () => Math.abs((await status()).master - before.master) < 0.005);
 
   // Timeline start for Cake: player remembers nextAt, and the song on now keeps advancing.
   const pBefore = (await status()).position;
@@ -111,7 +114,7 @@ test('while the next item is looked at, its line and Loop, Repeat, volume and ti
   await wait(400); assert.equal(Math.round(Number(await page.locator('#seek').inputValue())), 1, 'timeline stays at the prepared place');
 
   // Put Cake back to what it was, through the same preview controls.
-  await page.locator('[data-press="pRound"]').click(); await page.locator('#master').evaluate(el => { el.value = '100'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }); await page.locator('#seek').evaluate(el => { el.value = '0'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.locator('[data-press="pRound"]').click(); await page.locator('#seek').evaluate(el => { el.value = '0'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
   await until('Cake restored', async () => { const c = await cakeOf(); return c.atEnd === c0.atEnd && Math.abs((c.volume ?? 1) - (c0.volume ?? 1)) < 0.001 && !(await status()).nextAt; });
   await page.click('#pBack'); await until('back', async () => (await under()).length === 2 && await page.locator('#keep').count() === 1); await wait(700);
 });

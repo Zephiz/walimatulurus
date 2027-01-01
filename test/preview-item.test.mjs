@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { makeMedia, media, seed, shots, start } from './help.mjs';
+import { makeMedia, media, saved, seed, shots, start } from './help.mjs';
 const { devices } = createRequire(import.meta.url)('playwright');
 
 let app, page, big, ids, phone, phoneIds = {};
@@ -47,7 +47,7 @@ before(async () => {
 
 after(() => app?.stop());
 
-test('laptop preview prepares the looked-at item’s loop, repeat, volume and timeline, and Play now starts it that way', async () => {
+test('laptop preview prepares the looked-at item’s loop, repeat and timeline, keeps hall volume on the slider, and Play now uses them', async () => {
   // Cake standing Ready first: capture its own line and button labels (Loop lit).
   await say('choose', { id: ids.Cake }); await until('Cake Ready', async () => /Ready/.test(await page.textContent('#pState')) && /^0:00/.test(await page.textContent('#pTime')));
   const readyLabels = await page.locator('#ofItem button').allInnerTexts(), readyTime = (await page.textContent('#pTime')).replace(/\s+/g, ' ').trim();
@@ -63,34 +63,40 @@ test('laptop preview prepares the looked-at item’s loop, repeat, volume and ti
   assert.deepEqual(await page.locator('#ofItem button').allInnerTexts(), readyLabels, 'preview buttons name the looked-at item’s actions');
   assert.deepEqual(await page.locator('#ofItem button').evaluateAll(bs => bs.map(b => b.disabled)), [true, false, false], 'Restart stays info only; Repeat and Loop pressable');
   assert.equal(await page.locator('[data-press="pLoop"]').getAttribute('aria-pressed'), 'true', 'Cake’s own Loop carried over');
-  assert.equal(await page.locator('#master').inputValue(), '100', 'volume slider shows Cake’s volume, not live master');
+  assert.equal(Math.round(Number(await page.locator('#master').inputValue())), Math.round(before.master * 100), 'volume slider still shows live hall master volume');
   assert.equal(await page.isDisabled('#seek'), false); assert.equal(await page.evaluate(() => document.querySelector('.time').classList.contains('idle')), false);
 
-  const cakeInStore = async () => page.evaluate(async id => { const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow(), p = show.parts.find(x => x.id === id); return { atEnd: p.atEnd, loop: L.wayOf(p, p.songs[0]), volume: p.volume }; }, ids.Cake);
+  const cakeInStore = async () => page.evaluate(async id => { const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow(), p = show.parts.find(x => x.id === id); return { atEnd: p.atEnd, loop: L.wayOf(p, p.songs[0]), volume: p.volume }; }, ids.Cake), cakeVol0 = (await cakeInStore()).volume ?? 1;
 
-  // Unloop Cake, switch Repeat on, lower its item volume, and set a 1s start — none of which touches what plays now.
+  // Unloop Cake and switch Repeat on: prepares Cake for later, not the live player.
   await page.locator('[data-press="pLoop"]').click();
   await until('Cake loop off in store', async () => !(await cakeInStore()).loop && await page.locator('[data-press="pLoop"]').getAttribute('aria-pressed') === 'false');
   await page.locator('[data-press="pRound"]').click();
   await until('Cake repeat on in store', async () => (await cakeInStore()).atEnd === 'repeat' && await page.locator('[data-press="pRound"]').getAttribute('aria-pressed') === 'true');
-  await page.locator('#master').evaluate(el => { el.value = '35'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
-  await until('Cake volume 0.35 in store', async () => Math.abs(((await cakeInStore()).volume ?? 1) - 0.35) < 0.001);
-  assert.equal(await page.locator('#masterSays').textContent(), '35%');
+
+  // Volume slider during preview turns the hall down (and back up), never saving the item's volume.
+  await page.locator('#master').evaluate(el => { el.value = '45'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await until('hall master lowered to 0.45 while preview open', async () => Math.abs((await status()).master - 0.45) < 0.005);
+  assert.equal(await page.locator('#masterSays').textContent(), '45%'); assert.ok(Math.abs(((await cakeInStore()).volume ?? 1) - cakeVol0) < 0.001, 'Cake item volume untouched');
+  await page.locator('#master').evaluate((el, val) => { el.value = String(val); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, Math.round(before.master * 100));
+  await until('hall master restored', async () => Math.abs((await status()).master - before.master) < 0.005);
+
+  // Set a 1s start on Cake's own timeline — what plays now never moves.
   const posBefore = (await status()).position;
   await page.locator('#seek').evaluate(el => { el.value = '1'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
   await until('nextAt set on player', async () => (await status()).nextAt?.id === ids.Cake && (await status()).nextAt.at === 1);
   await wait(500);
   const during = await status();
   assert.equal((await page.textContent('#pTime')).replace(/\s+/g, ' ').trim(), '0:01 / 0:03'); assert.equal(Number(await page.locator('#seek').inputValue()), 1);
-  assert.equal(during.currentId, ids['Guests arrive']); assert.equal(during.state, 'playing'); assert.equal(during.song, before.song, 'live loop untouched'); assert.equal(during.rounds, before.rounds, 'live repeat untouched'); assert.equal(during.master, before.master, 'live master volume untouched');
+  assert.equal(during.currentId, ids['Guests arrive']); assert.equal(during.state, 'playing'); assert.equal(during.song, before.song, 'live loop untouched'); assert.equal(during.rounds, before.rounds, 'live repeat untouched'); assert.equal(during.master, before.master, 'live master volume back where it was');
   assert.ok(during.position > posBefore && during.position > 2, `live item kept playing without seeking (${posBefore} -> ${during.position})`);
 
-  // Play now: Cake begins from the prepared 1s, with its prepared volume and Repeat.
+  // Play now: Cake begins from the prepared 1s, with its prepared Repeat and its own item volume.
   await page.locator('#nextKey').click();
   await until('Cake playing from prepared place', async () => { const s = await status(); return s.currentId === ids.Cake && s.state === 'playing'; });
   const firstPos = (await status()).position;
   assert.ok(firstPos >= 0.8 && firstPos < 2.8, `Cake started at the prepared 1s, not 0 (${firstPos})`);
-  await until('Cake playing at its prepared volume 0.35 and without Loop', async () => { const s = await status(); return s.level > 0.95 && Math.abs(s.sound / (s.loud * s.level) - 0.35) < 0.06 && !s.song; });
+  await until('Cake playing with its own item volume and without Loop', async () => { const s = await status(); return s.level > 0.95 && Math.abs(s.sound / (s.loud * s.level) - cakeVol0) < 0.06 && !s.song; });
   assert.equal((await status()).nextAt, null, 'prepared start was used up');
 });
 
@@ -119,32 +125,93 @@ test('phone preview while a playlist plays prepares Dulang’s loop, volume and 
   assert.deepEqual(await phone.locator('#ofItem button').allInnerTexts(), ['Restart song', 'Repeat song', 'Loop song']);
   assert.deepEqual(await phone.locator('#ofItem button').evaluateAll(bs => bs.map(b => b.disabled)), [true, false, false], 'Restart info only; Repeat and Loop pressable on phone');
   assert.equal(await phone.locator('[data-press="pLoop"]').getAttribute('aria-pressed'), 'true', 'Dulang Loop lit in preview');
-  assert.equal(Number(await phone.locator('#master').inputValue()), 100, 'preview slider shows Dulang item volume (100), not live master');
+  assert.equal(Math.round(Number(await phone.locator('#master').inputValue())), masterBefore, 'preview slider still shows live hall master on phone');
   assert.equal(await phone.isDisabled('#seek'), false, 'preview timeline movable on phone');
   assert.equal(await phone.locator('#sheetSong').isVisible(), false, 'no playing playlist song row in preview');
   assert.ok((await phone.textContent('#dName')).includes('Playlist start'), 'dock still names the playing playlist');
 
   const posBefore = await phone.evaluate(() => { const els = [...__aud, ...document.querySelectorAll('audio')].filter(a => !a.paused && a.volume > 0.05); return els.map(a => a.currentTime); });
-  // Unloop Dulang, set its item volume to 50%, and set its start place to 2s, all while the playlist keeps sounding.
+  // Unloop Dulang and set its start place to 2s. The volume slider turns the hall (playlist) down, never Dulang's item volume.
   await phone.locator('[data-press="pLoop"]').evaluate(b => b.click());
   await until('Dulang Loop off in preview', async () => await phone.locator('[data-press="pLoop"]').getAttribute('aria-pressed') === 'false');
-  await phone.locator('#master').evaluate(el => { el.value = '50'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
-  assert.equal(await phone.locator('#masterSays').textContent(), '50%');
+  await phone.locator('#master').evaluate(el => { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  assert.equal(await phone.locator('#masterSays').textContent(), '40%');
+  await until('hall volume really lowered on phone while preview open', async () => phone.evaluate(() => { const vols = [...__aud, ...document.querySelectorAll('audio')].filter(a => !a.paused && !a.muted).map(a => a.volume); return vols.length && Math.max(...vols) < 0.48; }));
+  await phone.locator('#master').evaluate((el, val) => { el.value = String(val); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, masterBefore);
   await phone.locator('#seek').evaluate(el => { el.value = '2'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
   await until('phone timeline holds 2s for Dulang', async () => (await phone.textContent('#pTime')).replace(/\s+/g, ' ').trim() === '0:02 / 0:05' && Number(await phone.locator('#seek').inputValue()) === 2);
   await phone.screenshot({ path: join(shots, 'preview-item-phone.png') });
 
-  // The playing playlist was never muted, sought, or looped by the preview controls.
+  // The playing playlist was never sought, and its item settings were never touched.
   assert.equal(await phone.evaluate(() => [...__aud, ...document.querySelectorAll('audio')].some(a => !a.paused && a.volume > 0.05)), true, 'playlist audio still audible');
   const posAfter = await phone.evaluate(() => [...__aud, ...document.querySelectorAll('audio')].filter(a => !a.paused && a.volume > 0.05).map(a => a.currentTime));
   assert.ok(posAfter.some((t, i) => i < posBefore.length && t > posBefore[i]), `playlist kept advancing (${posBefore} -> ${posAfter}), never sought to 2`);
 
-  // Play now on the phone: Dulang starts at its prepared 2s and 50% item volume, with live master volume unchanged.
+  // Play now on the phone: Dulang starts at its prepared 2s at its own full item volume, with live master volume back where it was.
   await phone.locator('#nextKey').evaluate(b => b.click());
   await until('Dulang playing on phone', async () => (await phone.textContent('#pName')).includes('Dulang') && /Playing/.test(await phone.textContent('#pState')));
   const startedAt = (await phone.textContent('#pTime')).replace(/\s+/g, ' ').trim();
   assert.match(startedAt, /^0:0[23]\b/, `Dulang began at its prepared 2s, not 0:00 (${startedAt})`);
-  await until('phone master slider back to live master', async () => Math.round(Number(await phone.locator('#master').inputValue())) === Math.round(masterBefore));
-  await until('Dulang heard at its prepared 50% volume', async () => phone.evaluate(want => { const loud = [...__aud, ...document.querySelectorAll('audio')].filter(a => !a.paused).map(a => a.volume); return loud.length && Math.abs(Math.max(...loud) - want) < 0.14; }, 0.5 * (masterBefore / 100)));
+  await until('phone master slider at live master', async () => Math.round(Number(await phone.locator('#master').inputValue())) === Math.round(masterBefore));
+  await until('Dulang heard at its own full item volume', async () => phone.evaluate(want => { const loud = [...__aud, ...document.querySelectorAll('audio')].filter(a => !a.paused).map(a => a.volume); return loud.length && Math.abs(Math.max(...loud) - want) < 0.14; }, masterBefore / 100));
+  assert.deepEqual(app.errors.filter(e => !/ERR_|status of 40[13]|WebSocket/.test(e)), []);
+});
+
+test('a player without nextAt in its status gets no preview start-place orders, even if the line is forced', async () => {
+  await say('play', { id: ids['Guests arrive'] }); await until('Guests arrive playing', async () => { const s = await status(); return s.currentId === ids['Guests arrive'] && s.state === 'playing' && s.position > 1; });
+  // Pretend the projector is an older version whose status has no nextAt field.
+  await big.evaluate(() => { window.noNextAt = true; const post = BroadcastChannel.prototype.postMessage; window.stripPost = post; BroadcastChannel.prototype.postMessage = function (m) { if (window.noNextAt && m?.type === 'status' && m.status) { const { nextAt, ...rest } = m.status; m = { ...m, status: rest }; } return post.call(this, m); }; });
+  try {
+    await say('hello'); await until('laptop sees status without nextAt', async () => page.evaluate(() => window.st && !('nextAt' in window.st)));
+    if (await page.isVisible('#dCancel')) await page.click('#dCancel'); await until('no choice pending before preview', async () => !(await status()).chosen);
+    await page.locator('#list .row', { hasText: 'Cake' }).locator('.pick').first().click();
+    await until('Cake previewed while player lacks nextAt', async () => /Up next/.test(await page.textContent('#pState')));
+    assert.equal(await page.isDisabled('#seek'), true, 'preview line disabled against an older player');
+
+    await page.evaluate(() => { window.moveOrders = []; window.moveSpy = new BroadcastChannel('wedding-show'); moveSpy.onmessage = e => { if (e.data?.to === 'guest' && e.data.order === 'moveTo') window.moveOrders.push(e.data); }; });
+    const posBefore = (await status()).position;
+    await page.locator('#seek').evaluate(el => { el.value = '2'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+    await wait(800);
+    assert.deepEqual(await page.evaluate(() => window.moveOrders), [], 'no moveTo order was sent to the older player');
+    const posAfter = (await status()).position; assert.ok(posAfter > posBefore && posAfter - posBefore < 4, `live item kept playing without jumping (${posBefore} -> ${posAfter})`);
+    assert.equal((await status()).nextAt, undefined, 'nothing prepared on player');
+  } finally {
+    await big.evaluate(() => { window.noNextAt = false; if (window.stripPost) { BroadcastChannel.prototype.postMessage = window.stripPost; delete window.stripPost; } });
+    await page.evaluate(() => window.moveSpy?.close());
+  }
+  await page.evaluate(() => document.querySelector('#pBack')?.click()); await say('hello');
+  await until('new player status with nextAt flows again', async () => page.evaluate(() => window.st && 'nextAt' in window.st));
+});
+
+test('a locked show disables preview Loop and Repeat and never changes item settings, while the start place still works and is not saved', async () => {
+  await say('play', { id: ids['Guests arrive'] }); await until('Guests arrive playing', async () => { const s = await status(); return s.currentId === ids['Guests arrive'] && s.state === 'playing'; });
+  await page.click('#lock'); await until('show locked in store', async () => (await saved(page)).lock === true);
+  try {
+    if (await page.isVisible('#dCancel')) await page.click('#dCancel'); await wait(300);
+    await page.locator('#list .row', { hasText: 'Cake' }).locator('.pick').first().click();
+    await until('Cake previewed while locked', async () => /Up next/.test(await page.textContent('#pState')));
+    assert.equal(await page.locator('[data-press="pLoop"]').isDisabled(), true, 'preview Loop disabled in lock');
+    assert.equal(await page.locator('[data-press="pRound"]').isDisabled(), true, 'preview Repeat disabled in lock');
+    assert.equal(await page.isDisabled('#againItem'), true);
+    assert.equal(await page.isDisabled('#seek'), false, 'start-place line still usable (not saved in show)');
+
+    const cakeSaved = async () => page.evaluate(async id => { const S = await import('/js/store.js'), show = await S.loadShow(), p = show.parts.find(x => x.id === id); return { atEnd: p.atEnd, ways: JSON.stringify(p.ways || {}), volume: p.volume ?? 1 }; }, ids.Cake), before = await cakeSaved(), loopPressed = await page.locator('[data-press="pLoop"]').getAttribute('aria-pressed');
+    // Even if someone force-enables the buttons, neither the handler nor state.edit writes to a locked show.
+    await page.evaluate(() => { for (const id of ['pLoop', 'pRound']) { const b = document.querySelector(`[data-press="${id}"]`); b.disabled = false; b.click(); } });
+    await wait(700);
+    assert.deepEqual(await cakeSaved(), before, 'Cake settings unchanged in saved show');
+    assert.equal(await page.locator('[data-press="pLoop"]').getAttribute('aria-pressed'), loopPressed, 'local show did not diverge either');
+    assert.equal((await saved(page)).lock, true);
+
+    // Start place is not part of the show: setting it works and saves no item edit.
+    await page.locator('#seek').evaluate(el => { el.value = '1'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+    await until('start place prepared on locked show player', async () => (await status()).nextAt?.id === ids.Cake && (await status()).nextAt.at === 1);
+    assert.deepEqual(await cakeSaved(), before, 'prepared start place saved nothing in the item');
+    await page.locator('#seek').evaluate(el => { el.value = '0'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  } finally {
+    await page.evaluate(() => document.querySelector('#dCancel')?.click()); await wait(300);
+    await page.click('#lock'); await page.waitForSelector('dialog.ask'); await wait(450); await page.click('dialog.ask button:has-text("Unlock")');
+    await until('show unlocked again', async () => !(await saved(page)).lock);
+  }
   assert.deepEqual(app.errors.filter(e => !/ERR_|status of 40[13]|WebSocket/.test(e)), []);
 });
