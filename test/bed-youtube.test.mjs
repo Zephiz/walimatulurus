@@ -205,4 +205,84 @@ test('the wrong-speaker warning includes a YouTube background song and goes when
   await big.evaluate(() => localStorage.removeItem('wedding-show-sound'));
 });
 
+// Watches a YouTube song that was started by something else (not by our own start/skip fade) while its pre-roll ad runs.
+// Guests must hear nothing until the music itself is in state 1, even after YouTube's 4.5s answer timer.
+async function watchAdUntilMusic(label, adVideoId, nextSongId, adMs = 13000) {
+  await big.evaluate(ms => { window.__adMs = ms; }, adMs);
+  const t0 = Date.now(), samples = []; let musicAt = null;
+  while (Date.now() - t0 < adMs + 9000) {
+    const x = await big.evaluate(id => {
+      const yt = (window.tubes || []).find(t => t.id === id && !t.gone);
+      const mp3s = (window.__media || []).filter(el => el.tagName === 'AUDIO' && !el.paused && !el.muted && el.volume > 0.01 && el.getAttribute('src')).length;
+      return yt ? { state: yt.state, quiet: yt.quiet, vol: yt.vol, mp3s } : { state: null, mp3s };
+    }, adVideoId);
+    const ms = Date.now() - t0;
+    if (x.state === 1) { musicAt = musicAt ?? ms; }
+    if (musicAt === null) samples.push({ ms, ...x });
+    if (musicAt !== null && ms > musicAt + 800) break;
+    await wait(120);
+  }
+  assert.ok(musicAt !== null, `${label}: music never began after the ad: ${JSON.stringify(samples.slice(-5))}`);
+  // YouTube only sounds while playing or buffering an ad (states 1 and 3); state -1 is unstarted before playVideo has even been sent.
+  const forGuests = samples.filter(s => (s.state === 3 || s.state === 1) && !(s.quiet === true || s.vol === 0));
+  assert.equal(forGuests.length, 0, `${label}: ad was audible to guests on ${forGuests.length} samples (first: ${JSON.stringify(forGuests[0])})`);
+  // Specifically past the 4.5s fallback timer where play() answers early: hard mute and zero volume, and no MP3 sounding alongside.
+  const late = samples.filter(s => s.ms > 5000);
+  assert.ok(late.length >= 10, `${label}: expected samples past the 4.5s timer while ad still on: ${late.length}`);
+  for (const s of late) {
+    assert.equal(s.quiet, true, `${label}: not muted during ad after 5s: ${JSON.stringify(s)}`);
+    assert.equal(s.vol, 0, `${label}: YouTube volume not 0 during ad after 5s: ${JSON.stringify(s)}`);
+  }
+  for (const s of samples) if (s.state !== null) assert.equal(s.mp3s, 0, `${label}: an MP3 element is sounding over YouTube load: ${JSON.stringify(s)}`);
+  // Once the song itself begins, it must rise to normal background volume.
+  await untilS(`${label}: song fades up after ad`, s => s.bed && s.bg?.song === nextSongId && s.bed.sound > 0.25, 10000);
+  await until(`${label}: YouTube song audible after ad`, async () => (await probe()).audible.some(t => t.id === adVideoId && t.vol > 0.2), 8000);
+  return samples;
+}
+
+test('natural end: an MP3 ending by itself into a YouTube song never lets guests hear the pre-roll ad', async () => {
+  await resetBeds([{ name: 'MP3 ends into YouTube ad', songs: [mp3['Song 4'], YT.ad], yts: [{ id: YT.ad, name: 'With something before it', duration: 40 }], photos: [mp3['Photo 1']] }]);
+  await say('background', { on: true });
+  await untilS('MP3 playing at full background volume', s => s.bg?.song === mp3['Song 4'] && s.bed?.sound > 0.25, 10000);
+  await until('MP3 element audible', async () => (await playingFiles()).length > 0, 5000);
+
+  // Set the 13s ad before the song ends, then let the MP3 finish by itself near its end (real ended event, no synthetic dispatch).
+  await big.evaluate(() => { window.__adMs = 13000; });
+  await big.evaluate(() => { const a = (window.__media || []).filter(el => el.tagName === 'AUDIO' && !el.paused && el.getAttribute('src')).at(-1); a.currentTime = a.duration - 0.5; });
+  await until('background moved on to the YouTube song by itself', async () => (await probe()).tubes.some(t => t.id === 'adfirstadf1' && !t.gone), 6000);
+
+  const samples = await watchAdUntilMusic('MP3 natural end', 'adfirstadf1', YT.ad, 13000);
+  assert.ok(samples.length > 20, 'watched across the ad');
+  assert.equal(await playingFiles().then(l => l.length), 0, 'no background MP3 playing alongside YouTube music');
+});
+
+test('natural end: a YouTube song ending by itself into another YouTube song never lets guests hear the pre-roll ad', async () => {
+  await resetBeds([{ name: 'YT ends into YT ad', songs: [YT.piano, YT.ad], yts: [{ id: YT.piano, name: 'Piano for a wedding', duration: 60 }, { id: YT.ad, name: 'With something before it', duration: 40 }], photos: [mp3['Photo 1']] }]);
+  await say('background', { on: true });
+  await untilS('first YouTube song playing at full background volume', s => s.bg?.song === YT.piano && s.bed?.sound > 0.25, 10000);
+  await until('first YouTube song audible', async () => (await probe()).audible.some(t => t.id === 'pianopiano1'), 8000);
+
+  // Let the first YouTube video reach its end by itself: Tube's own tick sees the end of its duration and fires ended -> next().
+  await big.evaluate(() => { window.__adMs = 13000; const t = window.tubes.find(x => x.id === 'pianopiano1' && !x.gone); t.at = t.about.duration - 0.32; t.since = performance.now(); });
+  await until('next YouTube song loaded by itself', async () => (await probe()).tubes.some(t => t.id === 'adfirstadf1' && !t.gone), 6000);
+
+  const samples = await watchAdUntilMusic('YouTube natural end', 'adfirstadf1', YT.ad, 13000);
+  assert.ok(samples.length > 20, 'watched across the ad');
+});
+
+test('natural end: if YouTube ad slot itself un-mutes and raises its own volume mid-ad, the background silences it again', async () => {
+  await resetBeds([{ name: 'Ad slot resets sound', songs: [mp3['Song 4'], YT.ad], yts: [{ id: YT.ad, name: 'With something before it', duration: 40 }], photos: [mp3['Photo 1']] }]);
+  await say('background', { on: true });
+  await untilS('MP3 playing before it', s => s.bg?.song === mp3['Song 4'] && s.bed?.sound > 0.25, 10000);
+  await big.evaluate(() => { window.__adMs = 13000; const a = (window.__media || []).filter(el => el.tagName === 'AUDIO' && !el.paused && el.getAttribute('src')).at(-1); a.currentTime = a.duration - 0.5; });
+  await until('ad playing in state 3', async () => (await probe()).tubes.some(t => t.id === 'adfirstadf1' && t.state === 3 && !t.gone), 8000);
+  // Well past the 4.5s answer timer, while still inside the 13s pre-roll ad: YouTube's ad engine unmutes itself without asking the page.
+  await wait(5200);
+  await big.evaluate(() => { const t = window.tubes.find(x => x.id === 'adfirstadf1' && !x.gone); t.quiet = false; t.vol = 100; });
+  await until('background silences YouTube again by itself', async () => (await probe()).tubes.some(t => t.id === 'adfirstadf1' && !t.gone && t.quiet === true && t.vol === 0), 1600);
+  // Still no leak afterwards either.
+  const p = await probe(), yt = p.tubes.find(t => t.id === 'adfirstadf1' && !t.gone);
+  assert.ok(yt && yt.state !== 1 && yt.quiet === true && yt.vol === 0, JSON.stringify(yt));
+});
+
 test('nothing went wrong on the way', () => assert.deepEqual(app.errors.filter(e => !/ERR_|status of (404|416|503)|WebSocket|Failed to load resource/.test(e)), []));
