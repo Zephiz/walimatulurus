@@ -6,6 +6,7 @@ import { dlJobs, dlKey, downloadTube } from './tubedl.js';
 import { NAME_MOST, clean, me } from './me.js';
 import { PLAN } from './plan.js';
 import { THEMES, theme } from './theme.js';
+import { STEPS, setStep, stepOf } from './keys.js';
 import { onlinePart, thumbOf } from './store.js';
 import { isCode } from './code.js';
 import { $, $$, FACES, ask, askCode, askText, esc, faceFiles, faceOf, fileWords, icon, lever, put, setSlide, words } from './ui.js';
@@ -111,6 +112,7 @@ export function startDrawers(ctx, redraw) {
     ${link.barred ? `<section><p class="tag">${icon('warn')} ${esc(link.outWords)}</p></section>` : ''}
     ${displays(show)}
     <section id="limit"><div class="fader"><h3><label for="speechMost">Speech sound limit</label><button class="about" data-gear="limitSays" aria-label="What is the speech sound limit?" aria-controls="speechHelp" aria-describedby="speechHelp" aria-expanded="false">${icon('info')}</button></h3><input type="range" id="speechMost" min="0" max="100" step="5" aria-label="The loudest that music can be during a speech, percent"${link.barred ? ' disabled' : ''}><output></output></div><p id="speechHelp" role="tooltip" hidden>Limits music during Speech and restores normal volume afterward. Changes are saved for the next speech.</p></section>
+    ${phone ? '' : `<section id="keySteps"><h3>Keys</h3>${[['volume', 'Volume with + and −', '%'], ['time', 'Timeline with &lt; and &gt;', ' s']].map(([k, name, unit]) => `<div class="r"><span>${name}</span><span class="gap"></span><div class="seg" role="radiogroup" aria-label="${name}">${STEPS[k].map(v => `<button role="radio" aria-checked="${stepOf(k) === v}" data-step="${k}" data-by="${v}">${v}${unit}</button>`).join('')}</div></div>`).join('')}</section>`}
     <section id="fades"><div class="fader"><h3><button class="opens" data-gear="fades" aria-expanded="${fades}">Fades${icon('down')}</button></h3>${fader('all', 'All fades together')}</div>${fades ? `<div>${Object.entries(FADE_NAMES).map(([k, [name, says]]) => `<label class="fader"><span>${name}</span>${fader(k, says)}</label>`).join('')}</div>${lever('returnDisplay', 'Return to Display on pause or stop', show.returnDisplay, state.locked ? 'disabled' : '')}<div class="pair">${key('fadesBack', 'Reset to default', { sign: 'back', off: state.locked || Object.entries(usualFades(show)).every(([k, v]) => show[k] === v) })}</div>` : ''}</section>
     <section id="loops"><div class="fader"><h3><label for="loopMost">Best loops up to</label></h3><input type="range" id="loopMost" min="${LOOPS.least}" max="${LOOPS.most}" step="10" aria-label="The most places where an endless song goes back"${state.locked ? ' disabled' : ''}><output></output></div></section>
     ${phones()}
@@ -222,6 +224,7 @@ export function startDrawers(ctx, redraw) {
     if (d.called) { const x = link.relay?.list?.find(x => x.id === d.called), to = x && await askText(`Name of this ${signFor(x.kind)}`, x.name, { most: NAME_MOST, more: 'autocapitalize="words"' }); if (typeof to === 'string') { ctx.say('phones', { id: d.called, name: clean(to) }); const now = link.relay?.list?.find(x => x.id === d.called); if (now) now.name = clean(to); } return redraw(); }
     if (d.forget) { ctx.say('phones', { id: d.forget, forget: true }); if (link.relay) link.relay.list = link.relay.list.filter(x => x.id !== d.forget); return redraw(); }
     if (b.id === 'phonesNew') { const fresh = b.getAttribute('aria-checked') !== 'true'; ctx.say('phones', { fresh }); if (link.relay) link.relay.fresh = fresh; return redraw(); }
+    if (d.step) { setStep(d.step, Number(d.by)); return redraw(); }
     if (d.theme) { theme.now = d.theme; return redraw(); }
     if (b.id === 'autoSync') { state.autoSync = !state.autoSync; return redraw(); }
     if (b.id === 'returnDisplay') { state.edit(show => { show.returnDisplay = !show.returnDisplay; }); return redraw(); }
