@@ -425,3 +425,11 @@ test('No background music goes with an item that loops or repeats, and an older 
   for (const [more, silent] of [[{ atEnd: 'silence' }, true], [{ atEnd: 'endless', silent: true }, true], [{ atEnd: 'repeat', silent: true }, true], [{ atEnd: 'stop', silent: true }, false], [{ atEnd: 'endless' }, false]]) assert.equal(part(more).silent, silent, JSON.stringify(more));
   const p = part({ atEnd: 'endless', silent: true }); L.setWay(p, p.songs[0], null); assert.equal(p.atEnd, 'silence'); L.setWay(p, p.songs[0], 'endless'); assert.deepEqual([p.atEnd, p.silent], ['endless', true]); L.setSilent(p, false); assert.equal(p.atEnd, 'endless'); L.setWay(p, p.songs[0], null); assert.equal(p.atEnd, 'stop');
 });
+
+test('a chosen thumbnail travels with the file: another device drops its own old picture, and an older page doesn’t take the choice away', () => {
+  const show = L.emptyShow(), id = 'a'.repeat(16), old = 'data:image/jpeg;base64,AAAA', fresh = 'data:image/jpeg;base64,BBBB'; show.files[id] = { id, type: 'video', name: 'A.mp4', ext: 'mp4', size: 5, duration: 60, online: true, thumb: old };
+  const a = L.cleanShow(show), b = structuredClone(a); Object.assign(b.files[id], { thumbAt: 12.3, thumb: fresh }); const d = L.diffShow(a, b); assert.deepEqual([d.marks[id], d.files], [{ thumbAt: 12.3 }, {}]);
+  const there = L.applyDiff(a, d).files[id]; assert.deepEqual([there.thumbAt, there.thumb], [12.3, null]); assert.equal(L.cleanShow(L.applyDiff(a, d)).files[id].thumbAt, 12.3);
+  const { thumbAt, ...older } = { ...b.files[id], name: 'B.mp4' }; assert.equal(L.applyDiff(b, { v: 7, parts: {}, files: { [id]: older }, marks: {} }).files[id].thumbAt, 12.3);
+  a.files[id].online = b.files[id].online = false; assert.equal(L.applyDiff(a, L.diffShow(a, b)).files[id].thumb, fresh, 'one that is only here keeps its new picture');
+});

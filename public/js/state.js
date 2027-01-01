@@ -1,7 +1,7 @@
 // The show as the control window sees it: loading, changing, saving, files and the shared folder.
 import * as store from './store.js';
 import { timeNow } from './late.js';
-import { removeOnline } from './cloud.js';
+import { removeOnline, uploadThumb } from './cloud.js';
 import { analyse, shapeOf } from './loop-player.js';
 import { loudnessOf } from './loudness.js';
 import { Net } from './net.js';
@@ -98,6 +98,12 @@ export class State extends EventTarget {
     return true;
   }
 
+  // What a video shows now becomes its thumbnail, on every device. The picture goes online first, so nobody fetches the old one under the new address.
+  async setThumb(id, video) {
+    const at = Math.max(0.1, Math.round(video.currentTime * 10) / 10), thumb = await store.smallPicture(video, video.videoWidth, video.videoHeight), f = this.show.files[id];
+    if (!f || this.locked) return; if (f.online && store.onlinePart) await uploadThumb({ id, thumb });
+    this.quietly(() => this.edit(show => { if (show.files[id]) Object.assign(show.files[id], { thumbAt: at, thumb }); }));
+  }
   // Every change goes through here: it is shown at once, saved, and sent to the big screen.
   // locked: this change is also allowed while the show is locked for the event.
   get locked() { return !!this.show?.lock; }
@@ -280,7 +286,7 @@ export class State extends EventTarget {
     for (const { f } of back) this.mine(f.id); this.edit(show => { for (const { f } of back) show.files[f.id] ||= f; for (const { f, uses } of back) putAgain(show, f.id, uses); }); for (const { f } of back) { this.away.delete(f.id); this.missing.delete(f.id); } await this.save(); await this.answered(back);
   }
   // The copy online may be gone, so it is saved there again.
-  async again(f, file) { const kept = this.show.def?.files[f.id]; return { ...f, online: !!kept?.online, small: kept?.online ? f.small || 0 : 0, thumb: f.thumb || (f.type === 'song' ? null : await store.inspect(new File([file], f.name, { type: f.mime }), { strict: false }).then(x => x.record.thumb, () => null)) }; }
+  async again(f, file) { const kept = this.show.def?.files[f.id]; return { ...f, online: !!kept?.online, small: kept?.online ? f.small || 0 : 0, thumb: f.thumb || (f.type === 'song' ? null : await store.inspect(new File([file], f.name, { type: f.mime }), { strict: false, thumbAt: f.thumbAt }).then(x => x.record.thumb, () => null)) }; }
   async dropTaken(list = this.asks) { await this.answered(list); (this.leftover ||= []).push(...list.map(x => x.f)); this.tidy(); }
   tidy() {
     if (this.busy) return; // a file that was deleted may just be coming in again
@@ -373,7 +379,7 @@ export class State extends EventTarget {
     const one = async (id, f, asked) => {
       try {
         const { thumb } = await store.download(f, { onProgress: done => { since = Date.now(); this.begun.set(id, done * f.size); if (since - told > 200) { told = since; this.progress(); } }, onAsked: asked, stopped: () => halt() || end, gentle: () => g.quiet || !this.calm, using: this.using, show: this.remote ? this.show : null });
-        if (thumb && !this.remote && this.show.files[id]) this.show.files[id].thumb = thumb; g.over.add(id); out.came++; this.full = false; this.arrived(id);
+        if (thumb && !this.remote && this.show.files[id] && (this.show.files[id].thumbAt || 0) === (f.thumbAt || 0)) this.show.files[id].thumb = thumb; g.over.add(id); out.came++; this.full = false; this.arrived(id);
       } catch (error) {
         if (error.message === 'stopped') return; if (error.net) { later.push(id); if (g.quiet) out.net = end = true; return; }
         if (error.full) this.full = true; if (g.quiet && error.signIn) { out.signIn = end = true; return; } g.over.add(id); (g.quiet ? out.failed : this.failures).push({ id, name: f.name, why: error.message, full: !!error.full, twice: !!error.twice }); if (error.signIn) { later = []; end = true; } if (g.quiet && error.full) end = true;

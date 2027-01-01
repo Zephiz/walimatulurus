@@ -79,7 +79,7 @@ export const smallUrl = f => `/small/${f.id}.mp4`; // the smaller copy of a vide
 export const heavy = f => f?.type === 'video' && f.duration > 0 && f.size * 8 / f.duration > 6e6; // more than many devices can stream without stopping. The smaller copy plays then, also on the projector, as long as the file isn't on the device itself
 export const streamUrl = (f, low) => low && f.small ? smallUrl(f) : mediaUrl(f);
 export const HERE = location.pathname === '/phone.html' || globalThis.document?.body?.classList.contains('phone') ? 'phone' : 'laptop';
-export const thumbOf = f => isTube(f) ? onlinePart ? tubeThumb(f) : '' : f?.thumb || (f?.online && f.type !== 'song' ? `/thumb/${f.id}` : '');
+export const thumbOf = f => isTube(f) ? onlinePart ? tubeThumb(f) : '' : f?.thumb || (f?.online && f.type !== 'song' ? `/thumb/${f.id}${f.thumbAt ? `?at=${f.thumbAt}` : ''}` : ''); // at: browsers keep a thumbnail for a month, so another one needs another address
 // Files that can't play now: not on this laptop, and not online either.
 // A video of YouTube is never on a device, so it needs the internet every time.
 export const lacking = (show, away) => new Set([...[...away].filter(id => !(show.files[id]?.online && onlinePart && navigator.onLine)), ...(navigator.onLine ? [] : Object.keys(show.files).filter(isTube))]);
@@ -169,7 +169,7 @@ const wait = (target, good, ms) => new Promise((ok, fail) => {
   target.addEventListener(good, yes); target.addEventListener('error', no);
 });
 
-async function smallPicture(source, width, height) {
+export async function smallPicture(source, width, height) {
   const scale = Math.min(1, 320 / width);
   const c = new OffscreenCanvas(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
   c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
@@ -178,7 +178,7 @@ async function smallPicture(source, width, height) {
 }
 
 // Opens a video or song the same way the big screen will, so a file that can't play is found today and not at the wedding.
-export async function inspectMedia(blob, type, strict = true) {
+export async function inspectMedia(blob, type, strict = true, thumbAt = 0) {
   const url = typeof blob === 'string' ? blob : URL.createObjectURL(blob);
   const el = document.createElement(type === 'video' ? 'video' : 'audio');
   el.muted = true; el.playsInline = true; el.preload = 'auto';
@@ -197,7 +197,7 @@ export async function inspectMedia(blob, type, strict = true) {
     if (real?.written && real.length < info.duration - Math.max(1.5, info.duration * 0.02)) throw new Error('short'); // it opens well, and stops in the middle
     if (type === 'video') {
       if (!info.width) throw new Error('picture');
-      const at = Math.min(info.duration * 0.2, 20);
+      const at = thumbAt && thumbAt < info.duration ? thumbAt : Math.min(info.duration * 0.2, 20);
       try { const seeked = wait(el, 'seeked', 10000); el.currentTime = at; await seeked; info.thumb = await smallPicture(el, info.width, info.height); } catch (error) { if (strict) throw error; }
     }
     if (strict && info.duration > 2 && real?.written !== false) {
@@ -243,11 +243,11 @@ const counted = file => lookIn(file, async input => {
 }, null);
 // Checks one file and describes it before a local save or upload.
 // as: what another laptop already wrote down about this file. Then it is only checked, and never made smaller a second time.
-export async function inspect(file, { path = null, strict = true, as = null, id = null } = {}) {
+export async function inspect(file, { path = null, strict = true, as = null, id = null, thumbAt = 0 } = {}) {
   id ||= as?.id || await idOf(file); // reads a little of it first, so a file that can't be read isn't called broken
   let type = as?.type || kindOf(file), data = file, info, resized = false;
   if (type === 'photo') { ({ data, info, resized } = await inspectPhoto(file, /\.(heic|heif)$/i.test(file.name) || /hei[cf]/.test(file.type), !!as)); if (as) return { data: file, record: { ...as, path, thumb: info.thumb } }; }
-  else try { info = await inspectMedia(file, type, strict); } catch (error) { // WhatsApp calls some songs .mpeg or .mp4
+  else try { info = await inspectMedia(file, type, strict, thumbAt); } catch (error) { // WhatsApp calls some songs .mpeg or .mp4
     if (as || type === 'song' || error.sure || await hasPicture(file)) throw error;
     type = 'song'; info = await inspectMedia(new Blob([file]), type, strict);
   }
@@ -256,10 +256,10 @@ export async function inspect(file, { path = null, strict = true, as = null, id 
   return { data, record: { id, type, name: file.name, path, ext, mime: resized ? 'image/jpeg' : file.type, size: data.size, resized, online: false, small: 0, loop: null, turns: null, jumps: null, loud: null, ...info } };
 }
 // What this device knew about a file stays: that it is online, its smaller copy, its loops. A photo made smaller by another device keeps the size of the online copy.
-export const joined = (record, was) => was ? { ...record, name: was.name || record.name, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, turns: was.turns || null, jumps: was.jumps || null, loud: was.loud ?? null, key: was.key || 0, category: was.category || record.category || '', size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
+export const joined = (record, was) => was ? { ...record, name: was.name || record.name, path: record.path ?? was.path ?? null, online: !!was.online, small: was.small || 0, loop: was.loop || null, turns: was.turns || null, jumps: was.jumps || null, loud: was.loud ?? null, key: was.key || 0, category: was.category || record.category || '', thumbAt: was.thumbAt || 0, size: was.online && was.size ? was.size : record.size, ext: was.online ? was.ext : record.ext, resized: was.online ? was.resized || record.size !== was.size : record.resized } : record;
 // Checks one file, then copies it into the app. Returns its record for show.files.
 export async function addFile(file, { path = null, onProgress = () => {}, signal, as = null, id = null, using = [], was = null } = {}) {
-  const { data, record: made } = await inspect(file, { path, as, id }), record = joined(made, was);
+  const { data, record: made } = await inspect(file, { path, as, id, thumbAt: (was || as)?.thumbAt }), record = joined(made, was);
   return saveLocal(record, data, { onProgress, signal, using });
 }
 
@@ -355,7 +355,7 @@ export async function download(f, { onProgress = () => {}, onAsked = () => {}, s
     if (error.full) { await part?.close(); part = null; await dir.removeEntry(partName(f)).catch(() => {}); } throw error;
   } finally { clearInterval(asks); line.owes.delete(f.id); await part?.close(); busyIds.delete(f.id); }
   const kept = await getFile(f); if (kept?.size !== f.size) { await dropFile(f); throw new Error('This file wasn’t saved completely. Press download again.'); }
-  return f.type === 'photo' ? { thumb: (await inspectPhoto(kept)).info.thumb } : { thumb: await inspectMedia(kept, f.type, HERE === 'laptop').then(info => { played(f.id, true); return info.thumb; }, error => { if (!error.late) played(f.id, false); throw error; }) }; // also proves that this device can play it
+  return f.type === 'photo' ? { thumb: (await inspectPhoto(kept)).info.thumb } : { thumb: await inspectMedia(kept, f.type, HERE === 'laptop', f.thumbAt).then(info => { played(f.id, true); return info.thumb; }, error => { if (!error.late) played(f.id, false); throw error; }) }; // also proves that this device can play it
 }
 // Only a whole file gets its real name.
 async function finished(dir, f) {

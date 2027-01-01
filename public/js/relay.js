@@ -106,7 +106,7 @@ class Relay {
       const theirs = cleanShow(m.show), same = !base && here.id === theirs.id && allParts(theirs).length; // what this laptop had seen before was lost. Its order comes from there, so the newest one online counts
       const mine = same ? diffShow(here, here) : diffShow(this.sent.on(base || emptyShow()), here); this.sent.back(m.n); const now = applyDiff(this.sent.on(theirs), mine);
       if (same) for (const [id, f] of Object.entries(here.files)) if (!f.online) now.files[id] ??= f;
-      for (const [id, f] of Object.entries(now.files)) f.thumb ||= here.files[id]?.thumb || null; // small pictures and folder places belong to this laptop
+      for (const [id, f] of Object.entries(now.files)) if ((here.files[id]?.thumbAt || 0) === (f.thumbAt || 0)) f.thumb ||= here.files[id]?.thumb || null; // small pictures and folder places belong to this laptop
       now.id = theirs.id; now.unsent = here.unsent;
       // First this laptop's own copy, then the note of what was seen online. The other way round, a full disk would look like a change made here, and undo theirs.
       if (!noChange(diffShow(here, now)) || here.id !== now.id) { here = await store.saveMerged(here, now); this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); }
