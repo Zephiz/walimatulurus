@@ -56,7 +56,13 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   const held = {}, under = id => held[id] ??= !!ctx.s?.quiet && !!ctx.s[id === 'master' ? 'master' : 'bedVolume'], most = (id, v) => { const el = $(`#${id}`), top = Math.round(speechMost(ctx.show) * 100); if (v > top) { v = el.value = top; fill(el); } return v / 100; };
   const talk = (id, order, v) => { const value = most(id, v); if (ctx.s) { ctx.s[order] = value; if (id === 'bedVol') ctx.s.bedMuted = false; } soon(order, { value }); draw(); }, keepTalk = (k, v) => ctx.own || state.edit(show => { show[k] = Math.min(speechMost(show), v / 100); }, true);
   const louder = value => { ctx.say('speech', { value }); keepTalk('quietTo', value * 100); }; // the keys + and -
-  let stepped = null; const bedStep = step => { const { s } = ctx; if (s.bedMuted) return step > 0 && muteBed(); const was = stepped?.v ?? (s.quiet ? s.bedSpeech ?? s.speech : s.bedVolume) * 100, v = Math.min(s.quiet ? Math.round(speechMost(ctx.show) * 100) : 100, Math.max(0, Math.round((was + step) / 5) * 5)); clearTimeout(stepped?.timer); stepped = { v, timer: setTimeout(() => { stepped = null; }, 700) }; slides.bedVol.input(v); slides.bedVol.change(v); };
+  let stepped = null; const bedStep = step => { const { s } = ctx; if (s.bedMuted) return step > 0 && muteBed(); const was = stepped?.v ?? (s.quiet ? s.bedSpeech ?? s.speech : s.bedVolume) * 100, v = Math.min(s.quiet ? Math.round(speechMost(ctx.show) * 100) : 100, Math.max(0, Math.round(was + step))); clearTimeout(stepped?.timer); stepped = { v, timer: setTimeout(() => { stepped = null; }, 700) }; slides.bedVol.input(v); slides.bedVol.change(v); };
+  // The keys < and > move the timeline of what plays. A few presses one after another make one move, so guests hear one jump.
+  let jumping = null; const jump = step => {
+    const el = $('#seek'), id = ctx.s?.currentId; if (el.disabled || !id) return; if (jumping?.id !== id) jumping = { id, at: seeking ? Number(el.value) : ctx.position() };
+    jumping.at = Math.round(Math.min(Math.max(0, Number(el.max) - 1), Math.max(0, jumping.at + step))); slides.seek.input(jumping.at); clearTimeout(jumping.timer); const now = jumping;
+    now.timer = setTimeout(() => { jumping = null; if (ctx.s?.currentId === id) slides.seek.change(now.at); else seekDone(); }, 300);
+  };
   const slides = {
     seek: { input: v => { clearInterval(seeking); slideTo(v); draw(); }, change: v => { ctx.say('moveTo', { at: v }); const from = Date.now(); clearInterval(seeking); seeking = setInterval(() => { if (Math.abs(ctx.position() - v) < 1.5 || Date.now() - from > 2500) seekDone(); }, 100); } }, // the line stays under the finger until the player is there
     master: { input: v => { if (under('master')) return talk('master', 'speech', v); if (ctx.s) Object.assign(ctx.s, { master: v / 100, muted: null }); soon('master', { value: v / 100 }); draw(); }, change: v => { const speech = under('master'); delete held.master; if (speech) keepTalk('quietTo', v); } },
@@ -255,7 +261,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   if (ctx.phone) { history.scrollRestoration = 'manual'; addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
 
   state.addEventListener('change', draw); link.addEventListener('status', draw); link.addEventListener('picture', draw); addEventListener('again', draw); tick(); setInterval(tick, 1000);
-  return { draw, editor, drawers, ears, typed, turnSound, bedStep, talk: louder, escape, key, get v() { return v; } };
+  return { draw, editor, drawers, ears, typed, turnSound, bedStep, jump, talk: louder, escape, key, get v() { return v; } };
 }
 export const line = (text, { bad = true, more = '', sign = 'warn' } = {}) => `<div class="says${bad ? ' bad' : ''}">${icon(sign)}<p>${text}</p>${more}</div>`;
 export { $, $$, partOf };
