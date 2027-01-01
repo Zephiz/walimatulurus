@@ -1,4 +1,4 @@
-// "Keep silent (no BGM)": the background stays off while that item is on, paused and over, until another item begins. Then the switch is where it was.
+// "No background music": the background stays off while that item is on, paused and over, until another item begins. Then the switch is where it was.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -45,6 +45,9 @@ test('an endless song and one that repeats can have the switch too, and it is ke
 test('Pause keeps the background off, and the switch says so', async () => {
   await play('First dance'); await until('the switch is off', async () => await sw(desk) === 'false' && await sw(phone) === 'false'); assert.equal((await status()).background, true); await wait(500); await shot(desk, 'plays');
   await say('pause'); await until('paused', async () => (await status()).state === 'paused'); await quiet(5000, 'the background came after Pause'); assert.match(await chip(desk), /silent until the next item/); for (const p of [desk, phone]) assert.equal(await p.innerText('#pHush'), 'No BGM'); await shot(desk, 'paused'); await shot(phone, 'phone-paused'); assert.equal(await sw(phone), 'false');
+  // With a long name everything still stands inside the bar, also on a small phone.
+  for (const [p, w] of [[phone, 360], [desk, 1366]]) { if (p === phone) await phone.setViewportSize({ width: w, height: 760 }); const r = await p.evaluate(() => { const h = document.querySelector('#pName'); h.textContent = '14 · Nyanyian: Make You Feel My Love'; const box = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.height)]; }; return { bar: box(h.parentElement), name: box(h), sign: box(document.querySelector('#pHush')), state: box(document.querySelector('#pState')) }; }); await p.screenshot({ path: join(shots, `silence-long-${w}.png`), clip: { x: r.bar[0], y: 0, width: r.bar[1] - r.bar[0], height: 250 } }); console.log(JSON.stringify(r)); assert.ok(r.name[1] <= r.sign[0] && r.sign[1] <= r.state[0] && r.state[1] <= r.bar[1] && r.name[1] - r.name[0] >= 90, JSON.stringify(r)); }
+  await phone.setViewportSize({ width: 400, height: 860 });
 });
 test('the next item without it puts the switch back, and the background goes on where it was', async () => {
   await play('Cake'); await until('the switch is on', async () => await sw(desk) === 'true' && await sw(phone) === 'true'); for (const p of [desk, phone]) await until('no sign any more', async () => !await p.isVisible('#pHush')); await say('pause'); await until('the background', async () => (await status()).bed, 8000); await wait(1500); const at = (await status()).bg.at; await shot(desk, 'next-item');

@@ -305,7 +305,7 @@ export function setWay(part, id, way) { if (endless(part)) part.atEnd = ending(p
 function tidyWays(part) { part.ways = part.kind === 'video' ? {} : Object.fromEntries(part.songs.filter(id => part.ways?.[id]).map(id => [id, part.ways[id]])); if (canLoop(part) && part.ways[part.songs[0]] === 'endless') { part.ways = {}; part.atEnd = 'endless'; } }
 export const endless = part => part.atEnd === 'endless' && canLoop(part);
 // The whole item begins again after its last song. An endless song never gets there.
-// "Keep silent (no BGM)". An item that ends says it in atEnd too, the word that older pages know, so what they change there counts. Photos without a song only keep the background from coming after them.
+// "No background music". An item that ends says it in atEnd too, the word that older pages know, so what they change there counts. Photos without a song only keep the background from coming after them.
 export const silent = part => !!part && (!!part.silent || part.atEnd === 'silence');
 export const holdsBed = part => silent(part) && tracksOf(part).length > 0;
 const ending = part => part.silent ? 'silence' : 'stop';

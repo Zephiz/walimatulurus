@@ -516,7 +516,7 @@ export class Player extends EventTarget {
     // The old picture stays under the new one until that has come in.
     const from = performance.now(), look = () => { if (this.bed !== next) return; const still = bg && (next.film || next.loading || next.photo) && !next.box.classList.contains('on') && this.bedMay && performance.now() - from < 5000; if (still) return void setTimeout(look, 100); setTimeout(() => this.bed === next && old.show(false), next.box.classList.contains('on') ? 1300 : 0); }; look();
   }
-  // "Keep silent (no BGM)": the background stays off while that item is on, when it is paused, and after it, until another item begins. The switch itself keeps its place, so the background goes on from where it was. bedAnyway: somebody pressed the switch meanwhile, so it may come all the same.
+  // "No background music": the background stays off while that item is on, when it is paused, and after it, until another item begins. The switch itself keeps its place, so the background goes on from where it was. bedAnyway: somebody pressed the switch meanwhile, so it may come all the same.
   get silence() { const part = this.on?.part || this.show && this.part(this.overId); return holdsBed(part) && this.bedAnyway !== part.id; }
   get bedMay() { return this.background && !this.silence; }
   // An item has ended and nothing follows: the background comes by itself, a moment later.
