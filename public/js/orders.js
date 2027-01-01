@@ -29,7 +29,7 @@ export const ordersOf = player => ({
   photoAway: () => player.dropStill(),
   master: ({ value, mute }) => player.setMaster(value, mute),
   jump: ({ seconds }) => player.jump(seconds),
-  moveTo: ({ at, reset, song, go, of, no }) => reset ? player.reset(reset, song) : of ? player.toSong(of, at, no) : player.moveTo(at, go), // a laptop with an older version goes to the beginning and plays on, which does no harm
+  moveTo: ({ at, reset, song, go, of, no, next, id }) => next ? player.presetAt(id, at) : reset ? player.reset(reset, song) : of ? player.toSong(of, at, no) : player.moveTo(at, go), // next: a place prepared for the previewed item, never for the one that plays. A laptop with an older version goes to the beginning and plays on, which does no harm
   late: answer => player.late(answer),
   startOver: () => player.startOver(),
   played: ({ ids, times, taken }) => player.played(ids, times, taken),

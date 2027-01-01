@@ -79,10 +79,41 @@ test('after Pause it is the same: Restart song waits at its beginning, and Previ
   // One that was meant for an item that is over by now does nothing.
   const { position } = await status(); await say('moveTo', { at: 40.02, of: ids.Cake, no: 5 }); await wait(700); assert.ok(Math.abs((await status()).position - position) < 3); await say('moveTo', { at: 12, of: ids['Guests arrive'], no: 5 }); await until('and for this one it goes there', async () => (await status()).track === 5);
 });
-test('while the next item is looked at, the song that plays keeps Loop song and Next song under the line', async () => {
-  const under = () => page.locator('#ofItem button').allInnerTexts(); assert.deepEqual(await under(), ['Restart all 10 songs', 'Repeat all 10 songs']); await page.locator('#list .row', { hasText: 'Cake' }).locator('.pick').click(); await until('Up next', async () => /Up next/.test(await page.textContent('#pState')));
-  await until('both are there', async () => (await under()).join() === 'Restart all 10 songs,Repeat all 10 songs,Loop song,Next song'); assert.equal(await page.locator('#keep').count(), 1); await page.click('#keep'); await until('it loops', async () => (await status()).song === 'endless'); await wait(600); await page.click('#keep'); await until('and not any more', async () => !(await status()).song);
-  const { track } = await status(); await page.locator('#ofItem button').nth(3).click(); await until('the next song', async () => (await status()).track === track + 1); await page.click('#pBack'); await until('back', async () => (await under()).length === 2 && await page.locator('#keep').count() === 1); await wait(700);
+test('while the next item is looked at, its line and Loop, Repeat, volume and timeline prepare it and leave the playing song alone', async () => {
+  const under = () => page.locator('#ofItem button').allInnerTexts(); assert.deepEqual(await under(), ['Restart all 10 songs', 'Repeat all 10 songs']);
+  const before = await status(), cakeOf = async () => page.evaluate(async id => { const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow(), p = show.parts.find(x => x.id === id); return { atEnd: p.atEnd, loop: L.wayOf(p, p.songs[0]), volume: p.volume, length: L.partLength(p, show.files) }; }, ids.Cake), c0 = await cakeOf();
+  await page.locator('#list .row', { hasText: 'Cake' }).locator('.pick').click(); await until('Up next', async () => /Up next/.test(await page.textContent('#pState')));
+  await until('the looked-at item’s own buttons', async () => (await under()).join() === 'Restart song,Repeat song,Loop song');
+  const dis = await page.locator('#ofItem button').evaluateAll(bs => bs.map(b => b.disabled)); assert.deepEqual(dis, [true, false, false], 'Restart is info only; Repeat and Loop can be pressed early');
+  assert.match(await page.textContent('#pTime'), /^0:00\s*\/\s*0:03/, 'the line is of the looked-at item (Cake 3s), not of the playing playlist'); assert.equal(await page.isDisabled('#seek'), false, 'its timeline can be set early');
+
+  // Loop for Cake (a single-song item keeps it in atEnd 'endless'), never on the live player.
+  await page.locator('[data-press="pLoop"]').click();
+  await until('Cake loop prepared', async () => (await cakeOf()).atEnd === 'endless' && await page.locator('[data-press="pLoop"]').getAttribute('aria-pressed') === 'true');
+  assert.equal((await status()).song, before.song, 'live Loop state untouched by preview Loop'); assert.equal((await status()).track, before.track, 'live track did not change');
+
+  // Repeat of the item for Cake, also never on the live player.
+  await page.locator('[data-press="pRound"]').click();
+  await until('Cake repeat prepared', async () => (await cakeOf()).atEnd === 'repeat' && await page.locator('[data-press="pRound"]').getAttribute('aria-pressed') === 'true');
+  assert.equal((await status()).rounds, before.rounds, 'live Repeat state untouched by preview Repeat');
+
+  // Item volume for Cake on the volume slider, while the speakers keep their master volume.
+  await page.locator('#master').evaluate(el => { el.value = '35'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await until('Cake volume saved', async () => Math.abs(((await cakeOf()).volume ?? 1) - 0.35) < 0.001);
+  assert.equal(await page.locator('#master').inputValue(), '35'); assert.equal((await status()).master, before.master, 'live master volume untouched');
+
+  // Timeline start for Cake: player remembers nextAt, and the song on now keeps advancing.
+  const pBefore = (await status()).position;
+  await page.locator('#seek').evaluate(el => { el.value = '1'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await until('start place prepared on player', async () => (await status()).nextAt?.id === ids.Cake && (await status()).nextAt.at === 1);
+  assert.equal(Math.round(Number(await page.locator('#seek').inputValue())), 1); assert.equal((await status()).currentId, before.currentId, 'still the same item on guests’ speakers');
+  const pAfter = (await status()).position; assert.ok(pAfter >= pBefore - 0.2 && pAfter < pBefore + 5 && pAfter > 3, `playing position kept advancing (${pBefore} -> ${pAfter}), never sought to 1`);
+  await wait(400); assert.equal(Math.round(Number(await page.locator('#seek').inputValue())), 1, 'timeline stays at the prepared place');
+
+  // Put Cake back to what it was, through the same preview controls.
+  await page.locator('[data-press="pRound"]').click(); await page.locator('#master').evaluate(el => { el.value = '100'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }); await page.locator('#seek').evaluate(el => { el.value = '0'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await until('Cake restored', async () => { const c = await cakeOf(); return c.atEnd === c0.atEnd && Math.abs((c.volume ?? 1) - (c0.volume ?? 1)) < 0.001 && !(await status()).nextAt; });
+  await page.click('#pBack'); await until('back', async () => (await under()).length === 2 && await page.locator('#keep').count() === 1); await wait(700);
 });
 test('an item that stands in a later song: a press on the first song starts the first one', async () => {
   await until('later in its song', async () => (await page.innerText('#again')).trim() === 'Restart song', 9000);
