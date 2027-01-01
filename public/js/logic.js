@@ -166,7 +166,7 @@ export function cleanShow(raw) {
     base.atEnd = AT_END[p.atEnd] ? p.atEnd : 'stop';
     base.photoSeconds = num(p.photoSeconds, 2, 120, null);
     base.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : null;
-    base.silent = p.silent === true || base.atEnd === 'silence'; base.wait = p.wait === true; base.cover = p.cover === true; base.fill = p.fill === true; base.face = base.cover && base.kind === 'video' && p.face !== base.video && (has(p.face, 'photo') || has(p.face, 'video')) ? p.face : null; base.ways = Object.fromEntries(Object.entries(p.ways && typeof p.ways === 'object' ? p.ways : {}).filter(([, way]) => WAYS.includes(way))); tidyWays(base); base.category = cleanCategory(p.category);
+    base.silent = base.atEnd === 'silence' || p.silent === true && base.atEnd !== 'stop'; base.wait = p.wait === true; base.cover = p.cover === true; base.fill = p.fill === true; base.face = base.cover && base.kind === 'video' && p.face !== base.video && (has(p.face, 'photo') || has(p.face, 'video')) ? p.face : null; base.ways = Object.fromEntries(Object.entries(p.ways && typeof p.ways === 'object' ? p.ways : {}).filter(([, way]) => WAYS.includes(way))); tidyWays(base); base.category = cleanCategory(p.category);
     into.push(base);
   } return into; };
   if (RUNS.some(r => r.id === raw.run)) show.run = raw.run; clean(raw.parts, show.parts, true);
@@ -295,20 +295,22 @@ export const canLoop = part => part.kind === 'music' && part.songs.length === 1;
 export function songsOf(part, change) {
   const was = [...part.songs], only = endless(part) ? was[0] : null; change(part.songs); if (was[0] !== part.songs[0]) part.start = 0; if (was.at(-1) !== part.songs.at(-1)) part.end = null;
   if (was.length === part.songs.length) was.forEach((id, i) => { const to = part.songs[i]; if (part.ways?.[id] && !part.songs.includes(id) && !was.includes(to)) part.ways = { ...part.ways, [to]: part.ways[id] }; }); // another song in its place ends in the same way
-  if (only && part.songs.length && !canLoop(part)) { part.ways = { ...part.ways, [only]: 'endless' }; part.atEnd = 'stop'; } tidyWays(part); // with a second song, the first one stays endless
+  if (only && part.songs.length && !canLoop(part)) { part.ways = { ...part.ways, [only]: 'endless' }; part.atEnd = ending(part); } tidyWays(part); // with a second song, the first one stays endless
 }
 // What each song of an item does at its end, until somebody presses next: 'repeat', 'endless' or null.
 const WAYS = ['repeat', 'endless'];
 export const wayOf = (part, id) => part?.kind === 'video' ? null : part?.ways?.[id] || (part && endless(part) && part.songs[0] === id ? 'endless' : null);
-export function setWay(part, id, way) { if (endless(part)) part.atEnd = 'stop'; const { [id]: _, ...ways } = part.ways || {}; part.ways = way ? { ...ways, [id]: way } : ways; tidyWays(part); }
+export function setWay(part, id, way) { if (endless(part)) part.atEnd = ending(part); const { [id]: _, ...ways } = part.ways || {}; part.ways = way ? { ...ways, [id]: way } : ways; tidyWays(part); }
 // Only songs that are still in it. And the only song of an item is endless in the words that every version knows.
 function tidyWays(part) { part.ways = part.kind === 'video' ? {} : Object.fromEntries(part.songs.filter(id => part.ways?.[id]).map(id => [id, part.ways[id]])); if (canLoop(part) && part.ways[part.songs[0]] === 'endless') { part.ways = {}; part.atEnd = 'endless'; } }
 export const endless = part => part.atEnd === 'endless' && canLoop(part);
 // The whole item begins again after its last song. An endless song never gets there.
-// "Keep silent (no BGM)". An item that ends also says it in atEnd, the word that older pages know. Photos without a song only keep the background from coming after them.
+// "Keep silent (no BGM)". An item that ends says it in atEnd too, the word that older pages know, so what they change there counts. Photos without a song only keep the background from coming after them.
 export const silent = part => !!part && (!!part.silent || part.atEnd === 'silence');
 export const holdsBed = part => silent(part) && tracksOf(part).length > 0;
-export function setSilent(part, on) { part.silent = on; if (on && part.atEnd === 'stop') part.atEnd = 'silence'; else if (!on && part.atEnd === 'silence') part.atEnd = 'stop'; }
+const ending = part => part.silent ? 'silence' : 'stop';
+export function setSilent(part, on) { part.silent = on; sameEnd(part); }
+export function sameEnd(part) { if (['stop', 'silence'].includes(part.atEnd)) part.atEnd = ending(part); }
 export const goesRound = part => repeats(part) && !endless(part);
 export const repeats = part => part.atEnd === 'repeat' || part.atEnd === 'endless';
 // An endless song is kept in memory in full. A longer one would take gigabytes, so it starts again at its end instead.
@@ -519,7 +521,7 @@ function blend(old, { of, day, turned, ...p }, files) {
   const out = { ...old, ...p, ...(turned ? { ways: Object.fromEntries(Object.entries({ ...old.ways, ...turned }).filter(([, way]) => way)) } : {}) }, gone = id => id && !files[id], lost = list => list?.length && list.every(gone);
   if ('kind' in p && (gone(p.video) || lost(p.songs) || lost(p.photos))) for (const k of [...WHAT, ...CUT]) out[k] = old[k]; // its file was replaced here: keep the new one
   else if (of && text(of) !== text(tracksOf(out))) for (const k of CUT) out[k] = old[k];
-  if (out.atEnd === 'endless' && out.songs?.length && !canLoop(out) && (endless(old) || old.atEnd !== 'endless')) { out.ways = { ...out.ways, [out.songs.includes(old.songs[0]) ? old.songs[0] : out.songs[0]]: 'endless' }; out.atEnd = endless(old) ? 'stop' : old.atEnd; } // Loop here, and a second song from another device at the same time: the first song keeps its Loop
+  if (out.atEnd === 'endless' && out.songs?.length && !canLoop(out) && (endless(old) || old.atEnd !== 'endless')) { out.ways = { ...out.ways, [out.songs.includes(old.songs[0]) ? old.songs[0] : out.songs[0]]: 'endless' }; out.atEnd = endless(old) ? ending(out) : old.atEnd; } // Loop here, and a second song from another device at the same time: the first song keeps its Loop
   return out;
 }
 // While the show is locked for the event only this still counts: the lock itself, the switches, the volumes and the key for a singer. And facts that a device found out about a file that is already here.
@@ -704,7 +706,7 @@ export const filmIn = (part, files) => part?.kind === 'music' && files[part.pict
 // What the projector shows with a song: nothing, one picture, or a slideshow of more.
 export function picturesOf(part, list) {
   const only = endless(part) ? part.songs[0] : null, show = list.length > 1 || !part.songs.length && list.length; if (show) Object.assign(part, { kind: 'photos', photos: list, picture: null }); else Object.assign(part, { kind: 'music', photos: [], picture: list[0] || null, photoSeconds: null });
-  if (only && !canLoop(part)) { part.ways = { ...part.ways, [only]: 'endless' }; part.atEnd = 'stop'; } tidyWays(part); // the song goes on without an end, also with more photos
+  if (only && !canLoop(part)) { part.ways = { ...part.ways, [only]: 'endless' }; part.atEnd = ending(part); } tidyWays(part); // the song goes on without an end, also with more photos
 }
 
 // ---- turning files into parts ----

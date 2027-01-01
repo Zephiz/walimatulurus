@@ -44,10 +44,10 @@ test('an endless song and one that repeats can have the switch too, and it is ke
 });
 test('Pause keeps the background off, and the switch says so', async () => {
   await play('First dance'); await until('the switch is off', async () => await sw(desk) === 'false' && await sw(phone) === 'false'); assert.equal((await status()).background, true); await wait(500); await shot(desk, 'plays');
-  await say('pause'); await until('paused', async () => (await status()).state === 'paused'); await quiet(5000, 'the background came after Pause'); assert.match(await chip(desk), /silent until the next item/); await shot(desk, 'paused'); await shot(phone, 'phone-paused'); assert.equal(await sw(phone), 'false');
+  await say('pause'); await until('paused', async () => (await status()).state === 'paused'); await quiet(5000, 'the background came after Pause'); assert.match(await chip(desk), /silent until the next item/); for (const p of [desk, phone]) assert.equal(await p.innerText('#pHush'), 'No BGM'); await shot(desk, 'paused'); await shot(phone, 'phone-paused'); assert.equal(await sw(phone), 'false');
 });
 test('the next item without it puts the switch back, and the background goes on where it was', async () => {
-  await play('Cake'); await until('the switch is on', async () => await sw(desk) === 'true' && await sw(phone) === 'true'); await say('pause'); await until('the background', async () => (await status()).bed, 8000); await wait(1500); const at = (await status()).bg.at; await shot(desk, 'next-item');
+  await play('Cake'); await until('the switch is on', async () => await sw(desk) === 'true' && await sw(phone) === 'true'); for (const p of [desk, phone]) await until('no sign any more', async () => !await p.isVisible('#pHush')); await say('pause'); await until('the background', async () => (await status()).bed, 8000); await wait(1500); const at = (await status()).bg.at; await shot(desk, 'next-item');
   await play('Guests arrive'); await until('off', async () => await sw(desk) === 'false'); await say('pause'); await quiet(4500, 'it repeats'); await play('Cake'); await say('pause'); const now = await until('again', async () => (await status()).bed && (await status()).bg.at, 8000); assert.ok(now >= at - 0.5 && now < at + 5, `${now} after ${at}`);
 });
 test('a press on the switch brings the background all the same, and only this time', async () => {

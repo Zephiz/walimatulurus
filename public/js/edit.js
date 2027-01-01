@@ -1,7 +1,7 @@
 // Changing the show: the order of the run of show, one open item or background with its Save button, and files that come in.
 import { LoopMedia, decodeSong, sound } from './loop-player.js';
 import { smooth } from './loop.js';
-import { allParts, bedOf, bedsInOrder, categoriesOf, categoryFor, categoryNamed, clock, dayTime, displayName, dropCategory, endless, fileCategories, fileSize, filesOfBed, filmIn, goesRound, inCategory, isPlaceholder, isShown, isSung, isTube, jumpsOf, KEYS_MOST, keyText, lists as listsOf, LONG_SONG, mainDisplay, nameParts, nameWith, newBed, newPart, partOf, photoTime, pickId, picturesOf, putIn, putInBed, readClock, runOf, runWith, search, setSilent, setWay, shapeList, silent, songsOf, startOf, titleOf, tracksOf, usedIn, wayOf } from './logic.js';
+import { allParts, bedOf, bedsInOrder, categoriesOf, categoryFor, categoryNamed, clock, dayTime, displayName, dropCategory, endless, fileCategories, fileSize, filesOfBed, filmIn, goesRound, inCategory, isPlaceholder, isShown, isSung, isTube, jumpsOf, KEYS_MOST, keyText, lists as listsOf, LONG_SONG, mainDisplay, nameParts, nameWith, newBed, newPart, partOf, photoTime, pickId, picturesOf, putIn, putInBed, readClock, runOf, runWith, sameEnd, search, setSilent, setWay, shapeList, silent, songsOf, startOf, titleOf, tracksOf, usedIn, wayOf } from './logic.js';
 import { drags, placeIn } from './drag.js';
 import { inKey } from './key.js';
 import { ahead } from './net.js';
@@ -114,7 +114,7 @@ export function startEditor(ctx, redraw) {
       <div id="fTop"><div class="pics" id="fPics" data-sort="photos"></div><div id="fAdd"></div></div>${b ? '' : `<div class="shots pick" id="fFaces" hidden></div>${lever('fFill', `${icon('full')}<span>Lyrics fill the other screens</span>`, draft.fill)}`}${b ? '<div class="songs" id="sBox"><div class="songsHead" id="sHead"></div><div id="sRows" data-sort="songs"></div></div>' : ''}<div class="song" id="fSong"><div class="film" id="fFilm" hidden></div><div id="fTracks" data-sort="songs"></div><div class="waves" id="fWave" hidden><div id="fShape"></div>${b ? '' : ['start', 'end'].map(k => `<div class="handle" data-handle="${k}" tabindex="0" role="slider" aria-label="${k === 'start' ? 'Start' : 'End'}"></div>`).join('')}<div class="at" hidden></div></div>
         <div class="across wrap" id="fPlay" hidden><button class="play" id="listen"></button><span class="n" id="fAt"></span></div>${b ? '' : '<div id="fLoop"></div>'}</div><p class="hint" id="fSwap" hidden></p>
       ${b ? '' : '<div class="four" id="fCut"></div><p class="hint" id="fOops" hidden></p>'}<div class="across" id="fVol"><b>Volume</b><input type="range" id="eVol" min="0" max="100" step="1" aria-label="Volume of this ${b ? 'background' : 'item'}"><output id="fLoud"></output></div>${b ? '' : `
-      ${lever('fRepeat', '', goesRound(draft))}${lever('fQuiet', `${icon('stop')}<span>Keep silent (no BGM)</span>`, silent(draft))}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
+      ${lever('fRepeat', '', goesRound(draft))}${lever('fQuiet', `${icon('muted')}<span>Keep silent (no BGM)</span>`, silent(draft))}<label><span class="lab">Note</span><textarea class="text" id="fNote" rows="2" maxlength="200" autocomplete="off">${esc(draft.note)}</textarea></label>`}`;
     fill();
   }
   // Only the pieces that changed are written again, so nobody loses a field while typing, and a video keeps playing.
@@ -174,7 +174,7 @@ export function startEditor(ctx, redraw) {
   }
   // A song that comes back to its place in the open item gets its Start or End again. cuts: those that went with it. loopedFrom: what an item with one song did at its end before its Loop was pressed.
   let cuts = { start: {}, end: {} }, loopedFrom = null; const ends = p => [p.songs[0], p.songs.at(-1)];
-  const change = fn => { if (!draft) return; hint = null; const { start, end } = draft, [first, last] = ends(draft); fn(draft); if (back()) heads(draft); else if (draft.kind !== 'video') {
+  const change = fn => { if (!draft) return; hint = null; const { start, end } = draft, [first, last] = ends(draft); fn(draft); if (!back()) sameEnd(draft); if (back()) heads(draft); else if (draft.kind !== 'video') {
     const [a, z] = ends(draft); if (a !== first) { if (first) cuts.start[first] = start; if (cuts.start[a] && !draft.start) draft.start = cuts.start[a]; } if (z !== last) { if (last) cuts.end[last] = end; if (cuts.end[z] && !draft.end) draft.end = cuts.end[z]; }
     if (draft.songs.length === 1 && draft.end && draft.end < draft.start + 1) { if (draft.end !== end) draft.end = null; else draft.start = 0; } // the other one was changed meanwhile
   } fill(); };
