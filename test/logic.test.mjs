@@ -420,3 +420,8 @@ test('a page with the version before deletes no display of an item, and an item 
   assert.equal(L.applyDiff(s, { ...none, top: { display2: 'film0003' } }).current, 'film0003', 'the new video takes the place of the current one');
   const off = structuredClone(s); Object.assign(off, { displays: ['phot0001'], current: null, display2: null }); off.parts[0].cover = false; off.parts[0].face = null; const read = L.keepUnseen(off, s, false); assert.deepEqual(read.displays, ['phot0001']); assert.equal(read.parts[0].cover, false, 'what that version does know stays as it saved it');
 });
+test('No background music goes with an item that loops or repeats, and an older page can still turn it off', () => {
+  const part = more => L.cleanShow({ parts: [{ kind: 'music', id: 'aaaa0001', songs: ['song0001'], ...more }], files: { song0001: { id: 'song0001', type: 'song', name: 'a.mp3', ext: 'mp3' } } }).parts[0];
+  for (const [more, silent] of [[{ atEnd: 'silence' }, true], [{ atEnd: 'endless', silent: true }, true], [{ atEnd: 'repeat', silent: true }, true], [{ atEnd: 'stop', silent: true }, false], [{ atEnd: 'endless' }, false]]) assert.equal(part(more).silent, silent, JSON.stringify(more));
+  const p = part({ atEnd: 'endless', silent: true }); L.setWay(p, p.songs[0], null); assert.equal(p.atEnd, 'silence'); L.setWay(p, p.songs[0], 'endless'); assert.deepEqual([p.atEnd, p.silent], ['endless', true]); L.setSilent(p, false); assert.equal(p.atEnd, 'endless'); L.setWay(p, p.songs[0], null); assert.equal(p.atEnd, 'stop');
+});
