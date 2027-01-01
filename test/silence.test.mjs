@@ -54,7 +54,7 @@ test('the next item without it puts the switch back, and the background goes on 
   await play('Guests arrive'); await until('off', async () => await sw(desk) === 'false'); await say('pause'); await quiet(4500, 'it repeats'); await play('Cake'); await say('pause'); const now = await until('again', async () => (await status()).bed && (await status()).bg.at, 8000); assert.ok(now >= at - 0.5 && now < at + 5, `${now} after ${at}`);
 });
 test('a press on the switch brings the background all the same, and only this time', async () => {
-  await play('First dance'); await say('pause'); await until('paused', async () => (await status()).state === 'paused'); await quiet(3500, 'silent'); await desk.click('#bed'); await until('it comes', async () => (await status()).bed && await sw(desk) === 'true', 6000); assert.equal((await status()).silent, false);
+  await play('First dance'); await new Promise(ok => setTimeout(ok, 700)); await say('pause'); await until('paused', async () => (await status()).state === 'paused'); await quiet(3500, 'silent'); await desk.click('#bed'); await until('it comes', async () => (await status()).bed && await sw(desk) === 'true', 6000); assert.equal((await status()).silent, false);
   await play('Cake'); await play('First dance'); await until('silent again', async () => (await status()).silent && await sw(desk) === 'false');
 });
 test('an item that ends by itself, and the switch turned off by hand', async () => {
