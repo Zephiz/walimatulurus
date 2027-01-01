@@ -79,14 +79,10 @@ test('after Pause it is the same: Restart song waits at its beginning, and Previ
   // One that was meant for an item that is over by now does nothing.
   const { position } = await status(); await say('moveTo', { at: 40.02, of: ids.Cake, no: 5 }); await wait(700); assert.ok(Math.abs((await status()).position - position) < 3); await say('moveTo', { at: 12, of: ids['Guests arrive'], no: 5 }); await until('and for this one it goes there', async () => (await status()).track === 5);
 });
-test('while the next item is looked at, the line and buttons belong to that item and the song that plays goes on', async () => {
-  const under = () => page.locator('#ofItem button').allInnerTexts(); assert.deepEqual(await under(), ['Restart all 10 songs', 'Repeat all 10 songs']); const { track } = await status(); await page.locator('#list .row', { hasText: 'Cake' }).locator('.pick').click(); await until('Up next', async () => /Up next/.test(await page.textContent('#pState')));
-  await until('the looked-at item’s own buttons', async () => (await under()).join() === 'Restart song,Repeat song,Loop song');
-  assert.ok(await page.locator('#ofItem button').evaluateAll(bs => bs.every(b => b.disabled)), 'its buttons stand like Ready buttons, not for the song that plays');
-  assert.match(await page.textContent('#pTime'), /^0:00\s*\/\s*0:03/, 'the line is of the looked-at item (Cake 3s), not of the playing playlist'); assert.equal(await page.isDisabled('#seek'), true);
-  const playing = await status(); assert.equal(playing.state, 'playing'); assert.equal(playing.track, track, 'playing item did not skip or restart');
-  await wait(700); assert.equal(await page.isDisabled('#seek'), true, 'still its line after playing item’s song advances'); assert.equal((await status()).track, track, 'nothing moved the playing item');
-  await page.click('#pBack'); await until('back', async () => (await under()).length === 2 && await page.locator('#keep').count() === 1); await wait(700);
+test('while the next item is looked at, the song that plays keeps Loop song and Next song under the line', async () => {
+  const under = () => page.locator('#ofItem button').allInnerTexts(); assert.deepEqual(await under(), ['Restart all 10 songs', 'Repeat all 10 songs']); await page.locator('#list .row', { hasText: 'Cake' }).locator('.pick').click(); await until('Up next', async () => /Up next/.test(await page.textContent('#pState')));
+  await until('both are there', async () => (await under()).join() === 'Restart all 10 songs,Repeat all 10 songs,Loop song,Next song'); assert.equal(await page.locator('#keep').count(), 1); await page.click('#keep'); await until('it loops', async () => (await status()).song === 'endless'); await wait(600); await page.click('#keep'); await until('and not any more', async () => !(await status()).song);
+  const { track } = await status(); await page.locator('#ofItem button').nth(3).click(); await until('the next song', async () => (await status()).track === track + 1); await page.click('#pBack'); await until('back', async () => (await under()).length === 2 && await page.locator('#keep').count() === 1); await wait(700);
 });
 test('an item that stands in a later song: a press on the first song starts the first one', async () => {
   await until('later in its song', async () => (await page.innerText('#again')).trim() === 'Restart song', 9000);
