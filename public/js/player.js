@@ -205,7 +205,7 @@ export class Player extends EventTarget {
       if (part.kind === 'photos') await this.showPhoto(slot, Math.max(0, photoAt(part, slot.files, at)), true);
       if (part.kind === 'music' && part.picture) { const url = await this.url(slot, part.picture).catch(() => null); if (token !== slot.token) return false; if (url && rolls) this.roll(slot, url); else if (url) { slot.images[0].src = url; slot.images[0].classList.add('on'); } else slot.box.classList.remove('has-picture'); } // the song never waits for its picture
       if (this.keyOf(slot, index)) { await this.tuned(slot); if (token !== slot.token) return false; }
-      if (slot.tracks.length && !(this.bytes && endless(part) && slot.files[slot.tracks[0].id].duration <= LONG_SONG && await this.loadLoop(slot, at, token, hurry))) { if (token === slot.token) await this.loadTrack(slot, index, left); }
+      if (slot.tracks.length && !(this.bytes && !(mutely && sound().state !== 'running') && endless(part) && slot.files[slot.tracks[0].id].duration <= LONG_SONG && await this.loadLoop(slot, at, token, hurry))) { if (token === slot.token) await this.loadTrack(slot, index, left); }
       return token === slot.token;
     })();
     slot.ready.catch(() => {});

@@ -199,7 +199,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
     if (library.day || (library.which !== 'music' && library.which !== 'videos')) return;
     const words = field.value.replace(/\s+/g, ' ').trim(), was = library.tube; if (!words) return field.focus(); if (!ytAllowedHere(ctx.phone, ctx.link)) { library.tube = { asked: words, list: null, busy: false, error: `Only the laptop can use YouTube search right now (${ctx.link?.outWords || 'device access is switched off'}).` }; field.blur(); draw(); return; } if (was && was.asked === words && (was.busy || was.list?.length)) return; const mine = library.tube = { asked: words, list: null, busy: true, error: '' }; field.blur(); if (!was) ears.stop(); draw(); toTop();
     let list = null, error = ''; try {
-      const r = await fetch(`/tube?${new URLSearchParams({ q: words })}`, { signal: AbortSignal.timeout(15000), headers: ytAccessHeaders() }), text = await r.text(); if (r.redirected || r.status === 401) error = 'Sign in again to search YouTube'; else if (!r.ok) error = text || 'YouTube doesn’t answer. Try again in a moment'; else list = JSON.parse(text);
+      const r = await fetch(`/tube?${new URLSearchParams({ q: words })}`, { signal: AbortSignal.timeout?.(15000), headers: ytAccessHeaders() }), text = await r.text(); if (r.redirected || r.status === 401) error = 'Sign in again to search YouTube'; else if (!r.ok) error = text || 'YouTube doesn’t answer. Try again in a moment'; else list = JSON.parse(text);
     } catch { error = navigator.onLine ? 'YouTube doesn’t answer. Try again in a moment' : 'No internet'; }
     if (library.tube !== mine) return; Object.assign(mine, { list, error, busy: false }); if (error) mine.asked = ''; draw();
   }

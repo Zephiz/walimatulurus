@@ -30,7 +30,7 @@ export class Room extends DurableObject {
   async fetch(request) {
     if (await this.ctx.storage.get('moved')) return new Response('Moved', { status: 503 }); await this.ready();
     const as = new URL(request.url).searchParams.get('as') === 'laptop' ? 'laptop' : 'phone';
-    if (this.ctx.getWebSockets(as).length >= (as === 'laptop' ? 6 : 12)) return new Response('Full', { status: 429 });
+    if (this.ctx.getWebSockets(as).length >= (as === 'laptop' ? 6 : 24)) return new Response('Full', { status: 429 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [as]);
     const key = as === 'laptop' ? crypto.randomUUID() : null; server.serializeAttachment({ as, id: crypto.randomUUID().slice(0, 8), key });
@@ -81,6 +81,7 @@ export class Room extends DurableObject {
     const message = parse(data); if (!message || typeof message !== 'object') return;
     if (message.order === 'edit') return this.edit(message, ws);
     if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, plays: message.plays === true, device: String(message.device).slice(0, 40), name: String(message.name ?? '').slice(0, 30), one: oneOf(message.one) });
+    if (laptop && message.type === 'take') return this.others(ws, { type: 'take', device: String(message.device).slice(0, 40) }); // only a page of the version before sends it: somebody moved the projector to that laptop
     if (laptop && message.type === 'state') { // remember the laptop's own Remote control switches (allowed + per-device off list) so /tube can reuse them
       const who = String(message.who?.id || me.id).slice(0, 40), now = { allowed: message.allowed !== false, off: Array.isArray(message.off) ? message.off : [], on: !!message.status?.ready }, all = await this.ctx.storage.get('switches') || {}, { at, ...was } = all[who] || {};
       if (me.who !== who) ws.serializeAttachment?.({ ...me, who });

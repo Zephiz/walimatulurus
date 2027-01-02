@@ -45,7 +45,7 @@ test('while nothing is on the projector a second laptop is a laptop of its own. 
   await idle.waitForSelector('#warn [data-do=laptop]');
   assert.equal(await text(idle, '#who'), 'This tablet', 'a projector that opens later never takes over');
   const prompt = idle.locator('#warn [data-do=laptop]');
-  assert.equal(await prompt.innerText(), 'Control the laptop');
+  assert.match(await prompt.innerText(), /^Control “Laptop \d”$/, 'two laptops are there, so it says which one');
   assert.match(await text(idle, '#warn'), /Play still uses this tablet/);
   await desk.click('#phones');
   await until('only viewing is offered', async () => await prompt.innerText() === 'View the laptop');
@@ -131,6 +131,6 @@ test('a file that somebody adds on another device is told once, and “Show it�
 test('somebody can take the second laptop back, and when the first one is gone it plays the show', async () => {
   await other.click('#who'); await other.click('#whoMenu [data-do=phone]'); await until('its own page', async () => path(other) === '/' && await other.locator('#list .row').count() === 7, 12000); await other.reload(); await wait(4000); assert.equal(path(other), '/', 'and it stays there'); await until('it can follow again', async () => /has its projector on/.test(await text(other, '#warn')), 9000); await other.click('#warn [data-do=follow]'); await until('it follows', async () => path(other) === '/phone.html' && /Projector on|Put projector/.test(await text(other, '#where')), 9000);
   await play('Our story'); await first.close(); await until('the first one is gone', async () => /The other laptop isn’t connected/.test(await text(other, '#warn')), 15000); await shot(other, 'gone'); await other.click('#warn [data-do=phone]'); await until('its own page', async () => path(other) === '/' && await other.locator('#list .row').count() === 7, 12000);
-  const w = await project(other, second); await until('it is ready', async () => /Play/.test(await text(other, '#play')) && other.isEnabled('#play')); await other.locator('#list .pick', { hasText: 'Our story' }).click(); await until('it stands ready', async () => /Our story/.test(await text(other, '#pName')) && other.isEnabled('#play')); await wait(700); await other.click('#play'); await until('guests see it', () => w.evaluate(() => [...document.querySelectorAll('.slot video')].some(v => !v.paused && v.currentTime > 0.3)), 12000);
+  const w = await project(other, second); await until('it is ready', async () => /Play/.test(await text(other, '#play')) && other.isEnabled('#play')); await until('it goes on with what the first one played', async () => /Our story/.test(await text(other, '#pName')) && other.isEnabled('#play')); await shot(other, 'goes-on'); await wait(700); await other.click('#play'); await until('guests see it', () => w.evaluate(() => [...document.querySelectorAll('.slot video')].some(v => !v.paused && v.currentTime > 0.3)), 12000);
 });
 test('no errors on the pages', () => assert.deepEqual(errors, []));

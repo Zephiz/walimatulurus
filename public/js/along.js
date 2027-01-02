@@ -13,7 +13,7 @@ const QUIET = 4000, SHUT = 500, GONE = 3000, SILENT = 10000, SETTLES = 600; // m
 export class Along {
   // leader: the mark of the laptop that leads. look(): { full, stuck }, whether this window fills its projector, and what is missing for it. show: the newest show has come in. putBack: somebody pressed Projector on a remote device. leads: this laptop leads from here on.
   constructor(player, leader, { look, show, putBack, leads }) {
-    Object.assign(this, { player, leader, look, leads, name: '', one: null, shut: 0, heard: performance.now(), since: new Map(), did: new Map() }); const link = this.link = new RemoteLink(false); link.follows = leader; link.stays = true;
+    Object.assign(this, { player, leader, look, leads, name: '', one: null, chose: -9999, theirs: -9999, shut: 0, heard: performance.now(), since: new Map(), did: new Map() }); const link = this.link = new RemoteLink(false); link.follows = leader; link.stays = true;
     link.addEventListener('message', ({ detail: m }) => { if (m.type === 'show' && m.show) show(m.show); if (m.type === 'putBack') putBack(); });
     const jump = more => player.moveTo(link.position + more, false, CUT), steps = much => much > 0.25 ? 0.25 : much > 0.1 ? 0.1 : 0.04; // somebody may hear it
     this.pace = new Pace({ far: FAR, steps, jump, speed: to => { this.media.playbackRate = to; } }); this.web = new Pace({ far: WEB_FAR, top: 1, jump, speed: to => this.media.call('setPlaybackRate', to) }); this.media = null;
@@ -28,7 +28,8 @@ export class Along {
   }
   // What somebody pressed on this laptop: a key, a clicker, or the keys on a headphone. Over the internet it says what it means.
   press(order, extra = {}) {
-    const s = this.link.status; if (!s) return; if (order === 'halt') order = 'pause';
+    const s = this.link.status, now = performance.now(); if (!s) return; if (order === 'halt') order = 'pause';
+    if (order === 'next' && !extra.id) { if (s.chosen && now - this.theirs < 2000) return; this.chose = now; extra = { id: s.nextId, go: s.state === 'waiting' || !!s.chosen }; } // somebody else has just pressed Next, so this press was meant for the same thing
     if (order === 'space') [order, extra] = s.fading ? ['hush', {}] : s.state === 'playing' ? ['pause', {}] : s.state === 'paused' ? ['resume', {}] : ['play', { id: s.nextId }];
     if (['black', 'quiet'].includes(order)) extra = { on: !s[order], ...extra }; if (order === 'keep') extra = { one: true, how: 'endless', on: !s.song, ...extra }; this.link.order(order, extra);
   }
@@ -54,7 +55,7 @@ export class Along {
   }
   // A new word from the other laptop. What the player only remembers is simply the same. leapt: somebody moved it to another second there.
   hears(s) {
-    const { link, player: p, was } = this, at = link.statusAt, then = was && was.currentId === s.currentId && was.state !== 'waiting' ? was.position + (runsNow(was) ? (at - this.wasAt) / 1000 : 0) : null; this.leapt = then !== null && Math.abs(s.position - then) > FAR; this.was = s; this.wasAt = at;
+    const { link, player: p, was } = this, at = link.statusAt, then = was && was.currentId === s.currentId && was.state !== 'waiting' ? was.position + (runsNow(was) ? (at - this.wasAt) / 1000 : 0) : null; this.leapt = then !== null && Math.abs(s.position - then) > FAR; if (s.chosen && was && !was.chosen && performance.now() - this.chose > 2000) this.theirs = performance.now(); this.was = s; this.wasAt = at;
     for (const f of s.lent || []) if (!p.lent.has(f.id)) p.lend(f);
     Object.assign(p, { lastId: s.lastId, lasts: { ...s.lasts }, doneIds: [...s.doneIds], times: s.times, undo: s.undo, loud: s.loud });
   }

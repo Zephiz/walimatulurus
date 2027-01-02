@@ -22,7 +22,7 @@ class Relay {
     this.room.addEventListener('message', ({ detail }) => this.phone(detail).catch(error => console.error(error)));
     this.stopBeat = every(1000, () => { this.present(); this.state(); this.tell(); this.saveFiles(); });
     this.say({ to: 'guest', order: 'hello' }); this.say({ to: 'control', type: 'job', job: 'desk' }); if (held) this.sync({ show: held, first: true });
-    addEventListener('pagehide', this.bye = () => this.state(undefined, true)); // the other devices know at once that this window closes, so a laptop that plays along goes on without a gap
+    addEventListener('pagehide', this.bye = () => { this.state(undefined, true); if (this.shown) this.room.send({ type: 'presenting', on: false, plays: false, device: me.id }); }); // the other devices know at once that this window closes, so a laptop that plays along goes on without a gap
   }
   say(message) { if (!this.over) this.line.postMessage(message); }
   get allowed() { return localStorage.getItem('phones') !== 'off'; }
@@ -86,6 +86,7 @@ class Relay {
     if (m.type === 'show') return this.sync(m);
     if (m.type === 'who') return this.present(true); if (m.type === 'presenting') return this.meets(m);
     if (m.type === 'phones') { this.phones = m.count; this.ids = Array.isArray(m.ids) ? m.ids : null; this.changedAt = Date.now(); if (this.ids) for (const [k, x] of this.who) if (!this.ids.includes(k)) { this.who.delete(k); this.note(x); } if (m.hello) this.state(); return this.tell(); }
+    if (m.type === 'take') return void (m.device !== me.id && Date.now() - this.heard < 3000 && this.say({ to: 'guest', order: 'close' })); // from a page of the version before: somebody there moved the projector to that laptop
     if (m.type !== 'order') return;
     const { phone, who } = m;
     if (m.order === 'hello' && who?.id) {
