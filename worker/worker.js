@@ -88,10 +88,12 @@ const page = (message, name) => `<!doctype html><html lang="en"><head><meta char
 const loginFor = first => (status, message = '', name = first) => withSafe(new Response(page(message, name), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }));
 
 const SIGNED = 'HttpOnly; Secure; SameSite=Lax', nameCookie = name => `${NAME}=${encodeURIComponent(name)}; Path=/; Max-Age=${name ? 400 * 86400 : 0}; Secure; SameSite=Lax`, over = (jar, path = '/') => `${jar}=; Path=${path}; Max-Age=0; Secure; SameSite=Lax`; // nameCookie: the app reads it, so it isn't HttpOnly
-// A sign-in that the browser still has under an earlier name gets the name of today, with the time that is left. The name of the device goes along in the page itself (earlier.js), so a page from before that is still open keeps it.
+// A sign-in that the browser still has under an earlier name gets the name of today, with the time that is left. The name of the device goes along. Its earlier cookie stays until the newest page has opened (earlier.js), because a page from before that is still open reads it.
+// The name is given again at every opening too, when the page asks for files.json: Safari keeps what a page writes itself, in the settings, only for a week.
 async function renamed(request, env, now = Date.now()) {
-  const was = await earlier(request, env, now); if (!was) return [];
-  return [...(await counts(cookie(request, COOKIE), env, now) ? [] : [`${COOKIE}=${was.value}; Path=/; Max-Age=${Math.floor((parseInt(was.value) - now) / 1000)}; ${SIGNED}`]), over(was.name)];
+  const list = [], was = await earlier(request, env, now), name = named(request);
+  if (was) list.push(...(await counts(cookie(request, COOKIE), env, now) ? [] : [`${COOKIE}=${was.value}; Path=/; Max-Age=${Math.floor((parseInt(was.value) - now) / 1000)}; ${SIGNED}`]), over(was.name));
+  if (name && (was || new URL(request.url).pathname === '/files.json')) list.push(nameCookie(name)); return list;
 }
 
 // The sender may leave out the length, so stop reading as soon as it is too much.

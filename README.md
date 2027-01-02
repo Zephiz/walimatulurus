@@ -18,7 +18,7 @@ What a browser keeps has no name of an app in it on purpose: the folder `show`, 
 
 ## Publish
 
-Ask the owner first, every time. Publishing cuts the connection of every phone and laptop for a moment, so never do it during an event.
+Ask the owner first, every time. Publishing cuts the connection of every phone and laptop for a moment, at the latest 5 minutes later, so never do it during an event.
 
 ```
 node scripts/files.mjs                            # after every change in public/: the list of files and their version
@@ -26,7 +26,7 @@ npx wrangler deploy                               # everything: the pages, the f
 node scripts/address.mjs walimatulurus showdesk   # only when something in pages/ changed
 ```
 
-The last one needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the environment. The scripts run on Linux or a Mac.
+The last one needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the environment. The scripts run on Linux or a Mac, and need the program `zip`.
 
 These belong to the Worker. Set one with `npx wrangler secret put <name>`. Nobody can read it there again, so keep a copy in a safe place.
 

@@ -124,7 +124,7 @@ class Relay {
   async merge(m) {
     if (this.over) return;
     if (m) this.known = true;
-    let base = await store.loadOnline(), here = await store.loadShow(); this.files = here.files; if (m && !m.show) base = null; // nothing is online any more, so all of it goes there again
+    let base = await store.loadOnline(), here = await store.loadShow(); this.files = here.files; if (m && m.show?.id !== base?.id) base = null; // nothing is online any more, or another show that a new device has just begun. So all of this one goes there, and nothing here is taken away
     if (m?.show) {
       const theirs = cleanShow(m.show), same = !base && here.id === theirs.id && allParts(theirs).length; // what this laptop had seen before was lost. Its order comes from there, so the newest one online counts
       const mine = same ? diffShow(here, here) : diffShow(this.sent.on(base || emptyShow()), here); this.sent.back(m.n); const now = applyDiff(this.sent.on(theirs), mine);

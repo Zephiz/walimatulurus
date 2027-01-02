@@ -1,6 +1,6 @@
 // Keeps the running order online and passes presses between the phones and the laptop.
 import { DurableObject } from 'cloudflare:workers';
-import { applyDiff, cleanShow, diffShow, emptyShow, needs, noChange, underLock } from '../public/js/logic.js';
+import { applyDiff, cleanShow, diffShow, emptyShow, isBlank, needs, noChange, underLock } from '../public/js/logic.js';
 import { clear, leave } from './leaving.js';
 
 const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'pick', 'choose', 'next', 'hush', 'moveTo', 'speech', 'bedSpeech', 'bedVolume', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'setBed', 'bedMoveTo', 'key', 'photoAway', 'testSound', 'startOver', 'late', 'job', 'along']);
@@ -36,7 +36,7 @@ export class Room extends DurableObject {
   // whole: the sender sends its whole show. Without a show in this room only that counts. Anything else is a small piece of a show that was never here, and every device would be left with only that piece.
   async edit({ diff, id, n, whole }, ws) {
     const kept = parse(await this.ctx.storage.get('show') || 'null'), was = kept && cleanShow(kept); if (!was && !whole) return;
-    const show = applyDiff(was || cleanShow({ ...emptyShow(), id }), was ? underLock(was, diff) : diff);
+    const show = applyDiff(was || cleanShow({ ...emptyShow(), id }), was ? underLock(was, diff) : diff); if (!was && isBlank(show)) return; // a press on Lock, from a device that never had a show
     if (was && noChange(diffShow(was, show))) { if (n) ws.send(JSON.stringify({ type: 'show', show: was, n })); return; }
     for (const f of [...Object.values(show.files), ...Object.values(show.def?.files || {})]) f.thumb = null; // the small pictures are kept as files
     show.changed = new Date().toISOString(); show.unsent = false;
