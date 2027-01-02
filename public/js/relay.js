@@ -2,7 +2,7 @@
 // The show never waits for anything in this file.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
 import { every } from './beat.js';
-import { allParts, applyDiff, cleanShow, diffShow, emptyShow, leads, noChange, runsNow } from './logic.js';
+import { allParts, applyDiff, calm, cleanShow, diffShow, emptyShow, leads, noChange, runsNow } from './logic.js';
 import { clean, me } from './me.js';
 import { Room, Sent } from './room.js';
 import { makeSmall, worthIt } from './small.js';
@@ -66,10 +66,12 @@ class Relay {
     if (data?.to === 'relay' && data.order === 'phones') { localStorage.setItem('phones', data.on ? 'on' : 'off'); this.key = ''; this.state(); this.tell(); }
   }
   // ---- to the other laptops ----
+  // The video that is on here, and its second now.
+  get film() { const s = this.status; return s?.currentId && s.shows?.kind === 'video' ? { id: s.currentId, at: s.position + (runsNow(s) ? (Date.now() - (s.stamp ?? this.heard)) / 1000 : 0) } : null; }
   // This laptop has its projector on: said at once, again every few seconds, when it plays or stops, and when it ends. asked: another laptop has just come.
   present(asked = false) {
     const s = this.status && Date.now() - this.heard < 3000 ? this.status : null, on = !!s?.ready, plays = on && (s.state === 'playing' || !!s.bed); if (!this.room.open || !on && !this.shown || on && !asked && plays === this.plays && Date.now() - this.shown < 5000) return;
-    this.shown = on ? Date.now() : 0; this.plays = plays; this.room.send({ type: 'presenting', on, plays, device: me.id, name: me.name, one: s?.one });
+    this.shown = on ? Date.now() : 0; this.plays = plays; this.room.send({ type: 'presenting', on, plays, device: me.id, name: me.name, one: s?.one, place: s && this.film });
   }
   // ---- to the phones ----
   state(phone, closes = false) {
@@ -107,7 +109,9 @@ class Relay {
   // Another laptop has its projector on. When both lead the same show, because the line between them was gone for a while, one of them plays along with the other again.
   meets(m) {
     if (m.device === me.id) return; if (!m.on) this.near.delete(m.device); else this.near.set(m.device, { at: Date.now(), name: clean(m.name), plays: !!m.plays, one: m.one }); this.tell();
-    const mine = this.status && Date.now() - this.heard < 3000 && this.status.one; if (m.on && mine && m.one?.of === mine.of && !leads(mine, m.one)) this.say({ to: 'guest', order: 'yield', laptop: String(m.device) });
+    const mine = this.status && Date.now() - this.heard < 3000 && this.status.one; if (!m.on || !mine || !m.one) return; const { film } = this, same = m.one.of === mine.of;
+    const ahead = same && calm(mine, m.one) && film && m.place?.id === film.id ? film.at - m.place.at : 0; // nothing was pressed meanwhile, and one of them stood still for a while. So that one comes along, and the picture of the other one doesn't jump back
+    if (same ? Math.abs(ahead) > 1 ? ahead < 0 : !leads(mine, m.one) : mine.before === m.one.of && mine.n < 0.5) this.say({ to: 'guest', order: 'yield', laptop: String(m.device) }); // before: the show that this laptop played along with, until it had to go on with one of its own. It goes back to it, unless somebody has pressed something here
   }
 
   // ---- the online copy of the order ----

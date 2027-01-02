@@ -4,7 +4,7 @@
 // A window that fills a screen takes the keys to itself, so not while somebody is writing here.
 export const writes = el => !!el?.closest?.('input:not([type=range],[type=file]),textarea,select,label');
 export class Opener {
-  // asked: until when this page waits for that click to open the window. fresh: until when a window that was opened like this still has to be filled. along: which laptop the window plays along with. of: the show that goes on here, because the other laptop has closed its projector.
+  // asked: until when this page waits for that click to open the window. fresh: until when a window that was opened like this still has to be filled. along: which laptop the window plays along with. of: the show that goes on here, when the other laptop has closed its projector or is never heard.
   constructor(link, draw) {
     Object.assign(this, { link, draw, asked: 0, fresh: 0, along: null, of: null, drag: false, lent: -9999 });
     link.addEventListener('status', () => {

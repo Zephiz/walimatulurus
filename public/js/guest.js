@@ -15,6 +15,7 @@ import { addressOf, contentOf, heavy, lacking, loadCopy, loadShow, missingFiles,
 const stage = document.getElementById('stage'), setup = document.getElementById('setup');
 const line = new BroadcastChannel('wedding-show');
 const player = new Player({ stage, source: addressOf, bytes: contentOf, light: heavy }); // a big video that isn't on this laptop yet streams as its lighter copy, like on every other device. Once it is here it plays in full
+player.blank = new URLSearchParams(location.search).has('along');
 let ready = false, wake = null, preview = 0, unplugged = false, closing = false;
 const pause = ms => new Promise(ok => setTimeout(ok, ms)), filled = () => !!document.fullscreenElement || matchMedia('(display-mode:fullscreen)').matches;
 
@@ -47,17 +48,18 @@ function tell() {
 }
 
 // ---- alone, or one show together with another laptop ----
-// one: the show that this laptop leads. of: its mark. id: this laptop. n: how often something was pressed in it. took: how often another laptop went on with it. along: this window plays along with another laptop, and that one leads.
+// one: the show that this laptop leads. of: its mark. id: this laptop. n: how often something was pressed in it. took: how often another laptop went on with it, and split: n at that moment. before: the show that it played along with until then, when it is a show of its own now. along: this window plays along with another laptop, and that one leads.
 // held: the newest show from the internet, until it is saved on this laptop. alone: the laptop that led before this one, and doesn't answer any more.
-const SLEPT = 15000; // milliseconds. A laptop that was asleep for so long never takes the lead back: its show stood still meanwhile
+const SLEPT = 4000; // milliseconds. A laptop that was asleep for so long never takes the lead back: its show stood still meanwhile
 let along = null, one = null, held = null, alone = null, endRelay = null, toldAt = Date.now();
-function lead(was = null, gone = '') {
-  along?.end(); along = null; one = { of: was?.of || crypto.randomUUID().slice(0, 12), id: me.id, n: was?.n || 0, took: was ? was.took + 1 : 0 }; alone = gone ? { name: gone, till: Date.now() + 120000 } : null;
+function lead(was = null, gone = '', before = null) {
+  along?.end(); along = null; one = { of: was?.of || crypto.randomUUID().slice(0, 12), id: me.id, n: was?.n || 0, took: was ? was.took + 1 : 0, split: was?.split ?? was?.n ?? 0, ...(before && !was ? { before } : {}) }; alone = gone ? { name: gone, till: Date.now() + 120000 } : null;
   history.replaceState(null, '', location.pathname); endRelay = startRelay(true, held); tell();
+  if (player.silently && deaf === null) heard().then(ok => { if (ok && deaf === null) aloud(); }); // nobody has filled this window yet, and now it is the one that guests hear
 }
-function follow(leader) {
-  endRelay?.(); endRelay = one = alone = null; history.replaceState(null, '', `?along=${encodeURIComponent(leader)}`); player.silently = deaf !== false;
-  along = new Along(player, leader, { look: () => ({ full: filled() && !unplugged, stuck }), putBack, show: show => { held = cleanShow(show); reload(); }, leads: (was, gone) => { if (!along.was) recall(); lead(was, gone); } }); tell();
+function follow(leader, of = null) { // of: the show it leads, in case it is never heard here
+  endRelay?.(); endRelay = one = alone = null; history.replaceState(null, '', `?${new URLSearchParams({ along: leader, ...(of ? { of } : {}) })}`); player.silently = deaf !== false;
+  along = new Along(player, leader, { look: () => ({ full: filled() && !unplugged, out: unplugged && !screen.isExtended, stuck }), putBack, show: show => { held = cleanShow(show); reload(); }, leads: (was, gone, before) => { player.blank = false; if (!along.was) { recall(); was = of && { of, n: 0, took: 0 }; } lead(was, gone, before); } }); tell(); // it never heard the other laptop, so the place from before counts, and not that of this empty window
 }
 // Where the show was when this window, or the laptop that this one followed, was there last.
 function recall() { let own = null; try { own = JSON.parse(localStorage.getItem(player.where)); } catch { /* the first time */ } player.recall(); player.times = timesThen(player.show?.id, { when: own?.when, times: player.times }); }
@@ -70,7 +72,7 @@ const orders = {
   yield: ({ laptop }) => { if (!along && laptop) follow(laptop); }, lead: () => { along?.takes('', 1); }, // somebody chose this laptop on purpose, so it counts as a press
 };
 // What somebody presses on this laptop. While it plays along, that goes to the laptop that leads.
-const HERE = new Set(['hello', 'reload', 'preview', 'close', 'putBack', 'typing', 'yield', 'lead', 'played']), does = Object.fromEntries(Object.keys(orders).map(k => [k, ({ to, order, ...data } = {}) => { if (HERE.has(k)) return orders[k](data); if (along) return along.press(k, data); if (one) one.n++; return orders[k](data); }]));
+const SOFT = new Set(['master', 'bedVolume', 'speech', 'bedSpeech']), HERE = new Set(['hello', 'reload', 'preview', 'close', 'putBack', 'typing', 'yield', 'lead', 'played']), does = Object.fromEntries(Object.keys(orders).map(k => [k, ({ to, order, ...data } = {}) => { if (HERE.has(k)) return orders[k](data); if (along) return along.press(k, data); if (one) one.n += SOFT.has(k) ? 0.0001 : 1; return orders[k](data); }]));
 
 // Somebody pressed Projector on a remote device: this window fills the projector again, or goes back onto it. Nobody clicked on this laptop then, so it goes as far as the browser allows it.
 // deaf: nobody clicked on this window yet, so it has no sound. null: that isn't known yet. stuck: what is missing then. soon: nothing, it fills again by itself in a moment. display: Windows has no second display. drag: the browser doesn't tell where it is. typing: somebody writes on the laptop page. press: one click or key on this laptop. sound: one click on this window.
@@ -99,7 +101,7 @@ async function fillAgain() {
   if (stuck === 'soon') lacks('press', true);
 }
 // A window that nobody has clicked, and that the browser opened without a click, may be silent. It begins all the same, and says what it needs.
-async function begin() { deaf = !await heard(); if (along) player.silently = deaf; await enter(); }
+async function begin() { deaf = !await heard(); if (along || player.silently) player.silently = deaf; await enter(); }
 setInterval(async () => { if (deaf && await heard()) aloud(); }, 10000); // it was allowed meanwhile, or the laptop was only too busy to answer
 async function heard() { try { const a = new AudioContext(); await Promise.race([a.resume(), pause(800)]); const ok = a.state === 'running'; a.close(); return ok; } catch { return false; } }
 
@@ -212,7 +214,7 @@ navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock 
     return;
   }
   const about = new URLSearchParams(location.search), leader = about.get('along'), of = about.get('of')?.slice(0, 40); if (leader) held = await loadCopy().catch(() => null); await speakers(); await reload(); const was = early; early = null;
-  if (leader) follow(leader); else { recall(); for (const x of was) orders.played(x); lead(of ? { of, n: 0, took: 0 } : null); }
+  if (leader) follow(leader, of); else { recall(); for (const x of was) orders.played(x); lead(of ? { of, n: 0, took: 0 } : null); }
   every(200, drawPreview);
   await new Promise(() => {}); // keeps the lock while this window is open
 });

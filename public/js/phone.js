@@ -105,7 +105,7 @@ async function onProjector() {
 const local = DEVICE === 'laptop' ? new Link(false) : null, opener = local && new Opener(local, () => page?.draw()), mine = () => local?.on && local.status.along ? local.status : null;
 local?.addEventListener('status', () => page?.draw()); local?.addEventListener('job', ({ detail }) => detail === 'typing' && document.hasFocus() && writes(document.activeElement) && idleFor() < 4000 && local.say('typing')); link.addEventListener('files', () => local?.say('reload'));
 const out = s => !!s?.unplugged && !s.twoScreens && !link.along.some(x => x.full) && !mine()?.fullscreen; // the cable has gone from that laptop, and nobody has it yet
-let blocked = false; async function along() { keepPlace(); blocked = await opener.open(link.box.who.id) === 'blocked'; if (!blocked) opener.fresh = Date.now() + 15000; page.draw(); }
+const theirs = () => { keepPlace(); opener.of = link.barred ? null : link.of; return link.box.who.id; }; let blocked = false; async function along() { blocked = await opener.open(theirs()) === 'blocked'; if (!blocked) opener.fresh = Date.now() + 15000; page.draw(); }
 // plugged: when somebody put the cable of the projector into this laptop. It counts for a while, and as long as the other laptop has no projector. done: that it was seen to. led: since when the window here leads. none: since when no laptop has a projector.
 const NEW = 120000; let plugged = 0, done = 0, led = 0, none = 0, two = !!screen.isExtended; if (local) screen.addEventListener?.('change', () => { const now = !!screen.isExtended; if (now !== two) plugged = now ? Date.now() : 0; two = now; if (!now) opener.asked = 0; page.draw(); });
 const cable = () => !!local && !local.on && !link.own && !!screen.isExtended && (Date.now() - plugged < NEW || !link.status?.ready || out(link.status));
@@ -114,7 +114,7 @@ function moves() {
   if (!local || link.own || !state.show) return; const now = Date.now(), s = link.laptopReady ? link.status : null;
   if (local.on && !local.status.along) { led ||= now; if (now - led > 800 && !busy() && mayLeave()) leave(); return; } led = 0;
   if (local.on || !screen.isExtended || !plugged || done === plugged || now - plugged > NEW) return void (none = 0);
-  if (s) { none = 0; if (s.one && out(s)) { done = plugged; keepPlace(); opener.byItself(link.box.who.id); } return; }
+  if (s) { none = 0; if (s.one && out(s)) { done = plugged; opener.byItself(theirs()); } return; }
   none ||= now; if (now - none > 3000 && !busy()) { done = plugged; here(true, true); }
 }
 // Another laptop has its projector on, and the one that this device controls hasn't. all: also those without a projector, because the one that it controlled is gone.

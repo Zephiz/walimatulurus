@@ -4,7 +4,7 @@ import { after, test } from 'node:test';
 
 const kept = new Map(); Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Linux; Android 15) Mobile', maxTouchPoints: 5 }, configurable: true });
 Object.assign(globalThis, { addEventListener() {}, location: new URL('https://show.test/'), screen: { width: 360, height: 760 }, document: { addEventListener() {}, visibilityState: 'visible', cookie: '' }, localStorage: { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)) }, WebSocket: class { readyState = 0; send() {} close() {} } });
-const { RemoteLink } = await import('../public/js/remote-link.js'), { RemoteState } = await import('../public/js/remote.js'), { Along } = await import('../public/js/along.js'), { emptyShow } = await import('../public/js/logic.js'), { me } = await import('../public/js/me.js'), wait = ms => new Promise(ok => setTimeout(ok, ms)), links = []; after(() => links.forEach(x => x.end()));
+const { RemoteLink } = await import('../public/js/remote-link.js'), { RemoteState } = await import('../public/js/remote.js'), { Along } = await import('../public/js/along.js'), { calm, emptyShow, leads } = await import('../public/js/logic.js'), { me } = await import('../public/js/me.js'), wait = ms => new Promise(ok => setTimeout(ok, ms)), links = []; after(() => links.forEach(x => x.end()));
 // A phone. sent: what it sent to which laptop.
 function phone() {
   const link = new RemoteLink(false), sent = []; links.push(link); Object.assign(link.room, { open: true, heard: Date.now(), send: m => { if (!link.room.open) return false; if (!['hello', 'watch'].includes(m.order)) sent.push(`${m.order} ${m.laptop}`); return true; } }); const turns = () => link.room.dispatchEvent(new Event('change')); turns();
@@ -44,4 +44,11 @@ test('while nothing is on, Next starts what stands ready there, and a late Space
 test('a change that went into a dead line counts as not saved, and says so as soon as the line is known to be gone', () => {
   const p = phone(), state = new RemoteState(p.link), show = emptyShow(); show.name = 'One'; state.look = async () => {}; state.arrive(show); clearTimeout(state.copying); assert.equal(state.unsaved, false); state.show.name = 'Two'; state.save(); assert.equal(state.saveError, null, 'it was sent'); assert.equal(state.unsaved, true);
   p.away(true); assert.match(state.saveError, /isn’t saved yet/); p.away(false); assert.equal(state.saveError, null); const now = structuredClone(state.show); state.arrive(now, 1); clearTimeout(state.copying); assert.equal(state.unsaved, false); clearTimeout(state.timer);
+});
+test('two laptops that both lead the same show after a gap: the one that took it over keeps it only when it was used since then, or when the other one was asleep', () => {
+  const was = { of: 'x', id: 'A', n: 5, took: 0, split: 0 }, took = { of: 'x', id: 'B', n: 5, took: 1, split: 5 }, who = (a, b) => { assert.notEqual(leads(a, b), leads(b, a), 'both come to the same answer'); return leads(a, b) ? a.id : b.id; };
+  assert.equal(who(was, took), 'A', 'nobody pressed anything'); assert.equal(who({ ...was, n: 9 }, took), 'A', 'only there'); assert.equal(who({ ...was, n: 30 }, { ...took, n: 6 }), 'B', 'guests saw what was pressed here'); assert.equal(who({ ...was, n: -1 }, took), 'B', 'it was asleep');
+  assert.equal(who(was, { of: 'x', id: 'B', n: 0, took: 1, split: 0 }), 'A'); assert.equal(who(was, { of: 'x', id: 'B', n: 1, took: 1, split: 0 }), 'B', 'a projector that was opened meanwhile'); assert.equal(who({ ...took, id: 'C' }, took), 'B', 'two that took it over together');
+  assert.equal(who({ ...was, n: 6 }, { ...took, n: 5.0003 }), 'A', 'a step of the volume counts less than anything else'); assert.equal(who({ ...was, n: 5.0016 }, { ...took, n: 6 }), 'B'); assert.equal(who(was, { ...took, n: 5.0001 }), 'B', 'but more than nothing');
+  assert.equal(calm(was, took), true); assert.equal(calm({ ...was, n: 5.0016 }, took), true); assert.equal(calm({ ...was, n: 6 }, { ...took, n: 6 }), false); assert.equal(calm({ ...was, n: -1 }, took), true);
 });

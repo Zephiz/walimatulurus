@@ -411,9 +411,13 @@ export function follower(show, id) {
   const list = lists(show)[which], at = list.indexOf(f), next = at < 0 ? null : list[at + 1]; return next ? pickPart(show, next.id) : null; // one that is only lent has no place in the list
 }
 
+// One show on two laptops: one leads, and the other plays along (along.js). When the line between them was gone for a while, both may lead. took: how often it was taken over, n: how often something was pressed (a step of a volume counts almost nothing), and split: how much that was when it was taken over.
+// The one that took it over keeps it when somebody pressed something for it since then, or when the other one was asleep (then n is below zero). Else the one that had it before leads again.
+const before = (a, b) => a.n !== b.n ? a.n > b.n : a.id < b.id;
+export function leads(a, b) { if (a.took === b.took) return before(a, b); const [late, old] = a.took > b.took ? [a, b] : [b, a], from = late.split ?? 0, here = late.n - from; return (late === a) === (here > 0.5 || here > 0 && old.n - from < 0.5 || old.n < from); }
+// Was nothing pressed on either of them since then?
+export const calm = (a, b) => { const from = (a.took > b.took ? a : b).split ?? 0; return a.n - from < 0.5 && b.n - from < 0.5; };
 // Does the place in the item that is on move now? Not while it waits for the one before to fade, and not while it goes to another second.
-// One show on two laptops: one leads, and the other plays along (along.js). When the line between them was gone for a while, both may lead. Then it is the one where more was pressed (n), and else the one that had it before the other took it over (took).
-export const leads = (a, b) => a.n !== b.n ? a.n > b.n : a.took !== b.took ? a.took < b.took : a.id < b.id;
 export const runsNow = s => s?.runs ?? (s?.state === 'playing' && !s.held);
 export function clock(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));

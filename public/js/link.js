@@ -35,7 +35,7 @@ export class Link extends EventTarget {
     const { screens, current } = await this.screens();
     const other = screens.find(s => s !== current && !(s.left === current?.left && s.top === current?.top));
     const place = other ? `left=${other.availLeft},top=${other.availTop},width=${other.availWidth},height=${other.availHeight}` : 'width=960,height=540';
-    this.window = window.open(`/guest.html${along ? `?along=${encodeURIComponent(along)}` : of ? `?of=${encodeURIComponent(of)}` : ''}`, 'wedding-big-screen', `popup,${place}`);
+    this.window = window.open(`/guest.html${along || of ? `?${new URLSearchParams({ ...(along ? { along } : {}), ...(of ? { of } : {}) })}` : ''}`, 'wedding-big-screen', `popup,${place}`);
     return this.window ? (other ? 'other' : 'same') : 'blocked';
   }
   // One click puts a window that fell back onto the laptop on the big screen again.
