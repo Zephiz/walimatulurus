@@ -1,142 +1,182 @@
-// The phone page. It can do what the laptop page can do. With a laptop on, that one plays for the guests. Without one, the phone plays by itself.
-import { askDoor, doorHtml, doorNews, watchDoor } from './door.js';
-import { KEYS_MOST, clock, dayTime, endless, fileSize, isPick, keyText, partLength, partOf, planned, repeats, tracksOf } from './logic.js';
-import { drawList, drawTabs, nameOf, searchBox } from './lists.js';
+// Phones and tablets follow a ready projector at startup. After that, only the operator can switch devices.
+import './earlier.js';
+import { DEVICE, THIS, THERE, There, This } from './device.js';
+import { KeepUp } from './keep-up.js';
+import { startKeyboard } from './keyboard.js';
+import { Link } from './link.js';
+import { isPick, partOf, runsNow } from './logic.js';
+import { line, start } from './main.js';
+import { me } from './me.js';
+import { idleFor, keepNewest, mayLeave } from './newest.js';
+import { Opener, writes } from './opener.js';
 import { Own } from './own.js';
-import { PLAN } from './plan.js';
-import { startPrepare } from './prepare.js';
-import { RemoteLink, RemoteState } from './remote.js';
-import { startSettings } from './settings.js';
-import { $, ending, esc, guestsHave, icon, put, tile, what, words } from './ui.js';
+import { RemoteLink } from './remote-link.js';
+import { RemoteState } from './remote.js';
+import { saveMerged } from './store.js';
+import { dlJobs } from './tubedl.js';
+import { $, ask, esc, icon, onlyCloses, put } from './ui.js';
 
-const link = new RemoteLink(), state = new RemoteState(link), own = new Own($('#own'), state), prepare = startPrepare(state, link); startSettings(state, link);
-const view = () => document.body.dataset.view;
+const link = new RemoteLink(), state = new RemoteState(link); let own = null, page = null, settled = 0;
+const ctx = {
+  phone: true, keys: DEVICE === 'laptop', state, link, get own() { return link.own; }, get show() { const show = link.own ? own.show : state.show; return link.barred && show ? Object.create(show, { lock: { value: true, enumerable: true } }) : show; }, get s() { return link.status; }, position: () => link.position, bedAt: () => link.bedAt, say: (order, extra) => link.say(order, extra), opening: () => opening(), wait: () => Date.now() < settled, get beside() { return local?.on ? local.status : null; }, // beside: what the projector window of this laptop says, while it plays along, and until this page has gone over to the other one
+  place: () => link.own ? null : last, // what the laptop was doing when it was last heard
+  get can() { return link.own ? !!link.status : !!link.box && link.room.open && !link.barred && !!link.status?.ready; },
+};
 let wake = null; // the phone stays on while someone is using it
 async function keepOn() { if (wake || document.visibilityState !== 'visible') return; try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch { /* it may go dark */ } }
 
-const pick = { list: 'day', query: '' }, finder = searchBox($('#find'), { change: text => { pick.query = text; draw(); } });
-function openList(list) { pick.list = list; pick.query = ''; finder.open(list); draw(); }
-const lapt = () => !!link.box && link.room.open;
-
 // ---- who plays: the laptop, or this phone ----
-// A phone that has followed a laptop changes over only when somebody asks for it. So a press that was meant for the guests never plays something here.
-// It is written down with the place where the laptop was, because a phone often opens the page again by itself.
-const KEEP = 6 * 3600e3, opened = Date.now(); let followed = false, last = null, settled = 0, noted = 0, stays = false; // stays: somebody asked for this phone, so only somebody can end it
-try { const was = JSON.parse(localStorage.getItem('followed')); if (opened - was.at < KEEP) { followed = true; last = was.last; } } catch { /* it never followed one */ }
+// A reload of a disconnected remote must still ask before playing locally. A fresh visit makes its own choice.
+const KEEP = 6 * 3600e3, opened = Date.now();
+let followed = false, last = null, noted = 0, ticks = null, taken = null;
+try {
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+    const was = JSON.parse(sessionStorage.getItem('followed'));
+    if (was && opened - was.at < KEEP) { followed = true; last = was.last; link.access = was.access ?? null; if (was.laptop) { link.follows = was.laptop; link.of = was.of ?? null; link.stays = true; } }
+  } else sessionStorage.removeItem('followed');
+} catch { /* storage is optional */ }
 function follow() {
   followed = true; const s = link.box?.status; if (!s?.ready || !state.show) return; const on = s.state !== 'waiting' && partOf(state.show, s.currentId);
-  last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : s.undo, nextId: s.nextId, lastId: on && !isPick(on.id) ? on.id : s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, master: s.master, when: Date.now(), show: state.show.id };
-  if (Date.now() - noted > 1000) { noted = Date.now(); try { localStorage.setItem('followed', JSON.stringify({ at: noted, last })); } catch { /* the phone is full */ } }
+  last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : null, undo: s.undo, nextId: s.nextId, plan: s.plan ?? null, run: s.run, lasts: s.lasts, lastId: on && !isPick(on.id) ? on.id : s.lastId ?? s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, times: s.times ?? null, master: s.muted ?? s.master, lent: s.lent, when: Date.now(), show: state.show.id };
+  if (Date.now() - noted > 1000) { noted = Date.now(); try { sessionStorage.setItem('followed', JSON.stringify({ at: noted, last, laptop: link.follows, of: link.of, access: link.access })); } catch { /* the phone is full */ } }
 }
-function change(to, asked = false) {
-  stays = to === 'phone' && asked; if (stays && link.laptopReady) own.used = true;
+function change(to) {
   settled = link.status ? Date.now() + 700 : 0; link.own = to === 'phone' ? own : null; // a press that was on its way to the other one doesn't count
-  if (link.own) { followed = false; localStorage.removeItem('followed'); own.start(last); last = null; } else { followed = true; own.stop(); link.order('hello'); } draw();
+  if (link.own) {
+    followed = false; link.follows = link.of = null;
+    try { sessionStorage.removeItem('followed'); } catch { /* storage is optional */ }
+    ticks = !link.laptopReady && last?.doneIds || null; taken = last?.times || null; own.start(last); last = null;
+  } else { const now = own.status?.doneIds, played = ticks && now?.filter(id => !ticks.includes(id) && !isPick(id)); followed = true; const { times } = own.player || {}, newer = ticks && times && JSON.stringify(times) !== JSON.stringify(taken); own.stop(); link.order('hello', played?.length || newer ? { played: played || [], ...(newer ? { times, taken } : {}) } : {}); ticks = null; } // the laptop ticks what guests saw here while it was off
+  page.draw();
 }
+// A laptop that follows another one never plays by itself on this page. It has a page of its own for that, with a projector of its own. chosen: somebody wants it, so it doesn't follow again by itself. open: and wants the projector there. When no laptop has it any more, it is the same show that goes on there, so the other remote devices go along.
+// That projector goes on from where the other one is, or was when it was last heard. While the projector window of this laptop plays along already, it only has to lead.
+function keepPlace() { try { if (last && last.show === state.show?.id && !(JSON.parse(localStorage.getItem('where'))?.when > last.when)) localStorage.setItem('where', JSON.stringify({ ...last, plays: link.laptopReady && runsNow(link.status) })); } catch { /* then it stands at its beginning */ } }
+async function here(chosen = true, open = false) {
+  if (local?.on && local.status.along) return local.say('lead'); if (!local?.on) keepPlace();
+  try {
+    if (chosen) sessionStorage.setItem('here', 'yes'); else if (!link.openedAt) sessionStorage.setItem('full', Date.now() + 120000); if (open) sessionStorage.setItem('open', !link.laptopReady && link.of || 'yes');
+  } catch { /* it opens without them */ }
+  if (mayLeave(chosen)) leave();
+}
+// What was changed here and isn't online yet goes along. The other page sends it as soon as it can.
+async function leave() { if (state.unsaved) { await saveMerged(state.base, state.show).then(() => { clearTimeout(state.timer); state.timer = null; }, () => {}); local?.say('reload'); } location.replace('/'); }
 // In the first moments it isn't clear yet who plays. The lists come after that, so they never move away under a finger.
-const opening = () => !link.status && !link.signedOut && !followed && Date.now() - opened < 6000, asked = () => link.room.open && Date.now() - link.openedAt > 1000;
+const opening = () => !link.own && !followed && !link.signedOut && Date.now() - opened < 6000;
 function whoPlays() {
-  if (!state.show) { if (Date.now() - opened > 3000 && !link.room.open && !link.signedOut) state.load(); return; }
-  if (link.own) { const busy = own.busy; if (link.laptopReady && !busy && !(stays && own.used)) change('laptop'); else own.update(); } else if (link.laptopReady) follow(); else if (!followed && (asked() || Date.now() - opened > 2500)) change('phone');
-}
-const key = (cls, order, sign, text, small = '', more = '') => `<button class="key ${cls}" data-order="${order}" ${more}>${sign ? icon(sign) : ''}<span>${text}${small ? `<small>${small}</small>` : ''}</span></button>`;
-
-function draw() {
-  const { box, status: s } = link, mine = !!link.own, show = mine ? own.show : state.show, now = Date.now(), sent = mine ? null : link.sent, on = link.room.open || !!show, can = mine ? !!s : !!box && link.room.open && link.allowed && !!s?.ready;
-  const lost = sent && (sent.failed ? now - sent.at < 6000 : now - sent.at > 3000 && now - sent.at < 9000), line = $('#line');
-  let says = link.signedOut && !link.room.open ? '<a href="/login">Sign in again</a> to control the show.' : !link.room.open ? 'No connection. Trying again.'
-    : !show ? 'Opening the show…' : mine ? s?.problem ? esc(s.problem.text) : '' : !box ? view() === 'prepare' || opening() ? '' : 'The laptop isn’t connected' : !box.allowed ? 'Phone control is turned off on the laptop.' : lost ? 'The laptop didn’t answer. Press it on the laptop.'
-    : s && !('background' in s) ? 'The laptop has an older version. In Check there, press “Get the newest version”.' : s?.problem ? esc(s.problem.text) : s?.unplugged && !s.twoScreens ? 'The big screen is unplugged. Check its cable and the projector.' : view() === 'show' && !s ? 'On the laptop, press “Open the big screen”.' : view() === 'show' && !s.ready ? 'On the laptop, finish opening the big screen.' : '';
-  if (!says && s?.note) says = esc(s.note);
-  const offer = mine && link.laptopReady, take = '<button class="small" data-side="laptop">Control the laptop</button>'; line.className = says ? 'bad' : offer ? 'offer' : ''; put(line, says ? `${icon('warn')} <span>${says}</span>${offer ? take : ''}` : offer ? `${icon('black')} The laptop is on ${take}` : view() === 'show' && opening() ? 'Opening the show…' : mine && view() !== 'prepare' ? !box ? 'The laptop isn’t connected' : !box.allowed ? 'Phone control is turned off on the laptop' : 'The big screen isn’t open on the laptop' : !box || mine ? `${icon('tick')} Saved` : `${icon('tick')} Connected to the laptop${link.laptops.size > 1 ? `. ${link.laptops.size} laptops are on` : ''}${link.others.length ? '<button class="small" data-other>Use the other one</button>' : ''}`);
-  document.body.classList.toggle('away', !on || !show);
-  for (const b of document.querySelectorAll('nav button')) b.dataset.go === view() ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  drawNow(s, show, can);
-  const gone = !show || !on || opening(); $('#day').hidden = gone; if (gone) { put($('#rest'), ''); return; }
-  if (view() === 'show') drawRest(s, show, can);
-  if (view() === 'prepare') prepare.draw();
-  if (view() === 'check') drawCheck(s);
+  const elapsed = Date.now() - opened;
+  if (!state.show) { if (elapsed > 3000 && !link.room.open && !link.signedOut) state.load(); return; }
+  if (link.own) return own.update();
+  if (link.laptopReady) return follow();
+  if (followed) return;
+  if (DEVICE === 'laptop') { if (!link.box && elapsed > 6000 && !local.on) here(false); return; }
+  // Give the initial room request time to hear from an already open projector.
+  if (link.room.open ? Date.now() - link.openedAt >= 1000 : elapsed >= 2500) change('phone');
 }
 
-function drawNow(s, show, can) {
-  const box = $('#now'); box.hidden = !s || !show; document.body.classList.toggle('docked', !box.hidden && (view() === 'show' || s.state !== 'waiting')); if (box.hidden) { put($('#main'), ''); return; }
-  const get = id => partOf(show, id) || (s.gone && s.gone.id === id ? s.gone : undefined), live = s.state !== 'waiting', fading = !live && s.fading;
-  const listed = get(live ? s.currentId : fading ? fading.id : s.nextId ?? s.lastId), part = live && listed && s.shows ? { ...listed, ...s.shows } : listed, next = get(s.nextId), chosen = live && s.chosen, end = !live && !fading && !s.nextId;
-  const at = live ? link.position : fading ? fading.position : 0, length = live ? s.length : part ? partLength(part, show.files) : 0, line = live && !s.endless && length, i = show.parts.indexOf(listed), photo = part?.list === 'photos';
-  box.className = `panel ${live ? s.state : fading ? 'playing' : 'waiting'}`; document.body.style.setProperty('--p', line ? (at / length).toFixed(4) : 0);
-  $('#state').className = `state ${live ? s.state === 'paused' ? 'white' : 'live' : fading ? 'live' : end ? '' : 'ready'}`;
-  words($('#state'), end ? 'Finished' : fading ? 'Fading out' : { playing: 'Playing now', paused: 'PAUSED', waiting: 'Ready' }[s.state]);
-  words($('#name'), end ? show.parts.length ? 'That was the last part' : 'No parts yet' : part?.name || ''); words($('#left'), end || !part || photo ? '' : clock(s.endless ? s.played : length - at));
-  words($('#then'), s.quiet ? 'Quieter, for a speech' : s.endless ? ['Endless', part?.note].filter(Boolean).join(' · ') : s.keep ? 'Repeats' : [i >= 0 ? `Part ${i + 1}` : part && isPick(part.id) && `From ${nameOf(part.list)}`, part && !end && (photo ? 'One photo' : what(part)), !live && planned(part), part?.note].filter(Boolean).join(' · '));
-  $('#seek').classList.toggle('none', !line); words($('#nowAt'), line ? clock(at) : ''); words($('#nowLong'), line ? clock(length) : '');
-  const dark = !fading && (!s.ready || s.black || !show.restPicture && !s.still && (!live || part?.kind === 'music' && !part.picture)); put($('#blank'), !dark ? '' : icon(s.black || !live ? 'black' : 'music'));
-  $('#own').hidden = !link.own; $('#weak').hidden = !s.weak; words($('#cap'), link.own ? 'On this phone' : fading ? 'Fading out for the guests' : !s.ready ? 'Not started yet' : guestsHave(s, part, show));
-  words($('#dockName'), live || fading ? part?.name || '' : ''); words($('#dockLeft'), live ? clock(s.endless ? s.played : length - at) : '');
-  const dis = x => can && !x ? '' : 'disabled';
-  const first = fading ? key('big', 'keepPlaying', 'play', 'Keep playing', '', dis()) : s.state === 'playing' ? key('big', 'pause', 'pause', 'Pause', '', dis()) : s.state === 'paused' ? key('big', 'resume', 'play', 'Play', chosen ? esc(part?.name) : '', dis())
-    : key('big', 'play', photo ? 'photos' : 'play', end ? 'Nothing left' : `${photo ? 'Show' : 'Play'} ${esc(part?.name)}`, '', `data-id="${s.nextId}" ${dis(end || s.justEnded)}`);
-  put($('#main'), view() !== 'show' ? (live ? first : '') : first + (!live ? '' : chosen ? `${key('go', 'play', next?.list === 'photos' ? 'photos' : 'play', next?.list === 'photos' ? 'Show' : 'Play', esc(next?.name), `data-id="${s.nextId}" ${dis()}`)}<button class="key x" data-order="cancel" aria-label="Cancel, don’t play it" ${dis()}>${icon('close')}</button>`
-    : key('', 'choose', '', 'Next', esc(next?.name || 'Nothing after this'), `data-id="${s.nextId}" ${dis(!next)}`)));
-  $('#main').className = !live || view() !== 'show' ? 'one' : chosen ? 'three' : 'two-keys';
+// ---- the button Projector ----
+// It does what the same button on the laptop does: it opens the projector there, fills it, or puts it back. asked: when it was pressed here. help: what somebody has to do on the laptop, because its browser wants it.
+const WAIT = 9000, plays = s => !!s?.ready && (s.fullscreen || link.along.some(x => x.full)), NEEDS = { // plays: a projector shows it, the one of that laptop or the one of another laptop that plays along
+  display: 'No second display found. Check the cable, then choose Extend in Windows (Windows key + P).', drag: `On ${THERE}, drag the new window to the projector, then click it once.`,
+  typing: `Somebody is writing on ${THERE}. Press it again in a moment.`,
+  sound: 'Click once on the projector window to allow sound',
+  press: `The browser wants one click on ${THERE}. Click anywhere on its page to fill the projector.`, popups: `The browser wants one click on ${THERE}. Click anywhere on its page to open the projector.`,
+};
+let asked = 0, help = {};
+function projector() {
+  const { box, status: s } = link, now = Date.now(), there = link.room.open && !!box, beside = s && s.unplugged && !s.twoScreens ? link.along[0] : null, stuck = NEEDS[s ? (beside || s).stuck : state.desk?.stuck] || '', full = plays(s), w = mine(); if (link.own) { asked = 0; help = {}; return null; }
+  if (w && (w.fullscreen || screen.isExtended)) { asked = 0; help = {}; return w.ready && w.fullscreen ? { text: 'Projector <span>on</span>' } : { text: w.ready ? 'Put projector <span>back</span>' : 'Fill <span>projector</span>', bad: true, can: true }; } // the one of this laptop
+  const late = asked && now - asked > WAIT; if (asked && (full || !there || stuck && stuck !== NEEDS.sound && now - asked > 1200 || late)) { if (late && !stuck && !full) missed = { at: now, s: !!s }; asked = 0; } if (full || !there || !!s !== missed?.s || now - missed?.at > 20000) missed = null;
+  help = there && !link.barred && !asked && (!full || s.stuck === 'sound') ? { text: stuck || missed && `Press “Projector” on ${THERE} itself.` || '' } : {};
+  if (!there) return { text: 'Not <span>connected</span>', bad: true, can: DEVICE === 'laptop' }; if (link.barred) return { text: s?.ready ? 'View only' : 'Projector <span>off</span>', bad: true };
+  if (asked) return { text: 'One moment…' }; return !s ? { text: 'Projector <span>off</span>', bad: true, can: true } : full ? { text: 'Projector <span>on</span>', can: DEVICE === 'laptop' } : { text: s.ready ? 'Put projector <span>back</span>' : 'Fill <span>projector</span>', bad: true, can: true };
+}
+let missed = null; // it was pressed, and nothing came of it
+const press = () => { asked = Date.now(); missed = null; state.job('projector'); page.draw(); };
+async function onProjector() {
+  const s = link.laptopReady ? link.status : null, full = plays(s), other = link.box?.who?.name ? `“${link.box.who.name}”` : 'the other laptop', to = cable(); if (link.own || asked) return; if (DEVICE !== 'laptop') return press();
+  if (local.on) { if (await local.putBack() === false) local.say('putBack'); return; } if (to && s?.one && out(s)) return along();
+  const how = await ask(full ? 'Open a projector on this laptop too?' : 'Open the projector', [...(s?.one ? [['along', `On this laptop, the same as ${other}`, full || to ? 'go' : '']] : []), ['here', s?.one ? 'On this laptop, on its own' : full ? 'Open it here' : 'On this laptop', !s?.one && (full || to) ? 'go' : ''], ...(!full && link.box && link.room.open ? [['there', `${s ? 'Put it back' : 'On'} ${s ? 'on ' : ''}${other}`, to ? '' : 'go']] : []), ['no', 'Cancel']].sort((a, b) => (b[2] === 'go') - (a[2] === 'go')));
+  if (how === 'there') press(); if (how === 'here') here(true, true); if (how === 'along') along();
 }
 
-function drawRest(s, show, can) {
-  const live = !!s && s.state !== 'waiting', fading = s && !live && s.fading, dis = x => can && !x ? '' : 'disabled', volume = Math.round((s?.master ?? 0.8) * 100), auto = s ? s.autoplay : show.autoplay, soft = s ? s.background : show.background;
-  const undo = s?.undo && !fading && partOf(show, s.undo.id) ? s.undo : null, current = partOf(show, s?.currentId) || s?.gone || null, coming = live ? current : partOf(show, s?.nextId), still = s?.still, old = s && !('background' in s), fixed = link.own && own.fixed; // fixed: only the buttons on the side of an iPhone make it louder. old: the laptop doesn't know the new things yet
-  const song = coming && !fading && show.files[live ? s.trackId : tracksOf(coming)[0]], tuned = !old && song && (song.type === 'song' && coming.kind === 'music' || song.karaoke || song.key), k = song?.key || 0;
-  const controls = !s ? `<section class="panel controls"><div class="grid"><button class="key full" data-side="phone">${icon('phone')}<span>Play on this phone</span></button></div></section>` : `<section class="panel controls" aria-label="Controls"><div class="grid">${undo ? `<div class="full">${key('', 'goBack', 'back', `Back to ${esc(undo.name)}`, `at ${clock(undo.at)}`, dis())}</div>` : ''}${still ? `<div class="full">${key('', 'photoAway', 'close', 'Take the photo away', esc(s.still.name), dis())}</div>` : ''}
-    ${tuned ? `<div class="vol full"><button data-key="-1" data-of="${song.id}" aria-label="Lower key" ${dis(k <= -KEYS_MOST)}>${icon('minus')}</button><output>Key ${keyText(k)}<small>${live ? '' : 'for '}${esc(coming.name)}</small></output><button data-key="1" data-of="${song.id}" aria-label="Higher key" ${dis(k >= KEYS_MOST)}>${icon('plus')}</button></div>` : ''}
-    ${key('', 'fadeOut', 'fade', 'Fade out', !live && s?.bed ? 'the background music' : 'then stop', dis(!live && !s?.bed))}${key('dark', 'black', 'black', s?.black ? 'Show picture' : 'Black screen', '', `aria-pressed="${!!s?.black}" ${dis()}`)}
-    ${fixed ? '' : key('', 'quiet', 'down', 'Quieter for speech', '', `aria-pressed="${!!s?.quiet}" ${dis(!live && !s?.bed)}`)}${key(fixed ? 'full' : '', 'backup', 'music', 'Background music', s?.bed ? 'stop it' : 'play it now', `aria-pressed="${!!s?.bed}" ${dis(!s?.bed && !state.soft.length)}`)}
-    ${key('', 'keep', 'repeat', current && endless(current) ? 'Endless already' : current && repeats(current) ? 'Repeats already' : 'Keep repeating', '', `aria-pressed="${!!s?.keep}" ${dis(!live || !current || repeats(current))}`).replace('class="key ', 'class="key full ')}
-    <button class="key" data-auto aria-pressed="${!!auto}"${old ? ' disabled' : ''}><span>Autoplay ${auto ? 'on' : 'off'}</span></button>
-    <button class="key" data-bed aria-pressed="${!!soft}"${old ? ' disabled' : ''}><span>Background music ${soft ? 'on' : 'off'}<small>${soft && !show.backup.songs.length ? 'no song yet' : 'after each part'}</small></span></button>
-    ${fixed ? '' : `<div class="vol full"><button data-volume="-5" aria-label="Quieter" ${dis()}>${icon('minus')}</button><output>Volume ${volume}%</output><button data-volume="5" aria-label="Louder" ${dis()}>${icon('plus')}</button></div>`}</div></section>`;
-  put($('#rest'), controls); drawTabs($('#tabs'), show, pick.list); const day = pick.list === 'day'; $('#list').hidden = !day; $('#lib').hidden = $('#find').hidden = day;
-  if (day) put($('#list'), show.parts.map((p, i) => {
-      const on = live && p.id === s.currentId, picked = p.id === s?.nextId && (s.chosen || !live), white = picked && live, wrong = state.problem(p), done = s?.doneIds.includes(p.id), after = show.parts[i + 1], [, says] = ending(p, auto && after && !after.wait && !state.problem(after) ? after : null);
-      const small = on ? '' : wrong ? `${icon('warn')} ${esc(wrong)}` : white ? '<b>Chosen</b>' : '';
-      return `<div class="row${on ? ' live' : white ? ' white' : ''}${done && !on && !white ? ' gone' : ''}${wrong ? ' broken' : ''}"${on ? ' aria-current="true"' : ''}><span class="no">${i + 1}</span>${tile(p, show.files)}<span class="words"><button class="pick" data-order="choose" data-id="${p.id}" ${dis(on || wrong)}>${esc(p.name)}</button><small>${small || [p.time ? `<b>${dayTime(p.time)}</b>` : '', auto && p.wait ? '<b class="waits">Waits for you</b>' : '', what(p), esc(says), esc(p.note)].filter(Boolean).join(' · ')}</small></span>
-        <span class="end">${on ? `<span class="state live">${s.state === 'paused' ? 'Paused' : 'Now'}</span>` : picked && !live && s?.ready ? '<span class="state ready">Next</span>' : done ? icon('tick') : ''}<time>${clock(partLength(p, show.files))}</time></span></div>`;
-    }).join(''));
-  else drawList($('#lib'), { show, which: pick.list, query: pick.query, s, wrong: id => state.problem(partOf(show, id)), press: (id, { on, white, bad }) => `data-order="choose" data-id="${id}" ${dis(old || on || white || bad)}`, none: `<button class="plain" data-go="prepare" data-list="${pick.list}">Add in Prepare</button>` });
-  const seen = $('#seen'); seen.hidden = !!link.own || !link.picture || !s?.ready; if (link.picture && seen.src !== link.picture) seen.src = link.picture;
+// ---- a projector on this laptop ----
+// local: the line to the projector window of this laptop, and opener: what opens and fills it. It plays along with the other laptop (along.js) when the cable of the projector came from there. Then the show goes on, and only the cable has moved.
+// Or it is opened for a show of its own. Then this laptop needs its own page again, and the same when the other laptop has closed its projector, or doesn't answer, and the window here goes on and leads.
+const local = DEVICE === 'laptop' ? new Link(false) : null, opener = local && new Opener(local, () => page?.draw()), mine = () => local?.on && local.status.along ? local.status : null;
+local?.addEventListener('status', () => page?.draw()); local?.addEventListener('job', ({ detail }) => detail === 'typing' && document.hasFocus() && writes(document.activeElement) && idleFor() < 4000 && local.say('typing')); link.addEventListener('files', () => local?.say('reload'));
+const out = s => !!s?.unplugged && !s.twoScreens && !link.along.some(x => x.full) && !mine()?.fullscreen; // the cable has gone from that laptop, and nobody has it yet
+const theirs = () => { keepPlace(); opener.of = link.barred ? null : link.of; return link.box.who.id; }; let blocked = false; async function along() { blocked = await opener.open(theirs()) === 'blocked'; if (!blocked) opener.fresh = Date.now() + 15000; page.draw(); }
+// plugged: when somebody put the cable of the projector into this laptop. It counts for a while, and as long as the other laptop has no projector. done: that it was seen to. led: since when the window here leads. none: since when no laptop has a projector.
+const NEW = 120000; let plugged = 0, done = 0, led = 0, none = 0, two = !!screen.isExtended; if (local) screen.addEventListener?.('change', () => { const now = !!screen.isExtended; if (now !== two) plugged = now ? Date.now() : 0; two = now; if (!now) opener.asked = 0; page.draw(); });
+const cable = () => !!local && !local.on && !link.own && !!screen.isExtended && (Date.now() - plugged < NEW || !link.status?.ready || out(link.status));
+const busy = () => page.inUse || state.busy && !state.busy.quiet || dlJobs.size; // leaving now would lose something. The browser would ask first too, and its question stops the projector window as well
+function moves() {
+  if (!local || link.own || !state.show) return; const now = Date.now(), s = link.laptopReady ? link.status : null;
+  if (local.on && !local.status.along) { led ||= now; if (now - led > 800 && !busy() && mayLeave()) leave(); return; } led = 0;
+  if (local.on || !screen.isExtended || !plugged || done === plugged || now - plugged > NEW) return void (none = 0);
+  if (s) { none = 0; if (s.one && out(s)) { done = plugged; opener.byItself(theirs()); } return; }
+  none ||= now; if (now - none > 3000 && !busy()) { done = plugged; here(true, true); }
+}
+// Another laptop has its projector on, and the one that this device controls hasn't. all: also those without a projector, because the one that it controlled is gone.
+const onThem = (all = false, list = link.list) => list.filter(x => (x.ready || all) && !x.mine).map(x => `<button class="little" data-do="choose" data-laptop="${esc(x.id)}">${icon('laptop')}Control “${esc(x.name)}”</button>`).join('');
+
+// ---- what stands above the player ----
+const side = (to, text) => `<button class="little" data-do="${to}">${text}</button>`;
+function warns() {
+  projector(); const { box, status: s } = link, own = !!link.own, { show } = state, now = Date.now(), sent = own ? null : link.sent, list = [], here = side('phone', `${icon(DEVICE)}Use ${THIS}`), name = x => `“${esc(x)}”`;
+  const lost = sent && (sent.failed ? now - sent.at < 6000 : now - sent.at > 3000 && now - sent.at < 9000);
+  if (link.signedOut && !link.room.open) list.push(line('<a href="/login">Sign in again</a> to control the show'));
+  else if (!show || opening()) list.push(link.room.open || now - opened < 3000 ? line('Opening the show…', { bad: false, sign: 'clock' }) : line('No connection. Trying again.'));
+  else if (!link.room.open) list.push(line(state.saveError ? 'No connection. The last change isn’t saved yet, so keep this page open.' : 'No connection. Trying again.', { more: own ? '' : here }));
+  else if (own) {
+    if (link.laptopReady) {
+      if (link.barred) list.push(line('Projector on · View only', { bad: false, sign: 'laptop', more: side('laptop', 'View the laptop') }));
+      else list.push(line(`<b>Projector on</b><br>Play still uses ${THIS}.`, { sign: 'laptop', more: `<button class="key go" data-do="laptop">Control ${link.list.length > 1 ? name(link.list.find(x => x.mine)?.name || THERE) : 'the laptop'}</button>` }));
+    }
+  }
+  else if (!box) list.push(line(`${There} isn’t connected`, { more: `${onThem(true)}${here}` }));
+  else if (link.barred) list.push(line(link.outWords, { more: here }));
+  else if (lost) list.push(line(`${There} didn’t answer. Press it on ${THERE}.`));
+  else if (s?.ready && (s.fades !== 2 || !s.apart)) list.push(line(`${There} has an older version. There, press the gear, then “Get the newest version”.`));
+  else if (help.text) list.push(line(help.text, { sign: 'laptop' }));
+  else if (!s && !asked) list.push(line('The projector is off', { more: `${onThem()}${here}` }));
+  else if (s?.ready && out(s)) list.push(line('The projector is unplugged. Check its cable and the projector.', { more: onThem() }));
+  if (!own && link.room.open && s?.alone && !link.along.some(x => x.name === s.alone)) list.push(line(`${name(s.alone)} doesn’t answer, so ${box.who?.name ? name(box.who.name) : 'another laptop'} goes on. If ${name(s.alone)} still plays the sound, press there too.`, { sign: 'laptop' }));
+  if (!own) for (const x of link.along) if (x.full && (x.problem || x.stuck === 'sound' && !(local?.on && x.id === me.id))) list.push(line(`${name(x.name || 'The other laptop')}: ${esc(x.problem || 'Click once on the projector window to allow sound')}`, { sign: 'laptop' }));
+  if (opener?.says) list.push(line(opener.says, { sign: 'laptop' })); else if (blocked && !local.on) list.push(line('The browser blocked the window. Allow pop-ups for this page, then press again.', { sign: 'laptop' }));
+  const w = mine(); if (w && !w.ready && opener.drag && screen.isExtended) list.push(line('Drag the new window to the projector, then click it once.', { bad: false, sign: 'laptop' }));
+  if (w?.unplugged && !screen.isExtended) list.push(line('The small projector window still plays along', { bad: false, sign: 'laptop', more: '<button class="little" data-do="closeMine">Close it</button>' }));
+  if (cable() && !opener.says && show && !opening()) list.push(line('A second display is connected to this laptop', { bad: false, sign: 'laptop', more: '<button class="key go" data-do="projector">Open the projector here</button>' }));
+  const loud = own ? [] : link.list.filter(x => x.plays); if (loud.length > 1 && loud.some(x => x.mine)) list.push(line(`${loud.length} projectors are playing: ${loud.map(x => `“${esc(x.name)}”`).join(', ')}`, { sign: 'laptop', more: onThem(false, loud) }));
+  if (!own && s?.ready) for (const [text, more] of page?.ears.lines() || []) list.push(line(text, { more }));
+  if (state.saveError && link.room.open) list.push(line(esc(state.saveError)));
+  const bad = show && !opening() ? state.problems : []; if (bad.length) list.push(line(bad.length === 1 ? `<b>${esc(bad[0].part.name)}</b>: ${esc(bad[0].text)}` : `<b>${bad.length} items can’t play</b>`, { more: show.lock ? '' : `<button class="little" data-open="${bad[0].part.id}">${icon('pencil')}Open${bad.length > 1 ? ' the first' : ''}</button>` }));
+  return list;
 }
 
-function drawCheck(s) {
-  const list = state.checked || [], bad = list.filter(x => !x.ok), playing = s && s.state !== 'waiting', keys = `<div class="grid">${key('', 'testSound', 'music', 'Test sound', '', s?.ready ? '' : 'disabled')}${key('', 'startOver', 'up', 'Start from the top', '', s?.ready && !playing ? '' : 'disabled')}</div>`;
-  put($('#check'), `<section class="panel"><div class="bar"><h2>The laptop</h2><button class="solid" data-check${lapt() ? '' : ' disabled'}>Check now</button></div><div class="inside"><p class="verdict">${!list.length ? 'Not checked yet' : bad.length ? `${bad.length} thing${bad.length > 1 ? 's' : ''} to fix on the laptop` : 'Everything on this list is ready'}</p>
-    <ul class="checks">${list.map(x => `<li class="${x.ok ? '' : 'bad'}">${icon(x.ok ? 'tick' : 'warn')}<span>${esc(x.text)}</span></li>`).join('')}</ul>
-    ${link.own ? '' : keys}</div></section>
-    ${link.own || s?.ready ? `<section class="panel"><div class="bar"><h2>This phone</h2></div><div class="inside">${link.own ? keys : `<div class="grid"><button class="key full" data-side="phone">${icon('phone')}<span>Play on this phone</span></button></div>`}</div></section>` : ''}
-    ${state.desk?.away ? `<section class="panel"><div class="bar"><h2>Files on the laptop</h2></div><div class="inside"><p>${state.desk.away} file${state.desk.away > 1 ? 's play' : ' plays'} from the internet there.</p><button class="solid wide" data-download>${icon('add')}Download all, ${fileSize(state.desk.awaySize)}</button></div></section>` : ''}
-    ${doorNews() ? `<section class="panel"><div class="bar"><h2>Signing in</h2></div><div class="inside">${doorHtml('')}</div></section>` : ''}
-    <section class="panel plan"><div class="bar"><h2>If something goes wrong</h2></div><div class="inside">${[PLAN[1], PLAN[0], PLAN[2]].map(g => `<h3>${g.group}</h3>${g.rows.map(r => `<details><summary>${r.what}</summary><p><b>${r.do}</b> ${r.self}</p></details>`).join('')}`).join('')}</div></section>`);
+// ---- Laptop or This phone ----
+let menu = null; const closeMenu = () => { menu?.remove(); menu = null; $('#who').setAttribute('aria-expanded', 'false'); };
+function who() {
+  if (menu) return closeMenu(); const mine = !!link.own, { box, list } = link, there = link.laptopReady, several = list.length > 1 || !!list[0] && !list[0].mine, small = on => on ? 'Projector on' : 'Projector off'; menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'whoMenu'; menu.setAttribute('role', 'menu');
+  menu.innerHTML = `${several ? list.map(x => `<button role="menuitemradio" aria-checked="${!mine && x.mine}" data-do="choose" data-laptop="${esc(x.id)}">${icon('laptop')}<span>${esc(x.name)}<small>${small(x.ready)}</small></span></button>`).join('') : `<button role="menuitemradio" aria-checked="${!mine}" data-do="laptop"${!box && mine ? ' disabled' : ''}>${icon('laptop')}<span>${DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'}<small>${box ? small(there) : 'Not connected'}</small></span></button>`}<button role="menuitemradio" aria-checked="${mine}" data-do="phone">${icon(DEVICE)}<span>${This}</span></button><hr><button data-do="files">${icon('download')}Offline files</button>`;
+  $('#where').append(menu); $('#who').setAttribute('aria-expanded', 'true');
 }
+document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('#who')) { closeMenu(); onlyCloses(e); } }, true); addEventListener('closemenus', () => menu && closeMenu());
 
-function go(to) { document.body.dataset.view = to; scrollTo(0, 0); if (to !== 'prepare') prepare.stopListening(); if (to === 'check') askDoor(draw); if (to === 'check' && !state.checked && lapt()) state.checks(); draw(); }
-let wanted = null; for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => own.touch(), { passive: true });
-document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b || b.disabled) return; keepOn(); const d = b.dataset;
-  if (d.go) { if (d.list) prepare.list(d.list); return go(d.go); }
-  if (d.list && b.closest('#tabs')) return openList(d.list);
-  if (d.other !== undefined) return link.other(); if (d.side) return change(d.side, true);
-  if (Date.now() < settled && (d.order || d.key || d.volume)) return;
-  if (d.key && b.closest('#rest')) { const value = Math.max(-KEYS_MOST, Math.min(KEYS_MOST, ((link.own || state).show.files[d.of]?.key || 0) + Number(d.key))); return link.own ? link.say('key', { id: d.of, value }) : state.setKey(d.of, value); }
-  if (d.door !== undefined) return askDoor(draw, true);
-  if (d.check !== undefined) return state.checks();
-  if (d.auto !== undefined) { const on = !(link.status ? link.status.autoplay : state.show.autoplay); link.say('auto', { on }); if (link.own) return; if (link.status) link.status.autoplay = on; return state.edit(show => { show.autoplay = on; }); }
-  if (d.bed !== undefined) { const on = !(link.status ? link.status.background : state.show.background); link.say('background', { on }); if (link.own) return; if (link.status) link.status.background = on; return state.edit(show => { show.background = on; }); }
-  if (d.download !== undefined) return state.job('download');
-  if (d.volume) { wanted = Math.min(1, Math.max(0, Math.round(((wanted ?? link.status.master) * 100 + Number(d.volume)) / 5) * 5 / 100)); clearTimeout(go.timer); go.timer = setTimeout(() => { wanted = null; }, 900); link.status.master = wanted; return link.say('master', { value: wanted }); }
-  if (d.order) link.say(d.order, d.id ? { id: d.id } : {});
-});
-link.addEventListener('status', () => { whoPlays(); draw(); }); own.addEventListener('status', draw); state.addEventListener('change', () => { own.update(); draw(); }); state.addEventListener('change', () => state.findLoops());
-const watch = () => { if (!link.own && document.visibilityState === 'visible' && view() === 'show' && link.status?.ready) link.order('watch'); }; setInterval(watch, 3000); setInterval(() => state.show && state.tidy(), 20000);
-addEventListener('beforeunload', e => { if (state.busy || state.timer) e.preventDefault(); });
-new IntersectionObserver(([e]) => document.body.classList.toggle('past', !e.isIntersecting)).observe($('#now .bar')); // the name moves down to the buttons when it has scrolled away
-draw(); document.body.dataset.app = 'phone'; watchDoor(() => view() === 'check', draw);
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data !== 'new-version') return; const go = () => state.busy || state.making || state.timer || own.on && own.busy || document.activeElement?.matches('input') ? setTimeout(go, 2000) : location.reload(); go(); });
+function after() {
+  if (page) drawWhere();
 }
+function drawWhere() {
+  const mine = !!link.own, p = $('#projector'), wait = opening(), { list } = link, its = list.length > 1 && list.find(x => x.mine)?.name; $('#where').hidden = !state.show || wait; put($('#who'), `${icon(mine ? DEVICE : 'laptop')}<span>${mine ? This : esc(its || (DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'))}</span>${icon('down')}`); p.hidden = mine || wait; $('#offlineKey').hidden = !mine;
+  const x = projector(); if (!x) return; p.className = `link${x.bad ? ' bad' : ''}`; p.disabled = !x.can; put(p, `<i class="dot"></i><span class="t">${x.text}</span>`);
+}
+const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop'); }, phone: () => { closeMenu(); if (DEVICE === 'laptop') return here(); if (!link.own) change('phone'); }, projector: onProjector, closeMine: () => local.say('close'), useHall: () => page.ears.hall(true), keepHall: () => page.ears.hall(false), showOuts: () => page.ears.names(), noEars: () => page.ears.forget(), choose: b => { const { laptop } = b.dataset; closeMenu(); settled = Date.now() + 700; last = null; link.choose(laptop); if (link.own) change('laptop'); else page.draw(); }, files: () => { closeMenu(); page.drawers.open('offline'); }, who };
+page = start(ctx, { warns, after, jobs }); own = new Own($('#own'), state);
+if (ctx.keys) startKeyboard(ctx, page);
+for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => own.touch(), { passive: true }); document.addEventListener('click', keepOn); document.addEventListener('visibilitychange', keepOn);
+link.addEventListener('status', () => { whoPlays(); moves(); page.draw(); }); own.addEventListener('status', page.draw); own.addEventListener('status', () => { const s = own.status; if (link.own && s?.song === 'endless') state.findLoops(s.trackId); }); state.addEventListener('change', () => { own.update(); page.draw(); }); state.addEventListener('change', () => { state.findLoops(); state.findShapes(); state.findLoud(); });
+const watch = () => { if (!link.own && document.visibilityState === 'visible' && link.status?.ready) link.order('watch', { asked: Date.now() }); }; setInterval(watch, 3000); document.addEventListener('visibilitychange', () => link.compare()); setInterval(() => { if (state.show) { state.tidy(); state.findShapes(); state.findLoud(); } }, 20000);
+addEventListener('beforeunload', e => { if (state.busy && !state.busy.quiet || state.timer || page.editor.changed || link.own && link.status?.state === 'playing') e.preventDefault(); }); // the sound of a phone that plays by itself would stop
+new KeepUp(state); page.draw(); document.body.dataset.app = 'phone';
+keepNewest({ busy: () => busy() || state.making || state.timer || state.unsaved || own.on && own.busy, on: () => !link.own && (link.laptopReady || !link.room.open) }); // without a connection nobody knows whether the projector is on

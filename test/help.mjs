@@ -44,6 +44,30 @@ export async function start(port, { width = 1366, height = 768, args = [], first
   return { page, context, errors, at, stop: async () => { await browser.close(); server.close(); } };
 }
 
+// The words of the show, as they are saved on this laptop.
+export const saved = page => page.evaluate(async () => (await import('/js/store.js')).loadShow());
+// Opens an item with the pencil, by its name. Save closes it again, and Done ends the changing.
+export async function openItem(page, name) { if (await page.locator('[data-edit=arrange]').count()) await page.click('[data-edit=arrange]'); if (await page.locator('body[data-list=files]').count()) await page.click('#tabs [data-tab=day]'); await page.locator('#run .row', { hasText: name }).locator('.square[data-open]').first().click(); await page.waitForSelector('body[data-mode=edit]'); }
+// Files from a folder of the computer, let go under the last row of The day.
+export async function letGo(page, ...files) { await page.evaluate(files => { const d = new DataTransfer(), r = [...document.querySelectorAll('#list .row')].at(-1).getBoundingClientRect(), how = { bubbles: true, cancelable: true, dataTransfer: d, clientX: r.x + r.width / 2, clientY: r.bottom + 10 }; for (const [name, type, b] of files) d.items.add(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], name, { type })); const el = document.elementFromPoint(how.clientX, how.clientY); for (const t of ['dragover', 'drop']) el.dispatchEvent(new DragEvent(t, how)); }, files.map(f => [f.name, f.mimeType, f.buffer.toString('base64')])); }
+// + Files stands behind the pencil. Afterwards the list is as it was.
+export async function pressFiles(page) { const shut = await page.locator('[data-edit=arrange]').count(); if (shut) await page.click('[data-edit=arrange]'); const [c] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.click('#addFiles')]); return { async setFiles(files) { await c.setFiles(files); if (shut) await done(page); } }; }
+// In the library the first press on Play chooses the file, and the second one in the same place plays it.
+export async function playFile(page, name) { const card = page.locator('#cards .card', { hasText: name }), b = card.locator('.press:not(.hear)'); await b.click(); await card.locator('.press.up:not(:disabled):has-text("Next")').waitFor(); await page.waitForTimeout(450); await b.click(); }
+// What a song of the open item does at its end: off, repeat or endless.
+// Loop at a song in the open item: 'endless' is on, 'off' is off.
+export async function songWay(page, way, k = 0) { const b = `[data-songway="${k}"]`; if (await page.getAttribute(b, 'aria-pressed') !== String(way !== 'off')) await page.click(b); await page.waitForSelector(`${b}[aria-pressed=${way !== 'off'}]`); }
+// + Song, + Video, + Picture and Replace ask where the file comes from. This one is from the computer.
+export async function fromDevice(page, button) { const chooser = page.waitForEvent('filechooser', { timeout: 5000 }); chooser.catch(() => {}); await page.locator(button).first().click(); const way = page.locator('.menu [data-from=device]'); if (await way.waitFor({ timeout: 400 }).then(() => true, () => false)) await way.click(); return chooser; }
+// + on a file in a list: a new item opens with it, and it is in the tentative after Save.
+export async function putNew(page, card) { await card.locator('[data-put]').click(); await page.waitForSelector('body[data-mode=edit]'); await page.waitForTimeout(420); await saveItem(page); }
+export async function saveItem(page) { await page.click('[data-edit=save]'); await page.waitForSelector('body[data-mode=arrange]'); }
+export async function done(page) { await page.waitForTimeout(420); await page.click('[data-edit=done]'); await page.waitForSelector('body[data-mode=show]'); await page.waitForTimeout(420); }
+// The buttons that change the key of a song are only there after this switch in Settings.
+export async function showKey(page) { await page.click('#gear'); await page.click('.drawer [data-part=settings]'); await page.click('#keyOn'); await page.waitForSelector('#keyOn[aria-checked=true]'); await page.click('.drawer [data-gear=close]'); }
+// Moves a slider of the page the way a hand does.
+export async function slide(page, id, part) { const r = await page.locator(id).boundingBox(); await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await page.mouse.down(); await page.mouse.move(r.x + 9 + (r.width - 18) * part, r.y + r.height / 2, { steps: 6 }); await page.mouse.up(); }
+
 // A small show made straight in the laptop's storage, for the tests that aren't about adding files.
 export async function seed(page) {
   await page.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.id = 'seed'; i.hidden = true; document.body.append(i); });
@@ -61,7 +85,7 @@ export async function seed(page) {
       part('video', 'Thank you', { video: by['Thank you'] }),
       part('music', 'Last song', { songs: [by['Song 4']] }),
     ];
-    show.backup.songs = [by['Song 1']];
+    show.backgrounds[0].songs = [by['Song 1']]; show.showKey = true;
     await S.saveShow(show); document.querySelector('#seed').remove();
     return Object.fromEntries(show.parts.map(p => [p.name, p.id]));
   });

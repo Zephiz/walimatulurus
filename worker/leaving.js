@@ -1,6 +1,6 @@
 // Files online that nothing needs any more: not the show, and not its default.
 // The device that takes a file out also removes it online, but it may lose its connection on the way. So each one is looked at again an hour later.
-import { cleanShow, needs } from './logic.js';
+import { cleanShow, needs } from '../public/js/logic.js';
 
 const HOUR = 3600000;
 export async function leave(storage, was, show, now = Date.now()) {

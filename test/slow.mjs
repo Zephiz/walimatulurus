@@ -1,4 +1,4 @@
-// Shared by the tests with slow internet: one line with a speed that every file shares, three long films with a smaller copy, and the big screen.
+// Shared by the tests with slow internet: one line with a speed that every file shares, three long films with a smaller copy, and the projector.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -13,15 +13,17 @@ function makeLong() {
   film('film.mp4', '1280x720', '2400k'); film('small.mp4', '640x360', '400k');
 }
 // One line of internet with a speed, in bytes a second. Everything shares it.
+// most: how many pieces of downloads came at the same time.
+// far: so many milliseconds until an answer begins. each: the most that one answer gets, in bytes a second. breaks: an answer stops after so many bytes (a function, asked for each answer).
 // cut: every answer stops there. down: nothing comes through. hang: this kind of file gets no answer any more, but no error either.
-export const net = { rate: Infinity, cut: 0, down: false, hang: null, gone: new Set(), files: {}, asked: [] }; let free = 0;
+export const net = { rate: Infinity, far: 0, each: Infinity, breaks: null, now: 0, most: 0, cut: 0, down: false, hang: null, gone: new Set(), files: {}, asked: [] }; let free = 0;
 const first = (req, res) => {
   const [, kind, file] = req.url.match(/^\/(media|small)\/(\w+)\./) || []; if (!file) return false; const data = net.files[`${kind}/${file}`];
   if (!data || net.gone.has(file)) { res.writeHead(404); res.end(); return true; } if (net.down) { req.socket.destroy(); return true; }
   const [, a, b] = /bytes=(\d+)-(\d*)/.exec(req.headers.range || 'bytes=0-'), from = Number(a), to = Math.min(data.length - 1, b ? Number(b) : Infinity); net.asked.push({ kind, file, from, to });
-  res.writeHead(206, { 'Content-Type': /[a-g]/.test(file) ? 'video/mp4' : 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Range': `bytes ${from}-${to}/${data.length}`, 'Content-Length': to - from + 1 }); let at = from;
-  const send = () => { if (res.destroyed) return; if (net.down || net.cut && at >= net.cut) return void res.destroy(); if (net.hang === kind) return void setTimeout(send, 200); const piece = data.subarray(at, Math.min(to + 1, at + 16000)); at += piece.length; const next = () => at > to ? res.end() : wait(); if (res.write(piece)) next(); else res.once('drain', next); };
-  const wait = () => { if (net.rate === Infinity) return setImmediate(send); const now = Date.now(); free = Math.max(free, now) + 16000 / net.rate * 1000; setTimeout(send, free - now); }; send(); return true;
+  res.writeHead(206, { 'Content-Type': /[a-g]/.test(file) ? 'video/mp4' : 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Range': `bytes ${from}-${to}/${data.length}`, 'Content-Length': to - from + 1 }); let at = from; const begun = Date.now(), last = net.breaks ? from + net.breaks() : Infinity; if (b) { net.most = Math.max(net.most, ++net.now); res.on('close', () => { net.now--; }); } // a download says where its piece ends, a player doesn’t
+  const send = () => { if (res.destroyed) return; if (net.down || at >= last || net.cut && at >= net.cut) return void res.destroy(); if (net.hang === kind) return void setTimeout(send, 200); const piece = data.subarray(at, Math.min(to + 1, at + 16000)); at += piece.length; const next = () => at > to ? res.end() : wait(); if (res.write(piece)) next(); else res.once('drain', next); };
+  const wait = () => { const early = net.each === Infinity ? 0 : (at - from) / net.each * 1000 - (Date.now() - begun - net.far); if (early > 1) return void setTimeout(send, early); if (net.rate === Infinity) return setImmediate(send); const now = Date.now(); free = Math.max(free, now) + 16000 / net.rate * 1000; setTimeout(send, free - now); }; net.far ? setTimeout(send, net.far) : send(); return true;
 };
 // more: four more films.
 export async function go(port, more = false) {
@@ -30,11 +32,10 @@ export async function go(port, more = false) {
   await page.evaluate(async sizes => {
     window.S = await import('/js/store.js'); const L = await import('/js/logic.js'), show = L.emptyShow(); const file = (id, type, name, ext, duration, more) => { show.files[id] = { id, type, name, ext, duration, size: sizes[`media/${id}`], online: true, resized: false, small: 0, ...more }; };
     for (const [x, n] of [['a', 'Film'], ['b', 'Other'], ['c', 'Third'], ['d', 'Fourth'], ['e', 'Fifth'], ['f', 'Sixth'], ['g', 'Seventh']]) if (sizes[`media/${x.repeat(16)}`]) file(x.repeat(16), 'video', `${n}.mp4`, 'mp4', 70, { small: sizes[`small/${x.repeat(16)}`], width: 1280, height: 720 }); for (const [n, d] of [[1, 12], [2, 8], [3, 5], [4, 30]]) file(String(n).repeat(16), 'song', `Song ${n}.mp3`, 'mp3', d);
-    show.parts = [Object.assign(L.newPart('video', 'Film'), { video: 'cccccccccccccccc', fadeIn: 0 }), Object.assign(L.newPart('music', 'Song'), { songs: ['1111111111111111'] })]; show.background = false; await S.saveShow(show); new BroadcastChannel('wedding-show').postMessage({ to: 'control', type: 'changed' });
-    window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; };
+    show.parts = [Object.assign(L.newPart('video', 'Film'), { video: 'cccccccccccccccc', fadeIn: 0 }), Object.assign(L.newPart('music', 'Song'), { songs: ['1111111111111111'] })]; show.background = false; await S.saveShow(show); new BroadcastChannel('show').postMessage({ to: 'control', type: 'changed' });
+    window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; };
   }, Object.fromEntries(Object.entries(net.files).map(([k, v]) => [k, v.length])));
-  await page.click('[data-go=show]');
-  const [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
+  const [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'big-screen', 'popup,width=960,height=540'); })]);
   const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
   const status = () => page.evaluate(() => st), wait = ms => page.waitForTimeout(ms);
   const until = async (good, what, ms = 5000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(40); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s)}`); };

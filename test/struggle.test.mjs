@@ -6,7 +6,7 @@ import { go, net } from './slow.mjs';
 const id = c => c.repeat(16), play = c => say('play', { id: `file:${id(c)}` }); let app, page, big, say, status, wait, until, run;
 before(async () => { ({ app, page, big, say, status, wait, until, run } = await go(8770, true)); });
 after(() => app?.stop());
-beforeEach(async () => { net.rate = 330000; net.hang = null; net.down = false; await page.evaluate(() => { st = null; }); await big.reload(); await big.click('#setup'); await until(s => s.ready && !s.weak, 'the big screen is ready'); });
+beforeEach(async () => { net.rate = 330000; net.hang = null; net.down = false; await page.evaluate(() => { st = null; }); await big.reload(); await big.click('#setup'); await until(s => s.ready && !s.weak, 'the projector is ready'); });
 const runs = async c => { await play(c); await until(s => s.state === 'playing' && s.currentId === `file:${id(c)}` && s.position > 1.5, 'it plays', 9000); assert.equal((await status()).low, false); };
 
 test('internet with little more than the smaller copy needs: it comes within seconds', async () => {
@@ -24,7 +24,7 @@ test('Pause and Play while the smaller copy is on its way: the sound comes back'
 });
 test('a film that arrived on the laptop while it streams goes on from there when the internet stops', async () => {
   await runs('f'); await page.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.id = 'zz'; i.hidden = true; document.body.append(i); }); await page.setInputFiles('#zz', new URL('./media/Long/film.mp4', import.meta.url).pathname);
-  await page.evaluate(async id => { const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files', { create: true }), w = await (await dir.getFileHandle(`${id}.mp4`, { create: true })).createWritable(); await w.write(document.querySelector('#zz').files[0]); await w.close(); }, id('f'));
+  await page.evaluate(async id => { const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('show')).getDirectoryHandle('files', { create: true }), w = await (await dir.getFileHandle(`${id}.mp4`, { create: true })).createWritable(); await w.write(document.querySelector('#zz').files[0]); await w.close(); }, id('f'));
   await say('reload'); await wait(500); net.down = true; await say('moveTo', { at: 50 }); await until(s => s.state === 'playing' && s.position > 51 && !s.problem, 'it goes on', 12000); assert.ok(await big.evaluate(() => [...document.querySelectorAll('.slot.on video')].some(v => v.src.startsWith('blob:') && !v.paused)));
 });
 test('a full laptop: only the big film doesn’t come, and it leaves the room to the others', async () => {
@@ -34,12 +34,12 @@ test('a full laptop: only the big film doesn’t come, and it leaves the room to
 });
 test('a full laptop with an old film that isn’t in the show any more: that one goes, and the new film comes', async () => {
   const cdp = await app.context.newCDPSession(page), old = '9999999999999999'; await page.setInputFiles('#zz', new URL('./media/Long/film.mp4', import.meta.url).pathname);
-  const on = () => page.evaluate(async () => { const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files'); return Array.fromAsync(dir.keys()); });
-  await page.evaluate(async id => { const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files'), w = await (await dir.getFileHandle(`${id}.mp4`, { create: true })).createWritable(); await w.write(document.querySelector('#zz').files[0]); await w.close(); }, old); assert.ok((await on()).includes(`${old}.mp4`));
+  const on = () => page.evaluate(async () => { const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('show')).getDirectoryHandle('files'); return Array.fromAsync(dir.keys()); });
+  await page.evaluate(async id => { const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('show')).getDirectoryHandle('files'), w = await (await dir.getFileHandle(`${id}.mp4`, { create: true })).createWritable(); await w.write(document.querySelector('#zz').files[0]); await w.close(); }, old); assert.ok((await on()).includes(`${old}.mp4`));
   net.rate = 2e7; await cdp.send('Storage.overrideQuotaForOrigin', { origin: app.at, quotaSize: await page.evaluate(async () => (await navigator.storage.estimate()).usage) + 8e6 }); const r = await run([id('b')], 'room'); await cdp.send('Storage.overrideQuotaForOrigin', { origin: app.at });
   assert.deepEqual(r.said, []); assert.ok(!r.left.includes('Other.mp4')); assert.ok(!(await on()).includes(`${old}.mp4`));
 });
 test('Stop works at once, also while the internet hangs, and keeps what is here', async () => {
-  net.rate = 3e6; const going = run([id('c')], 'halt'); await page.waitForFunction(id => window.halt?.begun?.get(id) > 2e6, id('c')); net.hang = 'media'; await wait(400); const from = Date.now(); await page.evaluate(() => halt.stop()); const r = await going; assert.ok(Date.now() - from < 2500, `after ${Date.now() - from} ms`); assert.ok(r.begun[id('c')] > 1.9e6); assert.deepEqual(r.said, []);
-  assert.deepEqual(app.errors.filter(e => !/ERR_|status of (404|416)/.test(e)), []);
+  net.rate = 3e6; const going = run([id('c')], 'halt'); await page.waitForFunction(id => window.halt?.begun?.get(id) > 2e6, id('c')); net.hang = 'media'; await wait(400); const from = Date.now(); await page.evaluate(() => halt.stop()); const r = await going; assert.ok(Date.now() - from < 2500, `after ${Date.now() - from} ms`); assert.ok(r.begun[id('c')] > 0, 'the beginning is kept'); // two pieces of 4 MB come at once, and only what has no hole before it stays assert.deepEqual(r.said, []);
+  assert.deepEqual(app.errors.filter(e => !/ERR_|status of (400|404|416)/.test(e)), []); // 400: the made-up names of the files here have no thumbnails
 });

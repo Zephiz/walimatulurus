@@ -1,54 +1,10 @@
 // The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
-import { removeOnline, upload, uploadSmall } from './cloud.js';
-import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, noChange, partProblem } from './logic.js';
-import { Room, Sent } from './room.js';
+import { upload, uploadSmall } from './cloud.js';
+import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, isBlank, isTube, noChange, onlyFound, partProblem } from './logic.js';
+import { Sent } from './room.js';
 import { State } from './state.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
-
-export class RemoteLink extends EventTarget {
-  constructor() {
-    super(); this.own = null; this.laptops = new Map(); // own: this phone plays the show itself, because no laptop does this.mine = null; this.picture = null; this.sent = null; this.signedOut = false;
-    this.room = new Room('phone');
-    this.room.addEventListener('change', () => { if (this.room.open) { this.openedAt = Date.now(); this.order('hello'); } else { this.laptops.clear(); this.pick(); } this.fire('status'); });
-    this.room.addEventListener('message', ({ detail }) => this.take(detail));
-    this.room.addEventListener('piece', ({ detail }) => {
-      if (new TextDecoder().decode(new Uint8Array(detail, 0, 8)) !== this.mine) return;
-      const old = this.picture; this.picture = URL.createObjectURL(new Blob([new Uint8Array(detail, 8)], { type: 'image/jpeg' })); this.fire('status'); if (old) setTimeout(() => URL.revokeObjectURL(old), 1500);
-    });
-    let n = 0; setInterval(() => { this.pick(); this.fire('status'); if (!this.room.open && n++ % 8 === 3) this.why(); }, 500);
-  }
-  fire(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
-  get box() { return this.laptops.get(this.mine) || null; }
-  get allowed() { return this.box?.allowed !== false; }
-  get status() { return this.own ? this.own.status : this.box?.status || null; }
-  get laptopReady() { return this.room.open && !!this.box?.status?.ready; }
-  get on() { return !!this.status; }
-  get relay() { return null; }
-  // Seconds into the part now, between two messages from the laptop.
-  get position() { if (this.own) return this.own.position; const s = this.status; return !s ? 0 : s.state === 'playing' ? Math.min(s.length, s.position + (Date.now() - this.box.heard) / 1000) : s.position; }
-  take(m) {
-    if (m.type === 'gone') { this.laptops.delete(m.laptop); this.pick(); return this.fire('status'); }
-    if (m.type === 'state') { this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, heard: Date.now() }); if (this.sent && !this.sent.failed) this.sent = null; this.pick(); return this.fire('status'); }
-    if (m.type === 'show') return this.fire('message', m);
-    if (!this.mine) this.mine = m.laptop;
-    if (m.laptop === this.mine) this.fire('message', m);
-  }
-  // With two laptops on, follow the one with the big screen, and of those the one that is playing. Right after connecting they answer one after the other. Then it stays with that one.
-  pick() {
-    const all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < 7000), was = this.mine, now = all.find(([id]) => id === was), ready = all.filter(([, x]) => x.status?.ready);
-    const first = Date.now() - this.openedAt < 4000 && !(this.sent || this.pressedAt >= this.openedAt) && now?.[1].status?.state === 'waiting' && ready.some(([, x]) => x.status.state !== 'waiting');
-    if (!now || first || ready.length && !ready.includes(now)) this.mine = (ready.find(([, x]) => x.status.state !== 'waiting') || ready[0] || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
-    if (this.mine && this.mine !== was) this.order('hello');
-  }
-  // The other laptop, when two have the big screen open.
-  get others() { return [...this.laptops].filter(([id, x]) => id !== this.mine && x.status?.ready).map(([id]) => id); }
-  other() { const [id] = this.others; if (!id) return; this.mine = id; this.pressedAt = Date.now(); this.order('hello'); this.fire('status'); }
-  order(order, extra = {}) { return this.room.send({ order, laptop: this.mine || undefined, ...extra }); }
-  say(order, extra = {}) { if (order === 'reload') return true; if (this.own && order !== 'job') { this.own.say(order, extra); return this.fire('status'); } navigator.vibrate?.(15); this.pressedAt = Date.now(); this.sent = { at: Date.now(), failed: !this.mine || !this.order(order, extra) }; this.fire('status'); }
-  // Lost internet and a lost sign-in look the same from here, so ask the front door which one it is.
-  async why() { try { this.signedOut = (await fetch('/files.json', { cache: 'no-store' })).status === 401; } catch { this.signedOut = false; } }
-}
 
 export class RemoteState extends State {
   constructor(link) {
@@ -57,23 +13,34 @@ export class RemoteState extends State {
       if (m.type === 'show') this.arrive(m.show, m.n);
       if (m.type === 'desk') { this.desk = m.desk; this.checked = m.desk?.checked || null; this.fire(); }
     });
-    link.room.addEventListener('change', () => { this.sent.clear(); if (link.room.open && this.show && this.base) this.save(); });
+    link.room.addEventListener('change', () => { this.sent.clear(); if (this.show && this.base) this.save(); }); // without a line it only says that something isn't saved yet
   }
+  // Something was changed here that isn't online yet, as far as this device knows. Also what went into a line that was dead already.
+  get unsaved() { return !!this.base && !!this.show && !onlyFound(diffShow(this.base, this.show), this.base); }
+  get locked() { return !!this.link.barred || !!this.show?.lock; }
+  edit(change, locked) { if (!this.link.barred) super.edit(change, locked); }
+  // What a phone that is switched off found out about a song. It is never sent, so it doesn't count as a change made here.
+  onlyHere(id, jumps) { (this.found ||= {})[id] = jumps; if (this.base?.files[id]) this.base.files[id].jumps = jumps; }
   // The newest online copy. Changes made here that it doesn't have yet stay on top of it.
   arrive(theirs, n) {
-    const first = !this.show; theirs = theirs ? cleanShow(theirs) : first ? emptyShow() : this.base;
-    const mine = this.base && this.show ? diffShow(this.sent.on(this.base), this.show) : null; this.sent.back(n);
-    this.base = structuredClone(theirs); theirs = this.sent.on(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.away = this.notHere(); this.fire(); this.look().then(() => this.fire());
+    const first = !this.show; this.vacant = !theirs; theirs = theirs ? cleanShow(theirs) : first ? emptyShow() : this.base; // vacant: nothing is online. A laptop puts its whole show there, and until then a small change from here waits
+    const mine = this.base && this.show ? diffShow(this.sent.on(this.base), this.show) : null, old = this.show, back = this.sent.back(n); if (theirs.lock) this.refused(back, theirs);
+    for (const [id, jumps] of Object.entries(this.found || {})) if (theirs.files[id]) theirs.files[id].jumps ||= jumps;
+    this.base = structuredClone(theirs); theirs = this.sent.on(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.letGo(old); this.away = this.notHere(); this.fire(); this.look().then(() => this.fire());
     clearTimeout(this.copying); this.copying = setTimeout(() => store.saveCopy(this.base).catch(() => {}), 1500);
     if (mine && !this.timer && !noChange(diffShow(this.sent.on(this.base), this.show))) this.timer = setTimeout(() => this.save(), 300);
+  }
+  // The show was locked on another device before this change came in, so it didn't count.
+  refused(diffs, theirs) {
+    for (const d of diffs) { if (d.top?.lock !== undefined || noChange(diffShow(theirs, applyDiff(theirs, d)))) continue; const id = Object.keys(d.parts || {})[0], name = this.show?.parts.find(p => p.id === id)?.name || 'The last change'; if (!this.failures.some(f => f.name === name)) this.failures.push({ name, why: 'The show is locked, so this change isn’t saved.' }); }
   }
   // Without internet the phone opens the order as it saw it last.
   async load() { const copy = await store.loadCopy().catch(() => null); if (!copy || this.show) return; this.base = structuredClone(copy); this.show = copy; this.away = this.notHere(); await this.look(); this.fire(); }
   // Which files are on this phone.
-  notHere() { return new Set(Object.keys(this.show.files).filter(id => !this.here.has(id))); }
+  notHere() { return new Set(Object.keys(this.show.files).filter(id => !this.here.has(id) && !isTube(id))); }
   async look() {
     if (!this.show) return; const ids = Object.keys(this.show.files), away = await store.missingFiles(this.show).catch(() => new Set(ids));
-    this.here = new Set(ids.filter(id => !away.has(id))); this.away = this.notHere(); this.begun = await store.begun(this.toDownload); this.sweep();
+    this.here = new Set(ids.filter(id => !away.has(id))); this.away = this.notHere(); this.begun = await store.begun(this.toDownload); await this.lookTaken(); this.sweep();
   }
   arrived(id) { this.here.add(id); super.arrived(id); }
   setKey(id, value) { if (this.link.own) this.link.own.forget(id); super.setKey(id, value); this.link.own?.forget(id); }
@@ -81,13 +48,18 @@ export class RemoteState extends State {
   get lacking() { return this.link.own ? store.lacking(this.show, this.away) : new Set(); }
   get broken() { return this.link.own ? this.cant : new Set(this.desk?.cant); }
   problem(part) { return partProblem(part, this.show.files, this.lacking) || cantPlay(part, this.broken); }
-  get soft() { const { lacking, broken } = this; return this.show.backup.songs.filter(id => this.show.files[id] && !lacking.has(id) && !broken.has(id)); }
+  lost(id) { return !this.show.files[id] || this.lacking.has(id) || this.broken.has(id); }
   inUse(id) { return [this.link.own?.status, this.link.box?.status].some(s => s?.using?.includes(id)); }
   async save() {
     clearTimeout(this.timer); this.timer = null; const diff = diffShow(this.sent.on(this.base), this.show); if (noChange(diff)) { this.saveError = null; return; }
     for (const f of Object.values(diff.files)) diff.files[f.id] = { ...f, thumb: null };
-    this.saveError = this.link.room.open && this.link.room.send({ order: 'edit', id: this.show.id, diff, n: this.sent.add(diff) }) ? null : 'No connection. The last change isn’t saved yet. Keep this page open.';
+    this.saveError = this.link.room.open && (!this.vacant || isBlank(this.base)) && this.link.room.send({ order: 'edit', id: this.show.id, diff, n: this.sent.add(diff), whole: isBlank(this.base) }) || onlyFound(diff, this.base) ? null : 'No connection. The last change isn’t saved yet. Keep this page open.';
     this.fire();
+  }
+  // A phone saves the file online itself.
+  async again(f, file) {
+    const out = await super.again(f, file); if (out.online) return out; let wake = null; this.stopped = false; try { wake = await navigator.wakeLock.request('screen'); } catch { /* the phone may go dark, and then the sending waits */ }
+    try { await upload(out, file, done => { this.busy = { text: `Uploading ${f.name}`, done, canStop: true }; this.fire(); }, () => this.stopped); return { ...out, online: true }; } finally { this.busy = null; wake?.release().catch(() => {}); this.fire(); }
   }
   async testFiles() {}
   // These run on the laptop, because the shared folder is there.
@@ -97,16 +69,22 @@ export class RemoteState extends State {
   async toFolder() {}
 
   // Checks each file on the phone, then saves it online. The laptop isn't needed.
-  async addFiles(files, into) {
-    const list = [...files], ids = [], big = []; this.failures = []; this.stopped = false; let wake = null;
+  async addFiles(files, { offline = false } = {}) {
+    if (offline) await this.makeWay();
+    const list = [...files], ids = [], big = []; if (!offline && !this.busy) this.failures = []; this.stopped = false; let wake = null;
     try { wake = await navigator.wakeLock.request('screen'); } catch { /* the phone may go dark, and then the sending waits */ }
     for (const [i, file] of list.entries()) {
       if (this.stopped) break;
       const text = `Uploading ${file.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}`; this.busy = { text, done: 0, canStop: true }; this.fire();
       try {
         const { data, record } = await store.inspect(file, { strict: false }), was = this.show.files[record.id];
+        if (offline && !await store.getFile(record)) {
+          await store.saveLocal(record, data, { using: this.using, show: this.show });
+        }
         if (!was?.online) await upload(record, data, done => { this.busy = { text, done, canStop: true }; this.fire(); }, () => this.stopped);
-        this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true, ...(into === 'karaoke' && record.type === 'video' ? { karaoke: true } : {}) }; this.away = this.notHere(); ids.push(record.id); if (worthIt(record) && !was?.small) big.push([record, file]);
+        if (this.locked) throw new Error('The show is locked, so it isn’t added.');
+        if (offline) this.arrived(record.id);
+        record.category ||= this.only; this.mine(record.id); this.show.files[record.id] = { ...store.joined(record, this.show.files[record.id]), online: true }; this.away = this.notHere(); ids.push(record.id); if (record.type !== 'photo') (this.inHand ||= new Map()).set(record.id, file); if (worthIt(record) && !was?.small) big.push([record, file]);
       } catch (error) { if (error.message !== 'stopped') this.failures.push({ name: file.name, why: error.message }); }
     }
     wake?.release().catch(() => {}); this.busy = null; await this.save(); this.fire(); this.smaller(big); return ids;

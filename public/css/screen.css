@@ -1,0 +1,675 @@
+/* ------------------------------------------------------------------
+   One screen: the player, and beside it the day and the lists of files.
+   Mint = on, or guests have it now. Amber = something to do, or wrong.
+   The laptop has two columns over the whole height. A phone, or a small window, has one.
+   ------------------------------------------------------------------ */
+:root{
+  color-scheme:dark;
+  --bg:#0b1419;--surface:#142127;--well:#0d181e;--field:#0f1b21;--border:#293c44;--thin:#21323a;--edge:#3a4e56;
+  --light:#ebf5f9;--soft:#a3b8c1;--dim:#8ba1ab;--a:#91eed9;--ink:#062b2b;--on:#1f4643;--on-edge:#467b73;--row:#193834;--row-edge:#5fa598;--hover:#1c2d35;
+  --warn:#ffc38a;--warn-bg:#33271d;--warn-edge:#806040;--focus:#ffd083;--black:#05090b;
+  --r:.9375rem;--r2:.625rem;--side:.625rem; /* the left and right edge of everything in the right panel */
+  --bar:#3f5a63;--bar-low:#26373e;--menu:#18272e;--lift:#17262d;--dock-bg:#101c22;--track:#3b4f58;--track-low:#223239;--quiet:#5b727b;--off:#4a626b;--sign:#5f7a84;--grip:#7f97a1;--note:#8db4b3;--slash:#55777a;--tab:#cbdbe1;--a-hover:#c1f9ed;--ink-soft:#0b3a35;--a-faint:#91eed914;--chip:#0b1920f2;
+}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--light);font:1rem/1.4 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;min-width:0}
+[hidden]{display:none!important}
+h1,h2,h3{font-weight:600;letter-spacing:-.015em;line-height:1.2}
+ol,ul{list-style:none;padding:0}
+a{color:var(--a)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;line-height:1.2;text-align:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:.125rem solid var(--focus);outline-offset:.125rem}
+svg.i{width:1.1875rem;height:1.1875rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.25em}
+small{font-size:.8125rem;color:var(--soft)}
+.a{color:var(--a)}.gap{flex:1}
+output{font-size:.875rem;color:var(--soft);min-width:2.375rem;text-align:right}
+
+/* ---- the page ---- */
+#page{overflow-x:clip;max-width:112rem;margin:auto;padding:1.25rem 1.625rem 2rem;display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}
+#deck{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr);gap:0 1rem;min-height:0}
+@media (min-width:64rem){#page{display:flex;flex-direction:column;height:100vh;min-height:30rem;padding:1rem 1.25rem 1.125rem;gap:.875rem}#deck{flex:1}}
+
+/* ---- header ---- */
+#top{display:flex;align-items:center;gap:1.375rem}
+#top .name{flex:1;min-width:0;position:relative}
+.eyebrow{color:var(--a);font-weight:650;letter-spacing:.09rem;font-size:.75rem;text-transform:uppercase;white-space:nowrap}
+.eyebrow i{font-style:normal;color:var(--slash);margin:0 .5rem}
+#top h1{font-size:1.875rem;margin-top:.125rem;white-space:nowrap}
+#event{position:relative;display:inline-flex;align-items:center;gap:.5rem;max-width:100%;font:inherit;letter-spacing:inherit;color:inherit;opacity:1}#event::after{content:"";position:absolute;inset:-.625rem -.5rem}
+#event span{min-width:0;overflow:hidden;text-overflow:ellipsis}#event:disabled svg.i{display:none}#event svg.i{width:1.25rem;height:1.25rem;color:var(--a);flex:none}
+#eventMenu{left:0;top:calc(100% + .5rem);width:17rem;max-width:calc(100vw - 2rem)}
+.link{display:inline-flex;align-items:center;gap:.5rem;min-height:2.75rem;font-weight:600;font-size:.9375rem;white-space:nowrap;border-radius:var(--r2)}
+.link svg.i{color:var(--a)}
+.link.bad,.link.bad svg.i{color:var(--warn)}
+#projector:disabled{opacity:1}
+.dot{width:.5rem;height:.5rem;border-radius:50%;background:var(--a);flex:none}.bad .dot{background:var(--warn)}
+.line{width:1px;height:1.75rem;background:var(--border);flex:none}
+#clock{font-size:1.4375rem;font-weight:600;white-space:nowrap}#clock small{color:var(--dim);font-weight:600;margin-left:.25rem}
+.square{display:grid;place-items:center;width:2.75rem;height:2.75rem;border:1px solid var(--edge);border-radius:var(--r2);background:var(--field);flex:none}
+.square.bare{border-color:transparent;background:none}
+.square.lit{color:var(--a);background:var(--on)}
+#gear.bad{color:var(--warn);border-color:var(--warn-edge)}#gear.news{position:relative}#gear.news::after{content:"";position:absolute;right:-.1875rem;top:-.1875rem;width:.75rem;height:.75rem;border-radius:50%;background:var(--a);box-shadow:0 0 0 .1875rem var(--bg)}
+
+.tops{container-type:inline-size;display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex:1 0 100%;min-width:0}#top:has(.tops){flex-wrap:wrap;gap:.25rem 1rem}#top .sw > span{flex:none}#clock i{font-style:normal}
+@media (min-width:64rem){#top:has(.tops){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr);gap:1rem}}
+/* The words stay whole. With less room the clock gets short first, then the words stand in two lines, and then the signs go. */
+@container (max-width:61rem){#projector[data-do=putBack]:not(:disabled) ~ .line,.tops:has(#projector[data-do=putBack]:not(:disabled)) :is(.line,#offlineKey small){display:none}}
+@container (max-width:56.5rem){.tops .line,.tops #clock :is(i,small){display:none}.tops :is(.sw,.link){font-size:.875rem;gap:.4375rem}.tops #clock{font-size:1.25rem}}
+@container (max-width:48rem){.tops :is(.sw,.link){font-size:.8125rem;line-height:1.2;gap:.375rem}.tops :is(.wideOnly,.t) > span{display:block}.tops #clock :is(i,small){display:inline}}
+@container (max-width:42rem){.tops #clock :is(i,small){display:none}}@container (max-width:38rem){.tops :is(.sw,.link) > svg.i{display:none}}
+
+/* ---- switch ---- */
+.sw{display:inline-flex;align-items:center;gap:.625rem;min-height:2.5rem;font-weight:600;font-size:.9375rem;white-space:nowrap;border-radius:var(--r2)}
+.sw > span{flex:1}
+.sw svg.i{color:var(--soft)}
+.sw b{position:relative;width:2.5rem;height:1.375rem;border-radius:1rem;background:var(--off);flex:none;transition:background .15s}
+.sw b::after{content:"";position:absolute;left:.1875rem;top:.1875rem;width:1rem;height:1rem;border-radius:50%;background:var(--light);transition:left .15s}
+.sw.on b{background:var(--a)}.sw.on b::after{left:1.3125rem;background:var(--ink)}
+.sw.on svg.i,.sw#lock.on{color:var(--a)}
+
+/* ---- panels ---- */
+.panel{border-radius:var(--r);border:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.bar{flex:none;display:flex;align-items:center;gap:.75rem;min-height:3.875rem;padding:.5rem .8125rem .5rem 1rem;min-width:0}
+#pBack{margin:0 -.375rem 0 -.625rem}.bar h2{font-size:1.1875rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.state{display:inline-flex;align-items:center;gap:.5rem;font-size:.9375rem;font-weight:600;color:var(--a);white-space:nowrap}
+.noBgm{display:inline-flex;align-items:center;gap:.375rem;flex:none;margin-right:.75rem;padding:.25rem .625rem;border:1px solid var(--edge);border-radius:2rem;font-size:.8125rem;font-weight:600;color:var(--light);white-space:nowrap}.noBgm[hidden]{display:none}.noBgm svg.i{width:1rem;height:1rem}@media (max-width:26rem){.noBgm{margin-right:.25rem;padding:.1875rem .5rem}.noBgm svg.i{display:none}}
+.state.soft{color:var(--soft)}.state.white{color:var(--light)}.state.bad{color:var(--warn)}
+
+/* ---- player ---- */
+.stage{position:relative;flex:1;min-height:0;background:var(--black);overflow:hidden}
+#seen,#film{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#film{background:var(--black)}#ytMirror{position:absolute;inset:0;width:100%;height:100%;background:var(--black)}#ytMirror iframe{width:100%;height:100%;border:0;display:block;pointer-events:none}#ytMirror[hidden]{display:none}#ytMirror.ahead{opacity:0;pointer-events:none}#film.waits{opacity:0}
+#own{isolation:isolate}
+#card{position:absolute;inset:0;background:var(--well);display:grid;align-content:safe center;gap:1.125rem;padding:1.25rem 1.5rem 3.75rem;border-block:1px solid var(--thin)}
+#card .head{display:flex;align-items:center;gap:1.25rem;min-width:0}
+#card .cap{display:block;font-size:1.875rem;font-weight:600;letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#card .words small{font-size:1rem}
+#card .thumb{position:relative;flex:none;width:min(15rem,44%);aspect-ratio:16/9;border-radius:var(--r2);background:var(--black);overflow:hidden;display:grid;place-items:center;color:var(--sign)}
+#card .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#card .plain{color:var(--soft);font-size:1.0625rem;text-align:center}
+.wave{display:block;width:100%;height:4.5rem}
+.wave rect{fill:var(--bar)}.wave .p{fill:var(--a)}.wave .cut{fill:var(--bar-low)}
+.pill{font-size:.875rem;font-weight:600;line-height:1.3;border-radius:1.125rem;padding:.375rem .75rem;background:#06131ce6;border:1px solid #c7eef438;color:#fff}
+#touch{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;white-space:nowrap}#weak{position:absolute;right:.625rem;top:.625rem;z-index:4;color:var(--warn)}
+#tiny{position:absolute;right:.75rem;top:.75rem;z-index:3;width:7rem;margin:0;border:1px solid var(--edge);border-radius:.4375rem;background:var(--black);overflow:hidden;font-size:.6875rem;color:var(--soft);text-align:center}
+#tiny div{position:relative;aspect-ratio:16/9}#tiny img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#tiny figcaption{background:var(--surface);padding:.125rem}
+#card:has(~ #tiny:not([hidden])) .head{padding-right:7.5rem;min-height:4.75rem}
+/* What can be pressed over the picture, and what comes at its end. They share one line, and none lies over another. */
+#low{position:absolute;inset:auto .625rem .625rem;z-index:5;display:flex;align-items:flex-end;gap:.5rem;pointer-events:none}.stage:not(.both) #low:not(:has(#under:not(:empty),#ends:not([hidden]))){display:none}
+#under{display:grid;gap:.5rem;min-width:0;flex:0 1 auto;justify-items:start}#under:empty{display:none}.chips{display:flex;gap:.5rem;min-width:0;max-width:100%}#under .chip{pointer-events:auto}
+.chips{flex-wrap:wrap}
+#ends{margin-left:auto;flex:0 1 auto;min-width:8.5rem;color:var(--warn)}
+.chip{display:inline-flex;align-items:center;gap:.5rem;min-height:2.625rem;max-width:100%;padding:0 .875rem;border-radius:1.375rem;border:1px solid var(--edge);background:var(--chip);font-weight:600;font-size:.9375rem;white-space:nowrap}
+.chip span{overflow:hidden;text-overflow:ellipsis}.chip .at{flex:none;margin-left:-.5rem}.chip.tune{flex:none}.chips > .chip:not(.tune,.away){min-width:0}.chip.away{flex:none}.chip.go{border-color:var(--a);color:var(--a)}.chip.sounds{color:var(--a)}.chip.off,.square.off,.square.off svg.i{color:var(--warn)}.chip.off{flex:none;border-color:var(--warn-edge)}
+.chip.bad{border-color:var(--warn-edge);background:var(--warn-bg);color:var(--warn);white-space:normal;padding-block:.5rem;border-radius:var(--r2);--hole:var(--warn-bg)}.chip.bad svg.i{color:var(--warn)}
+.tune{display:inline-flex;align-items:center;gap:.125rem;font-weight:600}
+.tune > span:has(button){display:inline-flex;align-items:center}.tune button{display:grid;place-items:center;width:2.625rem;height:2.625rem;border-radius:50%}.tune output{min-width:2rem;text-align:center;color:var(--light);font-size:.9375rem}
+.chip.tune{padding:0 .125rem 0 .875rem}
+
+#controls{flex:none;padding:.75rem .875rem .875rem;display:grid;gap:.75rem;grid-template-columns:minmax(0,1fr)}
+.time{display:flex;align-items:center;gap:1rem;min-height:1.75rem}
+.time .n,.n{font-weight:600;white-space:nowrap}.n span{color:var(--soft);font-weight:450}
+.play{display:inline-flex;align-items:center;justify-content:center;gap:.625rem;min-width:3rem;height:2.625rem;padding:0 .75rem;border-radius:var(--r2);background:var(--a);color:var(--ink);flex:none;font-weight:680;white-space:nowrap}
+.play svg.i{width:1.375rem;height:1.375rem}
+.play.text{padding:0 1.25rem 0 1rem}
+input[type=range]{--p:0%;appearance:none;-webkit-appearance:none;flex:1;width:100%;min-width:3rem;height:1.75rem;margin:0;background:none;cursor:pointer;touch-action:pan-y;border-radius:var(--r2)}
+input[type=range]::-webkit-slider-runnable-track{height:.375rem;border-radius:.1875rem;background:var(--cuts,linear-gradient(#0000,#0000)),linear-gradient(90deg,var(--slide,var(--a)) var(--p),var(--track) 0 var(--most,100%),var(--track-low) 0)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:1.125rem;height:1.125rem;margin-top:-.375rem;border-radius:50%;background:var(--slide,var(--a));border:0}
+input[type=range]::-moz-range-track{height:.375rem;border-radius:.1875rem;background:var(--cuts,linear-gradient(#0000,#0000)),linear-gradient(90deg,var(--slide,var(--a)) var(--p),var(--track) 0 var(--most,100%),var(--track-low) 0)}
+input[type=range]::-moz-range-thumb{width:1.125rem;height:1.125rem;border-radius:50%;background:var(--slide,var(--a));border:0}
+input[type=range]:disabled{--slide:var(--quiet);cursor:default}
+.vol{display:flex;align-items:center;gap:.375rem;flex:0 0 12.5rem}#mute{margin:-.375rem 0 -.375rem -.5rem}
+.keys{border-top:1px solid var(--thin);padding-top:.75rem;container:keys/inline-size}
+.key{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:2.875rem;padding:0 .8125rem;border:1px solid var(--edge);border-radius:var(--r2);background:var(--field);font-weight:600;font-size:.9375rem;white-space:nowrap;text-decoration:none;color:var(--light);min-width:0}
+.key.on,.key[aria-pressed=true]{background:var(--on);border-color:var(--a);color:var(--a)}
+.key.go{background:var(--a);border-color:var(--a);color:var(--ink);font-weight:680}
+.key.mint{background:var(--on);border-color:var(--on-edge);color:var(--a)}
+.key.bad{border-color:var(--warn-edge);color:var(--warn)}
+.bed{min-width:0;display:grid;gap:.875rem}
+.bed .r{display:flex;align-items:center;gap:.625rem;min-width:0}.bed .sw{flex:none;min-height:2.5rem}
+/* The switch of the background is another one than the switches of the settings: bigger, with Play or Pause on its knob. */
+#bed b{width:3.75rem;height:2.125rem;border-radius:2rem}#bed b::after{display:none}#bed i{position:absolute;left:.1875rem;top:.1875rem;width:1.75rem;height:1.75rem;border-radius:50%;background:var(--light);color:var(--ink);display:grid;place-items:center;transition:left .15s}#bed svg.i{width:.9375rem;height:.9375rem;color:inherit}#bed.on i{left:1.8125rem;background:var(--ink);color:var(--a)}
+#bed.under i{background:var(--quiet);color:var(--ink)}#bed.under.on b{background:var(--quiet)}#bed.under.on i{background:var(--ink);color:var(--quiet)}
+
+.chosen#bgNow{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:.5rem;min-height:2.5rem;padding:0 .625rem 0 .25rem;border:1px solid var(--edge);border-radius:var(--r2);background:var(--field);font-weight:600;font-size:.875rem;text-align:left}#bgNow > span:not(.tile){flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#bgNow .tile{width:2.75rem;height:1.875rem;border-radius:.375rem}#bgNow .tile svg.i{width:1rem;height:1rem}#bgNow > svg.i{width:.875rem;height:.875rem;color:var(--soft);flex:none}#bgNow:not(:has(.tile)){padding-left:.75rem}
+#bgNow .titled{display:grid;gap:.0625rem;min-width:0;line-height:1.2}#bgNow .titled small{font-size:.6875rem;font-weight:550;color:var(--soft)}#bgNow .titled :is(b,small){overflow:hidden;text-overflow:ellipsis}#bgNow .titled b{font-weight:600}#bgNow.on .titled b{color:var(--a)}
+.mini{display:grid;place-items:center;width:2rem;height:2.5rem;margin:0 -.25rem;border-radius:.4375rem;color:var(--a);flex:none}.mini svg.i{width:.875rem;height:.875rem}#bgSkip{width:2.5rem;height:2.5rem}#bgSkip svg.i{width:1.0625rem;height:1.0625rem}
+/* the line of its song and how loud it is, as in the row of the item above: both lines at the height of the buttons beside them, the time hangs below its line, the percent stands beside */
+.bed .half{align-items:center;flex:1 1 0;min-width:0;height:2.5rem}.bed .half input{height:1.25rem;min-width:2rem}.bed .half .n{font-size:.8125rem;font-weight:500;line-height:1.15;color:var(--soft);font-variant-numeric:tabular-nums}.bed #bedLine{display:grid;grid-template:2.5rem 0/auto minmax(0,1fr);column-gap:.25rem}.bed #bedLine input{grid-area:1/1/2/3}.bed #bedLine .n{grid-row:2;align-self:start;margin-top:-.75rem}.bed #bedLong:not(:empty)::before{content:"/ "}#bedWave{display:none}.waved #bedWave{display:block;min-width:0;pointer-events:none}.waved #bedWave .wave{display:block;height:1.375rem}.waved #bedSeek{opacity:0}.waved:has(#bedSeek:focus-visible) #bedWave{outline:2px solid var(--a);outline-offset:.25rem;border-radius:.25rem}.bed .waved #bedWave{grid-area:1/1/2/3}.bed .waved #bedSeek{height:2rem}.bed .waved#bedLine .n{margin-top:-.5rem}.bed #bedLoud{display:flex;gap:.5rem}.bed #bedLoud input{flex:1}.bed #bedSays{flex:none;min-width:2.375rem;text-align:right}.bed .low{gap:.875rem}.bed #bedLine:not([hidden]) ~ #bedLoud{flex:0 0 10.5rem}
+/* as wide as the volume of the item */
+body:not(.phone) .bed #bedLoud{gap:.375rem}body:not(.phone) #bedMute{margin:0}body:not(.phone) #bedMute svg.i{width:1.25rem;height:1.25rem}body:not(.phone) .bed #bedSays{font-size:.9375rem;min-width:2.5rem}body:not(.phone) #masterSays{min-width:2.5rem;font-size:.9375rem;text-align:right}
+@container keys (min-width:32rem){.bed{display:flex;align-items:center;gap:.75rem}.bed .r{display:contents}.bed .chosen#bgNow{flex-grow:2.4}.bed .mini,.bed #bgSkip{margin-inline:-.25rem}}
+@container keys (min-width:32rem) and (max-width:36rem){.bed #bedLine:not([hidden]) ~ #bedLoud{flex-basis:9.75rem}}
+/* the small words at the name of the background: with less room the word Background goes first, and what it does stays */
+body:not(.phone) #bgNow small::first-letter{text-transform:uppercase}@container keys (min-width:32rem) and (max-width:37rem){body:not(.phone) #bgNow small{font-size:.71875rem}}@container keys (min-width:32rem) and (max-width:35.5rem){body:not(.phone) #bgNow small span{display:none}}@container keys (min-width:32rem) and (max-width:40rem){body:not(.phone) #bgNow small.more span{display:none}}@container keys (min-width:32rem) and (max-width:44rem){body:not(.phone) #bgNow small.most span{display:none}}
+/* what isn't heard now is grey: the item, or the background */
+.idle{--slide:var(--quiet)}.idle :is(#pTime,#masterSays,#mute,#loud,#bedMute):not(.off),.bed.idle #bgNow .titled b{color:var(--soft)}.idle .wave .p{fill:var(--quiet)}
+:is(#mute,#loud,#bedMute).spoken svg.i{color:var(--a)}
+#bedMute{margin:0 -.5rem 0 -.375rem}#bedMute svg.i{width:1.125rem;height:1.125rem}
+
+/* ---- the bar with what is on, Play and Next ---- */
+#dock{flex:none;border-top:1px solid var(--thin);background:var(--field);padding:.625rem .875rem .875rem}
+/* Cancel stands above Play now, at its left edge, because it takes back what that one would play. Both rows have the same columns. */
+#dock{--cols:minmax(6.25rem,1.05fr) minmax(4.25rem,.66fr) minmax(4.75rem,.66fr) minmax(0,1.95fr)}#dock:has(#play[data-do]){--cols:minmax(0,1.5fr) minmax(4.25rem,.72fr) minmax(4.75rem,.72fr) minmax(0,1.6fr)}@media (min-width:75rem){body:not(.phone) #dock{--cols:minmax(6.25rem,1.05fr) minmax(4.25rem,.66fr) minmax(8rem,.66fr) minmax(0,1.95fr)}body:not(.phone) #dock:has(#play[data-do]){--cols:minmax(0,1.5fr) minmax(4.25rem,.72fr) minmax(8rem,.72fr) minmax(0,1.6fr)}}/* so the names of the displays fit under the button */
+#dock .now{display:grid;grid-template-columns:var(--cols);gap:.5rem;padding:0 0 .5rem;white-space:nowrap}body:not(.phone) .now .this{grid-column:1/4}.now > span{display:flex;align-items:center;gap:.75rem;min-width:0;min-height:2.25rem;padding:0 .25rem}.now .then{justify-content:flex-end;gap:.5rem}
+#dName{display:flex;align-items:center;gap:.5rem;padding:0;border:0;background:none;color:inherit;font-weight:600;font-size:1.0625rem;min-width:0;min-height:2rem;text-align:left}#dName:disabled{opacity:1;cursor:default}#dName b{font-weight:600;overflow:hidden;text-overflow:ellipsis}#dName svg.i{flex:none;width:1.125rem;height:1.125rem;color:var(--a)}#dLeft{color:var(--a);font-size:1.375rem;line-height:1.1}#dLeft svg.i{width:1.375rem;height:1.375rem}
+#dCancel{min-height:2rem}#dFrom{min-width:0;flex:0 1 auto}#dFrom span{overflow:hidden;text-overflow:ellipsis}
+.presses{display:grid;gap:.5rem;grid-template-columns:var(--cols)}.presses :is(#speech,#black){display:flex;flex-direction:column;justify-content:center;gap:.25rem;padding:0 .375rem;line-height:1.15}
+.presses button{height:auto;min-height:3.625rem;border-radius:.8125rem;min-width:0}
+#play{gap:.75rem;font-size:1.375rem;font-weight:700}#play svg.i{width:1.625rem;height:1.625rem}#play.rest{background:var(--on);color:var(--a);font-size:1.125rem}#play:has(span:not(:empty)){white-space:normal;text-align:center}#dock #play[data-do] span{white-space:normal;line-height:1.15}@media (max-width:72rem){body:not(.phone) #play[data-do] svg.i{display:none}}
+body.phone #nextKey{display:grid;align-content:center}#nextKey small{font-weight:500;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#nextKey.go small{color:var(--ink-soft);font-weight:600}
+/* on the laptop: its picture, its name, and what to wait for */
+body:not(.phone) #nextKey{container:next/inline-size;display:flex;align-items:center;justify-content:flex-start;gap:.75rem;padding:0 .75rem;text-align:left}#nextKey .w{display:grid;min-width:0;line-height:1.25}#nextKey .w :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#nextKey .w b{font-size:1.0625rem;font-weight:680}#nextKey .w small{font-size:.8125rem}body:not(.phone) #nextKey > svg.i{flex:none}body:not(.phone) .presses button{min-height:4rem}
+@container next (max-width:13rem){#nextKey .tile{display:none}}@container next (max-width:8rem){body:not(.phone) #nextKey > svg.i{display:none}}
+#pLeft{margin-left:-.375rem;font-size:.9375rem;font-weight:500;color:var(--soft);white-space:nowrap;font-variant-numeric:tabular-nums}#pLeft svg.i{vertical-align:-.1875rem}.bar .from{min-width:0;flex:0 1 auto}.bar .from span{overflow:hidden;text-overflow:ellipsis}#dFrom[hidden]{display:none}
+@media (min-width:64rem){body:not(.phone) #dock.calm .now{display:none}}
+.note{color:var(--warn);display:inline-flex;align-items:center;gap:.5rem;font-weight:600;font-size:.9375rem;min-width:0}
+.note span{overflow:hidden;text-overflow:ellipsis}#card .note span{white-space:pre-line}
+.little{display:inline-flex;align-items:center;gap:.4375rem;min-height:2.25rem;padding:0 .8125rem;border:1px solid var(--edge);border-radius:var(--r2);background:var(--field);font-weight:600;font-size:.875rem;white-space:nowrap;flex:none}
+.from{display:inline-flex;align-items:center;gap:.4375rem;color:var(--soft);font-size:.875rem;white-space:nowrap}
+
+/* ---- run of show ---- */
+.count{font-size:.875rem;color:var(--soft);white-space:nowrap}
+.scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;border-top:1px solid var(--thin);scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
+.rows{padding:.4375rem var(--side);display:grid;gap:.125rem;align-content:start;grid-template-columns:minmax(0,1fr)}
+.row{position:relative;display:grid;grid-template-columns:1.625rem 4.25rem 3.5rem minmax(0,1fr) auto;align-items:center;gap:0 .75rem;min-height:3.75rem;padding:.375rem .8125rem .375rem .75rem;border:1px solid transparent;border-radius:var(--r2)}
+.untimed .row{grid-template-columns:1.625rem 3.5rem minmax(0,1fr) auto}.untimed .row time{display:none}
+.row .no{color:var(--a);font-weight:600;display:grid;place-items:center}
+.row time{font-weight:550;white-space:nowrap}.row time small{font-size:.6875rem;font-weight:600;color:var(--dim);margin-left:.1875rem}
+.tile{position:relative;width:3.5rem;height:2.1875rem;border-radius:.4375rem;background:var(--well);border:1px solid var(--thin);display:grid;place-items:center;color:var(--note);overflow:hidden;flex:none}
+.tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.words{min-width:0}
+.words b,.words .pick{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.words small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.words small.bad,.words small .bad{color:var(--warn)}.words small svg.i{width:.9375rem;height:.9375rem;vertical-align:-.125rem}.words small.used{color:var(--a)}
+.row .pick{width:100%;line-height:1.4}.row .pick::after{content:"";position:absolute;inset:0;border-radius:inherit}.row .pick:disabled{opacity:1}
+.row .end{display:flex;align-items:center;gap:.5rem;font-size:.875rem;font-weight:600;color:var(--soft);white-space:nowrap}
+/* how long it lasts */
+.len{display:inline-flex;align-items:center;font-weight:550;color:var(--light);font-variant-numeric:tabular-nums}.len svg.i,.words small svg.i{color:var(--soft)}.row.gone .end,.row.gone .len{color:var(--soft)}
+.soon{color:var(--a);font-weight:600}.row.live{background:var(--row);border-color:var(--row-edge)}
+.row time:has(> s){line-height:1.2}.row time :is(b,s){display:block;font-weight:inherit}.row :is(time,.words) s{font-weight:450;opacity:.7}.row.live :is(.words b,.pick,.end,time){color:var(--a)}
+.row.chosen{border-color:var(--row-edge)}.row.chosen .end{color:var(--a)}
+.row.gone .tile,.row.gone .pick,.row.gone .no,.row.gone time{opacity:.6}
+.empty{display:grid;place-items:center;gap:1rem;padding:3rem 1rem;color:var(--soft);text-align:center}
+.arrange .row > time{text-align:right}.arrange .row{grid-template-columns:1.25rem 1.625rem 3.5rem minmax(0,1fr) 4.5rem auto auto;background:var(--lift);gap:0 .625rem;padding-right:.25rem}
+.arrange .row.fixed{grid-template-columns:3.5rem minmax(0,1fr) auto auto;background:none;padding-left:.75rem}
+.arrange .row .square{position:relative;z-index:1}
+#beds .title{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.75rem var(--side) .125rem}#beds h3{font-size:.9375rem;color:var(--soft)}
+.grip{color:var(--grip);cursor:grab;touch-action:none;display:grid;place-items:center;align-self:stretch;position:relative;z-index:1;margin:-.375rem -.375rem -.375rem -.75rem;padding-left:.375rem;width:2.125rem}
+.drop{height:3.5rem;border:1.5px dashed var(--a);border-radius:var(--r2);background:var(--a-faint)}
+.row.lifted,.track.lifted,.sRow.lifted,.photo.lifted{display:none}.row.target{border-color:var(--a);background:var(--row)}
+.ghost{position:fixed!important;z-index:60;pointer-events:none;margin:0;box-shadow:0 1rem 2rem #000a;border-color:var(--a)!important;background:var(--surface)!important;transform:rotate(-1.5deg)}
+body.dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
+
+/* ---- library ---- */
+body[data-list=files] #runBox,body[data-list=day] #lib{display:none}body[data-list=day] #runBox{border-top:0}
+#head{flex:none;background:var(--surface);position:relative;z-index:3}#runBar:empty{display:none}#runBar:empty + #tabs{padding-top:.375rem}
+#run,#player{-webkit-user-select:none;user-select:none}#head .bar{min-height:3.875rem}#head .bar .square{height:2.875rem}#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:0 var(--side);border-bottom:1px solid var(--thin)}
+/* The day belongs to the event that is open. The library behind the line is the same for both. */
+#tabs .tab{justify-content:center;min-height:3rem;padding:0;border-radius:0;border-bottom:.125rem solid transparent;color:var(--soft);min-width:0}#tabs .tab span{overflow:hidden;text-overflow:ellipsis}#tabs .tab[aria-selected=true]{background:none;color:var(--a);border-color:currentColor}#tabs .tab small{margin-left:.125rem;font-size:.8125em;font-weight:500;color:var(--dim)}#tabs .tab.target{background:var(--row);color:var(--a);border-radius:var(--r2) var(--r2) 0 0}
+#tabs .tab:first-child{background-image:linear-gradient(var(--off),var(--off));background-size:1px calc(100% - 1.5rem);background-position:right;background-repeat:no-repeat} /* a drawing, not a box of its own: a phone gives a touch near a small box to that box, and it went to the wrong tab */
+#news{padding:.5rem .625rem;max-height:40vh;overflow:auto}
+#lib{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--side) .75rem;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
+.librow{display:grid;grid-template-columns:calc(50% - .25rem) minmax(0,1fr) auto;gap:.5rem;padding:.75rem var(--side) .625rem;flex:none}.librow[hidden]{display:none}.librow .key{flex:none}#find[hidden],#cat[hidden]{display:none}#tools{display:contents}#tools :is(.key,.square){height:2.875rem;min-height:2.875rem}#tools .square{width:2.875rem}#tools > :is(.square,.go){grid-column:-2}#tools .adds{grid-area:2/1/3/-1;display:grid;grid-template-columns:minmax(max-content,1fr) minmax(max-content,1fr) auto;gap:.5rem}
+@media (min-width:78.01rem){body[data-mode=arrange] .librow select.text{padding-left:.75rem}body[data-mode=arrange] .librow{grid-template-columns:minmax(0,1fr) 9.5rem auto 4.5rem}#tools .adds{grid-area:auto;grid-template-columns:1fr auto auto}}@media (min-width:90rem){body[data-mode=arrange] .librow{grid-template-columns:minmax(0,1fr) 9.5rem calc(50% - 5.25rem) 4.5rem}}
+.tabs{display:flex;gap:.375rem;min-width:0}
+.tab{display:inline-flex;align-items:center;gap:.5rem;min-height:2.5rem;padding:0 .8125rem;border-radius:var(--r2);font-weight:600;font-size:.9375rem;color:var(--tab);white-space:nowrap}
+.tab[aria-selected=true]{background:var(--on);color:var(--a)}
+.find{display:flex;align-items:center;gap:.625rem;min-height:2.875rem;padding:0 .25rem 0 .875rem;border:1px solid var(--edge);border-radius:var(--r2);background:var(--field);color:var(--soft);flex:1;min-width:0}
+.find:focus-within{border-color:var(--a)}.find:not(:focus-within):has(input:placeholder-shown){justify-content:center;padding:0 .875rem}.find:not(:focus-within) input:placeholder-shown{flex:0 1 3.5em}
+.find input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--light);height:2.5rem;font-size:.9375rem}.find input::placeholder{color:var(--soft);opacity:1}.find input::-webkit-search-cancel-button{display:none}
+.find button{display:grid;place-items:center;width:2.25rem;height:2.25rem}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr));gap:.125rem .5rem}
+.cards:has(.press.add){grid-template-columns:repeat(auto-fill,minmax(min(21rem,100%),1fr))}.cards:has(.tune ~ .press.add){grid-template-columns:repeat(auto-fill,minmax(min(28rem,100%),1fr))}
+.card{position:relative;display:flex;align-items:center;gap:.8125rem;min-height:4.5rem;padding:.5rem .25rem .5rem .5rem;border:1px solid transparent;border-radius:.8125rem;min-width:0}
+.card .tile{width:4rem;height:2.75rem;background:var(--on);border-color:transparent;color:var(--a)}
+.card .words{flex:1}.card .words b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;line-height:1.2}
+.card .press{display:grid;place-items:center;width:2.75rem;height:2.75rem;border-radius:var(--r2);flex:none}
+.card .press svg.i{width:1rem;height:1rem}.card .pick{display:block;width:100%;text-align:left}.card .pick::after{content:"";position:absolute;inset:0;border-radius:inherit}.card .pick:disabled{opacity:1}.card .press{position:relative;z-index:1}.card .press.up,.card.chosen .press.up:hover{background:var(--a);color:var(--ink)}.card .press.up{width:4rem;font-weight:700;font-size:.9375rem}
+.card .square{margin:0 -.625rem 0 -.5rem}.card .press.add{border:1px solid var(--edge);background:var(--field);color:var(--a);margin-right:.25rem}
+.card .press.tune,.card .tune{flex:none;gap:0;margin-right:.125rem}.card .tune button{width:2.25rem;height:2.5rem}.card .tune output{min-width:1.375rem}
+.card.live{background:var(--row);border-color:var(--row-edge)}.card.live .words b,.card.live .press{color:var(--a)}
+.card.chosen{border-color:var(--row-edge)}
+.nothing{color:var(--soft);padding:.5rem 0 1rem;font-weight:550}
+.tag{color:var(--warn)}
+#lib.over,.panel.over{outline:1.5px dashed var(--a);outline-offset:-.375rem;border-radius:var(--r)}
+
+/* ---- the search on YouTube, in the place of the files ---- */
+#lib{overflow-anchor:none}#toTube{padding-bottom:.375rem}#toTube .key{width:100%;justify-content:flex-start;gap:.75rem;min-height:3rem;padding:0 1rem;color:var(--a)}#toTube .key span{flex:1;text-align:left}#toTube .key svg.i:last-child{scale:-1 1;width:1rem;height:1rem}
+#toTube p{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;padding:.875rem .5rem .25rem}#toTube p span{color:var(--soft);font-size:.875rem}
+#tubeBar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:3.375rem;margin:0 var(--side);border-bottom:1px solid var(--thin)}#tubeBar h2{font-size:1.25rem}#tubeBar .link{justify-self:start;color:var(--a);padding:0 .5rem}#tubeBar .square{justify-self:end}
+body[data-web] :is(#tabs,#cat,#tools){display:none}body[data-web] .librow{grid-template-columns:minmax(0,1fr) auto}#tubeGo{height:2.875rem;width:2.875rem;background:var(--a);border-color:var(--a);color:var(--ink)}
+.card.hit{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.125rem .75rem;align-items:center;padding:.5rem .375rem .5rem .5rem}#cards .card.hit .tile{grid-row:1/3;width:7.5rem;height:4.21875rem;border-radius:var(--r2);background:var(--black)}body.phone #cards .card.hit .tile{width:5.5rem;height:3.09375rem}.card.hit .tile img{object-fit:cover}
+.cards .card.hit .tile .n{position:absolute;right:.25rem;bottom:.25rem;padding:0 .3125rem;border-radius:.25rem;background:#000c;color:#fff;font-style:normal;font-weight:650;font-size:.75rem;line-height:1.4}
+.card.hit .pick{grid-column:2/-1;align-self:end}.card.hit .pick b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.2}.card.hit > small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}.card.hit.live .pick b{color:var(--a)}
+.card.hit .press.dl{border:1px solid var(--edge);background:var(--field);color:var(--a);position:relative;overflow:hidden}.card.hit .press.dl.done,.card.hit .press.dl.done:disabled{opacity:1;color:var(--a)}.card.hit .press.dl.work{width:3.2rem;font-size:.72rem;font-weight:700}.card.hit .press.dl .dlbar{position:absolute;left:.35rem;right:.35rem;bottom:.18rem;height:2px;border-radius:2px;background:var(--edge)}.card.hit .press.dl .dlbar i{display:block;height:100%;border-radius:2px;background:var(--a)}.card.hit .does{display:flex;align-items:center;gap:.125rem}
+.card.ytm .press.dl{border:1px solid var(--edge);background:var(--field);color:var(--a);position:relative;overflow:hidden}.card.ytm .press.dl.done,.card.ytm .press.dl.done:disabled{opacity:1;color:var(--a)}.card.ytm .press.dl.work{width:3.2rem;font-size:.72rem;font-weight:700}.card.ytm .press.dl .dlbar{position:absolute;left:.35rem;right:.35rem;bottom:.18rem;height:2px;border-radius:2px;background:var(--edge)}.card.ytm .press.dl .dlbar i{display:block;height:100%;border-radius:2px;background:var(--a)}.card.hit .press{width:2.5rem;height:2.25rem;margin:0}.card.hit .press.add{width:2.25rem;margin:0 .125rem}.card.hit .press.up{width:3.75rem}
+.tube{position:relative;background:var(--black) center/contain no-repeat;overflow:hidden}.tube iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}.film > .tube{aspect-ratio:16/9;max-height:12rem;width:100%}#earPic > .tube{width:100%;height:100%}
+
+.card.hit + .card.hit::before{content:'';position:absolute;left:.5rem;right:.5rem;top:-.1875rem;height:1px;background:var(--thin)}body.phone .cards .card.hit .tile .n{font-size:.6875rem}.cards:has(.card.hit){gap:.375rem}
+/* ---- what somebody listens to, while the show goes on ---- */
+#ear{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:0 .75rem;padding:.5rem .75rem .625rem;border-top:1px solid var(--on-edge);background:var(--row)}#ear[hidden]{display:none}
+#ear .tile{grid-row:1/3;width:4rem;height:2.75rem;color:var(--a)}#ear.film .tile{width:8rem;height:4.5rem;background:var(--black)}#ear video{width:100%;height:100%;object-fit:contain}
+#earSign{color:var(--a);margin-right:.5rem}#earSign svg.i{width:1.0625rem;height:1.0625rem}#earSays:empty{display:none}#ear .square{margin:-.25rem -.375rem}#ear:not(.fullview) > .r{grid-column:2/-1}#ear > .r{display:flex;align-items:center;gap:.75rem;min-width:0}#ear .n{font-size:.875rem}
+.card .press.hear{width:2.5rem;color:var(--soft)}.card .press.hear svg.i{width:1.1875rem;height:1.1875rem}.card .press.hear + .press:not(.add){margin-left:-.5rem}.card .press.hear[aria-pressed=true]{color:var(--a);background:var(--on)}.card .press.hear + .square{margin-left:-.625rem}
+
+/* ---- what is going on, and what needs an answer ---- */
+.says{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem .75rem;border:1px solid var(--border);border-radius:.8125rem;background:var(--surface);padding:.625rem .875rem;min-height:3.25rem;font-size:.9375rem}
+.says p{flex:1 1 14rem;min-width:0;overflow-wrap:anywhere}.says .ytCancel{flex:none;margin-left:auto}
+.says.bad{background:var(--warn-bg);border-color:var(--warn-edge);--hole:var(--warn-bg)}.says.bad > svg.i{color:var(--warn)}
+.says.bad:has([data-do=laptop]) b{color:var(--warn)}
+.says .key[data-do=laptop]{width:100%}
+.says .dlRetry{border-color:var(--a);color:var(--a);font-weight:650}.says .dlRetry svg.i{width:.9375rem;height:.9375rem}
+.load{flex:1 1 6rem;height:.375rem;border-radius:.1875rem;background:var(--track);overflow:hidden}.load i{display:block;height:100%;background:var(--a)}
+#warn,#news{display:grid;gap:.5rem;grid-template-columns:minmax(0,1fr)}#news:empty,#warn:empty{display:none}
+#news .says{background:var(--field)}.spare{flex:1 0 100%;display:grid;max-height:min(17rem,38vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;margin:0;padding:0;list-style:none;border-top:1px solid var(--thin)}.spare li{display:flex;align-items:center;gap:.75rem;min-height:3.125rem;padding:.25rem 0}.spare li + li{border-top:1px solid var(--thin)}.spare .words{flex:1;min-width:0}.spare .words b,.spare .words small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.says.adds{min-height:3.875rem}.says.adds span,.says.adds small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#news .says.bad{background:var(--warn-bg)}#news .says p{flex-basis:7rem}
+.files > li:first-child{border-top:0!important}
+
+/* ---- an open item ---- */
+.form{padding:1rem;display:grid;gap:.9375rem;align-content:start;grid-template-columns:minmax(0,1fr)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem}.four > :has(#e-photoSeconds){grid-column:span 2}
+.lab{display:block;font-size:.8125rem;color:var(--soft);margin-bottom:.375rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(input,select).text{display:block;width:100%;min-width:0;height:2.75rem;border:1px solid var(--edge);border-radius:var(--r2);background:var(--field);padding:0 .8125rem;font-weight:550;appearance:none;-webkit-appearance:none}
+textarea.text{display:block;width:100%;min-width:0;border:1px solid var(--edge);border-radius:var(--r2);background:var(--field);padding:.5625rem .8125rem;font-weight:550;line-height:1.4;resize:none;field-sizing:content;min-height:4rem}
+select.text{padding-right:2.25rem;text-overflow:ellipsis;cursor:pointer;background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3b8c1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right .75rem center/1rem}select.text option{background:var(--menu)}
+.text:focus{outline:0;border-color:var(--a)}
+.hint{display:flex;align-items:center;gap:.5rem;color:var(--warn);font-weight:550;overflow-wrap:anywhere;--hole:var(--surface)}.hint[hidden]{display:none}
+input[type=time]::-webkit-calendar-picker-indicator{cursor:pointer}
+.song{border:1px solid var(--border);border-radius:.8125rem;background:var(--well);padding:.75rem .875rem .875rem;display:grid;gap:.625rem;grid-template-columns:minmax(0,1fr)}
+.film{position:relative;background:var(--black);border-radius:var(--r2);overflow:hidden}.film video{display:block;width:100%;max-height:12rem;object-fit:contain}.film .pill{position:absolute;right:.5rem;top:.5rem}
+.track{position:relative;display:flex;align-items:center;gap:.75rem;border-radius:var(--r2);min-width:0}.track .words{flex:1}.track + .track{border-top:1px solid var(--thin);padding-top:.5rem;margin-top:.5rem}.track.bad{color:var(--warn)}
+.track .grip{margin:0 -.375rem 0 -.5rem;padding:0;width:1.75rem;height:2.75rem}
+.waves{position:relative;height:3.75rem;cursor:pointer;touch-action:pan-y}
+.waves .wave{height:3.25rem;margin-top:.25rem}
+.waves .at{position:absolute;top:0;bottom:0;width:2px;background:var(--a);pointer-events:none}
+.waves .handle{position:absolute;top:0;bottom:0;width:1.75rem;margin-left:-.875rem;cursor:ew-resize;touch-action:none;z-index:1}
+.waves .handle::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--light)}
+.waves .handle::after{content:"";position:absolute;left:50%;top:50%;width:.625rem;height:1.375rem;margin:-.6875rem 0 0 -.3125rem;border-radius:.3125rem;background:var(--light)}
+.seg{display:inline-flex;padding:.1875rem;gap:.125rem;border-radius:.6875rem;border:1px solid var(--border);background:var(--field)}
+.seg button{display:inline-flex;align-items:center;justify-content:center;gap:.4375rem;min-height:2.25rem;padding:0 .6875rem;border-radius:var(--r2);font-size:.875rem;font-weight:600;color:var(--tab);white-space:nowrap}
+.seg button[aria-checked=true]{background:var(--on);color:var(--a)}.seg svg.i{width:1rem;height:1rem}
+#themes{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+.across{display:flex;align-items:center;gap:.875rem;min-height:1.75rem;min-width:0}
+.across .sw,.form > .sw{width:100%}
+.loop{color:var(--soft);font-size:.875rem;flex:1}
+.pics{display:flex;flex-wrap:wrap;gap:.5rem}
+/* the picture that guests see, and beside it the buttons that add something. With several pictures the buttons come first. */
+#fTop{display:flex;gap:.75rem}#fTop #fAdd{flex:1;min-width:0}#fTop.many{flex-direction:column-reverse}#fTop:not(.many) .photo{height:100%;min-height:3.5rem}#fTop #fAdd .key{height:100%;min-height:3rem}
+.photo{position:relative;width:6rem;aspect-ratio:3/2;border-radius:var(--r2);overflow:hidden;background:var(--black);border:1px solid var(--border);display:grid;place-items:center;color:var(--warn);font-size:.8125rem}
+.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.photo .grip{position:absolute;inset:0 2.25rem 0 0;width:auto;margin:0;padding:0;z-index:1;color:transparent}@media (pointer:coarse){.photo .grip{inset:auto auto 0 0;width:2.375rem;height:2.375rem;border-radius:0 var(--r2) 0 0;background:#06131ccc;color:#fff}}
+.photo button{position:absolute;right:0;top:0;width:2.5rem;height:2.5rem;display:grid;place-items:center;z-index:2}.photo button svg.i{width:1.5rem;height:1.5rem;padding:.25rem;border-radius:50%;background:#06131ce6;color:#fff}
+.photo > svg.i{position:absolute;left:.375rem;bottom:.375rem;color:#fff;filter:drop-shadow(0 0 .1875rem #000)}
+.photo.drop{height:auto;border:1.5px dashed var(--a)}
+
+/* ---- menus, the drawers and questions ---- */
+.dlmenu{min-width:13.5rem}.dlopt{display:flex;align-items:center;gap:.75rem;width:100%;text-align:left;padding:.625rem .75rem;border-radius:.55rem;background:transparent;border:0;color:var(--tab);cursor:pointer;font:inherit}.dlopt:hover:not(:disabled),.dlopt:focus-visible{background:var(--hover)}.dlopt:disabled{opacity:.65;cursor:default}.dlopt>svg{width:1.35rem;height:1.35rem;flex:none;color:var(--a)}.dlopt>svg:last-child{color:var(--a);width:1rem;height:1rem;margin-left:auto}.dlopt span{flex:1;min-width:0}.dlopt b,.dlopt small{display:block}.dlopt small{color:var(--soft);font-size:.8125rem;margin-top:.1rem}
+.menu{position:absolute;z-index:40;grid-template-columns:minmax(0,1fr);min-width:12.5rem;padding:.375rem;border:1px solid var(--edge);border-radius:.8125rem;background:var(--menu);box-shadow:0 1rem 2.5rem #000b;display:grid;gap:.125rem}
+.menu > button{display:flex;align-items:center;gap:.6875rem;min-height:2.75rem;padding:.25rem .75rem;border-radius:var(--r2);font-weight:600;font-size:.9375rem}
+.menu > button small{display:block;font-weight:450}.menu .words{min-width:0}
+.menu > button[aria-checked=true]{color:var(--a);background:var(--on)}
+.menu .tune{padding:0 0 0 .75rem;justify-content:space-between}
+#bgMenu{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}#bgMenu .words b{font-weight:600}
+.menu hr{border:0;border-top:1px solid var(--border);margin:.25rem .5rem}
+.drawer{position:fixed;inset:0 0 0 auto;z-index:30;width:min(30rem,100%);background:var(--surface);border-left:1px solid var(--edge);box-shadow:-1rem 0 3rem #0009;display:flex;flex-direction:column}
+.drawer .bar{border-bottom:1px solid var(--thin)}
+.drawer .bar h2{font-size:1.3125rem}
+.drawer .tabs{padding:.625rem .75rem;border-bottom:1px solid var(--thin)}
+.drawer .in{flex:1;overflow:auto;overscroll-behavior:contain;padding:1rem;display:grid;gap:1.25rem;align-content:start;grid-template-columns:minmax(0,1fr);scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
+.drawer section{display:grid;gap:.625rem;grid-template-columns:minmax(0,1fr)}.drawer section + section{border-top:1px solid var(--thin);padding-top:1.125rem}
+.drawer h3{font-size:1rem}#fades{gap:0}:is(#fades,#limit,#loops) > .fader{margin:-.375rem 0}#loops h3{white-space:nowrap}#fades .pair{margin-top:.625rem}
+#returnDisplay{width:100%;justify-content:space-between;text-align:left;white-space:normal;margin-top:.625rem;min-height:2.75rem}
+.drawer p{overflow-wrap:anywhere}
+.drawer .pair{display:flex;flex-wrap:wrap;gap:.5rem}.drawer .pair .key{flex:1 1 auto}
+.checks{display:grid;gap:.5rem;align-content:start}.checks.old{color:var(--soft)}.checks.old:empty{min-height:18.875rem}.checks.old svg.i{color:var(--soft)}.checks li{display:flex;gap:.625rem;align-items:flex-start;line-height:1.35}.checks svg.i{color:var(--a);margin-top:.0625rem}.checks .bad svg.i{color:var(--warn);--hole:var(--surface)}
+.drawer .r{display:flex;align-items:center;gap:.75rem}
+.about{display:grid;place-items:center;flex:none;width:2.125rem;height:2.75rem;margin:-.375rem 0;border-radius:50%;color:var(--soft)}.about svg.i{width:1.25rem;height:1.25rem}.phone #limit .fader{grid-template-columns:minmax(0,1fr) 2.75rem;row-gap:0;margin-bottom:0}.phone #limit h3{grid-column:1/-1}.phone .about{width:2.75rem;margin-block:0}.about[aria-expanded=true]{color:var(--a)}#limit h3{display:flex;align-items:center;white-space:nowrap}
+#limit{position:relative}
+#speechHelp{position:absolute;z-index:1;inset:auto 0 100%;padding:.625rem .75rem;background:var(--menu);border:1px solid var(--edge);border-radius:var(--r2);box-shadow:0 .25rem 1rem #0004;font-size:.9375rem}
+#speechHelp.below{inset:calc(100% + .5rem) 0 auto}
+.opens{display:flex;align-items:center;gap:.5rem;width:100%;min-height:2.75rem;font:inherit;color:inherit;text-align:left}.opens svg.i{width:1.125rem;height:1.125rem;color:var(--soft);flex:none}.opens[aria-expanded=true] svg.i{transform:rotate(180deg)}
+.fader{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 2.75rem;align-items:center;gap:.75rem;min-height:2.75rem;font-weight:550;font-size:.9375rem}.fader output{text-align:right;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+details{border-top:1px solid var(--thin)}summary{display:flex;align-items:center;justify-content:space-between;gap:.75rem;cursor:pointer;padding:.75rem .25rem .75rem 0;font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}summary::after{content:'';flex:none;width:.5rem;height:.5rem;border:solid var(--soft);border-width:0 .125rem .125rem 0;transform:rotate(45deg) translate(-.125rem,-.125rem)}details[open]>summary::after{transform:rotate(225deg) translate(-.125rem,-.125rem)}details p{padding:0 0 .875rem;color:var(--soft)}details p b{color:var(--light)}
+.files{display:grid;gap:0}.files li{display:flex;align-items:center;gap:.75rem;padding:.5rem 0;border-top:1px solid var(--thin);min-width:0}.files .words{flex:1}
+dialog.ask{position:fixed;inset:0;margin:auto;width:min(26rem,calc(100% - 2rem));height:fit-content;max-height:calc(100% - 2rem);overflow:auto;border:1px solid var(--edge);border-radius:var(--r);background:var(--surface);color:var(--light);padding:1.25rem}
+dialog.ask li > label{display:grid;gap:.375rem;font-size:.875rem;font-weight:600;color:var(--soft)}dialog.ask li > label .text{font-size:1rem;color:var(--light)}dialog.ask li > label .text::placeholder{color:var(--sign);opacity:1}dialog.ask .code .text{-webkit-text-security:disc}dialog.ask .code .text::placeholder{color:var(--soft);opacity:1}dialog.ask::backdrop{background:#0009}dialog.ask.gone,dialog.ask.gone::backdrop{opacity:0}
+dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:.875rem;display:grid;gap:.4375rem}dialog.ask li{color:var(--soft);overflow-wrap:anywhere}dialog.ask .look{display:block;width:100%;max-height:12rem;object-fit:contain;background:var(--black);border-radius:var(--r2)}dialog.ask li.warns{display:flex;gap:.5rem;color:var(--warn);--hole:var(--surface)}
+.answers{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1.25rem}.answers .key{flex:1 1 auto}.answers .key.wide{flex:1 0 100%;justify-content:flex-start;white-space:normal;text-align:left;padding-block:.5rem}.answers .key.wide:last-child{justify-content:center}
+
+/* ---- the picture over the whole screen ---- */
+#less{display:none}.stage:is(:fullscreen,.whole) #less{display:grid;position:absolute;right:.75rem;top:.75rem;z-index:6}
+.stage:fullscreen,.stage.whole{background:#000}.stage:is(:fullscreen,.whole) #tiny{display:none}
+#player .stage.whole{position:fixed;inset:0;z-index:50;width:auto;height:auto;min-height:0;max-height:none;aspect-ratio:auto;margin:0;border-radius:0}
+/* The bar of the full screen: Display and what else can be looked at, Pause and Next, and the way out. Nothing of the picture or the list lies under it. */
+#page .stage.barOn:is(:fullscreen,.whole){--foot:calc(4rem + env(safe-area-inset-bottom))}
+#page .stage.barOn:is(:fullscreen,.whole) :is(#seen,#film,#own,#ytMirror){inset:0 0 var(--foot);height:calc(100% - var(--foot));background:#000}
+#page .stage.barOn:is(:fullscreen,.whole) #card{bottom:var(--foot);padding-bottom:1rem}
+#page .stage.barOn:is(:fullscreen,.whole) #low{display:flex!important;flex-wrap:nowrap;inset:auto 0 0;min-height:var(--foot);padding:.5rem 4.5rem calc(.5rem + env(safe-area-inset-bottom)) 1rem;padding-right:4.5rem!important;align-items:center;background:var(--well)!important}
+#page .stage.barOn:is(:fullscreen,.whole) #less{top:auto;bottom:calc(.625rem + env(safe-area-inset-bottom));right:1rem}
+#page .stage.barOn:is(:fullscreen,.whole) #views :is(i,span){position:static;width:auto;height:auto;clip-path:none}
+#page .stage.barOn:is(:fullscreen,.whole) #under{position:absolute;left:1rem;bottom:calc(100% + .5rem)}#page .stage.barOn:is(:fullscreen,.whole) #ends:not([hidden]){position:absolute;right:1rem;bottom:calc(100% + .5rem)}
+#page .stage.barOn:is(:fullscreen,.whole) #tiny:not([hidden]){display:none}@media (min-width:60rem){#page .stage.barOn:is(:fullscreen,.whole) #tiny:not([hidden]){display:block;top:auto;bottom:.625rem;right:4.5rem;width:4.75rem}#page .stage.barOn:is(:fullscreen,.whole) #tiny figcaption{display:none}#page .stage.barOn:is(:fullscreen,.whole):has(#tiny:not([hidden])) #low{padding-right:10rem!important}}
+#page .stage.barOn:is(:fullscreen,.whole):has(#under:not(:empty),#ends:not([hidden])) #card{padding-bottom:4.5rem}
+#fullKeys{display:none}.stage.barOn:is(:fullscreen,.whole) #fullKeys:not([hidden]){display:flex;gap:.5rem;margin-left:auto;min-width:0;pointer-events:auto}#fullKeys button{min-height:2.75rem;min-width:0}#fullPlay{flex:none}#fullNext span{overflow:hidden;text-overflow:ellipsis}#fullNext i{font-style:normal;font-weight:500}
+@media (max-width:40rem){#page .stage.barOn:is(:fullscreen,.whole) #low{padding-left:.625rem;padding-right:3.875rem!important;gap:.375rem}#page .stage.barOn:is(:fullscreen,.whole) #less{right:.625rem}#fullKeys{gap:.375rem!important}#fullKeys button{width:2.75rem;padding:0}#fullKeys span{display:none}.stage.barOn #low #views button{padding:0 .5rem}}
+
+@media (hover:hover){
+  .key:hover:not(:disabled,.go,.on,[aria-pressed=true]),.square:hover:not(:disabled,.lit),.little:hover:not(:disabled),.tab:hover:not([aria-selected=true]),.card .press:hover:not(:disabled),.menu > button:hover:not([aria-checked=true]){background:var(--hover)}
+  .key.go:hover:not(:disabled),.play:hover:not(:disabled){background:var(--a-hover)}
+  .row:hover:not(.live,.fixed,.lifted):has(.pick:not(:disabled)){background:var(--hover)}
+  .card[data-lift]{cursor:grab}
+}
+
+/* ---- a phone, or a narrow window: everything in one column ---- */
+/* a low player: the title, the waves and the note still fit */
+@media (min-width:64rem){#player .stage{container:stage/size}}
+@container stage (max-height:16.5rem){#card:has(.wave) .thumb{width:min(10.5rem,40%)}#card{padding:.75rem 1.25rem 3.25rem;gap:.5rem}#card .cap{font-size:1.375rem}#card .words small{font-size:.875rem}.wave{height:2.5rem}#card:has(~ #tiny:not([hidden])) .head{min-height:4.875rem}}
+@container stage (max-height:12.5rem){#card:has(.thumb):has(.note) .wave{display:none}}@container stage (max-height:11.5rem){.wave,#card > .inside{display:none}#card{padding-bottom:2.75rem}}
+/* the buttons over the player never cover the note */
+@media (min-width:64rem){#card .note span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}}
+@container stage (max-height:26rem){.stage #card.tight:has(.note){gap:.625rem}#card.tight:has(.wave):has(.note) .thumb{width:min(10.5rem,40%)}}
+/* the wave stays also while the background plays, with a note: it takes the room that is left. Only the names of several songs go without it in a very low window */
+/* The wave takes what the name and the note leave, so all of it stands in the middle */
+@container stage (min-height:11.51rem) and (max-height:26rem){#card:has(> .head + .inside + .note:last-child){grid-template-rows:auto minmax(1.25rem,4.5rem) auto}#card > .head + .inside:has(+ .note:last-child){height:100%;min-height:0}#card > .head + .inside:has(+ .note:last-child) .wave{height:100%}}
+@container stage (max-height:19.5rem){#card.tight:has(.note){padding-top:.75rem;gap:.5rem}#card.tight:has(.note) .part .wave{height:1.5rem}}
+@container stage (max-height:22rem){#card.tight:has(> .mine):has(.note) .part .wave{height:1.5rem}}@container stage (max-height:17.5rem){#page #card.tight:has(.note) .part .wave{display:none}}@container stage (max-height:12.5rem){#card:has(.thumb):has(.note) > .inside{display:none}#card:has(.thumb):has(> .head + .inside + .note:last-child){grid-template-rows:auto auto}}@container stage (max-height:16rem){#card.tight .note span{-webkit-line-clamp:2}}
+@container stage (max-height:14rem){#card:has(.wave) .thumb{width:8rem}#card.tight .part .wave{display:none}#tiny{width:5rem;top:.5rem}#card:has(~ #tiny:not([hidden])) .head{min-height:3.5rem;padding-right:5.5rem}#card .note span{white-space:nowrap}}
+
+@media (max-width:63.99rem){
+  #page{padding:.875rem .75rem 1.5rem;gap:.625rem}
+  #deck{grid-template-columns:minmax(0,1fr);gap:.625rem}
+  /* The picture, and under it one line for the buttons that come and go. It is always as high, so nothing below it ever moves away under a finger. */
+  #player .stage{flex:none;height:calc(clamp(13.25rem,min(56.25vw,70svh),26rem) + 3.5rem);background:var(--well)}
+  .stage:not(:fullscreen,.whole) :is(#card,#seen,#film,#own,#ytMirror){inset:0 0 3.5rem;height:auto}.stage:not(:fullscreen,.whole) :is(#seen,#film,#ytMirror){height:calc(100% - 3.5rem);background:var(--black)}
+  .stage:not(:fullscreen,.whole) #low{display:flex!important;inset:auto 0 0;min-height:3.5rem;padding:.375rem .75rem;align-items:center;background:var(--well)}
+  #card{border-bottom:0;padding:.875rem;gap:.625rem;align-content:safe center;overflow:auto;scrollbar-width:none}
+  #card .cap{font-size:1.375rem}#card .words small{font-size:.875rem}#card .head{gap:.875rem;align-items:flex-start}
+  .chip{font-size:.875rem;padding:0 .75rem}.chip.tune{padding:0 .125rem 0 .75rem}#ends{margin:0;flex:1 1 0;min-width:0;font-size:.8125rem;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}#ends[hidden]{display:none}
+  .wave{height:3.25rem}
+  #run{overflow:clip}#run .scroll{overflow:visible;overscroll-behavior:auto}
+  /* The bar of the lists stays in view while the page scrolls under it. */
+  #head{position:sticky;top:0;border-radius:var(--r) var(--r) 0 0}#lib{overflow:visible;padding:0 var(--side) .75rem}.librow{padding:.625rem var(--side)}
+  .tabs{overflow-x:auto;scrollbar-width:none}
+  .tab{padding:0 .5rem;font-size:.875rem;gap:.375rem;min-height:2.5rem}.tab svg.i{width:1.0625rem;height:1.0625rem}
+  .four{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:47.99rem){
+  #top{gap:.625rem;padding:0 .25rem}
+  #top h1{font-size:1.3125rem}.eyebrow{font-size:.6875rem}.eyebrow .far{display:none}
+  #clock{font-size:1.125rem;align-self:flex-start}
+  .panel > .bar{min-height:3.25rem;padding:.25rem .375rem .25rem .875rem;gap:.375rem}.bar h2{font-size:1.0625rem}
+  #controls{padding:.625rem .75rem .8125rem}
+  .time{flex-wrap:wrap;gap:.25rem .75rem}.time #seek{flex:1 1 0}.time .vol{flex:1 0 100%}.time .vol:not(.open){display:none}
+  .keys{border:0;padding:0}.bed .sw{min-height:2.75rem}.mini{width:2.75rem;height:2.75rem}.mini svg.i{width:1.125rem;height:1.125rem}
+  .chosen#bgNow{min-height:2.75rem;font-size:.9375rem}#bgNow .titled small{font-size:.75rem}#bgSkip{width:2.75rem;height:2.75rem}.bed .low input{height:1.75rem}
+  .row{grid-template-columns:1.375rem 3.5rem minmax(0,1fr) auto;gap:0 .625rem;padding:.375rem .625rem .375rem .5rem;min-height:3.5rem}.row > time{display:none}
+  .row .end .w,.row:is(.live,.chosen) .end .len,.soon ~ .len{display:none}
+  .arrange .row{grid-template-columns:1.25rem 3.5rem minmax(0,1fr) auto;padding-right:.125rem}.arrange .row > .no,.arrange .row > .cut{display:none}
+  .arrange .row.fixed{padding-left:.5rem}
+  .card{min-height:3.75rem;padding:.375rem .125rem .375rem .375rem}.card:has(.sorts) .tune{order:1;flex:0 0 100%;padding-left:4.25rem}
+  .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;flex:1 0 100%}.seg button{padding:0 .25rem}
+  .across.wrap{flex-wrap:wrap}
+  .drawer{border-left:0}.drawer .tab{flex:1;justify-content:center}.drawer .tab svg.i{display:none}
+  .film video{max-height:40vh}
+  #tiny{display:none}#card .head{padding-right:0!important;min-height:0!important}
+  #head .bar{min-height:3.375rem}#tabs .tab{flex-direction:column;gap:.1875rem;min-height:3.375rem;padding:.25rem 0 .125rem;font-size:.8125rem}#tabs .tab svg.i{width:1.1875rem;height:1.1875rem}
+}
+
+@media (min-width:48rem) and (max-width:63.99rem){#top{gap:.875rem}#top .line,.eyebrow .far{display:none}#top h1{font-size:1.4375rem}#clock{font-size:1.25rem}}
+@media (max-width:54rem){#top h1{font-size:1.25rem}}
+@media (min-width:48rem){.phoneOnly{display:none!important}}
+@media (max-width:47.99rem){.wideOnly{display:none!important}}
+@media (min-width:64rem){.card:has(.tile img){min-height:5.25rem}.card .tile:has(img){width:7.5rem;height:4.21875rem;border-radius:var(--r2)}.cards:has(.press.add) .card .tile:has(img){width:5rem;height:2.8125rem}.card{container-type:inline-size}@container (max-width:24rem){.card .tile:has(img){width:5rem;height:2.8125rem}}}
+@media (min-width:64rem) and (max-width:90rem){.vol{flex-basis:10.5rem}}
+@media (min-width:64rem) and (max-width:80rem){#top{gap:.875rem}#top .line{display:none}#play span{font-size:1.0625rem;white-space:nowrap}#head #tabs .tab{gap:.375rem;font-size:.875rem}body[data-mode=edit] #tabs .tab:first-child svg.i{display:none}}
+@media (max-width:26.5rem){#where #offlineKey{gap:0;padding:0 .5rem}#where #offlineKey span{font-size:0}}
+@media (max-width:25.5rem){body.phone #event{font-size:1.0625rem;gap:.25rem}#run .count{display:none}.bed .r{gap:.5rem}.chosen#bgNow{font-size:.875rem;gap:.375rem}#bgNow .tile{width:2.25rem;height:1.625rem}}
+@media (max-width:23rem){body.phone #event{font-size:1rem}}
+@media (max-width:22.5rem){#fTime{padding:0 .125rem 0 .5rem;letter-spacing:-.02em}.tab{padding:0 .375rem;font-size:.8125rem;gap:.25rem}.seg button{gap:.25rem;font-size:.8125rem;padding:0 .125rem}#tabs .tab{font-size:.75rem}#top h1{font-size:1.125rem}#clock{font-size:1rem}}
+
+/* ---- a narrow window on the laptop: Play and Next stay in view there too ---- */
+@media (max-width:63.99rem){body:not(.phone) #dock{position:fixed;inset:auto 0 0;z-index:20;border-color:var(--edge);background:var(--dock-bg);box-shadow:0 -.5rem 1.5rem #0006}body:not(.phone):has(#dock:not([hidden])) #page{padding-bottom:8.5rem}body:not(.phone) #ear{position:sticky;bottom:8rem;z-index:19;border:1px solid var(--on-edge);border-radius:var(--r2)}}
+
+/* ---- only on the phone page ---- */
+#where{position:relative;display:flex;align-items:center;gap:.75rem;border-top:1px solid var(--border);padding:.25rem .25rem 0;min-height:2.875rem;min-width:0}
+#where .link{min-width:0}#who{flex:0 1 auto}#who span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere;text-align:left;line-height:1.2}#where #projector{flex:none;color:var(--soft);font-size:.875rem;padding:0 .25rem}#where #projector.bad{color:var(--warn)}
+#where .sw{flex:none;gap:.5rem;font-size:.875rem}#where .sw:disabled{opacity:.55}
+@media (max-width:30rem){#where{gap:.625rem}#where #projector{line-height:1.2;text-align:left}#where #projector .t > span{display:block}}
+@media (max-width:22.5rem){#where .sw svg.i{display:none}}
+@media (max-width:21.5rem){#where{gap:.375rem}#who>svg.i:first-child{display:none}#where #projector{gap:.25rem;padding:0}}
+#whoMenu{top:calc(100% - .125rem);left:0}
+body.phone #dock{position:fixed;inset:auto 0 0;z-index:20;border-color:var(--edge);background:var(--dock-bg);padding:.5rem .625rem calc(.625rem + env(safe-area-inset-bottom));box-shadow:0 -.5rem 1.5rem #0006}
+/* the background above Play, and its sheet over the page */
+body.phone #bedBar{display:flex;align-items:center;gap:.75rem;max-width:40rem;margin:0 auto .375rem;padding:0 0 .5rem;border-bottom:1px solid var(--thin)}body.phone #bedBar .mini{margin:0 -.5rem}body.phone #bedBar #bgSkip{margin:0 -.25rem 0 -.5rem}
+body.phone #bgNow{position:relative;overflow:hidden;padding:0 .75rem}body.phone #bgNow .tile{margin-left:-.5rem}body.phone #bedBar .sw{min-height:2.75rem;padding:0}
+body.phone #bgNow > svg.i:last-child{transform:rotate(180deg)}body.phone #bgNow[aria-expanded=true] > svg.i:last-child{transform:none}body.phone #bgNow[aria-expanded=true]{border-color:var(--a)}body.phone #bgNow.on:not([aria-expanded=true])::after{content:"";position:absolute;left:0;bottom:0;height:.1875rem;width:var(--at,0%);background:var(--a)}
+/* what is on: the arrow stands right after its name, the whole row up to the time can be pressed, and its line and volume open above it. The background moves up for them */
+body.phone .now .this{padding:0 0 0 .25rem}body.phone #dName{flex:1;min-height:2.75rem}body.phone #dName > svg.i:last-child{width:1rem;height:1rem;color:var(--soft);transform:rotate(180deg)}body.phone #dName[aria-expanded=true] > svg.i:last-child{transform:none}
+#mainSheet .time{gap:.25rem .5rem}#mainSheet #loud{display:none}#mainSheet .where{margin-right:0}#mainSheet .time #full{flex:none;width:2.625rem;height:2.625rem;margin:0 -.6875rem 0 -.25rem}#player.brief :is(#controls,#songBox,#nowSong,#card .mine){display:none}#player.brief .stage:not(:fullscreen,.whole){border-radius:0 0 calc(var(--r) - 1px) calc(var(--r) - 1px)}#mainSheet .time .vol{display:flex}#mainSheet .time .vol #mute{margin-left:-.625rem}
+#bedSheet{position:absolute;inset:auto 0 100%;max-height:min(36rem,calc(100dvh - var(--dock,11.5rem) - 3rem));padding:.75rem .625rem .5rem;border:0;border-radius:1rem 1rem 0 0;background:var(--menu);box-shadow:0 -1rem 2.5rem #000b;min-width:0}#mainSheet{position:static;max-width:40rem;margin:0 auto;padding:.125rem .25rem 0;border:0;border-radius:0;background:none;box-shadow:none}#mainSheet[hidden]{display:none}#bedSheet{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:.5rem}
+#bedList{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);min-height:0}#bedList .beds{display:flex;gap:.5rem;padding-bottom:.625rem;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}#bedList .beds .key{display:block;min-height:2.75rem;max-width:12rem;padding:0 1rem;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#bedList .beds .key.on{color:var(--a);background:var(--on);border-color:var(--a)}#bedList .beds .square{flex:none;position:sticky;right:0;background:var(--menu)}
+#bedList .songs{overflow:auto;overscroll-behavior:contain;padding:.375rem 0;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}#bedList .songs:empty{padding:0}#bedList .msong{display:flex;align-items:center;gap:.5rem;width:100%;min-height:3.125rem;padding:0 .75rem 0 .5rem;border-radius:var(--r2);text-align:left;font-weight:600}#bedList .msong[aria-checked=true]{color:var(--a);background:var(--on)}#bedList .msong .sWords{flex:1;min-width:0}
+#bedSheet .lines{display:grid;gap:.25rem;padding:.25rem .25rem 0;border-top:1px solid var(--border)}#bedSheet .lines .r{display:flex;align-items:center;gap:.75rem;min-width:0;min-height:2.75rem}#bedSheet .half{display:flex;align-items:center;gap:.75rem;flex:1;min-width:0;min-height:2.5rem}#bedSheet .half[hidden]{display:none}#bedSheet .half .n{font-size:.875rem;color:var(--soft)}#bedSheet .half input{flex:1;min-width:0;height:2.5rem}#bedSheet #bedSays{min-width:2.5rem;font-size:.9375rem;font-weight:inherit;text-align:right}
+/* there the wave of its song and the line that a finger moves lie over each other too */
+#bedSheet #bedLine.waved{display:grid;grid-template-columns:auto minmax(0,1fr) auto}#bedSheet .waved :is(#bedWave,#bedSeek){grid-area:1/2}#bedSheet .waved #bedLong{grid-area:1/3}
+body.phone #ear{margin:-.5rem -.625rem .5rem;border-top:0;border-bottom:1px solid var(--on-edge)}body.phone #ear .tile{width:3.25rem;height:2.25rem}body.phone #ear.film .tile{width:6.5rem;height:4rem}
+body.phone .presses{gap:.4375rem;grid-template-columns:1.12fr .86fr .86fr 1.42fr;max-width:40rem;margin:auto}body.phone .presses:has(#speech[hidden]){grid-template-columns:1.12fr .86fr 1.42fr}body.phone #dock .now{column-gap:.25rem;max-width:40rem;margin:auto;grid-template-columns:minmax(0,1fr) auto}
+body.phone .presses button{min-height:4rem;padding:0 .375rem}
+body.phone :is(#play,#speech,#black){display:flex;flex-direction:column;justify-content:center;gap:.25rem;text-align:center;font-size:.875rem;font-weight:650;line-height:1.15}body.phone #play{font-size:1rem}body.phone #play svg.i{width:1.5rem;height:1.5rem}body.phone :is(#speech,#black) svg.i{width:1.375rem;height:1.375rem}
+body.phone #nextKey{grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr);justify-content:center;gap:.25rem .4375rem}body.phone #nextKey span{font-weight:650;line-height:1.25}body.phone #nextKey svg.i{grid-area:1/2;width:1.125rem;height:1.125rem}body.phone #nextKey span{grid-area:1/3;font-size:1rem}body.phone #nextKey small{grid-area:2/1/3/-1;text-align:center;font-size:.8125rem}
+@media (max-width:24rem){body.phone #nextKey{gap:.25rem .3125rem;padding:0 .25rem}body.phone #nextKey span{font-size:.9375rem}}
+@media (max-width:21.5rem){body.phone #nextKey{column-gap:.1875rem}body.phone #nextKey span{font-size:.875rem}body.phone .presses{gap:.3125rem}body.phone #black.more{font-size:.8125rem}}
+body.phone:has(#dock:not([hidden])) #page{padding-bottom:calc(var(--dock,8.25rem) + 1rem)}html:has(> body.phone[data-mode=arrange]){scroll-padding-top:11.5rem}html:has(> body.phone){scroll-padding:7.5rem 0 calc(var(--dock,8.25rem) + .5rem)}body.phone:has(#dock:not([hidden])) .drawer{bottom:var(--dock,8.25rem);border-bottom:1px solid var(--edge)}body.phone .find input{font-size:1rem}body.phone #page{padding-left:max(.75rem,env(safe-area-inset-left));padding-right:max(.75rem,env(safe-area-inset-right))}
+/* the phone on its side: the bar is one line, and the tabs go away with the page */
+@media (max-height:30rem) and (orientation:landscape){body.phone #dock:has(#ear:not([hidden])){flex-wrap:wrap;row-gap:0}body.phone #ear{flex:1 0 100%;margin:-.375rem -.625rem .375rem;padding-block:.25rem}body.phone #ear.film .tile{width:4rem;height:2.5rem}body.phone #dock:not([hidden]){display:flex;align-items:center;gap:.75rem;padding:.375rem max(.625rem,env(safe-area-inset-right)) calc(.375rem + env(safe-area-inset-bottom)) max(.625rem,env(safe-area-inset-left))}body.phone #dock .now{flex:0 1 13rem;min-width:9rem;padding:0;margin:0;grid-template-columns:minmax(0,1fr);gap:0}body.phone .now > span{min-height:1.5rem}body.phone #dName{min-height:2.25rem}#mainSheet{position:absolute;inset:auto 0 100%;max-width:none;max-height:calc(100dvh - var(--dock,4rem) - .5rem);overflow-y:auto;padding:.5rem 1rem;background:var(--menu);border-radius:1rem 1rem 0 0}body.phone :is(#speech,#black){gap:.375rem;padding:0 .5rem;font-size:.875rem}body.phone #bgSkip{display:none}body.phone #bedBar{flex:0 1 12.5rem;margin:0;padding:0;border:0;min-width:0}body.phone #bgNow .titled small{display:none}#bedSheet{max-height:calc(100dvh - var(--dock,4rem) - .5rem)}body.phone .presses{flex:1;max-width:none}body.phone .presses button{min-height:2.75rem}body.phone :is(#play,#speech,#black){flex-direction:row}body.phone #nextKey{grid-template-columns:auto auto minmax(0,1fr);justify-content:start;padding:0 .75rem}body.phone #nextKey svg.i{grid-area:1/1}body.phone #nextKey span{grid-area:1/2}body.phone #nextKey small{grid-area:1/3;text-align:left}body.phone #head{position:relative}html:has(> body.phone){scroll-padding-top:1rem}body.phone #run{min-height:0}} /* on its side there is no room for the next song of the background: the open list has every song */
+body.phone .stage:not(:fullscreen,.whole) .chip.sounds{border-color:transparent;background:none;padding:0 .25rem}body.phone #run{min-height:calc(100svh - 8.75rem)}
+body.phone[data-mode=edit] #player{display:none}
+.stage.under:not(:fullscreen,.whole) #tiny{display:block} /* guests see something else than the item that is shown here */
+/* A tablet on its side, or a laptop that follows another one: the bar is one line, so the lists keep their height. */
+@media (min-width:64rem) and (min-height:30.01rem){
+  body.phone #dock:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr);gap:0 1rem;align-items:center;padding:.625rem 1.25rem calc(.625rem + env(safe-area-inset-bottom))}
+  body.phone #ear{grid-column:1/-1;margin:-.625rem -1.25rem .5rem}body.phone #bedBar{grid-area:auto/2;order:3;max-width:none;margin:0;padding:0;border:0}
+  body.phone #run{min-height:0}
+  body.phone #dock .now{grid-column:1;max-width:none;margin:0;min-width:0}body.phone .presses{grid-column:1/-1;order:4;max-width:none;width:100%;margin:0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}.one{display:grid}
+
+/* ---- categories ---- */
+.cat{justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.1875rem .625rem;border:1px solid var(--edge);border-radius:1rem;font-size:.8125rem;font-weight:550;color:var(--soft)}.cat.none{visibility:hidden}
+.librow select.text{text-align:center;text-align-last:center;padding-left:2.25rem;width:100%;height:2.875rem;font-weight:600;font-size:.9375rem}.librow select.on{border-color:var(--a);color:var(--a)}
+.trio{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.2fr) minmax(0,1fr);gap:.75rem}
+.sort{justify-self:start;max-width:100%;height:2.25rem;margin:.125rem 0 -.25rem;padding:0 1.5rem 0 0;border:0;border-radius:var(--r2);appearance:none;-webkit-appearance:none;font-size:.875rem;font-weight:600;color:var(--a);text-overflow:ellipsis;cursor:pointer;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2391eed9' stroke-width='2.500' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right .25rem center/.9375rem}.sort option{background:var(--menu);color:var(--light)}
+/* All that can be done with a file stands in one row under it, in one style. */
+.card:has(.sorts){flex-wrap:wrap;row-gap:.5rem}.sorts{order:1;flex:0 0 100%;container-type:inline-size;display:flex;align-items:center;gap:.5rem;min-width:0;padding:0 .25rem .25rem 0}.sorts > *{height:2.5rem}.sorts .sort{flex:3 1 6rem;min-width:0;margin:0;padding:0 1.75rem 0 .75rem;border:1px solid var(--edge);background-color:var(--field);background-position:right .5rem center;color:var(--light)}.swap{padding:0 .625rem;gap:.375rem}.sorts .swap{flex:1 0 auto;justify-content:center}.swap svg.i{width:1rem;height:1rem;color:var(--a)}
+@container (max-width:26rem){.sorts > *{font-size:.8125rem}.sorts .swap{padding:0 .5rem}.sorts .sort{padding:0 1.375rem 0 .5rem;background-position:right .3125rem center}.sorts .swap svg.i{display:none}}
+/* choosing the file that takes the place of another one */
+.swaps .others{display:block;min-width:0;max-height:min(19rem,42vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-block:1px solid var(--thin);color:var(--light)}
+dialog.swaps .others > label{-webkit-tap-highlight-color:transparent;position:relative;display:flex;align-items:center;gap:.625rem;color:var(--light);min-height:3.5rem;padding:.375rem .5rem;border-radius:var(--r2);cursor:pointer}
+.others label:has(:checked){background:var(--row);box-shadow:inset 0 0 0 1px var(--row-edge)}.others input{appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;border-radius:inherit;cursor:pointer}
+.others .tile{width:4rem;height:2.5rem;flex:none}.others .words{flex:1;min-width:0}.others .words b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2}.others .words small{color:var(--soft);font-weight:400;font-size:.8125rem}
+@media(max-width:30rem){dialog.swaps{padding:1rem}.swaps .others .tile{width:3rem;height:2.5rem}.swaps .answers{margin-top:.875rem}.swaps .answers .key{padding-inline:.5625rem}}
+@media (min-width:48rem){
+  .row{grid-template-columns:1.625rem 4.25rem 3.5rem minmax(0,1fr) 8.5rem auto}.untimed .row{grid-template-columns:1.625rem 3.5rem minmax(0,1fr) 8.5rem auto}#list:not(.arrange) .row .end{min-width:8.25rem;justify-content:flex-end}
+  .arrange .row{grid-template-columns:1.25rem 1.625rem 3.5rem minmax(0,1fr) 8.5rem 4.5rem auto auto}
+  #beds .row{grid-template-columns:1.625rem 4.25rem 3.5rem minmax(0,1fr) auto}#beds.untimed .row{grid-template-columns:1.625rem 3.5rem minmax(0,1fr) auto}#beds.arrange .row{grid-template-columns:3.5rem minmax(0,1fr) auto auto}
+}
+/* A narrow laptop: the category and the end give their room to the name. */
+@media (min-width:48rem) and (max-width:80rem){.row{grid-template-columns:1.625rem 3.5rem 3.5rem minmax(0,1fr) 6rem auto}.untimed .row{grid-template-columns:1.625rem 3.5rem minmax(0,1fr) 6rem auto}#list:not(.arrange) .row .end{min-width:4.75rem}.arrange .row{grid-template-columns:1.25rem 1.625rem 3.5rem minmax(0,1fr) 6rem 3.25rem auto auto}.row,.arrange .row{column-gap:.5rem}.cat{padding:.1875rem .5rem}}
+@media (max-width:47.99rem){.cat{display:none}.librow select.text{font-size:.875rem;padding:.125rem 1.625rem 0 .625rem;background-position:right .5rem center}#tools .go{padding:0 .75rem}.trio{grid-template-columns:repeat(2,minmax(0,1fr))}.trio > :first-child{grid-column:1/-1}}
+@media (max-width:24rem){.librow select.text{font-size:.8125rem;padding:.125rem 1.375rem 0 .5rem}#tools .go{width:2.875rem;padding:0;font-size:.875rem}}
+
+/* ---- the pictures for Display ---- */
+.shots{display:flex;flex-wrap:wrap;gap:.5rem;max-height:14rem;overflow:auto;padding:.125rem}
+.shot{position:relative;display:grid;place-items:center;width:8rem;aspect-ratio:16/9;border:1px solid var(--edge);border-radius:var(--r2);background:var(--black);overflow:hidden;color:var(--soft)}.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.shot[aria-pressed=true]{border-color:var(--a);box-shadow:0 0 0 .125rem var(--a)}.shot[aria-pressed=true]:disabled{opacity:1}.shot.add{background:var(--field);color:var(--a)}
+
+/* ---- a background with many songs ---- */
+.songs{border:1px solid var(--border);border-radius:.8125rem;background:var(--well);overflow:hidden}
+.songsHead{display:flex;align-items:center;gap:.75rem;min-height:3.5rem;padding:.375rem .375rem .375rem .875rem;border-bottom:1px solid var(--thin)}.songsHead .key{min-height:2.625rem}.songsHead > b{font-weight:650}
+#sRows{padding:.25rem}#sRows .drop{height:2.5rem}#sRows:empty{display:none}
+.sRow{display:flex;align-items:center;gap:.75rem;width:100%;min-height:2.5rem;padding:0 .25rem 0 .625rem;border-radius:.4375rem;text-align:left}
+.sRow .grip{margin:0 -.25rem 0 -.625rem;padding:0;width:2rem;height:2.5rem}.sRow .square{width:2.5rem;height:2.5rem;color:var(--soft)}.sRow .square svg.i{width:1rem;height:1rem}
+.sWords{flex:1;min-width:0;display:flex;align-items:baseline;gap:.75rem;white-space:nowrap}.sWords b{flex:0 1 auto;min-width:4rem;font-weight:600;font-size:.9375rem;overflow:hidden;text-overflow:ellipsis}.sWords small{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sRow .n,.msong .n{font-size:.875rem;color:var(--soft)}
+.box{display:grid;place-items:center;width:1.5rem;height:1.5rem;border-radius:.375rem;border:1.5px solid var(--edge);color:transparent;flex:none}.box.on{background:var(--a);border-color:var(--a);color:var(--ink)}.box svg.i{width:1.0625rem;height:1.0625rem;stroke-width:2.75}
+.tickall{display:inline-flex;align-items:center;gap:.75rem;min-height:2.75rem;padding:0 .625rem;font-weight:600;font-size:.9375rem}
+body[data-choose] #tabs,body[data-choose] #form > :not(#sBox){display:none!important}
+body[data-choose] .sRow{min-height:2.75rem;padding:0 .625rem}body[data-choose] .songsHead{padding-right:.25rem}
+#bgMenu{min-width:0;padding:0;overflow:hidden;gap:0;grid-template-rows:minmax(0,1fr) auto}#bgMenu .top{display:grid;gap:.125rem;grid-template-columns:minmax(0,1fr);padding:.375rem;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
+#bgMenu h4{font-size:.8125rem;font-weight:600;color:var(--soft);padding:.625rem .75rem .25rem;border-top:1px solid var(--border);margin-top:.25rem}
+#bgMenu button{display:flex;align-items:center;gap:.6875rem;min-height:2.75rem;padding:.25rem .75rem;border-radius:var(--r2);font-weight:600;font-size:.9375rem;text-align:left}#bgMenu .words small{display:block;font-weight:450}#bgMenu button[aria-checked=true]{color:var(--a);background:var(--on)}
+#bgMenu .msong{min-height:2.75rem;padding:.4375rem .625rem .4375rem .375rem;gap:.375rem}#bgMenu .sWords{display:grid;gap:0;line-height:1.25}#bgMenu .sWords small{font-weight:450}#bgMenu .words{min-width:0}#bgMenu .words :is(b,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.msong .no{width:1.375rem;display:grid;place-items:center;color:var(--a);flex:none}.msong .no svg.i{width:1rem;height:1rem}
+#bgMenu .foot{min-height:3rem;padding-inline:1.125rem;border-top:1px solid var(--border);border-radius:0}
+/* a long name goes on in a second line, and in a narrow menu its artist and its length stand below */
+#bgMenu{container:bgs/inline-size}#bgMenu .sWords b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}@container bgs (max-width:14rem){#bgMenu .top{padding:.25rem}#bgMenu .top > button:not(.msong){padding-inline:.375rem;gap:.5rem}#bgMenu .top .tile{width:2.75rem;height:1.75rem}#bgMenu .msong{padding-inline:.125rem .375rem;gap:.25rem}#bgMenu .foot{padding-inline:.75rem;font-size:.875rem;gap:.5rem}}@container bgs (max-width:12rem){#bgMenu .msong .n,#bgMenu .top .tile{display:none}}
+@media (hover:hover){#bgMenu button:hover:not([aria-checked=true],:disabled),button.sRow:hover{background:var(--hover)}}
+@media (max-width:47.99rem){.sWords{display:grid;gap:0;line-height:1.3}.sRow{min-height:3.125rem}body[data-choose] .sRow{min-height:3.25rem}#bgMenu .msong{min-height:3rem}}
+
+/* ---- the songs of one item, as pieces of one line. Each is one button, so there is no gap between two of them ---- */
+.parts{--gap:.75rem;display:grid;gap:var(--gap);min-width:0}.part{min-width:0;display:grid;align-content:start;container-type:inline-size}
+.part button{position:relative;display:grid;gap:.25rem;align-content:start;min-width:0;padding:.125rem calc(var(--gap)/2);margin:0 calc(var(--gap)/-2);border-radius:.5rem;text-align:left;font-size:.875rem;line-height:1.3;color:var(--soft)}.part button > span{display:grid;align-content:center;min-width:0;min-height:2.375rem}.part button :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.part b{font-weight:600}.part small{font-size:.8125rem}
+.part.on b{color:var(--a)}.part button:disabled{opacity:1;cursor:default}
+@media (hover:hover){.part button:not(:disabled):hover{background:var(--hover);color:var(--light)}}
+@container (max-width:3rem){.part button :is(b,small){visibility:hidden}}
+/* Many songs: there is no room for the names, so the one under the mouse shows its own. */
+@media (hover:hover){@container (max-width:3rem){.part button:is(:hover,:focus-visible) > span{position:absolute;top:100%;left:0;width:max-content;max-width:16rem;grid-auto-flow:column;gap:.5rem;pointer-events:none}.part.late button:is(:hover,:focus-visible) > span{left:auto;right:0}.part button:is(:hover,:focus-visible) :is(b,small){visibility:visible;color:var(--light)}}}
+@media (hover:none){@container (max-width:1.75rem){.part button{pointer-events:none}}} /* too thin for a finger: a press beside it would start another song */
+@container stage (max-height:16.5rem){.part button > span{min-height:1.25rem}.part button{padding-block:0}.part small{display:none}}
+@container stage (max-height:11.5rem){.parts{display:none}}
+/* the line of the item, its time under it, and its buttons beside it */
+.time{gap:.125rem}.where{position:relative;flex:1;min-width:0;display:grid;align-content:center;height:2.875rem;margin-right:.5rem}.where #seek{height:1.625rem}.where #pTime{position:absolute;left:0;top:calc(50% + .6875rem);font-size:.9375rem;line-height:1.1;pointer-events:none} /* the line stands at the height of the buttons beside it, and the time hangs below it */
+.time > .square svg.i{width:1.25rem;height:1.25rem}.time .vol{flex:0 0 10.5rem;margin:0 .25rem 0 0}.time .vol #mute{margin:0}#full{margin-right:-.5rem}
+@media (max-width:47.99rem){.time{gap:.25rem 0}.time > .square{width:2.625rem}.where{flex:1 1 0;margin-right:.25rem}.time .vol{order:1;flex:1 0 100%;margin:0}}
+@media (max-width:47.99rem){#pState{margin-right:.5rem}}
+/* On a laptop the line has the whole width, with the time at its ends. Under it: back to the beginning and once more, for all that the line stands for, then the volume and the full screen */
+.little:disabled{opacity:.45}.reps{display:flex;align-items:center;gap:.375rem;flex:none}.reps[hidden]{display:none}:is(.reps,.mine) svg.i{width:1.0625rem;height:1.0625rem}#pTime b{font-weight:600}
+body:not(.phone) #controls{padding-top:.5rem}body:not(.phone) .time{flex-wrap:wrap;gap:.25rem .5rem}body:not(.phone) .where{order:-2;flex:1 1 100%;height:2.25rem;margin:0;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.75rem}body:not(.phone) .where #seek{grid-area:1/2}body:not(.phone) .where #pTime{display:contents}body:not(.phone) #pTime b{grid-area:1/1;font-weight:600;font-variant-numeric:tabular-nums}body:not(.phone) #pTime span{grid-area:1/3;font-variant-numeric:tabular-nums}body:not(.phone) #pTime i{display:none}body:not(.phone) .time .vol{margin-left:auto}body:not(.phone) .time #full{height:2.25rem}@media (max-width:47.99rem){body:not(.phone) .time #full{margin-left:auto}}
+/* less room beside the volume: the words stay, their signs go */
+body:not(.phone) .time{container:under/inline-size}@container under (max-width:40rem){body:not(.phone) .reps svg.i{display:none}body:not(.phone) .reps .little{padding:0 .625rem}}@container under (max-width:35rem){body:not(.phone) .reps{gap:.25rem}body:not(.phone) .reps .little{padding:0 .4375rem;font-size:.8125rem}}
+/* still less: the full screen moves up beside the line, and the volume takes what is left, or a row of its own */
+@container under (max-width:33.75rem){body:not(.phone) .where{flex-basis:calc(100% - 4rem)}body:not(.phone) .time #full{order:-1}body:not(.phone) .time .vol{flex:1 1 9.75rem;min-width:0;margin-right:0}}
+/* a low window: the volume stays in the row, so that Pause and Next stay in the window */
+@media (min-width:64rem) and (max-height:38rem){@container under (max-width:33.75rem){body:not(.phone) .time .vol{flex:1 1 6rem}body:not(.phone) .time .vol output{display:none}}}@media (min-width:64rem) and (max-height:32rem){body:not(.phone) #controls{padding-block:0}}
+/* On a phone they have a row of their own, below the line and its time */
+#againRow[hidden]{display:none}#againRow{margin-top:.625rem}@media (max-width:47.99rem){#againRow{display:flex;flex:1 0 100%}#againRow .reps{flex:1 1 auto;min-width:0}#againRow svg.i{display:none}#againRow .little{flex:1 1 auto;justify-content:center;min-height:2.75rem;padding:0 .375rem}}
+
+/* ---- Restart, Loop and Next for the song that is on. They stand at its name: under it, in its row of the list, or beside it below the display ---- */
+.either{display:inline-grid;justify-items:center}.either::after{content:attr(data-other);height:0;overflow:hidden;visibility:hidden}.mine{display:flex;gap:.5rem;min-width:0}.mine:empty{display:none}.psong .mine{padding:.125rem .75rem .625rem}#songBox{pointer-events:auto;flex:none}
+@media (max-width:47.99rem){.mine{gap:.375rem}.mine svg.i{display:none}.mine .little{flex:1 1 auto;justify-content:center;min-height:2.75rem;min-width:0;padding:0 .375rem}.psong .mine{padding:0 .5rem .5rem}}
+/* below the display: with less room the signs go first, and then the buttons get a row of their own. They get that also when something else has to be pressed there */
+.lowKeys #low{flex-wrap:wrap}.lowKeys:has(#under:not(:empty),#ends:not([hidden])) #songBox{order:9;flex:1 0 100%}
+@container stage (max-width:46rem){#songBox svg.i{display:none}}
+@media (min-width:48rem){@container stage (max-width:42rem){.psong .mine{gap:.375rem;flex-wrap:wrap}.psong .mine svg.i{display:none}.psong .mine .little{padding:0 .5625rem}}}
+@container stage (min-width:34rem) and (max-width:42rem){.lowKeys #views svg.i{display:none}#songBox{gap:.375rem}#songBox .little{padding:0 .5625rem}}
+@media (min-width:48rem){@container stage (min-width:34rem){.lowKeys #nowSong{justify-items:start;text-align:left}}}
+@container stage (max-width:33.99rem){#songBox{order:9;flex:1 0 100%}#songBox .little{flex:1 1 auto;justify-content:center}#page .stage.lowKeys :is(#seen,#film,#own,#ytMirror){inset:0 0 6.25rem;height:calc(100% - 6.25rem)}#page .stage.lowKeys #low{min-height:6.25rem}}
+/* A phone gives an item with many songs a higher player, with the display and with the list alike, so nothing below it moves when somebody changes between them. */
+@media (max-width:47.99rem){#player .stage.many:not(:fullscreen,.whole){height:calc(clamp(13.25rem,min(56.25vw,70svh),26rem) + 6.625rem)}#songBox{order:9;flex:1 0 100%}#page .stage.lowKeys:not(:fullscreen,.whole) :is(#seen,#film,#own,#ytMirror){inset:0 0 6.625rem;height:calc(100% - 6.625rem)}#page .stage.lowKeys:not(:fullscreen,.whole) #low{min-height:6.625rem}
+  /* the menu of the item is open: the name and the buttons of the song are in there, so the picture ends at its switch */
+  #player.brief .stage.many:not(:fullscreen,.whole){height:calc(clamp(13.25rem,min(56.25vw,70svh),26rem) + 3.5rem)}#page #player.brief .stage.lowKeys:not(:fullscreen,.whole) :is(#seen,#film,#own,#ytMirror){inset:0 0 3.5rem;height:calc(100% - 3.5rem)}#page #player.brief .stage.lowKeys:not(:fullscreen,.whole) #low{min-height:3.5rem}}
+/* the card with these buttons: a low window takes the room from between them, and from the wave */
+/* The signs at the bottom float over the card, so no place is kept for them. Where one would lie on words, giveRoom in screen.js makes room: the wave gives way, and the name stays where it is. */@media (min-width:48rem){.stage:not(.both) #card{padding-bottom:1.25rem}@container stage (max-height:16.5rem){.stage:not(.both) #card{padding-bottom:.75rem}}}#card.tight{grid-auto-rows:max-content}@container stage (max-height:12.5rem){#page #card.tight:has(> .mine){gap:.25rem}}
+@container stage (max-height:24rem){#card:has(> .mine){gap:.625rem}#card:has(> .mine) .wave{height:3rem}}@container stage (max-height:17rem){#card:has(> .mine){gap:.5rem;padding:.625rem 1rem}#card:has(> .mine) .wave{height:2rem}#page #card:has(> .mine) .head{min-height:0}}@container stage (max-height:14.5rem){#card:has(> .mine) .parts{display:none}}
+/* the list in a low window: the song's name and its buttons, without the wave. The line below shows the place too */
+@media (min-width:48rem){@container stage (max-height:14rem){.psong.on .inside{display:none}}}
+/* in the sheet of a phone: the same buttons once more, with the name of the song */
+#sheetSong{display:none}#mainSheet #sheetSong:not(:empty){display:grid;grid-template-columns:fit-content(calc(100% - 4.5rem)) minmax(0,1fr);align-items:baseline;gap:.375rem .625rem;flex:1 0 100%;margin-top:.75rem}#sheetSong b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#sheetSong small{color:var(--soft);white-space:nowrap}#sheetSong .mine{grid-column:1/-1}
+.tile.lent > svg.i{position:absolute;left:.125rem;bottom:.125rem;z-index:1;width:1.125rem;height:1.125rem;padding:.1875rem;border-radius:.25rem;background:#06131ccc;color:#fff}.photo.lent > span:not(.grip){position:absolute;left:0;right:0;bottom:0;padding:.125rem .5rem;background:#06131ccc;color:#fff;font-weight:600}
+/* Beside the line, for the song that is on: the same sign with a small 1, or the sign of an endless loop, and a menu. Repeat item, in the top bar, is for the whole item */
+#ways button > :last-child:is(svg){margin-left:auto}#ways svg.i{width:1.25rem;height:1.25rem}
+.little.lit{border-color:var(--a);background:var(--on);color:var(--a)}
+@media (min-width:48rem){body.phone .time{flex-wrap:wrap}body.phone #againRow{display:flex;justify-content:flex-end;flex:1 0 100%}body.phone #againRow[hidden]{display:none}}
+@media (max-width:23rem){#againRow .little,.mine .little{padding:0 .1875rem;font-size:.8125rem}#againRow .reps,.mine{gap:.25rem}}@media (max-width:19rem){#againRow .little,.mine .little{white-space:normal;line-height:1.2}}@media (max-width:27rem){body:not(.phone) .presses{gap:.375rem}body:not(.phone) .presses #play{padding-inline:.25rem;font-size:1.125rem}}
+/* An item started late or early: whether the times after it move along */
+#late{display:flex;align-items:center;gap:.5rem;margin:0 0 .625rem;padding:.5rem .625rem .5rem .875rem;border:1px solid var(--border);border-radius:.8125rem;background:var(--field)}#late p{flex:1 1 0;min-width:0;line-height:1.3}#late p span{display:block}#late .little{flex:none}
+body.phone #late{max-width:40rem;margin:0 auto .5rem;background:var(--surface)}
+/* Which of the two Displays guests see, while Display is on */
+/* Display with more than one to choose from */
+.menu.faces{overflow:auto;min-width:15rem;max-width:min(22rem,calc(100vw - 1rem))}.menu.faces > button{padding:.3125rem .75rem .3125rem .3125rem;text-align:left}.faces .tile{flex:none;width:4rem;height:2.25rem}.faces .words{flex:1}.faces small{font-size:.8125rem;color:var(--soft)}.faces [aria-checked=true] small{color:inherit}.menu.faces > button > svg.i:last-child{flex:none;margin-left:auto}
+/* on the laptop it is as wide as its button: the picture says which one it is, and the name of the file comes under the mouse */
+.menu.faces.slim{min-width:0;max-width:none;padding:.25rem;container:face/inline-size}.menu.faces.slim > button{gap:.375rem;min-height:2.25rem;padding:.25rem .375rem .25rem .25rem;font-size:.875rem;white-space:nowrap}.slim .tile{width:2.25rem;height:1.25rem;border-radius:.25rem}.slim .tile svg.i{width:.875rem;height:.875rem}.menu.slim > button small{display:none}.menu.faces.slim > button > svg.i:last-child{width:.875rem;height:.875rem}
+@container face (max-width:8.375rem){.menu.faces.slim > button > svg.i:last-child{display:none}} /* no room for the tick: the colour says it */
+@container face (max-width:6.75rem){.menu.faces.slim .tile{display:none}.menu.faces.slim > button{justify-content:center;padding:.25rem .125rem}.menu.faces.slim .words{flex:none}}@container face (max-width:4.5rem){.menu.faces.slim > button{font-size:.8125rem}}
+#black.more span{display:inline-flex;align-items:center;justify-content:center;gap:.25rem;white-space:nowrap}#black.more span svg.i{width:.875rem;height:.875rem}body.phone #black{position:relative}body.phone #black.more span svg.i{position:absolute;top:.3125rem;right:.3125rem}@media (max-width:23.5rem){body.phone #black.more span{font-size:.8125rem;letter-spacing:-.01em}}
+@media (min-width:64rem) and (min-height:30.01rem){body.phone #late{grid-column:1/-1;max-width:none;width:100%;margin:0 0 .625rem}}
+@media (max-width:26rem){#late{padding-left:.75rem;padding-right:.5rem;gap:.375rem;font-size:.9375rem}#late .little{padding:0 .625rem}#fAdd .key{padding:0 .375rem;gap:.375rem}}
+@media (max-height:30rem) and (orientation:landscape){body.phone #dock:has(#late:not([hidden])){flex-wrap:wrap;row-gap:0}body.phone #late{flex:1 0 100%;max-width:none}body.phone #late{margin-bottom:.375rem;padding-block:.25rem}#late p span{display:inline;margin-left:.5rem}}
+@media (min-width:48rem) and (max-height:30rem) and (orientation:landscape){body.phone #bedBar{flex:0 0 13rem}}
+@media (max-width:57rem) and (max-height:30rem) and (orientation:landscape){body.phone #dock .presses button svg.i{display:none}body.phone #dock .presses button{padding-inline:.375rem}} /* a small phone on its side: the words have the room, and stay whole */
+@media (max-width:45rem) and (max-height:30rem) and (orientation:landscape){body.phone #dock .now{flex-basis:8rem;min-width:7rem}body.phone #dock .presses button{flex:1 0 auto;min-width:0}body.phone #nextKey small{display:none}}
+.card.fresh{border-color:var(--a);box-shadow:0 0 0 1px var(--a)}
+.shot .square{position:absolute;top:.25rem;right:.25rem;width:2.25rem;min-height:2.25rem;height:2.25rem;background:#06131ccc;color:#fff}.shots.pick{margin-top:.5rem;padding-top:.625rem;border-top:1px solid var(--border)}.shot.add small{text-align:center;background:none;color:inherit}.shot small{position:absolute;inset:auto 0 0;padding:.125rem .375rem;background:#06131ccc;color:#fff;font-size:.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+
+#late.gone{visibility:hidden}
+@media (max-width:63.99rem){body:not(.phone):has(#dock #late:not([hidden])) #page{padding-bottom:12.5rem}}
+/* Pause and Next always stay in the window. What stands above them scrolls, when there is no room left */
+@media (min-width:64rem) and (max-height:45rem){body:not(.phone) #late{padding-block:.125rem;margin-bottom:0}body:not(.phone) #controls:has(#late:not([hidden])){flex:0 1 auto;min-height:0;overflow-y:auto}body:not(.phone) #late p span{display:inline;margin-left:.5rem}}
+/* The display of an open item, chosen like the ones in Settings, and what each song does at its end */
+.shot .take{position:absolute;inset:0;display:grid;place-items:center;color:inherit}.shot.on{border-color:var(--a);box-shadow:0 0 0 .125rem var(--a)}.shot.on small{color:var(--a)}
+#fFaces{margin-top:0}#fTop #fAdd.one{display:grid}.photo.lent > svg.i{bottom:1.75rem}@media (pointer:coarse){.photo.lent:has(.grip) > span:not(.grip){left:2.375rem;padding:.125rem 0 .125rem .25rem;font-size:.6875rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.square.way{width:3.5rem;flex:none;display:flex;align-items:center;justify-content:center;gap:.375rem}
+#fLoop{display:grid;gap:.5rem}
+@media (max-width:26rem){.square.way{width:2.75rem}}
+
+/* Display or Songs: the switch in the preview of an item that has both. It stands in a strip of its own under the picture, with the song that is on. */
+#views{pointer-events:auto;flex:none}#views i{font-style:normal}#under:empty{display:none}.stage.both #low{display:flex;align-items:center}
+#nowSong{flex:1;min-width:0;display:grid;justify-items:end;line-height:1.25;text-align:right}#nowSong :is(b,small){max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#nowSong b{font-size:.9375rem;font-weight:600}#nowSong small{font-size:.8125rem;color:var(--soft)}
+.stage.both #tiny{display:block;top:auto;bottom:.4375rem;right:.75rem;width:4.75rem;z-index:6}.stage.both #tiny figcaption{display:none}.stage.both:has(#tiny:not([hidden])) #low{padding-right:5.5rem}#page .stage.both #low{background:var(--well)!important}
+/* When something can be pressed there, or the end is near, that gets the room: the small picture goes back into the corner of the video, and the strip grows upwards. */
+#page .stage.both:has(#under:not(:empty),#ends:not([hidden])) #low{padding-right:.75rem}#page .stage.both:has(#under:not(:empty),#ends:not([hidden])) #tiny{top:.75rem;bottom:auto;width:7rem}#page .stage.both:has(#under:not(:empty),#ends:not([hidden])) #tiny figcaption{display:block}#page .stage.songsOn:has(#under:not(:empty),#ends:not([hidden])) #tiny{display:none}
+@media (min-width:48rem){.stage.both{background:var(--well)}.stage.both :is(#seen,#film,#own,#ytMirror){inset:0 0 3.5rem;height:calc(100% - 3.5rem);background:var(--black)}.stage.both #card{bottom:3.5rem;padding-bottom:1.25rem}.stage.both #low{inset:auto 0 0;min-height:3.5rem;padding:.4375rem .75rem}}
+@container stage (max-width:48rem){.stage.both:has(#under:not(:empty),#ends:not([hidden])) #views :is(i,span){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.stage.both:has(#under:not(:empty)) #ends{font-size:.8125rem;min-width:0;flex-shrink:99;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}#page .stage.both #ends[hidden]{display:none}}
+@media (max-width:47.99rem){#low #views{display:inline-flex;flex:none}#low #views button{padding:0 .625rem}.stage.both:has(#under:not(:empty),#ends:not([hidden])) #views :is(i,span){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.stage.both:has(#under:not(:empty)) #ends{flex:1 0 4.75rem;min-width:4.75rem;padding:0 .5rem}}@media (max-width:24rem){.stage.both:has(#ends:not([hidden])) .tune > span{display:none}}
+
+/* The songs of an item, with their names. The one that is on has its wave under it. */
+#page #card:has(.psongs){padding:.5rem;align-content:start;gap:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--bar) transparent;background:var(--well)}
+.psongs{position:relative;display:grid;align-content:start;gap:.125rem;min-width:0}.psongs .note{padding:.375rem .5rem .5rem}
+.psong{border-radius:var(--r2);min-width:0}.psong > button{display:flex;align-items:center;gap:.625rem;width:100%;min-height:2.875rem;padding:.125rem .75rem .125rem .5rem;border-radius:var(--r2);text-align:left}.psong > button:disabled{opacity:1;cursor:default}
+.psong .no{flex:none;width:1.5rem;display:grid;place-items:center;color:var(--soft);font-size:.875rem;font-variant-numeric:tabular-nums}.psong > button > svg.i{flex:none;width:1.125rem;height:1.125rem;color:var(--soft)}.psong .no svg.i{width:1rem;height:1rem;color:var(--a)}
+.psong .tWords{flex:1;min-width:0;display:grid;line-height:1.25}.psong .tWords :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.psong b{font-weight:600}.psong small{color:var(--soft);font-size:.8125rem}.psong .n{font-size:.875rem;color:var(--soft);font-variant-numeric:tabular-nums}
+:is(.psong,.part) > button:disabled{pointer-events:none}/* so a press there still reaches the page, which may know what it was meant for */.psong.on{background:var(--on)}.psong.on > button{color:var(--a);cursor:default}.psong .inside{padding:0 .75rem .5rem}.psong .inside .wave{display:block;width:100%;height:2.75rem}.inside[data-from],.part button[data-from]{cursor:pointer}
+@media (hover:hover){.psong:not(.on) > button:not(:disabled):hover{background:var(--hover)}}
+
+/* The song under a finger that moves the line. */
+#tip{position:absolute;z-index:7;bottom:calc(50% + 1.0625rem);left:0;display:flex;align-items:baseline;gap:.625rem;max-width:20rem;padding:.5rem .75rem;border-radius:var(--r2);background:var(--light);color:var(--black);white-space:nowrap;font-size:.9375rem;box-shadow:0 .25rem 1rem #0006;pointer-events:none}#tip b{font-weight:650;overflow:hidden;text-overflow:ellipsis}#tip small{color:inherit;font-size:.8125rem;opacity:.75;font-variant-numeric:tabular-nums}
+#tip::after{content:"";position:absolute;top:100%;left:var(--tip,50%);margin-left:-.375rem;border:.375rem solid #0000;border-top-color:var(--light)}@media (hover:none){#tip{bottom:calc(50% + 1.75rem)}}
+#player,#controls{overflow:visible}#controls{position:relative;z-index:6}
+
+/* Where a file for the open item comes from. */
+#fAdd{position:relative}.card .press.in{color:var(--a)}
+/* The small picture of the projector lies in the corner, so the list of songs leaves it room. */
+@media (min-width:48rem){#page .stage:not(.both) #card:has(.psongs):has(~ #tiny:not([hidden])){padding-right:8.25rem}}
+
+/* ---- lists of choices ----
+   On a laptop the list of a category looks like every other menu, and is exactly as wide as its field. A phone opens the list of its system, which is made for a thumb. A browser that can't do this shows its own list. */
+@supports (appearance:base-select){
+  body:not(.phone) select{appearance:base-select;-webkit-appearance:base-select}
+  body:not(.phone) select::picker(select){appearance:base-select;position-area:bottom span-right;width:anchor-size(width);min-width:0;max-width:none;margin:.375rem 0;padding:.375rem;border:1px solid var(--edge);border-radius:.8125rem;background:var(--menu);color:var(--light);box-shadow:0 1rem 2.5rem #000b;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
+  body:not(.phone) select::picker-icon{display:none}
+  body:not(.phone) select.text{display:flex;align-items:center}body:not(.phone) .librow select.text{justify-content:flex-start;text-align:left;text-align-last:left;padding-left:.8125rem}
+  body:not(.phone) select option{display:flex;align-items:center;gap:.6875rem;min-height:2.625rem;padding:.25rem .75rem;border-radius:var(--r2);background:none;color:var(--light);font-weight:600;font-size:.9375rem;line-height:1.25;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer;outline-offset:-.125rem}
+  body:not(.phone) select option::checkmark{display:none}
+  body:not(.phone) select option:checked{background:var(--on);color:var(--a)}
+  body:not(.phone) select option:not(:checked):is(:hover,:focus-visible){background:var(--hover)}
+  body:not(.phone) select option svg.i{width:1.125rem;height:1.125rem;flex:none}
+  /* the small one on the card of a file: its word in the middle of its height, and rows as tight as it is */
+  body:not(.phone) .sorts select.sort{display:flex;align-items:center;text-align:left;white-space:nowrap;overflow:hidden}body:not(.phone) select.sort::picker(select){padding:.25rem}body:not(.phone) select.sort option{gap:.375rem;min-height:2.25rem;padding:.25rem .4375rem;font-size:.8125rem}body:not(.phone) select.sort option svg.i{display:none}
+  body:not(.phone) select hr{border:0;border-top:1px solid var(--border);margin:.25rem .5rem}
+}
+
+/* A photo or a video in full size, beside the show. Full screen fills the whole laptop. On a phone it always fills the page. */
+#run{position:relative}#ear .go{display:none}
+#ear.fullview{position:absolute;inset:0;z-index:7;grid-template:auto minmax(0,1fr) auto/auto minmax(0,1fr) auto auto;gap:0;padding:0;border:0;background:var(--menu)}
+#ear.fullview > .words{grid-area:1/1/2/3;display:flex;align-items:baseline;gap:.625rem;padding:0 .5rem 0 1.25rem;min-width:0}#ear.fullview > .words b{font-size:1.125rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#ear.fullview > .words small{flex:none;font-size:.875rem}
+#ear.fullview > #earFull{grid-area:1/3}#ear.fullview > #earClose{grid-area:1/4}#ear.fullview > :is(#earFull,#earClose){margin:.625rem .375rem .625rem 0}
+#ear.fullview > #earPic{grid-area:2/1/3/-1;position:relative;width:100%;height:100%;border-radius:0;background:var(--black)}#ear.fullview > #earPic :is(img,video){position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain}
+#ear.fullview > #earPlay{grid-area:3/1}#ear.fullview > .r{grid-area:3/2/4/4}#ear.fullview > #earMute{grid-area:3/4}#ear.fullview > :is(#earPlay,#earMute){margin:.5rem .625rem}#ear.fullview > [hidden]{display:none}
+#ear.fullview > .go:not([hidden]){display:grid;grid-area:2/1/3/-1;align-self:center;z-index:1;border-radius:50%;margin:0 .875rem;background:#000a;color:#fff;border:1px solid #fff5}#ear > #earPrev{justify-self:start}#ear > #earNext{justify-self:end}#earNext svg.i{scale:-1 1}
+#ear.fullview:is(.whole,:fullscreen){position:fixed;inset:0;z-index:60;width:100%;height:100%}body.phone #ear.fullview{position:fixed;inset:0;z-index:60;margin:0;border:0;padding-bottom:env(safe-area-inset-bottom)}
+@media (max-width:63.99rem){body:not(.phone) #ear.fullview{position:fixed;inset:0;z-index:60;border:0;border-radius:0}}
+/* The songs over the whole screen of a laptop: two columns, so a long list needs no scrolling */
+@media (min-width:60rem){#page .stage.songsOn:is(:fullscreen,.whole) #card{padding:1rem}.stage.songsOn:is(:fullscreen,.whole) .psongs{display:block;columns:2;column-gap:1rem}.stage.songsOn:is(:fullscreen,.whole) .psongs > *{break-inside:avoid;margin-bottom:.125rem}.stage.songsOn:is(:fullscreen,.whole) .psong b{font-size:1.0625rem}}

@@ -1,14 +1,25 @@
 /* What the player shows: on the big screen, and on a phone that plays by itself. */
 .screen,.screen>*{position:absolute;inset:0}
 .screen{background:#000}
-.rest{background:#000 center/contain no-repeat}
-.still{width:100%;height:100%;object-fit:contain;background:#000;opacity:0;transition:opacity .8s linear}
+.rest{background:#000;isolation:isolate}
+.display{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.display:not([src]){visibility:hidden}
+.behind{position:absolute;inset:0;background:#000;opacity:0;transition:opacity 1.2s linear}
+.behind.on{opacity:1}
+.layers{position:absolute;inset:0;isolation:isolate}
+.behind video,.behind img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.behind video:not([src]),.behind img:not([src]){visibility:hidden}
+.behind img{opacity:0;transition:opacity var(--turns,1.6s) linear}
+.behind img.on{opacity:1}
+.still{width:100%;height:100%;object-fit:contain;background:#000;opacity:0;transition:opacity var(--shows,.8s) linear}
 .still.on{opacity:1}
 .slot{opacity:0;transition:opacity 1s linear}
 .slot.on.has-picture{opacity:1;background:#000}
-.slot video,.slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.slot :is(video,img,canvas){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.slot canvas[hidden]{display:none}
+.slot iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+.tubeSong{position:absolute;inset:0;opacity:0;pointer-events:none}.tubeSong iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
 .slot video:not([src]),.slot img:not([src]){visibility:hidden}
-.slot img{opacity:0;transition:opacity 1.2s linear}
+.slot img{opacity:0;transition:opacity var(--turns,.8s) linear}
 .slot img.on{opacity:1}
-.curtain{background:#000;opacity:0;pointer-events:none;transition:opacity .4s linear;z-index:9}
+.curtain{background:#000;opacity:0;pointer-events:none;transition:opacity var(--shows,.8s) linear;z-index:9}
 .curtain.on{opacity:1}
