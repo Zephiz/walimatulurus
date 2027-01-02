@@ -12,6 +12,7 @@ const TABS = [['music', 'Music', 'music'], ['videos', 'Videos', 'video'], ['phot
 const NONE = { music: 'No songs yet', videos: 'No videos yet', photos: 'No photos yet' };
 const slide = (id, name, more = '') => `<input type="range" id="${id}" min="0" max="100" step="1" value="0" aria-label="${name}" ${more}>`;
 const lock = lever('lock', `${icon('unlock')}<span class="wideOnly">Lock for <span>event</span></span>`, false, 'aria-label="Lock for the event"');
+const lockHere = lever('lock', `${icon('unlock')}<span class="t">Lock</span>`, false, 'aria-label="Lock for the event" title="Lock for the event"'); // on a remote device
 const phones = lever('phones', `${icon('phone')}<span class="wideOnly">Remote <span>control</span></span>`, true, 'aria-label="Remote control" title="Remote control"');
 
 // The page itself. It is made once, and after that only what changed is written.
@@ -28,7 +29,7 @@ export function build(phone) {
   page.innerHTML = `<header id="top"><div class="name"><p class="eyebrow">Walimatulurus<span class="far"><i>/</i>1 January 2027</span></p><h1><button id="event" disabled aria-haspopup="menu" aria-expanded="false" title="Change the event"><span></span>${icon('down')}</button></h1></div>
     ${phone ? '' : `<div class="tops">${lock}${location.port === '8722' ? '' : phones}<span class="line"></span><button class="link" id="offlineKey" aria-expanded="false">${icon('download')}<span class="t">Offline <span>files</span></span></button><button class="link" id="projector"></button><span class="line"></span>`}
     <span id="clock"></span><button class="square" id="gear" aria-label="Settings, checks and help" aria-expanded="false">${icon('gear')}</button>${phone ? '' : '</div>'}</header>
-  ${phone ? `<div id="where"><button class="link a" id="who" aria-haspopup="menu" aria-expanded="false"></button><span class="link" id="projector"></span><button class="link" id="offlineKey" aria-expanded="false" hidden>${icon('download')}<span>Offline files</span></button><span class="gap"></span><span class="link" id="lock" hidden>${icon('lock')}Locked</span></div>` : ''}
+  ${phone ? `<div id="where"><button class="link a" id="who" aria-haspopup="menu" aria-expanded="false"></button><button class="link" id="projector" data-do="projector"></button><button class="link" id="offlineKey" aria-expanded="false" hidden>${icon('download')}<span>Offline files</span></button><span class="gap"></span>${lockHere}</div>` : ''}
   <div id="warn"></div>
   <main id="deck">
     <section class="panel" id="player" aria-label="Player">
@@ -97,7 +98,7 @@ export function draw(ctx, editor) {
 
 // Remote control is kept on this laptop, not in the show.
 export const phonesOn = ctx => ctx.link.relay?.allowed ?? localStorage.getItem('phones') !== 'off';
-function drawTop(ctx) { const out = !!ctx.link.barred, show = out ? ctx.state.show : ctx.show, el = $('#lock'), event = $('#event'), shut = out || show.lock; words(event.firstElementChild, runOf(show).name); event.disabled = shut; if (ctx.phone) return void (el.hidden = !show.lock); if ($('#phones')) setLever($('#phones'), phonesOn(ctx)); setLever(el, show.lock); if (el.is !== show.lock) { el.is = show.lock; el.firstElementChild.outerHTML = icon(show.lock ? 'lock' : 'unlock'); const t = $('.wideOnly', el); if (t) t.innerHTML = `${show.lock ? 'Locked' : 'Lock'} for <span>event</span>`; } }
+function drawTop(ctx) { const out = !!ctx.link.barred, show = out ? ctx.state.show : ctx.show, el = $('#lock'), event = $('#event'), shut = out || show.lock; words(event.firstElementChild, runOf(show).name); event.disabled = shut; el.disabled = out; if ($('#phones')) setLever($('#phones'), phonesOn(ctx)); setLever(el, show.lock); if (el.is !== show.lock) { el.is = show.lock; el.firstElementChild.outerHTML = icon(show.lock ? 'lock' : 'unlock'); const t = $('.wideOnly', el); if (ctx.phone) $('.t', el).textContent = show.lock ? 'Locked' : 'Lock'; else if (t) t.innerHTML = `${show.lock ? 'Locked' : 'Lock'} for <span>event</span>`; } }
 export function tick() { const now = new Date(), [t, half] = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }).split(' '); const [h, m, s] = t.split(':'); put($('#clock'), `${h}:${m}<i>:${s}</i><small>${half}</small>`); }
 
 // ---- the player ----

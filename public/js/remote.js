@@ -9,9 +9,10 @@ import { State } from './state.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
 
+// Each laptop can have a projector of its own. This device controls one of them: mine, its number on the line, and follows, its own mark, which it still has when it comes back with another number.
 export class RemoteLink extends EventTarget {
   constructor() {
-    super(); this.own = null; this.laptops = new Map(); // own: this phone plays the show itself, because no laptop does this.mine = null; this.picture = null; this.sent = null; this.signedOut = false;
+    super(); this.own = null; this.laptops = new Map(); this.mine = this.follows = this.picture = this.sent = null; this.signedOut = false; // own: this phone plays the show itself, because no laptop does
     this.room = new Room('phone');
     this.room.addEventListener('change', () => { if (this.room.open) { this.openedAt = Date.now(); this.order('hello'); } else { this.laptops.clear(); this.pick(); } this.fire('status'); });
     this.room.addEventListener('message', ({ detail }) => this.take(detail));
@@ -39,24 +40,31 @@ export class RemoteLink extends EventTarget {
   take(m) {
     if (m.type === 'gone') { this.laptops.delete(m.laptop); this.pick(); return this.fire('status'); }
     if (m.type === 'clock') return this.laptops.get(m.laptop)?.clock.hear(m.there, Date.now(), m.asked);
-    if (m.type === 'state') { const heard = Date.now(), clock = this.laptops.get(m.laptop)?.clock || new Clock(); if (m.stamp) clock.hear(m.stamp, heard); this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, off: m.off, heard, stamp: m.stamp, clock }); if (this.sent && !this.sent.failed) this.sent = null; this.pick(); return this.fire('status'); }
+    if (m.type === 'state') { const heard = Date.now(), clock = this.laptops.get(m.laptop)?.clock || new Clock(); if (m.stamp) clock.hear(m.stamp, heard); this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, off: m.off, who: m.who || null, heard, stamp: m.stamp, clock }); if (this.sent && !this.sent.failed) this.sent = null; this.pick(); return this.fire('status'); }
     if (m.type === 'name') return this.rename(m.name);
     if (m.type === 'show') return this.fire('message', m);
     if (!this.mine) this.mine = m.laptop;
     if (m.laptop === this.mine) this.fire('message', m);
   }
-  // With two laptops on, follow the one with the big screen, and of those the one that is playing. Right after connecting they answer one after the other. Then it stays with that one.
+  // It begins with the one that has its projector on, and of those the one that plays. Right after connecting they answer one after the other.
+  // Then it stays with that one, also when it is closed or gone for a while: a press that was meant for one projector must never reach another one. Only somebody here chooses another.
   pick() {
-    const all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < 7000), was = this.mine, now = all.find(([id]) => id === was), ready = all.filter(([, x]) => x.status?.ready);
-    const first = Date.now() - this.openedAt < 4000 && !(this.sent || this.pressedAt >= this.openedAt) && now?.[1].status?.state === 'waiting' && ready.some(([, x]) => x.status.state !== 'waiting');
-    if (!now || first || ready.length && !ready.includes(now)) this.mine = (ready.find(([, x]) => x.status.state !== 'waiting') || ready[0] || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
+    const all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < 7000), was = this.mine, now = all.find(([id]) => id === was), ready = all.filter(([, x]) => x.status?.ready), same = this.follows && all.filter(([, x]) => x.who?.id === this.follows).sort((a, b) => b[1].heard - a[1].heard)[0];
+    const first = !this.stays && Date.now() - this.openedAt < 4000 && !(this.sent || this.pressedAt >= this.openedAt) && now?.[1].status?.state === 'waiting' && ready.some(([, x]) => x.status.state !== 'waiting');
+    if (!now && this.follows) this.mine = same?.[0] ?? null;
+    else if (!now || first || ready.length && !ready.includes(now) && !this.follows) this.mine = (ready.find(([, x]) => x.status.state !== 'waiting') || ready[0] || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
+    const { box } = this; if (box?.status?.ready && box.who?.id) this.follows = box.who.id;
     if (this.mine && this.mine !== was) { this.order('hello'); this.compare(); }
   }
+  // The laptops that are connected, each once and with its name. Two with the same name have a number, the same one on every device.
+  get list() {
+    const each = new Map(); for (const [id, x] of this.laptops) { const key = x.who?.id || id; if (Date.now() - x.heard < 7000 && !(each.get(key)?.x.heard > x.heard)) each.set(key, { id, key, x }); }
+    const all = [...each.values()].sort((a, b) => a.key < b.key ? -1 : 1).map(({ id, x }) => ({ id, name: x.who?.name || '', ready: !!x.status?.ready, plays: !!x.status?.ready && (x.status.state === 'playing' || !!x.status.bed), mine: id === this.mine }));
+    return all.map(x => { const same = all.filter(y => y.name === x.name); return { ...x, name: same.length > 1 ? `${x.name || 'Laptop'} ${same.indexOf(x) + 1}` : x.name || 'Laptop' }; });
+  }
+  choose(id) { const x = this.laptops.get(id); if (!x || id === this.mine) return; this.mine = id; this.follows = x.who?.id || null; this.stays = true; this.pressedAt = Date.now(); this.sent = null; this.fire('message', { type: 'desk', desk: null }); this.order('hello'); this.compare(); this.fire('status'); }
   // Compares the two clocks. Each time it asks a few times one after another, because one answer can be slow.
   compare(times = 5) { clearTimeout(this.comparing); if (!this.mine || this.own || document.visibilityState !== 'visible') return; this.order('watch', { asked: Date.now() }); if (times > 1) this.comparing = setTimeout(() => this.compare(times - 1), 300); }
-  // The other laptop, when two have the big screen open.
-  get others() { return [...this.laptops].filter(([id, x]) => id !== this.mine && x.status?.ready).map(([id]) => id); }
-  other() { const [id] = this.others; if (!id) return; this.mine = id; this.pressedAt = Date.now(); this.order('hello'); this.fire('status'); }
   rename(name) { me.name = name; this.order('hello'); this.fire('status'); }
   // What a phone played by itself is told once. When another window of the laptop takes over in that moment, it hears it too.
   order(order, extra = {}) { if (order === 'hello' && extra.played) this.told = { at: Date.now(), extra }; else if (order === 'hello' && Date.now() - this.told?.at < 5000) extra = { ...this.told.extra, ...extra }; if (order === 'hello') extra = { who: { id: me.id, name: me.name, kind: me.kind }, ...extra }; return this.room.send({ order, laptop: this.mine || undefined, ...extra }); }

@@ -12,7 +12,7 @@ const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Cho
 
 class Relay {
   constructor() {
-    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.work = Promise.resolve(); this.other = this.shown = this.left = this.took = 0; // took: when this laptop took the projector from another one. left: when the projector went from here to another laptop. other: when another laptop last said that it is on the projector. shown: when this one said so
+    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.work = Promise.resolve(); this.near = new Map(); this.shown = 0; // near: the other laptops with a projector of their own. shown: when this one last said that it has one
     this.ids = null; this.who = new Map(); // ids: the phones that are connected. who: which phone each of them is, as it said itself
     this.status = null; this.heard = 0; this.desk = null; this.deskHeard = 0; this.key = ''; this.at = 0; this.place = null;
     this.line.onmessage = ({ data }) => this.local(data);
@@ -46,41 +46,40 @@ class Relay {
     this.tell();
   }
   // Tells the laptop's own windows how the phones are doing.
-  tell() { this.say({ to: 'control', type: 'relay', relay: { knows: 6, phones: this.phones, list: this.list, late: this.late, allowed: this.allowed, fresh: this.fresh, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut, full: this.full, other: Date.now() - this.other < 12000 } }); }
+  tell() { this.say({ to: 'control', type: 'relay', relay: { knows: 7, merged: !!this.merged, phones: this.phones, list: this.list, late: this.late, allowed: this.allowed, fresh: this.fresh, online: this.room.open, last: this.last, saving: this.saving, making: this.making, signedOut: this.signedOut, full: this.full, others: this.others, other: this.others.length > 0 } }); }
+  // The other laptops that have their projector on. Each one plays on its own.
+  get others() { return [...this.near.values()].filter(x => Date.now() - x.at < 12000).map(({ name, plays }) => ({ name, plays })); }
 
   // ---- from the laptop's windows ----
   local(data) {
-    if (data?.type === 'status' && Date.now() - this.left > 3000) { const was = this.status?.ready; this.status = data.status; this.heard = Date.now(); if (was !== data.status.ready) this.present(true); this.state(); }
+    if (data?.type === 'status') { const was = this.status?.ready; this.status = data.status; this.heard = Date.now(); if (was !== data.status.ready) this.present(true); this.state(); }
     if (data?.type === 'picture' && this.phones && Date.now() < this.watch && Date.now() - this.pictureAt > 900 && this.room.waiting < 2e5) { this.pictureAt = Date.now(); data.picture.arrayBuffer().then(b => this.room.send(b)); }
     if (data?.type === 'desk') { this.desk = data.desk; this.deskHeard = Date.now(); this.sendDesk(); }
     if (data?.to === 'guest' && data.order === 'reload') this.sync();
-    if (data?.to === 'relay' && data.type === 'take') { this.other = 0; if (this.room.send({ type: 'take', device: me.id })) this.took = Date.now(); return this.tell(); }
     if (data?.to === 'relay' && data.order === 'phones' && data.id) return this.one(data);
     if (data?.to === 'relay' && data.order === 'phones' && data.fresh !== undefined) { localStorage.setItem('phonesNew', data.fresh ? 'on' : 'off'); return this.tell(); }
     if (data?.to === 'relay' && data.order === 'phones') { localStorage.setItem('phones', data.on ? 'on' : 'off'); this.key = ''; this.state(); this.tell(); }
   }
   // ---- to the other laptops ----
-  // This laptop is on the projector: said at once, again every few seconds, and when it ends. asked: another laptop has just come.
+  // This laptop has its projector on: said at once, again every few seconds, when it plays or stops, and when it ends. asked: another laptop has just come.
   present(asked = false) {
-    const on = !!this.status?.ready && Date.now() - this.heard < 3000; if (!this.room.open || !on && !this.shown || on && !asked && Date.now() - this.shown < 5000) return;
-    this.shown = on ? Date.now() : 0; this.room.send({ type: 'presenting', on, device: me.id });
+    const s = this.status && Date.now() - this.heard < 3000 ? this.status : null, on = !!s?.ready, plays = on && (s.state === 'playing' || !!s.bed); if (!this.room.open || !on && !this.shown || on && !asked && plays === this.plays && Date.now() - this.shown < 5000) return;
+    this.shown = on ? Date.now() : 0; this.plays = plays; this.room.send({ type: 'presenting', on, plays, device: me.id, name: me.name });
   }
   // ---- to the phones ----
   state(phone) {
     if (!this.phones || !this.room.open) return;
     const now = Date.now(), s = this.status && now - this.heard < 3000 ? this.status : null, { position, level, sound, bg, stamp = this.heard, drops, ...rest } = s || {}, late = s && runsNow(s) ? (now - stamp) / 1000 : 0;
-    const { off } = this, key = JSON.stringify([rest, this.allowed, off, { ...bg, at: 0 }]), line = position + late - (late ? now / 1000 : 0), same = Math.abs(line - this.place) < 0.03;
+    const { off } = this, key = JSON.stringify([rest, this.allowed, off, me.name, { ...bg, at: 0 }]), line = position + late - (late ? now / 1000 : 0), same = Math.abs(line - this.place) < 0.03;
     if (!phone && key === this.key && (!s || same) && now - this.at < 2000) return; // what plays stood still for a moment, or was moved: the pictures on the other devices have to know it at once
-    if (!phone) Object.assign(this, { key, at: now, place: line }); this.room.send({ type: 'state', status: late ? { ...s, position: position + late } : s, stamp: now, allowed: this.allowed, off, phone }); // stamp: this laptop's clock, when it was there
+    if (!phone) Object.assign(this, { key, at: now, place: line }); this.room.send({ type: 'state', status: late ? { ...s, position: position + late } : s, stamp: now, who: { id: me.id, name: me.name }, allowed: this.allowed, off, phone }); // stamp: this laptop's clock, when it was there
   }
   sendDesk(phone) { if (this.phones) this.room.send({ type: 'desk', desk: Date.now() - this.deskHeard < 60000 ? this.desk : null, phone }); }
 
   // ---- from a phone ----
   async phone(m) {
     if (m.type === 'show') return this.sync(m);
-    if (m.type === 'who') return this.present(true); if (m.type === 'presenting') { if (m.device !== me.id) { this.other = m.on ? Date.now() : 0; this.tell(); } return; }
-    // Somebody moved the projector to another laptop, so it closes here.
-    if (m.type === 'take') { if (m.device === me.id || !this.status?.ready || Date.now() - this.took < 3000 && me.id < m.device) return; this.shown = 0; this.left = Date.now(); this.room.send({ type: 'presenting', on: false, device: me.id }); this.status = null; this.say({ to: 'control', type: 'left' }); return this.say({ to: 'guest', order: 'close' }); }
+    if (m.type === 'who') return this.present(true); if (m.type === 'presenting') { if (m.device !== me.id) { if (m.on) this.near.set(m.device, { at: Date.now(), name: clean(m.name), plays: !!m.plays }); else this.near.delete(m.device); this.tell(); } return; }
     if (m.type === 'phones') { this.phones = m.count; this.ids = Array.isArray(m.ids) ? m.ids : null; this.changedAt = Date.now(); if (this.ids) for (const [k, x] of this.who) if (!this.ids.includes(k)) { this.who.delete(k); this.note(x); } if (m.hello) this.state(); return this.tell(); }
     if (m.type !== 'order') return;
     const { phone, who } = m;
@@ -92,6 +91,7 @@ class Relay {
     if (Object.hasOwn(PLAY, m.order)) { const { type, phone: p, laptop, ...order } = m, word = m.order === 'keep' ? `${m.one === false ? 'Repeat of the item' : m.how === 'endless' ? 'Loop of the song' : 'Repeat'} turned ${m.on ? 'on' : 'off'}` : m.order === 'moveTo' && m.reset ? `${m.song ? 'Song' : 'Item'} restarted` : m.order === 'moveTo' && m.of ? 'Moved to another song' : m.order === 'late' && m.move === false ? 'Planned times kept' : PLAY[m.order]; const { name, kind } = this.who.get(phone) || {}; this.last = { text: name ? `${name}: ${word.toLowerCase()}` : `${word} from ${/^Laptop/.test(kind) ? 'another laptop' : /tablet|iPad/.test(kind) ? 'a tablet' : 'a phone'}`, at: Date.now() }; this.key = ''; this.say({ to: 'guest', ...order }); return this.tell(); }
     if (m.order === 'hello') { if (Array.isArray(m.played) && !this.barred(phone)) this.say({ to: 'guest', order: 'played', ids: m.played, times: m.times, taken: m.taken }); this.state(phone); this.say({ to: 'control', type: 'job', job: 'desk' }); return this.sendDesk(phone); }
     if (m.order === 'watch') { this.watch = Date.now() + 9000; if (m.asked) this.room.send({ type: 'clock', asked: m.asked, there: Date.now(), phone }); return this.say({ to: 'guest', order: 'preview' }); } // asked: that device compares its clock with this one
+    if (m.order === 'job' && m.job === 'projector' && this.status && Date.now() - this.heard < 3000) return this.say({ to: 'guest', order: 'putBack' }); // the window is open, so it fills the projector itself
     if (m.order === 'job') return this.say({ to: 'control', type: 'job', job: String(m.job) });
   }
 
@@ -110,7 +110,7 @@ class Relay {
       now.id = theirs.id; now.unsent = here.unsent;
       // First this laptop's own copy, then the note of what was seen online. The other way round, a full disk would look like a change made here, and undo theirs.
       if (!noChange(diffShow(here, now)) || here.id !== now.id) { here = await store.saveMerged(here, now); this.say({ to: 'guest', order: 'reload' }); this.say({ to: 'control', type: 'changed' }); }
-      await store.saveOnline(theirs); base = theirs; this.full = false;
+      await store.saveOnline(theirs); base = theirs; this.full = false; if (!this.merged) { this.merged = true; this.tell(); }
     }
     if (!this.known || !this.room.open) return; // nothing goes out before the online copy was read
     const out = diffShow(this.sent.on(base || emptyShow()), here); if (noChange(out)) return;

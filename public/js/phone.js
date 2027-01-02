@@ -2,12 +2,12 @@
 import { DEVICE, THIS, THERE, There, This } from './device.js';
 import { KeepUp } from './keep-up.js';
 import { startKeyboard } from './keyboard.js';
-import { isPick, partOf } from './logic.js';
+import { isPick, partOf, runsNow } from './logic.js';
 import { line, start } from './main.js';
 import { keepNewest } from './newest.js';
 import { Own } from './own.js';
 import { RemoteLink, RemoteState } from './remote.js';
-import { $, esc, icon, onlyCloses, put } from './ui.js';
+import { $, ask, esc, icon, onlyCloses, put } from './ui.js';
 
 const link = new RemoteLink(), state = new RemoteState(link); let own = null, page = null, settled = 0;
 const ctx = {
@@ -25,13 +25,13 @@ let followed = false, last = null, noted = 0, ticks = null, taken = null;
 try {
   if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
     const was = JSON.parse(sessionStorage.getItem('followed'));
-    if (was && opened - was.at < KEEP) { followed = true; last = was.last; }
+    if (was && opened - was.at < KEEP) { followed = true; last = was.last; if (was.laptop) { link.follows = was.laptop; link.stays = true; } }
   } else sessionStorage.removeItem('followed');
 } catch { /* storage is optional */ }
 function follow() {
   followed = true; const s = link.box?.status; if (!s?.ready || !state.show) return; const on = s.state !== 'waiting' && partOf(state.show, s.currentId);
   last = { on: on ? { id: on.id, at: Math.max(0, link.position - 1), name: on.name } : null, undo: s.undo, nextId: s.nextId, plan: s.plan ?? null, run: s.run, lasts: s.lasts, lastId: on && !isPick(on.id) ? on.id : s.lastId ?? s.doneIds?.filter(id => !isPick(id)).at(-1) ?? null, doneIds: s.doneIds, times: s.times ?? null, master: s.muted ?? s.master, lent: s.lent, when: Date.now(), show: state.show.id };
-  if (Date.now() - noted > 1000) { noted = Date.now(); try { sessionStorage.setItem('followed', JSON.stringify({ at: noted, last })); } catch { /* the phone is full */ } }
+  if (Date.now() - noted > 1000) { noted = Date.now(); try { sessionStorage.setItem('followed', JSON.stringify({ at: noted, last, laptop: link.follows })); } catch { /* the phone is full */ } }
 }
 function change(to) {
   settled = link.status ? Date.now() + 700 : 0; link.own = to === 'phone' ? own : null; // a press that was on its way to the other one doesn't count
@@ -42,8 +42,15 @@ function change(to) {
   } else { const now = own.status?.doneIds, played = ticks && now?.filter(id => !ticks.includes(id) && !isPick(id)); followed = true; const { times } = own.player || {}, newer = ticks && times && JSON.stringify(times) !== JSON.stringify(taken); own.stop(); link.order('hello', played?.length || newer ? { played: played || [], ...(newer ? { times, taken } : {}) } : {}); ticks = null; } // the laptop ticks what guests saw here while it was off
   page.draw();
 }
-// A laptop that follows another one never plays by itself on this page. It has a page of its own for that, with the projector.
-function here(chosen = true) { if (chosen) try { sessionStorage.setItem('here', 'yes'); } catch { /* it may come back here */ } location.replace('/'); }
+// A laptop that follows another one never plays by itself on this page. It has a page of its own for that, with a projector of its own. chosen: somebody wants it, so it doesn't follow again by itself. open: and wants the projector there.
+// That projector goes on from where the other one is, or was when it was last heard.
+function here(chosen = true, open = false) {
+  try {
+    if (last && last.show === state.show?.id && !(JSON.parse(localStorage.getItem('wedding-show-where'))?.when > last.when)) localStorage.setItem('wedding-show-where', JSON.stringify({ ...last, plays: link.laptopReady && runsNow(link.status) }));
+    if (chosen) sessionStorage.setItem('here', 'yes'); if (open) sessionStorage.setItem('open', 'yes');
+  } catch { /* it opens without them */ }
+  location.replace('/');
+}
 // In the first moments it isn't clear yet who plays. The lists come after that, so they never move away under a finger.
 const opening = () => !link.own && !followed && !link.signedOut && Date.now() - opened < 6000;
 function whoPlays() {
@@ -57,10 +64,35 @@ function whoPlays() {
   if (link.room.open ? Date.now() - link.openedAt >= 1000 : elapsed >= 2500) change('phone');
 }
 
+// ---- the button Projector ----
+// It does what the same button on the laptop does: it opens the projector there, fills it, or puts it back. asked: when it was pressed here. help: what somebody has to do on the laptop, because its browser wants it.
+const WAIT = 9000, NEEDS = {
+  display: 'No second display found. Check the cable, then choose Extend in Windows (Windows key + P).', drag: `On ${THERE}, drag the new window to the projector, then click it once.`,
+  typing: `Somebody is writing on ${THERE}. Press it again in a moment.`,
+  press: `The browser wants one click on ${THERE}. Click anywhere on its page to fill the projector.`, popups: `The browser wants one click on ${THERE}. Click anywhere on its page to open the projector.`,
+};
+let asked = 0, help = {};
+function projector() {
+  const { box, status: s } = link, now = Date.now(), there = link.room.open && !!box, stuck = NEEDS[s ? s.stuck : state.desk?.stuck] || '', full = !!s?.ready && s.fullscreen; if (link.own) { asked = 0; help = {}; return null; }
+  const late = asked && now - asked > WAIT; if (asked && (full || !there || stuck && now - asked > 1200 || late)) { if (late && !stuck && !full) missed = { at: now, s: !!s }; asked = 0; } if (full || !there || !!s !== missed?.s || now - missed?.at > 20000) missed = null;
+  help = there && !link.barred && !asked && !full ? { text: stuck || missed && `Press “Projector” on ${THERE} itself.` || '' } : {};
+  if (!there) return { text: 'Not connected', bad: true, can: DEVICE === 'laptop' }; if (link.barred) return { text: s?.ready ? 'View only' : 'Projector off', bad: true };
+  if (asked) return { text: 'One moment…' }; return !s ? { text: 'Projector <span>off</span>', bad: true, can: true } : full ? { text: 'Projector <span>on</span>', can: DEVICE === 'laptop' } : { text: s.ready ? 'Put projector <span>back</span>' : 'Fill <span>projector</span>', bad: true, can: true };
+}
+let missed = null; // it was pressed, and nothing came of it
+const press = () => { asked = Date.now(); missed = null; state.job('projector'); page.draw(); };
+async function onProjector() {
+  const s = link.status, full = !!s?.ready && s.fullscreen; if (link.own || asked) return; if (DEVICE !== 'laptop') return press();
+  const to = await ask(full ? 'Open a projector on this laptop too?' : 'Open the projector', [...(full || !link.box || !link.room.open ? [] : [['there', s?.ready ? 'Put it back on the other laptop' : 'On the other laptop', 'go']]), ['here', full ? 'Open it here' : 'On this laptop', full ? 'go' : ''], ['no', 'Cancel']]);
+  if (to === 'there') press(); if (to === 'here') here(true, true);
+}
+// Another laptop has its projector on, and the one that this device controls hasn't.
+const onThem = () => link.list.filter(x => x.ready && !x.mine).map(x => `<button class="little" data-do="choose" data-laptop="${esc(x.id)}">${icon('laptop')}Control “${esc(x.name)}”</button>`).join('');
+
 // ---- what stands above the player ----
 const side = (to, text) => `<button class="little" data-do="${to}">${text}</button>`;
 function warns() {
-  const { box, status: s } = link, mine = !!link.own, { show } = state, now = Date.now(), sent = mine ? null : link.sent, list = [], here = side('phone', `${icon(DEVICE)}Use ${THIS}`);
+  projector(); const { box, status: s } = link, mine = !!link.own, { show } = state, now = Date.now(), sent = mine ? null : link.sent, list = [], here = side('phone', `${icon(DEVICE)}Use ${THIS}`);
   const lost = sent && (sent.failed ? now - sent.at < 6000 : now - sent.at > 3000 && now - sent.at < 9000);
   if (link.signedOut && !link.room.open) list.push(line('<a href="/login">Sign in again</a> to control the show'));
   else if (!show || opening()) list.push(link.room.open || now - opened < 3000 ? line('Opening the show…', { bad: false, sign: 'clock' }) : line('No connection. Trying again.'));
@@ -71,13 +103,14 @@ function warns() {
       else list.push(line(`<b>Projector on</b><br>Play still uses ${THIS}.`, { sign: 'laptop', more: '<button class="key go" data-do="laptop">Control the laptop</button>' }));
     }
   }
-  else if (!box) list.push(line(`${There} isn’t connected`, { more: here }));
+  else if (!box) list.push(line(`${There} isn’t connected`, { more: `${onThem()}${here}` }));
   else if (link.barred) list.push(line(link.outWords, { more: here }));
   else if (lost) list.push(line(`${There} didn’t answer. Press it on ${THERE}.`));
   else if (s?.ready && (s.fades !== 2 || !s.apart)) list.push(line(`${There} has an older version. There, press the gear, then “Get the newest version”.`));
-  else if (!s) list.push(line(`On ${THERE}, press “Open the projector”`, { more: here }));
-  else if (!s.ready) list.push(line(`On ${THERE}, press “Fill the projector”`, { more: here }));
-  else if (s.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
+  else if (help.text) list.push(line(help.text, { sign: 'laptop' }));
+  else if (!s && !asked) list.push(line('The projector is off', { more: `${onThem()}${here}` }));
+  else if (s?.ready && s.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
+  const loud = mine ? [] : link.list.filter(x => x.plays); if (loud.length > 1 && loud.some(x => x.mine)) list.push(line(`${loud.length} projectors are playing: ${loud.map(x => `“${esc(x.name)}”`).join(', ')}`, { sign: 'laptop' }));
   if (!mine && s?.ready) for (const [text] of page?.ears.lines() || []) list.push(line(text));
   if (state.saveError && link.room.open) list.push(line(esc(state.saveError)));
   const bad = show && !opening() ? state.problems : []; if (bad.length) list.push(line(bad.length === 1 ? `<b>${esc(bad[0].part.name)}</b>: ${esc(bad[0].text)}` : `<b>${bad.length} items can’t play</b>`, { more: show.lock ? '' : `<button class="little" data-open="${bad[0].part.id}">${icon('pencil')}Open${bad.length > 1 ? ' the first' : ''}</button>` }));
@@ -87,8 +120,8 @@ function warns() {
 // ---- Laptop or This phone ----
 let menu = null; const closeMenu = () => { menu?.remove(); menu = null; $('#who').setAttribute('aria-expanded', 'false'); };
 function who() {
-  if (menu) return closeMenu(); const mine = !!link.own, { box } = link, there = link.laptopReady, small = there ? 'Projector on' : box ? 'Projector off' : 'Not connected'; menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'whoMenu'; menu.setAttribute('role', 'menu');
-  menu.innerHTML = `<button role="menuitemradio" aria-checked="${!mine}" data-do="laptop"${!there && mine ? ' disabled' : ''}>${icon('laptop')}<span>${DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'}<small>${small}</small></span></button><button role="menuitemradio" aria-checked="${mine}" data-do="phone">${icon(DEVICE)}<span>${This}</span></button>${!mine && link.others.length ? `<hr><button data-do="other">${icon('repeat')}Use the other laptop</button>` : ''}<hr><button data-do="files">${icon('download')}Offline files</button>`;
+  if (menu) return closeMenu(); const mine = !!link.own, { box, list } = link, there = link.laptopReady, several = list.length > 1, small = on => on ? 'Projector on' : 'Projector off'; menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'whoMenu'; menu.setAttribute('role', 'menu');
+  menu.innerHTML = `${several ? list.map(x => `<button role="menuitemradio" aria-checked="${!mine && x.mine}" data-do="choose" data-laptop="${esc(x.id)}"${mine && !x.ready ? ' disabled' : ''}>${icon('laptop')}<span>${esc(x.name)}<small>${small(x.ready)}</small></span></button>`).join('') : `<button role="menuitemradio" aria-checked="${!mine}" data-do="laptop"${!there && mine ? ' disabled' : ''}>${icon('laptop')}<span>${DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'}<small>${box ? small(there) : 'Not connected'}</small></span></button>`}<button role="menuitemradio" aria-checked="${mine}" data-do="phone">${icon(DEVICE)}<span>${This}</span></button><hr><button data-do="files">${icon('download')}Offline files</button>`;
   $('#where').append(menu); $('#who').setAttribute('aria-expanded', 'true');
 }
 document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('#who')) { closeMenu(); onlyCloses(e); } }, true); addEventListener('closemenus', () => menu && closeMenu());
@@ -97,10 +130,10 @@ function after() {
   if (page) drawWhere();
 }
 function drawWhere() {
-  const mine = !!link.own, s = link.status, p = $('#projector'), wait = opening(); $('#where').hidden = !state.show || wait; put($('#who'), `${icon(mine ? DEVICE : 'laptop')}<span>${mine ? This : DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'}</span>${icon('down')}`); p.hidden = mine || wait; $('#offlineKey').hidden = !mine;
-  const on = !mine && link.laptopReady && !link.barred; p.className = `link${on ? '' : ' bad'}`; put(p, `<i class="dot"></i><span>${on ? 'Projector on' : !link.box || !link.room.open ? 'Not connected' : link.laptopReady ? 'View only' : 'Projector off'}</span>`);
+  const mine = !!link.own, p = $('#projector'), wait = opening(), { list } = link, its = list.length > 1 && list.find(x => x.mine)?.name; $('#where').hidden = !state.show || wait; put($('#who'), `${icon(mine ? DEVICE : 'laptop')}<span>${mine ? This : esc(its || (DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'))}</span>${icon('down')}`); p.hidden = mine || wait; $('#offlineKey').hidden = !mine;
+  const x = projector(); if (!x) return; p.className = `link${x.bad ? ' bad' : ''}`; p.disabled = !x.can; put(p, `<i class="dot"></i><span class="t">${x.text}</span>`);
 }
-const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop'); }, phone: () => { closeMenu(); if (DEVICE === 'laptop') return here(); if (!link.own) change('phone'); }, other: () => { closeMenu(); link.other(); }, files: () => { closeMenu(); page.drawers.open('offline'); }, who };
+const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop'); }, phone: () => { closeMenu(); if (DEVICE === 'laptop') return here(); if (!link.own) change('phone'); }, projector: onProjector, choose: b => { const { laptop } = b.dataset; closeMenu(); settled = Date.now() + 700; last = null; link.choose(laptop); if (link.own) change('laptop'); else page.draw(); }, files: () => { closeMenu(); page.drawers.open('offline'); }, who };
 page = start(ctx, { warns, after, jobs }); own = new Own($('#own'), state);
 if (ctx.keys) startKeyboard(ctx, page);
 for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => own.touch(), { passive: true }); document.addEventListener('click', keepOn);

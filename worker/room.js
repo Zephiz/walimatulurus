@@ -42,7 +42,7 @@ export class Room extends DurableObject {
     const out = message instanceof Uint8Array ? message : JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets(as)) if (!id || ws.deserializeAttachment()?.id === id) { try { ws.send(out); } catch { /* it is closing */ } }
   }
-  // Laptops hear only one thing of each other: which one is on the projector.
+  // Laptops hear only one thing of each other: which ones have their projector on, and whether it plays.
   others(ws, message) { for (const x of this.ctx.getWebSockets('laptop')) if (x !== ws) { try { x.send(JSON.stringify(message)); } catch { /* it is closing */ } } }
   // ids: which phones are connected, so the laptop can show each of them.
   count(hello, except) { const ids = this.ctx.getWebSockets('phone').filter(ws => ws !== except).map(ws => ws.deserializeAttachment()?.id); this.send('laptop', { type: 'phones', count: ids.length, ids, hello }); }
@@ -78,8 +78,7 @@ export class Room extends DurableObject {
     if (data.length > 4194304) return;
     const message = parse(data); if (!message || typeof message !== 'object') return;
     if (message.order === 'edit') return this.edit(message, ws);
-    if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, device: String(message.device).slice(0, 40) });
-    if (laptop && message.type === 'take') return this.others(ws, { type: 'take', device: String(message.device).slice(0, 40) }); // the projector moves to this one
+    if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, plays: message.plays === true, device: String(message.device).slice(0, 40), name: String(message.name ?? '').slice(0, 30) });
     if (laptop && message.type === 'state') { // remember the laptop's own Remote control switches (allowed + per-device off list) so /tube can reuse them
       const acc = { allowed: message.allowed !== false, off: Array.isArray(message.off) ? message.off : [] };
       if (JSON.stringify(await this.ctx.storage.get('remoteAcc')) !== JSON.stringify(acc)) await this.ctx.storage.put('remoteAcc', acc);

@@ -14,6 +14,7 @@ const stage = document.getElementById('stage'), setup = document.getElementById(
 const line = new BroadcastChannel('wedding-show');
 const player = new Player({ stage, source: addressOf, bytes: contentOf, light: heavy }); // a big video that isn't on this laptop yet streams as its lighter copy, like on every other device. Once it is here it plays in full
 let ready = false, wake = null, preview = 0, unplugged = false, closing = false;
+const pause = ms => new Promise(ok => setTimeout(ok, ms)), filled = () => !!document.fullscreenElement || matchMedia('(display-mode:fullscreen)').matches;
 
 const send = message => line.postMessage({ to: 'control', ...message });
 
@@ -39,14 +40,43 @@ let shown = []; function drops() {
   const all = q.totalVideoFrames - shown[0].all; return all < 30 ? 0 : Math.round((q.droppedVideoFrames - shown[0].lost) / all * 100);
 }
 function tell() {
-  const s = player.status(); send({ type: 'status', status: { ...s, stamp: Date.now(), drops: drops(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out, hall: hall.why ? { why: hall.why, name: hall.name, want: hall.want, last: kept().last?.name || '' } : aside(s) ? { why: 'web', name: hall.name, want: windows, last: '' } : null, size: [innerWidth, innerHeight] } });
+  const s = player.status(); send({ type: 'status', status: { ...s, stamp: Date.now(), drops: drops(), ready, fullscreen: filled(), stuck, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out, hall: hall.why ? { why: hall.why, name: hall.name, want: hall.want, last: kept().last?.name || '' } : aside(s) ? { why: 'web', name: hall.name, want: windows, last: '' } : null, size: [innerWidth, innerHeight] } });
 }
 
 const orders = {
   ...ordersOf(player), hello: tell, reload,
   preview: () => { preview = performance.now(); },
   close: () => { closing = true; window.close(); }, // somebody chose it on the laptop, so nothing asks again here
+  putBack: () => { putBack(); }, typing: () => { typing = true; },
 };
+
+// Somebody pressed Projector on a remote device: this window fills the projector again, or goes back onto it. Nobody clicked on this laptop then, so it goes as far as the browser allows it.
+// stuck: what is missing then. display: Windows has no second display. drag: the browser doesn't tell where it is. typing: somebody writes on the laptop page. press: one click or key on this laptop.
+let stuck = '', stuckFor = 0, putting = false, hush = 0, typing = false, left = -9999; const lacks = (why, long = false) => { stuck = why; clearTimeout(stuckFor); if (why && !long) stuckFor = setTimeout(() => lacks(''), 120000); tell(); };
+// The display of the projector isn't the one of the laptop itself. Where Windows can't tell which one that is, it isn't the main one.
+const beamer = ({ screens, currentScreen }) => { const far = screens.filter(s => screens.some(x => x.isInternal) ? !s.isInternal : !s.isPrimary); return far.includes(currentScreen) ? currentScreen : far[0] || null; };
+const allowed = () => navigator.permissions.query({ name: 'fullscreen', allowWithoutGesture: true }).then(p => p.state === 'granted', () => false); // this laptop was set up for it, see setup.js
+// A window that fills a screen takes the keys of the laptop to itself. What somebody is writing on the laptop page would become orders for the show, so it waits for that.
+async function quiet(rounds = 8) { for (let i = 0; i < rounds; i++) { typing = false; send({ type: 'job', job: 'typing' }); await pause(200); if (!typing) return true; await pause(600); } return false; }
+async function fillOn(place) { hush = performance.now() + 3000; await document.documentElement.requestFullscreen({ navigationUI: 'hide', screen: place }).catch(() => {}); return filled(); }
+async function putBack() {
+  if (putting) return; putting = true; lacks('');
+  try {
+    if (!filled()) {
+      if (screen.isExtended === false) return lacks('display'); const all = await window.getScreenDetails?.().catch(() => null), place = all && beamer(all); if (!place) return lacks('drag'); if (!await quiet()) return lacks('typing');
+      moveTo(place.availLeft, place.availTop); resizeTo(place.availWidth, place.availHeight); // first onto it, so that it stays there when it leaves the full screen again
+      if (!await allowed() || !await fillOn(place) && (await pause(5300), !await fillOn(place))) return lacks('press'); // after a window has left the full screen, the browser refuses it for 5 seconds
+    }
+    if (!ready) await (await heard() ? enter() : lacks('press'));
+  } finally { putting = false; tell(); }
+}
+// It left the full screen, and nobody wanted that: the browser does it each time the laptop page asks for a file or a folder. It goes back with the next click there, or by itself where this laptop was set up for it.
+async function fillAgain() {
+  lacks('press', true); if (!await allowed()) return;
+  for (let i = 0; i < 60 && stuck === 'press' && !filled(); i++) { await pause(5300); if (putting || filled() || !screen.isExtended || !await quiet(1)) continue; const all = await window.getScreenDetails?.().catch(() => null), place = all && beamer(all); if (place) await fillOn(place); }
+}
+// A window that nobody has clicked may be silent. Then it doesn't begin by itself.
+async function heard() { try { const a = new AudioContext(); await Promise.race([a.resume(), pause(800)]); const ok = a.state === 'running'; a.close(); return ok; } catch { return false; } }
 
 async function enter() {
   wakeSound(); ready = true; setup.hidden = true; stage.classList.add('hide-pointer');
@@ -121,11 +151,13 @@ stage.addEventListener('dblclick', () => document.documentElement.requestFullscr
 stage.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', stayAwake);
 // Esc means "cancel" here. Without this the browser would leave the full screen in front of everyone. Holding it down still does. On a laptop with one screen the controls are under this window, so there Esc brings them back.
-document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) { unplugged = false; if (screen.isExtended) navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } tell(); });
+addEventListener('keydown', e => { if (['Escape', 'F11'].includes(e.key)) left = performance.now(); }, true);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && ready && !closing && !putting && screen.isExtended && performance.now() - left > 3000) fillAgain(); if (document.fullscreenElement) { unplugged = false; if (ready) lacks(''); if (screen.isExtended) navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } tell(); });
 // Keys and clickers also work when this window has the focus.
 addEventListener('keydown', e => {
   if (!ready || e.ctrlKey || e.altKey || e.metaKey || ['F11', 'F12'].includes(e.key)) return;
   e.preventDefault(); if (e.repeat) return; // also F5, which many clickers send with their start button: it would open this page again in front of the guests
+  if (performance.now() < hush && e.key.length === 1) return; // this window has just come to the front by itself, and somebody was typing on the laptop page
   const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (order === 'next' && player.chosen && player.chosenAt === theirs && performance.now() - theirs < 2000) return; // somebody else has just pressed Next, so this press was meant for the same thing
   if (order) Promise.resolve(orders[order]({})).then(tell);
