@@ -13,7 +13,9 @@ import { BACKUP, LONG_SONG, after, bedAt, bedOf, bedSpeechOf, canLoop, endAction
 const STANDS = 800; // so many milliseconds the item may stand still before the other devices wait for it
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 // When the sound output fails, the browser reports the error and never answers play(). So the error counts as the answer.
-const begin = media => new Promise((ok, no) => { const bad = () => no(media.error || new Error('stopped')); media.addEventListener?.('error', bad, { once: true }); media.play().then(ok, no).finally(() => media.removeEventListener?.('error', bad)); });
+const begin = media => new Promise((ok, no) => { const bad = () => no(media.error || new Error('stopped')); media.addEventListener?.('error', bad, { once: true }); starts(media).then(ok, no).finally(() => media.removeEventListener?.('error', bad)); });
+// mutely: this window plays along with another laptop, and the browser doesn't allow its sound yet. Then its picture is there all the same.
+let mutely = false; const starts = media => media.play().catch(error => { if (!mutely || media.muted !== false || error?.name !== 'NotAllowedError') throw error; media.muted = true; return media.play(); });
 
 class Slot {
   constructor(root, onError) {
@@ -593,7 +595,7 @@ export class Player extends EventTarget {
     this.problem = null; this.stuckSince = 0; wakeSound(); slot.box.classList.add('on');
     if (slot.stands !== null) { if (Math.abs(slot.media.currentTime - slot.stands) > (slot.tube ? 1.2 : 0.05)) slot.stand(); slot.stands = null; } // exactly where Pause was pressed
     if (slot.ending) { slot.ending = false; slot.ramp = null; const [rest, soft] = this.restOf(slot); slot.level = Math.min(1, Math.max(0, rest) / (soft || 1)); } else this.fade(slot, 1, this.playTime); this.changed();
-    try { if (slot.tracks.length && !slot.media.ended) await slot.media.play(); slot.thaw(); } // one that is at its end would begin again. With slow internet this can take a while, and the smaller copy may be on by then
+    try { if (slot.tracks.length && !slot.media.ended) await starts(slot.media); slot.thaw(); } // one that is at its end would begin again. With slow internet this can take a while, and the smaller copy may be on by then
     catch (error) { if (error?.name !== 'NotAllowedError') return this.failed(slot, error); if (this.on !== slot || this.state !== 'playing') return; this.state = 'paused'; slot.ramp = null; slot.level = 0; this.problem = { part: slot.part.id, text: this.allow }; this.changed(); }
   }
   // Sound and picture go away softly. The place is kept, so Undo can bring the part back.
@@ -866,6 +868,9 @@ export class Player extends EventTarget {
     this.problem = { part: slot.part.id, text: why };
     this.settle(slot.part); this.finish(0.3); this.undo = back; this.changed();
   }
+
+  // May it begin without its sound? And once the sound is allowed, it is heard.
+  set mute(on) { mutely = !!on; if (on) return; for (const s of this.slots) if (s.part && s.media.muted) s.media.muted = false; if (this.problem?.text === this.allow) this.problem = null; }
 
   // ---- telling the control window, and remembering the place ----
   remember() {

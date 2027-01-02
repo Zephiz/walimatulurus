@@ -20,8 +20,8 @@ export class Clock {
 const FINE = 0.03, LOOSE = 0.045, MOST = 0.12, LOOK = 350, CALM = 300, HOLDS = 3000, LONG = 2000; // seconds, and then milliseconds. MOST: so much is left alone on a device where nothing comes out exactly. HOLDS: so long it waits before it jumps again. LONG: a jump that took longer waited for the internet, and teaches nothing
 const middle = list => [...list].sort((a, b) => a - b)[list.length >> 1];
 export class Pace {
-  // jump(more): go to the place where the sound is, and so many seconds further. speed(rate): run at this speed. far: from so many seconds on it jumps. top: so much faster it may run at most.
-  constructor({ jump, speed, far, top = 0.5 }) { Object.assign(this, { jump, speed, far, top }); this.takes = 0.1; this.costs = this.rough = 0; this.gap = HOLDS; this.fresh(); }
+  // jump(more): go to the place where the sound is, and so many seconds further. speed(rate): run at this speed. far: from so many seconds on it jumps. top: so much faster it may run at most. steps: how much faster or slower, for so many seconds of difference.
+  constructor({ jump, speed, far, top = 0.5, steps = much => much > 0.6 ? 1 : much > 0.2 ? 0.5 : 0.25 }) { Object.assign(this, { jump, speed, far, top, steps }); this.takes = 0.1; this.costs = this.rough = 0; this.gap = HOLDS; this.fresh(); }
   // A new video, or the sound went somewhere else. What was learned stays.
   fresh() { this.stop(); this.tries = 0; this.did = null; this.leapt = -1e9; this.again(0); }
   // What was seen until now doesn't count any more.
@@ -37,7 +37,7 @@ export class Pace {
     const fine = Math.max(wide, did ? Math.max(FINE, Math.min(MOST, this.rough)) : Math.max(LOOSE, Math.min(MOST, this.rough * 1.5)), this.tries > 4 ? 0.1 : 0); if (Math.abs(by) <= fine) { if (!did) { this.tries = 0; this.gap = HOLDS; } return; } // after some tries that didn't help it is left alone, as long as it is near
     this.tries++; if (far(by)) return this.leap(now);
     // A change of the speed costs something too, in both directions. So a picture that is a little before the sound may have to run faster, to end at the right place.
-    const need = by + this.costs, side = Math.sign(need) || 1, much = Math.abs(need), step = Math.min(side > 0 ? this.top : 0.75, much > 0.6 ? 1 : much > 0.2 ? 0.5 : 0.25), time = Math.max(0.1, much / step);
+    const need = by + this.costs, side = Math.sign(need) || 1, much = Math.abs(need), step = Math.min(side > 0 ? this.top : 0.75, this.steps(much)), time = Math.max(0.1, much / step);
     this.did = 'speed'; this.left = need - side * step * time; this.speed(1 + side * step); this.runs = setTimeout(() => { this.runs = 0; this.speed(1); this.again(); }, time * 1000);
   }
   // One that didn't hold is tried again later and later: then it waits for the internet.

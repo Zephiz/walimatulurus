@@ -4,7 +4,8 @@ import { applyDiff, cleanShow, diffShow, emptyShow, needs, noChange, underLock }
 import { clear, leave } from './leaving.js';
 import { firstRoom } from './place.js';
 
-const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'pick', 'choose', 'next', 'hush', 'moveTo', 'speech', 'bedSpeech', 'bedVolume', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'setBed', 'bedMoveTo', 'key', 'photoAway', 'testSound', 'startOver', 'late', 'job']);
+const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'pick', 'choose', 'next', 'hush', 'moveTo', 'speech', 'bedSpeech', 'bedVolume', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'setBed', 'bedMoveTo', 'key', 'photoAway', 'testSound', 'startOver', 'late', 'job', 'along']);
+const oneOf = x => x && typeof x === 'object' ? { of: String(x.of).slice(0, 40), id: String(x.id).slice(0, 40), n: Number(x.n) || 0, took: Number(x.took) || 0 } : null; // which show a laptop leads, when two play one together
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
 
 export class Room extends DurableObject {
@@ -79,7 +80,7 @@ export class Room extends DurableObject {
     if (data.length > 4194304) return;
     const message = parse(data); if (!message || typeof message !== 'object') return;
     if (message.order === 'edit') return this.edit(message, ws);
-    if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, plays: message.plays === true, device: String(message.device).slice(0, 40), name: String(message.name ?? '').slice(0, 30) });
+    if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, plays: message.plays === true, device: String(message.device).slice(0, 40), name: String(message.name ?? '').slice(0, 30), one: oneOf(message.one) });
     if (laptop && message.type === 'state') { // remember the laptop's own Remote control switches (allowed + per-device off list) so /tube can reuse them
       const who = String(message.who?.id || me.id).slice(0, 40), now = { allowed: message.allowed !== false, off: Array.isArray(message.off) ? message.off : [], on: !!message.status?.ready }, all = await this.ctx.storage.get('switches') || {}, { at, ...was } = all[who] || {};
       if (me.who !== who) ws.serializeAttachment?.({ ...me, who });

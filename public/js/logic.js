@@ -412,6 +412,8 @@ export function follower(show, id) {
 }
 
 // Does the place in the item that is on move now? Not while it waits for the one before to fade, and not while it goes to another second.
+// One show on two laptops: one leads, and the other plays along (along.js). When the line between them was gone for a while, both may lead. Then it is the one where more was pressed (n), and else the one that had it before the other took it over (took).
+export const leads = (a, b) => a.n !== b.n ? a.n > b.n : a.took !== b.took ? a.took < b.took : a.id < b.id;
 export const runsNow = s => s?.runs ?? (s?.state === 'playing' && !s.held);
 export function clock(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));
