@@ -102,7 +102,7 @@ const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop'); }, p
 page = start(ctx, { warns, after, jobs }); own = new Own($('#own'), state);
 for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => own.touch(), { passive: true }); document.addEventListener('click', keepOn);
 link.addEventListener('status', () => { whoPlays(); page.draw(); }); own.addEventListener('status', page.draw); own.addEventListener('status', () => { const s = own.status; if (link.own && s?.song === 'endless') state.findLoops(s.trackId); }); state.addEventListener('change', () => { own.update(); page.draw(); }); state.addEventListener('change', () => { state.findLoops(); state.findShapes(); state.findLoud(); });
-const watch = () => { if (!link.own && document.visibilityState === 'visible' && link.status?.ready) link.order('watch'); }; setInterval(watch, 3000); setInterval(() => { if (state.show) { state.tidy(); state.findShapes(); state.findLoud(); } }, 20000);
+const watch = () => { if (!link.own && document.visibilityState === 'visible' && link.status?.ready) link.order('watch', { asked: Date.now() }); }; setInterval(watch, 3000); document.addEventListener('visibilitychange', () => link.compare()); setInterval(() => { if (state.show) { state.tidy(); state.findShapes(); state.findLoud(); } }, 20000);
 addEventListener('beforeunload', e => { if (state.busy || state.timer || page.editor.changed || link.own && link.status?.state === 'playing') e.preventDefault(); }); // the sound of a phone that plays by itself would stop
 new KeepUp(state); page.draw(); document.body.dataset.app = 'phone';
 if ('serviceWorker' in navigator) {

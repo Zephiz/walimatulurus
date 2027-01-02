@@ -32,8 +32,14 @@ function aside(s) {
   const next = player.part(s.nextId);
   return !!next && tracksOf(next).some(isTube);
 }
+// How many pictures of a video this laptop couldn't show in time, of each hundred in the last seconds. Then nothing else may play a video on it.
+let shown = []; function drops() {
+  const v = player.on && !player.on.tube && player.on.video, q = v && !v.paused && v.getVideoPlaybackQuality?.(), now = performance.now(); if (!q) { shown = []; return 0; }
+  if (shown.length && q.totalVideoFrames < shown.at(-1).all) shown = []; if (!shown.length || now - shown.at(-1).now > 450) shown = [...shown, { now, all: q.totalVideoFrames, lost: q.droppedVideoFrames }].slice(-8);
+  const all = q.totalVideoFrames - shown[0].all; return all < 30 ? 0 : Math.round((q.droppedVideoFrames - shown[0].lost) / all * 100);
+}
 function tell() {
-  const s = player.status(); send({ type: 'status', status: { ...s, ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out, hall: hall.why ? { why: hall.why, name: hall.name, want: hall.want, last: kept().last?.name || '' } : aside(s) ? { why: 'web', name: hall.name, want: windows, last: '' } : null, size: [innerWidth, innerHeight] } });
+  const s = player.status(); send({ type: 'status', status: { ...s, stamp: Date.now(), drops: drops(), ready, fullscreen: !!document.fullscreenElement, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out, hall: hall.why ? { why: hall.why, name: hall.name, want: hall.want, last: kept().last?.name || '' } : aside(s) ? { why: 'web', name: hall.name, want: windows, last: '' } : null, size: [innerWidth, innerHeight] } });
 }
 
 const orders = {

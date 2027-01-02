@@ -411,6 +411,8 @@ export function follower(show, id) {
   const list = lists(show)[which], at = list.indexOf(f), next = at < 0 ? null : list[at + 1]; return next ? pickPart(show, next.id) : null; // one that is only lent has no place in the list
 }
 
+// Does the place in the item that is on move now? Not while it waits for the one before to fade, and not while it goes to another second.
+export const runsNow = s => s?.runs ?? (s?.state === 'playing' && !s.held);
 export function clock(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = String(s % 60).padStart(2, '0');

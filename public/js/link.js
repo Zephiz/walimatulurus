@@ -11,7 +11,7 @@ export class Link extends EventTarget {
       if (data.type === 'job') return this.dispatchEvent(new CustomEvent('job', { detail: data.job }));
       if (data.type === 'left') { this.left = Date.now(); this.status = null; this.wasOn = false; return this.fire('status'); } // the projector moved to another laptop
       if (Date.now() - this.left < 1500) return; this.heard = Date.now();
-      if (data.type === 'status') { this.statusAt = Date.now(); this.status = data.status; this.fire('status'); }
+      if (data.type === 'status') { this.statusAt = data.status.stamp ?? Date.now(); this.status = data.status; this.fire('status'); } // stamp: when the projector was there
       if (data.type === 'picture') { const old = this.picture; this.picture = URL.createObjectURL(data.picture); this.fire('picture'); if (old) setTimeout(() => URL.revokeObjectURL(old), 1000); }
     };
     this.say('hello');

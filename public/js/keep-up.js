@@ -22,10 +22,10 @@ export class KeepUp {
 
   // ---- files that are online ----
   async copies() {
-    const { state, rest } = this, now = Date.now(), bg = state.link.on && state.link.status.bg; if (bg?.stands) this.wait = Math.max(this.wait, now + MINUTE / 2); if (!state.autoSync || !state.calm || now < this.wait) return; // the video of the background needs the internet more than this does
-    const film = bg && state.show.backgrounds.find(b => b.id === bg.id)?.video, ids = state.toDownload.map(f => f.id).filter(id => !(rest.get(id) > now)).sort((a, b) => (b === film) - (a === film)), out = ids.length && await state.download(ids, { quiet: true }); if (!out) return;
+    const { state, rest } = this, now = Date.now(), bg = state.link.on && state.link.status.bg; if (bg?.stands) this.wait = Math.max(this.wait, now + MINUTE / 2); if (!state.autoSync && !state.soon || !state.calm || now < this.wait) return; // the video of the background needs the internet more than this does
+    const film = bg && state.show.backgrounds.find(b => b.id === bg.id)?.video, first = id => (id === state.soon) * 2 + (id === film), ids = state.toDownload.map(f => f.id).filter(id => !(rest.get(id) > now) && (state.autoSync || id === state.soon)).sort((a, b) => first(b) - first(a)), out = ids.length && await state.download(ids, { quiet: true }); if (!out) return; // soon: the video that comes next on this screen. It would stream here anyway, and from its own file it begins at once
     if (out.net) this.wait = Date.now() + MINUTE; if (out.signIn) this.wait = Date.now() + 10 * MINUTE;
-    for (const x of out.failed) { if (x.full) this.wait = Date.now() + 30 * MINUTE; else rest.set(x.id, Date.now() + (x.twice ? 1 : 30) * MINUTE); if (!x.twice) this.tell(x.full ? 'full' : x.id, x); }
+    for (const x of out.failed) { if (x.full) this.wait = Date.now() + 30 * MINUTE; else rest.set(x.id, Date.now() + (x.twice ? 1 : 30) * MINUTE); if (!x.twice && state.autoSync) this.tell(x.full ? 'full' : x.id, x); }
   }
 
   // ---- the Google Drive folder ----

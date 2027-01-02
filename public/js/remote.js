@@ -1,7 +1,8 @@
 // The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
-import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, isTube, noChange, onlyFound, partProblem } from './logic.js';
+import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, isTube, noChange, onlyFound, partProblem, runsNow } from './logic.js';
 import { THERE, This } from './device.js';
+import { Clock } from './in-time.js';
 import { me } from './me.js';
 import { Room, Sent } from './room.js';
 import { State } from './state.js';
@@ -26,16 +27,19 @@ export class RemoteLink extends EventTarget {
   get barred() { const { box } = this; return !!box && (box.allowed === false || !!box.off?.includes(me.id)); }
   get outWords() { return this.box?.allowed === false ? `Remote control is off on ${THERE}` : `${This} is switched off on ${THERE}`; }
   get status() { return this.own ? this.own.status : this.box?.status || null; }
-  get statusAt() { return this.box?.heard || 0; }
+  // When the laptop was where it says, on the clock of this device. Without that, every message would count as late as it came.
+  get statusAt() { const { box } = this; return !box ? 0 : this.sure ? Math.min(box.heard, box.stamp - box.clock.ahead) : box.heard; }
+  get sure() { const { box } = this; return !!box?.stamp && box.clock.known; }
   get laptopReady() { return this.room.open && !!this.box?.status?.ready; }
   get on() { return !!this.status; }
   get relay() { return null; }
   // Seconds into the part now, between two messages from the laptop.
-  get position() { if (this.own) return this.own.position; const s = this.status; return !s ? 0 : s.state === 'playing' ? Math.min(s.length, s.position + (Date.now() - this.box.heard) / 1000) : s.position; }
-  get bedAt() { const s = this.status, bg = s?.bg; return !(bg?.at >= 0) ? 0 : s.bed && !this.own ? Math.min(bg.long, bg.at + (Date.now() - this.box.heard) / 1000) : bg.at; }
+  get position() { if (this.own) return this.own.position; const s = this.status; return !s ? 0 : runsNow(s) ? Math.min(s.length, s.position + (Date.now() - this.statusAt) / 1000) : s.position; }
+  get bedAt() { const s = this.status, bg = s?.bg; return !(bg?.at >= 0) ? 0 : s.bed && !this.own ? Math.min(bg.long, bg.at + (Date.now() - this.statusAt) / 1000) : bg.at; }
   take(m) {
     if (m.type === 'gone') { this.laptops.delete(m.laptop); this.pick(); return this.fire('status'); }
-    if (m.type === 'state') { this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, off: m.off, heard: Date.now() }); if (this.sent && !this.sent.failed) this.sent = null; this.pick(); return this.fire('status'); }
+    if (m.type === 'clock') return this.laptops.get(m.laptop)?.clock.hear(m.there, Date.now(), m.asked);
+    if (m.type === 'state') { const heard = Date.now(), clock = this.laptops.get(m.laptop)?.clock || new Clock(); if (m.stamp) clock.hear(m.stamp, heard); this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, off: m.off, heard, stamp: m.stamp, clock }); if (this.sent && !this.sent.failed) this.sent = null; this.pick(); return this.fire('status'); }
     if (m.type === 'name') return this.rename(m.name);
     if (m.type === 'show') return this.fire('message', m);
     if (!this.mine) this.mine = m.laptop;
@@ -46,8 +50,10 @@ export class RemoteLink extends EventTarget {
     const all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < 7000), was = this.mine, now = all.find(([id]) => id === was), ready = all.filter(([, x]) => x.status?.ready);
     const first = Date.now() - this.openedAt < 4000 && !(this.sent || this.pressedAt >= this.openedAt) && now?.[1].status?.state === 'waiting' && ready.some(([, x]) => x.status.state !== 'waiting');
     if (!now || first || ready.length && !ready.includes(now)) this.mine = (ready.find(([, x]) => x.status.state !== 'waiting') || ready[0] || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
-    if (this.mine && this.mine !== was) this.order('hello');
+    if (this.mine && this.mine !== was) { this.order('hello'); this.compare(); }
   }
+  // Compares the two clocks. Each time it asks a few times one after another, because one answer can be slow.
+  compare(times = 5) { clearTimeout(this.comparing); if (!this.mine || this.own || document.visibilityState !== 'visible') return; this.order('watch', { asked: Date.now() }); if (times > 1) this.comparing = setTimeout(() => this.compare(times - 1), 300); }
   // The other laptop, when two have the big screen open.
   get others() { return [...this.laptops].filter(([id, x]) => id !== this.mine && x.status?.ready).map(([id]) => id); }
   other() { const [id] = this.others; if (!id) return; this.mine = id; this.pressedAt = Date.now(); this.order('hello'); this.fire('status'); }
