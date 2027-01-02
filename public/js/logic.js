@@ -399,7 +399,7 @@ function pickPart(show, fileId) {
   const part = Object.assign(newPart({ video: 'video', song: 'music', photo: 'photos' }[f.type], titleOf(f)), { id: pickId(f.id), list: listOf(f) });
   if (f.type === 'photo') return Object.assign(part, { photos: [f.id], atEnd: 'silence' });
   if (f.type === 'video') part.video = f.id; else part.songs = [f.id];
-  const same = show.parts.find(p => tracksOf(p).length === 1 && tracksOf(p)[0] === f.id); if (same) for (const k of ['start', 'end', 'volume', 'fadeIn', 'fadeOut', 'picture', 'cover', 'face']) part[k] = same[k];
+  const same = show.parts.find(p => tracksOf(p).length === 1 && tracksOf(p)[0] === f.id); if (same) for (const k of ['start', 'end', 'volume', 'fadeIn', 'fadeOut', 'picture', 'cover', 'face', 'fill']) part[k] = same[k];
   return part;
 }
 // A part of the day, the background music, or a file from a list.

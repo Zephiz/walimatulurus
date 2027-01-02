@@ -293,7 +293,7 @@ test('YouTube gate reuses existing Remote control access switches (no new toggle
 
   // Laptop's normal state broadcast carries its existing per-device levers; Room records them and still forwards to phones
   await r.webSocketMessage(laptopSock, JSON.stringify({ type: 'state', status: {}, allowed: true, off: ['dev-off'] }));
-  assert.deepEqual(store.get('remoteAcc'), { allowed: true, off: ['dev-off'] });
+  const kept = Object.values(store.get('switches')); assert.equal(kept.length, 1); assert.equal(kept[0].allowed, true); assert.deepEqual(kept[0].off, ['dev-off']);
   assert.ok(phoneMsgs.some(m => m.type === 'state' && m.allowed === true), 'state relay to phones unchanged');
   assert.equal(await r.youtubeAllowed('', 'dev-off'), false, 'switched-off remote device is blocked');
   assert.equal(await r.youtubeAllowed('', 'dev-ok'), true, 'other remote device still allowed');

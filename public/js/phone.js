@@ -69,13 +69,14 @@ function whoPlays() {
 const WAIT = 9000, NEEDS = {
   display: 'No second display found. Check the cable, then choose Extend in Windows (Windows key + P).', drag: `On ${THERE}, drag the new window to the projector, then click it once.`,
   typing: `Somebody is writing on ${THERE}. Press it again in a moment.`,
+  sound: 'Click once on the projector window to allow sound',
   press: `The browser wants one click on ${THERE}. Click anywhere on its page to fill the projector.`, popups: `The browser wants one click on ${THERE}. Click anywhere on its page to open the projector.`,
 };
 let asked = 0, help = {};
 function projector() {
   const { box, status: s } = link, now = Date.now(), there = link.room.open && !!box, stuck = NEEDS[s ? s.stuck : state.desk?.stuck] || '', full = !!s?.ready && s.fullscreen; if (link.own) { asked = 0; help = {}; return null; }
   const late = asked && now - asked > WAIT; if (asked && (full || !there || stuck && now - asked > 1200 || late)) { if (late && !stuck && !full) missed = { at: now, s: !!s }; asked = 0; } if (full || !there || !!s !== missed?.s || now - missed?.at > 20000) missed = null;
-  help = there && !link.barred && !asked && !full ? { text: stuck || missed && `Press “Projector” on ${THERE} itself.` || '' } : {};
+  help = there && !link.barred && !asked && (!full || s.stuck === 'sound') ? { text: stuck || missed && `Press “Projector” on ${THERE} itself.` || '' } : {};
   if (!there) return { text: 'Not connected', bad: true, can: DEVICE === 'laptop' }; if (link.barred) return { text: s?.ready ? 'View only' : 'Projector off', bad: true };
   if (asked) return { text: 'One moment…' }; return !s ? { text: 'Projector <span>off</span>', bad: true, can: true } : full ? { text: 'Projector <span>on</span>', can: DEVICE === 'laptop' } : { text: s.ready ? 'Put projector <span>back</span>' : 'Fill <span>projector</span>', bad: true, can: true };
 }
@@ -83,11 +84,14 @@ let missed = null; // it was pressed, and nothing came of it
 const press = () => { asked = Date.now(); missed = null; state.job('projector'); page.draw(); };
 async function onProjector() {
   const s = link.status, full = !!s?.ready && s.fullscreen; if (link.own || asked) return; if (DEVICE !== 'laptop') return press();
-  const to = await ask(full ? 'Open a projector on this laptop too?' : 'Open the projector', [...(full || !link.box || !link.room.open ? [] : [['there', s?.ready ? 'Put it back on the other laptop' : 'On the other laptop', 'go']]), ['here', full ? 'Open it here' : 'On this laptop', full ? 'go' : ''], ['no', 'Cancel']]);
+  const to = await ask(full ? 'Open a projector on this laptop too?' : 'Open the projector', full ? [['here', 'Open it here', 'go'], ['no', 'Cancel']] : [['here', 'On this laptop', cable() ? 'go' : ''], ...(link.box && link.room.open ? [['there', s?.ready ? 'Put it back on the other laptop' : 'On the other laptop', cable() ? '' : 'go']] : []), ['no', 'Cancel']].sort((a, b) => (b[2] === 'go') - (a[2] === 'go')));
   if (to === 'there') press(); if (to === 'here') here(true, true);
 }
+// Somebody put the cable of the projector into this laptop. plugged: when. It counts for a while, and as long as the other laptop has no projector.
+let plugged = 0, two = !!screen.isExtended; if (ctx.keys) screen.addEventListener?.('change', () => { const now = !!screen.isExtended; if (now !== two) plugged = now ? Date.now() : 0; two = now; page.draw(); });
+const cable = () => ctx.keys && !link.own && !!screen.isExtended && (Date.now() - plugged < 120000 || !link.status?.ready || link.status.unplugged && !link.status.twoScreens);
 // Another laptop has its projector on, and the one that this device controls hasn't.
-const onThem = () => link.list.filter(x => x.ready && !x.mine).map(x => `<button class="little" data-do="choose" data-laptop="${esc(x.id)}">${icon('laptop')}Control “${esc(x.name)}”</button>`).join('');
+const onThem = (list = link.list) => list.filter(x => x.ready && !x.mine).map(x => `<button class="little" data-do="choose" data-laptop="${esc(x.id)}">${icon('laptop')}Control “${esc(x.name)}”</button>`).join('');
 
 // ---- what stands above the player ----
 const side = (to, text) => `<button class="little" data-do="${to}">${text}</button>`;
@@ -109,8 +113,9 @@ function warns() {
   else if (s?.ready && (s.fades !== 2 || !s.apart)) list.push(line(`${There} has an older version. There, press the gear, then “Get the newest version”.`));
   else if (help.text) list.push(line(help.text, { sign: 'laptop' }));
   else if (!s && !asked) list.push(line('The projector is off', { more: `${onThem()}${here}` }));
-  else if (s?.ready && s.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
-  const loud = mine ? [] : link.list.filter(x => x.plays); if (loud.length > 1 && loud.some(x => x.mine)) list.push(line(`${loud.length} projectors are playing: ${loud.map(x => `“${esc(x.name)}”`).join(', ')}`, { sign: 'laptop' }));
+  else if (s?.ready && s.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.', { more: onThem() }));
+  if (cable() && show && !opening()) list.push(line('A second display is connected to this laptop', { bad: false, sign: 'laptop', more: '<button class="key go" data-do="openHere">Open the projector here</button>' }));
+  const loud = mine ? [] : link.list.filter(x => x.plays); if (loud.length > 1 && loud.some(x => x.mine)) list.push(line(`${loud.length} projectors are playing: ${loud.map(x => `“${esc(x.name)}”`).join(', ')}`, { sign: 'laptop', more: onThem(loud) }));
   if (!mine && s?.ready) for (const [text] of page?.ears.lines() || []) list.push(line(text));
   if (state.saveError && link.room.open) list.push(line(esc(state.saveError)));
   const bad = show && !opening() ? state.problems : []; if (bad.length) list.push(line(bad.length === 1 ? `<b>${esc(bad[0].part.name)}</b>: ${esc(bad[0].text)}` : `<b>${bad.length} items can’t play</b>`, { more: show.lock ? '' : `<button class="little" data-open="${bad[0].part.id}">${icon('pencil')}Open${bad.length > 1 ? ' the first' : ''}</button>` }));
@@ -121,7 +126,7 @@ function warns() {
 let menu = null; const closeMenu = () => { menu?.remove(); menu = null; $('#who').setAttribute('aria-expanded', 'false'); };
 function who() {
   if (menu) return closeMenu(); const mine = !!link.own, { box, list } = link, there = link.laptopReady, several = list.length > 1, small = on => on ? 'Projector on' : 'Projector off'; menu = document.createElement('div'); menu.className = 'menu'; menu.id = 'whoMenu'; menu.setAttribute('role', 'menu');
-  menu.innerHTML = `${several ? list.map(x => `<button role="menuitemradio" aria-checked="${!mine && x.mine}" data-do="choose" data-laptop="${esc(x.id)}"${mine && !x.ready ? ' disabled' : ''}>${icon('laptop')}<span>${esc(x.name)}<small>${small(x.ready)}</small></span></button>`).join('') : `<button role="menuitemradio" aria-checked="${!mine}" data-do="laptop"${!there && mine ? ' disabled' : ''}>${icon('laptop')}<span>${DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'}<small>${box ? small(there) : 'Not connected'}</small></span></button>`}<button role="menuitemradio" aria-checked="${mine}" data-do="phone">${icon(DEVICE)}<span>${This}</span></button><hr><button data-do="files">${icon('download')}Offline files</button>`;
+  menu.innerHTML = `${several ? list.map(x => `<button role="menuitemradio" aria-checked="${!mine && x.mine}" data-do="choose" data-laptop="${esc(x.id)}">${icon('laptop')}<span>${esc(x.name)}<small>${small(x.ready)}</small></span></button>`).join('') : `<button role="menuitemradio" aria-checked="${!mine}" data-do="laptop"${!box && mine ? ' disabled' : ''}>${icon('laptop')}<span>${DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'}<small>${box ? small(there) : 'Not connected'}</small></span></button>`}<button role="menuitemradio" aria-checked="${mine}" data-do="phone">${icon(DEVICE)}<span>${This}</span></button><hr><button data-do="files">${icon('download')}Offline files</button>`;
   $('#where').append(menu); $('#who').setAttribute('aria-expanded', 'true');
 }
 document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('#who')) { closeMenu(); onlyCloses(e); } }, true); addEventListener('closemenus', () => menu && closeMenu());
@@ -133,10 +138,10 @@ function drawWhere() {
   const mine = !!link.own, p = $('#projector'), wait = opening(), { list } = link, its = list.length > 1 && list.find(x => x.mine)?.name; $('#where').hidden = !state.show || wait; put($('#who'), `${icon(mine ? DEVICE : 'laptop')}<span>${mine ? This : esc(its || (DEVICE === 'laptop' ? 'Other laptop' : 'Laptop'))}</span>${icon('down')}`); p.hidden = mine || wait; $('#offlineKey').hidden = !mine;
   const x = projector(); if (!x) return; p.className = `link${x.bad ? ' bad' : ''}`; p.disabled = !x.can; put(p, `<i class="dot"></i><span class="t">${x.text}</span>`);
 }
-const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop'); }, phone: () => { closeMenu(); if (DEVICE === 'laptop') return here(); if (!link.own) change('phone'); }, projector: onProjector, choose: b => { const { laptop } = b.dataset; closeMenu(); settled = Date.now() + 700; last = null; link.choose(laptop); if (link.own) change('laptop'); else page.draw(); }, files: () => { closeMenu(); page.drawers.open('offline'); }, who };
+const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop'); }, phone: () => { closeMenu(); if (DEVICE === 'laptop') return here(); if (!link.own) change('phone'); }, projector: onProjector, openHere: () => here(true, true), choose: b => { const { laptop } = b.dataset; closeMenu(); settled = Date.now() + 700; last = null; link.choose(laptop); if (link.own) change('laptop'); else page.draw(); }, files: () => { closeMenu(); page.drawers.open('offline'); }, who };
 page = start(ctx, { warns, after, jobs }); own = new Own($('#own'), state);
 if (ctx.keys) startKeyboard(ctx, page);
-for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => own.touch(), { passive: true }); document.addEventListener('click', keepOn);
+for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => own.touch(), { passive: true }); document.addEventListener('click', keepOn); document.addEventListener('visibilitychange', keepOn);
 link.addEventListener('status', () => { whoPlays(); page.draw(); }); own.addEventListener('status', page.draw); own.addEventListener('status', () => { const s = own.status; if (link.own && s?.song === 'endless') state.findLoops(s.trackId); }); state.addEventListener('change', () => { own.update(); page.draw(); }); state.addEventListener('change', () => { state.findLoops(); state.findShapes(); state.findLoud(); });
 const watch = () => { if (!link.own && document.visibilityState === 'visible' && link.status?.ready) link.order('watch', { asked: Date.now() }); }; setInterval(watch, 3000); document.addEventListener('visibilitychange', () => link.compare()); setInterval(() => { if (state.show) { state.tidy(); state.findShapes(); state.findLoud(); } }, 20000);
 addEventListener('beforeunload', e => { if (state.busy || state.timer || page.editor.changed || link.own && link.status?.state === 'playing') e.preventDefault(); }); // the sound of a phone that plays by itself would stop

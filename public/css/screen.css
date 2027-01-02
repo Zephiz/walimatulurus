@@ -80,7 +80,7 @@ output{font-size:.875rem;color:var(--soft);min-width:2.375rem;text-align:right}
 
 /* ---- player ---- */
 .stage{position:relative;flex:1;min-height:0;background:var(--black);overflow:hidden}
-#seen,#film{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#film{background:var(--black)}#ytMirror{position:absolute;inset:0;width:100%;height:100%;background:var(--black)}#ytMirror iframe{width:100%;height:100%;border:0;display:block;pointer-events:none!important}#ytMirror[hidden]{display:none}#ytMirror.ahead{opacity:0;pointer-events:none}#film.waits{opacity:0}
+#seen,#film{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#film{background:var(--black)}#ytMirror{position:absolute;inset:0;width:100%;height:100%;background:var(--black)}#ytMirror iframe{width:100%;height:100%;border:0;display:block;pointer-events:none}#ytMirror[hidden]{display:none}#ytMirror.ahead{opacity:0;pointer-events:none}#film.waits{opacity:0}
 #own{isolation:isolate}
 #card{position:absolute;inset:0;background:var(--well);display:grid;align-content:safe center;gap:1.125rem;padding:1.25rem 1.5rem 3.75rem;border-block:1px solid var(--thin)}
 #card .head{display:flex;align-items:center;gap:1.25rem;min-width:0}
@@ -92,7 +92,7 @@ output{font-size:.875rem;color:var(--soft);min-width:2.375rem;text-align:right}
 .wave{display:block;width:100%;height:4.5rem}
 .wave rect{fill:var(--bar)}.wave .p{fill:var(--a)}.wave .cut{fill:var(--bar-low)}
 .pill{font-size:.875rem;font-weight:600;line-height:1.3;border-radius:1.125rem;padding:.375rem .75rem;background:#06131ce6;border:1px solid #c7eef438;color:#fff}
-#weak{position:absolute;right:.625rem;top:.625rem;z-index:4;color:var(--warn)}
+#touch{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;white-space:nowrap}#weak{position:absolute;right:.625rem;top:.625rem;z-index:4;color:var(--warn)}
 #tiny{position:absolute;right:.75rem;top:.75rem;z-index:3;width:7rem;margin:0;border:1px solid var(--edge);border-radius:.4375rem;background:var(--black);overflow:hidden;font-size:.6875rem;color:var(--soft);text-align:center}
 #tiny div{position:relative;aspect-ratio:16/9}#tiny img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#tiny figcaption{background:var(--surface);padding:.125rem}
 #card:has(~ #tiny:not([hidden])) .head{padding-right:7.5rem;min-height:4.75rem}
@@ -383,7 +383,7 @@ dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:
   #deck{grid-template-columns:minmax(0,1fr);gap:.625rem}
   /* The picture, and under it one line for the buttons that come and go. It is always as high, so nothing below it ever moves away under a finger. */
   #player .stage{flex:none;height:calc(clamp(13.25rem,min(56.25vw,70svh),26rem) + 3.5rem);background:var(--well)}
-  .stage:not(:fullscreen,.whole) :is(#card,#seen,#film,#own){inset:0 0 3.5rem;height:auto}.stage:not(:fullscreen,.whole) :is(#seen,#film){height:calc(100% - 3.5rem);background:var(--black)}
+  .stage:not(:fullscreen,.whole) :is(#card,#seen,#film,#own,#ytMirror){inset:0 0 3.5rem;height:auto}.stage:not(:fullscreen,.whole) :is(#seen,#film,#ytMirror){height:calc(100% - 3.5rem);background:var(--black)}
   .stage:not(:fullscreen,.whole) #low{display:flex!important;inset:auto 0 0;min-height:3.5rem;padding:.375rem .75rem;align-items:center;background:var(--well)}
   #card{border-bottom:0;padding:.875rem;gap:.625rem;align-content:safe center;overflow:auto;scrollbar-width:none}
   #card .cap{font-size:1.375rem}#card .words small{font-size:.875rem}#card .head{gap:.875rem;align-items:flex-start}
@@ -435,7 +435,7 @@ dialog.ask h2{font-size:1.25rem;overflow-wrap:anywhere}dialog.ask ul{margin-top:
 
 /* ---- only on the phone page ---- */
 #where{position:relative;display:flex;align-items:center;gap:.75rem;border-top:1px solid var(--border);padding:.25rem .25rem 0;min-height:2.875rem;min-width:0}
-#where .link{min-width:0}#who{flex:0 1 auto}#who span{overflow:hidden;text-overflow:ellipsis}#where #projector{flex:none;color:var(--soft);font-size:.875rem;padding:0 .25rem}#where #projector.bad{color:var(--warn)}
+#where .link{min-width:0}#who{flex:0 1 auto}#who span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere;text-align:left;line-height:1.2}#where #projector{flex:none;color:var(--soft);font-size:.875rem;padding:0 .25rem}#where #projector.bad{color:var(--warn)}
 #where .sw{flex:none;gap:.5rem;font-size:.875rem}#where .sw:disabled{opacity:.55}
 @media (max-width:30rem){#where{gap:.625rem}#where #projector{line-height:1.2;text-align:left}#where #projector .t > span{display:block}}
 @media (max-width:22.5rem){#where .sw svg.i{display:none}}
@@ -565,11 +565,11 @@ body:not(.phone) .time{container:under/inline-size}@container under (max-width:4
 @media (min-width:48rem){@container stage (max-width:42rem){.psong .mine{gap:.375rem;flex-wrap:wrap}.psong .mine svg.i{display:none}.psong .mine .little{padding:0 .5625rem}}}
 @container stage (min-width:34rem) and (max-width:42rem){.lowKeys #views svg.i{display:none}#songBox{gap:.375rem}#songBox .little{padding:0 .5625rem}}
 @media (min-width:48rem){@container stage (min-width:34rem){.lowKeys #nowSong{justify-items:start;text-align:left}}}
-@container stage (max-width:33.99rem){#songBox{order:9;flex:1 0 100%}#songBox .little{flex:1 1 auto;justify-content:center}#page .stage.lowKeys :is(#seen,#film,#own){inset:0 0 6.25rem;height:calc(100% - 6.25rem)}#page .stage.lowKeys #low{min-height:6.25rem}}
+@container stage (max-width:33.99rem){#songBox{order:9;flex:1 0 100%}#songBox .little{flex:1 1 auto;justify-content:center}#page .stage.lowKeys :is(#seen,#film,#own,#ytMirror){inset:0 0 6.25rem;height:calc(100% - 6.25rem)}#page .stage.lowKeys #low{min-height:6.25rem}}
 /* A phone gives an item with many songs a higher player, with the display and with the list alike, so nothing below it moves when somebody changes between them. */
-@media (max-width:47.99rem){#player .stage.many:not(:fullscreen,.whole){height:calc(clamp(13.25rem,min(56.25vw,70svh),26rem) + 6.625rem)}#songBox{order:9;flex:1 0 100%}#page .stage.lowKeys:not(:fullscreen,.whole) :is(#seen,#film,#own){inset:0 0 6.625rem;height:calc(100% - 6.625rem)}#page .stage.lowKeys:not(:fullscreen,.whole) #low{min-height:6.625rem}
+@media (max-width:47.99rem){#player .stage.many:not(:fullscreen,.whole){height:calc(clamp(13.25rem,min(56.25vw,70svh),26rem) + 6.625rem)}#songBox{order:9;flex:1 0 100%}#page .stage.lowKeys:not(:fullscreen,.whole) :is(#seen,#film,#own,#ytMirror){inset:0 0 6.625rem;height:calc(100% - 6.625rem)}#page .stage.lowKeys:not(:fullscreen,.whole) #low{min-height:6.625rem}
   /* the menu of the item is open: the name and the buttons of the song are in there, so the picture ends at its switch */
-  #player.brief .stage.many:not(:fullscreen,.whole){height:calc(clamp(13.25rem,min(56.25vw,70svh),26rem) + 3.5rem)}#page #player.brief .stage.lowKeys:not(:fullscreen,.whole) :is(#seen,#film,#own){inset:0 0 3.5rem;height:calc(100% - 3.5rem)}#page #player.brief .stage.lowKeys:not(:fullscreen,.whole) #low{min-height:3.5rem}}
+  #player.brief .stage.many:not(:fullscreen,.whole){height:calc(clamp(13.25rem,min(56.25vw,70svh),26rem) + 3.5rem)}#page #player.brief .stage.lowKeys:not(:fullscreen,.whole) :is(#seen,#film,#own,#ytMirror){inset:0 0 3.5rem;height:calc(100% - 3.5rem)}#page #player.brief .stage.lowKeys:not(:fullscreen,.whole) #low{min-height:3.5rem}}
 /* the card with these buttons: a low window takes the room from between them, and from the wave */
 /* The signs at the bottom float over the card, so no place is kept for them. Where one would lie on words, giveRoom in screen.js makes room: the wave gives way, and the name stays where it is. */@media (min-width:48rem){.stage:not(.both) #card{padding-bottom:1.25rem}@container stage (max-height:16.5rem){.stage:not(.both) #card{padding-bottom:.75rem}}}#card.tight{grid-auto-rows:max-content}@container stage (max-height:12.5rem){#page #card.tight:has(> .mine){gap:.25rem}}
 @container stage (max-height:24rem){#card:has(> .mine){gap:.625rem}#card:has(> .mine) .wave{height:3rem}}@container stage (max-height:17rem){#card:has(> .mine){gap:.5rem;padding:.625rem 1rem}#card:has(> .mine) .wave{height:2rem}#page #card:has(> .mine) .head{min-height:0}}@container stage (max-height:14.5rem){#card:has(> .mine) .parts{display:none}}
@@ -620,7 +620,7 @@ body.phone #late{max-width:40rem;margin:0 auto .5rem;background:var(--surface)}
 .stage.both #tiny{display:block;top:auto;bottom:.4375rem;right:.75rem;width:4.75rem;z-index:6}.stage.both #tiny figcaption{display:none}.stage.both:has(#tiny:not([hidden])) #low{padding-right:5.5rem}#page .stage.both #low{background:var(--well)!important}
 /* When something can be pressed there, or the end is near, that gets the room: the small picture goes back into the corner of the video, and the strip grows upwards. */
 #page .stage.both:has(#under:not(:empty),#ends:not([hidden])) #low{padding-right:.75rem}#page .stage.both:has(#under:not(:empty),#ends:not([hidden])) #tiny{top:.75rem;bottom:auto;width:7rem}#page .stage.both:has(#under:not(:empty),#ends:not([hidden])) #tiny figcaption{display:block}#page .stage.songsOn:has(#under:not(:empty),#ends:not([hidden])) #tiny{display:none}
-@media (min-width:48rem){.stage.both{background:var(--well)}.stage.both :is(#seen,#film,#own){inset:0 0 3.5rem;height:calc(100% - 3.5rem);background:var(--black)}.stage.both #card{bottom:3.5rem;padding-bottom:1.25rem}.stage.both #low{inset:auto 0 0;min-height:3.5rem;padding:.4375rem .75rem}}
+@media (min-width:48rem){.stage.both{background:var(--well)}.stage.both :is(#seen,#film,#own,#ytMirror){inset:0 0 3.5rem;height:calc(100% - 3.5rem);background:var(--black)}.stage.both #card{bottom:3.5rem;padding-bottom:1.25rem}.stage.both #low{inset:auto 0 0;min-height:3.5rem;padding:.4375rem .75rem}}
 @container stage (max-width:48rem){.stage.both:has(#under:not(:empty),#ends:not([hidden])) #views :is(i,span){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.stage.both:has(#under:not(:empty)) #ends{font-size:.8125rem;min-width:0;flex-shrink:99;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}#page .stage.both #ends[hidden]{display:none}}
 @media (max-width:47.99rem){#low #views{display:inline-flex;flex:none}#low #views button{padding:0 .625rem}.stage.both:has(#under:not(:empty),#ends:not([hidden])) #views :is(i,span){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.stage.both:has(#under:not(:empty)) #ends{flex:1 0 4.75rem;min-width:4.75rem;padding:0 .5rem}}@media (max-width:24rem){.stage.both:has(#ends:not([hidden])) .tune > span{display:none}}
 

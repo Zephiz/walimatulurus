@@ -51,7 +51,7 @@ const orders = {
 };
 
 // Somebody pressed Projector on a remote device: this window fills the projector again, or goes back onto it. Nobody clicked on this laptop then, so it goes as far as the browser allows it.
-// stuck: what is missing then. display: Windows has no second display. drag: the browser doesn't tell where it is. typing: somebody writes on the laptop page. press: one click or key on this laptop.
+// stuck: what is missing then. display: Windows has no second display. drag: the browser doesn't tell where it is. typing: somebody writes on the laptop page. press: one click or key on this laptop. sound: one click on this window.
 let stuck = '', stuckFor = 0, putting = false, hush = 0, typing = false, left = -9999; const lacks = (why, long = false) => { stuck = why; clearTimeout(stuckFor); if (why && !long) stuckFor = setTimeout(() => lacks(''), 120000); tell(); };
 // The display of the projector isn't the one of the laptop itself. Where Windows can't tell which one that is, it isn't the main one.
 const beamer = ({ screens, currentScreen }) => { const far = screens.filter(s => screens.some(x => x.isInternal) ? !s.isInternal : !s.isPrimary); return far.includes(currentScreen) ? currentScreen : far[0] || null; };
@@ -67,7 +67,7 @@ async function putBack() {
       moveTo(place.availLeft, place.availTop); resizeTo(place.availWidth, place.availHeight); // first onto it, so that it stays there when it leaves the full screen again
       if (!await allowed() || !await fillOn(place) && (await pause(5300), !await fillOn(place))) return lacks('press'); // after a window has left the full screen, the browser refuses it for 5 seconds
     }
-    if (!ready) await (await heard() ? enter() : lacks('press'));
+    if (!ready) await begin();
   } finally { putting = false; tell(); }
 }
 // It left the full screen, and nobody wanted that: the browser does it each time the laptop page asks for a file or a folder. It goes back with the next click there, or by itself where this laptop was set up for it.
@@ -75,13 +75,14 @@ async function fillAgain() {
   lacks('press', true); if (!await allowed()) return;
   for (let i = 0; i < 60 && stuck === 'press' && !filled(); i++) { await pause(5300); if (putting || filled() || !screen.isExtended || !await quiet(1)) continue; const all = await window.getScreenDetails?.().catch(() => null), place = all && beamer(all); if (place) await fillOn(place); }
 }
-// A window that nobody has clicked may be silent. Then it doesn't begin by itself.
+// A window that nobody has clicked, and that the browser opened without a click, may be silent. It begins all the same, and says what it needs.
+async function begin() { const ok = await heard(); await enter(); if (!ok) lacks('sound', true); }
 async function heard() { try { const a = new AudioContext(); await Promise.race([a.resume(), pause(800)]); const ok = a.state === 'running'; a.close(); return ok; } catch { return false; } }
 
 async function enter() {
   wakeSound(); ready = true; setup.hidden = true; stage.classList.add('hide-pointer');
   if (!document.fullscreenElement && screen.isExtended !== false) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
-  await stayAwake(); player.blocked = false; player.problem = null; tell();
+  await stayAwake(); player.blocked = false; player.problem = null; lacks('');
 }
 async function stayAwake() {
   if (wake || document.visibilityState !== 'visible') return;
@@ -135,7 +136,7 @@ line.onmessage = ({ data }) => {
 };
 // The control window lends its click, so this window can fill the big screen without being touched.
 addEventListener('message', event => {
-  if (event.origin === location.origin && event.data === 'fill-the-screen') document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => ready || enter(), () => {});
+  if (event.origin === location.origin && event.data === 'fill-the-screen') document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => ready || begin(), () => {});
 });
 // When the cable to the big screen comes out, Windows moves this window on top of the controls.
 // So it leaves full screen and gets small. The music keeps playing.
@@ -143,6 +144,7 @@ let two = !!screen.isExtended;
 screen.addEventListener?.('change', () => {
   const now = !!screen.isExtended;
   if (two && !now) { unplugged = true; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}).then(() => resizeTo(480, 320)); else resizeTo(480, 320); }
+  if (!two && now && unplugged && ready) setTimeout(async () => { if (unplugged && await allowed()) putBack(); }, 1500); // the cable is back, and so is this window, where the laptop was set up for it
   two = now; tell();
 });
 player.addEventListener('status', tell);
@@ -151,7 +153,8 @@ stage.addEventListener('dblclick', () => document.documentElement.requestFullscr
 stage.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', stayAwake);
 // Esc means "cancel" here. Without this the browser would leave the full screen in front of everyone. Holding it down still does. On a laptop with one screen the controls are under this window, so there Esc brings them back.
-addEventListener('keydown', e => { if (['Escape', 'F11'].includes(e.key)) left = performance.now(); }, true);
+// left: when somebody last did something here that ends the full screen: a key, or the mouse at the top of the screen.
+addEventListener('keydown', e => { if (['Escape', 'F11'].includes(e.key)) left = performance.now(); if (stuck === 'sound') lacks(''); }, true); addEventListener('pointermove', () => { left = performance.now(); }, { passive: true }); addEventListener('pointerdown', () => { if (stuck === 'sound') { wakeSound(); lacks(''); } }, true);
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && ready && !closing && !putting && screen.isExtended && performance.now() - left > 3000) fillAgain(); if (document.fullscreenElement) { unplugged = false; if (ready) lacks(''); if (screen.isExtended) navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } tell(); });
 // Keys and clickers also work when this window has the focus.
 addEventListener('keydown', e => {

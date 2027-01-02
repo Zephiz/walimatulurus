@@ -64,9 +64,10 @@ export class Room extends DurableObject {
   // YouTube gate reusing the laptop's per-device access switches: laptops with a live private key always pass; remote devices pass unless switched off (same rule as remote.js barred). No levers of its own.
   async youtubeAllowed(key, deviceId) {
     if (key && this.ctx.getWebSockets('laptop').some(ws => ws.deserializeAttachment()?.key === key)) return true;
-    const acc = await this.ctx.storage.get('remoteAcc');
-    if (!acc) return true; // laptop hasn't reported its switches yet: stay open rather than block anyone early
-    return !(acc.allowed === false || (Array.isArray(acc.off) && deviceId && acc.off.includes(deviceId)));
+    const all = Object.entries(await this.ctx.storage.get('switches') || {}).sort((a, b) => a[1].at - b[1].at); if (!all.length) return true; // laptop hasn't reported its switches yet: stay open rather than block anyone early
+    // Each laptop has its own switches. Those with their projector on count, and one that lets the device in is enough. When no laptop is connected, the last one counts.
+    const here = this.ctx.getWebSockets('laptop').map(ws => ws.deserializeAttachment()?.who), near = all.filter(([id]) => here.includes(id)), on = near.filter(([, x]) => x.on);
+    return (on.length ? on : near.length ? near : all.slice(-1)).some(([, x]) => x.allowed && !(deviceId && x.off.includes(deviceId)));
   }
   async alarm() { await clear(this.ctx.storage, this.env.MEDIA); }
   async webSocketMessage(ws, data) {
@@ -80,8 +81,9 @@ export class Room extends DurableObject {
     if (message.order === 'edit') return this.edit(message, ws);
     if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, plays: message.plays === true, device: String(message.device).slice(0, 40), name: String(message.name ?? '').slice(0, 30) });
     if (laptop && message.type === 'state') { // remember the laptop's own Remote control switches (allowed + per-device off list) so /tube can reuse them
-      const acc = { allowed: message.allowed !== false, off: Array.isArray(message.off) ? message.off : [] };
-      if (JSON.stringify(await this.ctx.storage.get('remoteAcc')) !== JSON.stringify(acc)) await this.ctx.storage.put('remoteAcc', acc);
+      const who = String(message.who?.id || me.id).slice(0, 40), now = { allowed: message.allowed !== false, off: Array.isArray(message.off) ? message.off : [], on: !!message.status?.ready }, all = await this.ctx.storage.get('switches') || {}, { at, ...was } = all[who] || {};
+      if (me.who !== who) ws.serializeAttachment?.({ ...me, who });
+      if (JSON.stringify(was) !== JSON.stringify(now)) await this.ctx.storage.put('switches', Object.fromEntries([...Object.entries(all).filter(([id]) => id !== who).sort((a, b) => b[1].at - a[1].at).slice(0, 7), [who, { ...now, at: Date.now() }]]));
     }
     if (laptop) return this.send('phone', { ...message, laptop: me.id }, message.phone);
     if (PHONE_ORDERS.has(message.order)) this.send('laptop', { ...message, type: 'order', phone: me.id }, message.laptop);

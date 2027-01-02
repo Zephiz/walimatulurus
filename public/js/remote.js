@@ -9,12 +9,13 @@ import { State } from './state.js';
 import { makeSmall, worthIt } from './small.js';
 import * as store from './store.js';
 
+const STALE = 7000, LOST = 25000; // milliseconds. So long a laptop counts that says nothing any more. LOST: and when only the line of this device is gone. Then what it showed goes on by itself for a while, as it does on the laptop
 // Each laptop can have a projector of its own. This device controls one of them: mine, its number on the line, and follows, its own mark, which it still has when it comes back with another number.
 export class RemoteLink extends EventTarget {
   constructor() {
     super(); this.own = null; this.laptops = new Map(); this.mine = this.follows = this.picture = this.sent = null; this.signedOut = false; // own: this phone plays the show itself, because no laptop does
     this.room = new Room('phone');
-    this.room.addEventListener('change', () => { if (this.room.open) { this.openedAt = Date.now(); this.order('hello'); } else { this.laptops.clear(); this.pick(); } this.fire('status'); });
+    this.room.addEventListener('change', () => { if (this.room.open) { this.openedAt = Date.now(); this.order('hello'); } else this.pick(); this.fire('status'); });
     this.room.addEventListener('message', ({ detail }) => this.take(detail));
     this.room.addEventListener('piece', ({ detail }) => {
       if (new TextDecoder().decode(new Uint8Array(detail, 0, 8)) !== this.mine) return;
@@ -49,16 +50,16 @@ export class RemoteLink extends EventTarget {
   // It begins with the one that has its projector on, and of those the one that plays. Right after connecting they answer one after the other.
   // Then it stays with that one, also when it is closed or gone for a while: a press that was meant for one projector must never reach another one. Only somebody here chooses another.
   pick() {
-    const all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < 7000), was = this.mine, now = all.find(([id]) => id === was), ready = all.filter(([, x]) => x.status?.ready), same = this.follows && all.filter(([, x]) => x.who?.id === this.follows).sort((a, b) => b[1].heard - a[1].heard)[0];
+    const most = this.room.open && Date.now() - this.openedAt > 2500 ? STALE : LOST, all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < most), was = this.mine, now = all.find(([id]) => id === was), ready = all.filter(([, x]) => x.status?.ready), same = this.follows && all.filter(([, x]) => x.who?.id === this.follows).sort((a, b) => b[1].heard - a[1].heard)[0];
     const first = !this.stays && Date.now() - this.openedAt < 4000 && !(this.sent || this.pressedAt >= this.openedAt) && now?.[1].status?.state === 'waiting' && ready.some(([, x]) => x.status.state !== 'waiting');
-    if (!now && this.follows) this.mine = same?.[0] ?? null;
+    if (this.follows && (!now || same && same[1].heard > now[1].heard)) this.mine = same?.[0] ?? null; // it has come back with another number
     else if (!now || first || ready.length && !ready.includes(now) && !this.follows) this.mine = (ready.find(([, x]) => x.status.state !== 'waiting') || ready[0] || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;
     const { box } = this; if (box?.status?.ready && box.who?.id) this.follows = box.who.id;
     if (this.mine && this.mine !== was) { this.order('hello'); this.compare(); }
   }
   // The laptops that are connected, each once and with its name. Two with the same name have a number, the same one on every device.
   get list() {
-    const each = new Map(); for (const [id, x] of this.laptops) { const key = x.who?.id || id; if (Date.now() - x.heard < 7000 && !(each.get(key)?.x.heard > x.heard)) each.set(key, { id, key, x }); }
+    const each = new Map(); for (const [id, x] of this.laptops) { const key = x.who?.id || id; if (Date.now() - x.heard < STALE && !(each.get(key)?.x.heard > x.heard)) each.set(key, { id, key, x }); }
     const all = [...each.values()].sort((a, b) => a.key < b.key ? -1 : 1).map(({ id, x }) => ({ id, name: x.who?.name || '', ready: !!x.status?.ready, plays: !!x.status?.ready && (x.status.state === 'playing' || !!x.status.bed), mine: id === this.mine }));
     return all.map(x => { const same = all.filter(y => y.name === x.name); return { ...x, name: same.length > 1 ? `${x.name || 'Laptop'} ${same.indexOf(x) + 1}` : x.name || 'Laptop' }; });
   }

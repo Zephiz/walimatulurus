@@ -16,25 +16,30 @@ export class Clock {
 }
 
 // Puts a difference right in one go: for a while the picture runs faster or slower, or it jumps when it is too far away. Then it looks again.
-// How long a jump takes, and what a change of the speed costs, is different on every device. So each player learns both from what came out.
-const FINE = 0.03, LOOSE = 0.045, LOOK = 350, CALM = 250, middle = list => [...list].sort((a, b) => a - b)[list.length >> 1];
+// How long a jump takes, what a change of the speed costs, and how exact it comes out: all of it is different on every device. So each player learns it from what came out.
+const FINE = 0.03, LOOSE = 0.045, MOST = 0.12, LOOK = 350, CALM = 300, HOLDS = 3000, LONG = 2000; // seconds, and then milliseconds. MOST: so much is left alone on a device where nothing comes out exactly. HOLDS: so long it waits before it jumps again. LONG: a jump that took longer waited for the internet, and teaches nothing
+const middle = list => [...list].sort((a, b) => a - b)[list.length >> 1];
 export class Pace {
-  // jump(more): go to the place where the sound is, and so many seconds further. speed(rate): run at this speed. far: from so many seconds on it jumps.
-  constructor({ jump, speed, far }) { Object.assign(this, { jump, speed, far }); this.takes = 0.1; this.costs = 0; this.fresh(); }
+  // jump(more): go to the place where the sound is, and so many seconds further. speed(rate): run at this speed. far: from so many seconds on it jumps. top: so much faster it may run at most.
+  constructor({ jump, speed, far, top = 0.5 }) { Object.assign(this, { jump, speed, far, top }); this.takes = 0.1; this.costs = this.rough = 0; this.gap = HOLDS; this.fresh(); }
   // A new video, or the sound went somewhere else. What was learned stays.
-  fresh() { this.stop(); this.tries = 0; this.did = null; this.again(0); }
+  fresh() { this.stop(); this.tries = 0; this.did = null; this.leapt = -1e9; this.again(0); }
   // What was seen until now doesn't count any more.
-  again(rest = CALM) { this.seen = []; this.from = performance.now() + rest; }
+  again(rest = CALM) { this.seen = []; this.from = Math.max(performance.now() + rest, this.deaf || 0); }
   stop() { if (this.runs) { clearTimeout(this.runs); this.runs = 0; this.speed(1); } }
   // off: so many seconds the picture is behind the sound now. Less than nothing: it is before it. wide: what doesn't count as a difference, where nobody knows it exactly.
   see(off, wide = 0) {
-    const now = performance.now(); if (this.runs || now < this.from) return; this.seen.push(off); if (this.seen.length > 15) this.seen.shift();
-    if (Math.abs(off) > this.far && this.seen.every(x => Math.abs(x) > this.far) && this.seen.length > 1 && !this.did) return this.leap(off); // much too far away: there is nothing to look at for long
+    const now = performance.now(); if (this.runs || now < this.from) return; this.seen.push(off); if (this.seen.length > 15) this.seen.shift(); const far = x => Math.abs(x) > this.far;
+    if (far(off) && this.seen.every(far) && this.seen.length > 1 && !this.did) return this.leap(now); // much too far away: there is nothing to look at for long
     if (this.seen.length < 5 || now - this.from < LOOK) return; const by = middle(this.seen), { did } = this; this.did = null;
-    if (did === 'jump') this.takes = Math.min(3, Math.max(0, this.takes + by * 0.8)); if (did === 'speed') this.costs = Math.min(0.5, Math.max(-0.1, this.costs + by * 0.8));
-    const fine = Math.max(wide, this.tries > 4 ? 0.1 : did ? FINE : LOOSE); if (Math.abs(by) <= fine) { if (!did) this.tries = 0; return; } // after some tries that didn't help it is left alone, as long as it is near
-    this.tries++; if (Math.abs(by) > this.far) return this.leap(by); const side = Math.sign(by), step = Math.abs(by) > 0.2 ? 0.5 : 0.25, time = Math.max(0.1, (Math.abs(by) + side * this.costs) / step);
-    this.did = 'speed'; this.speed(1 + side * step); this.runs = setTimeout(() => { this.runs = 0; this.speed(1); this.again(); }, time * 1000);
+    if (did === 'jump' && this.from - this.leapt < LONG) this.takes = Math.min(1.5, Math.max(0, this.takes + by * 0.8)); // left: what it knew that it wouldn't put right
+    if (did === 'speed') { const miss = by - this.left; this.costs = Math.min(0.8, Math.max(-0.1, this.costs + miss * 0.6)); this.rough = this.rough * 0.7 + Math.min(0.4, Math.abs(miss)) * 0.3; }
+    const fine = Math.max(wide, did ? Math.max(FINE, Math.min(MOST, this.rough)) : Math.max(LOOSE, Math.min(MOST, this.rough * 1.5)), this.tries > 4 ? 0.1 : 0); if (Math.abs(by) <= fine) { if (!did) { this.tries = 0; this.gap = HOLDS; } return; } // after some tries that didn't help it is left alone, as long as it is near
+    this.tries++; if (far(by)) return this.leap(now);
+    // A change of the speed costs something too, in both directions. So a picture that is a little before the sound may have to run faster, to end at the right place.
+    const need = by + this.costs, side = Math.sign(need) || 1, much = Math.abs(need), step = Math.min(side > 0 ? this.top : 0.75, much > 0.6 ? 1 : much > 0.2 ? 0.5 : 0.25), time = Math.max(0.1, much / step);
+    this.did = 'speed'; this.left = need - side * step * time; this.speed(1 + side * step); this.runs = setTimeout(() => { this.runs = 0; this.speed(1); this.again(); }, time * 1000);
   }
-  leap() { this.did = 'jump'; this.jump(this.takes); this.again(); }
+  // One that didn't hold is tried again later and later: then it waits for the internet.
+  leap(now = performance.now()) { if (now - this.leapt < this.gap) return this.again(0); if (this.leapt > 0) this.gap = Math.min(20000, this.gap * 2); this.did = 'jump'; this.leapt = now; this.jump(this.takes); this.again(); }
 }

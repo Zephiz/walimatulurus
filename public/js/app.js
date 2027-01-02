@@ -43,13 +43,14 @@ const before = s => s.fades !== 2 || !s.stamp; let taken = false; link.addEventL
 const little = (job, text) => `<button class="little" data-${job}>${text}</button>`;
 function warns() {
   const { show, s } = ctx, list = []; if (!show) return [line('Opening the show…', { bad: false, sign: 'clock' })];
-  if (s?.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
+  const others = link.relay?.others || [], theirs = x => x.name ? `“${esc(x.name)}”` : 'Another laptop';
+  if (s?.unplugged && !s.twoScreens) list.push(line(`The projector is unplugged. ${others.length ? `${theirs(others[0])} has its projector on.` : 'Check its cable and the projector.'}`, { more: others.length ? little('do="over"', 'Follow it') : '' }));
   else if (s && !s.ready && (drag || !screen.isExtended)) list.push(line(screen.isExtended ? 'Drag the new window to the projector, then press “Fill the projector”.' : 'No second display found. To try it on this laptop, click the small window.', { bad: false, sign: 'laptop' }));
   else if (told && !s) list.push(line(esc(told), { sign: 'laptop' }));
-  if (wants()) list.push(line(`Click anywhere on this page to ${s ? 'fill' : 'open'} the projector`, { sign: 'laptop' }));
+  if (wants()) list.push(line(`Click anywhere on this page to ${s ? 'fill' : 'open'} the projector`, { sign: 'laptop' })); else if (s?.stuck === 'sound') list.push(line('Click once on the projector window to allow sound', { sign: 'laptop' }));
   if (s?.ready && before(s)) list.push(line('The projector window is from before the update. Close it and open it again.', { sign: 'laptop' }));
-  const others = link.relay?.others || [], loud = s?.ready && (s.state === 'playing' || s.bed) ? others.filter(x => x.plays) : []; if (loud.length) list.push(line(`${loud.map(x => x.name ? `“${esc(x.name)}”` : 'Another laptop').join(' and ')} plays on its own projector at the same time`, { sign: 'laptop' }));
-  if (others.length && !s) list.push(line(`${others[0].name ? `“${esc(others[0].name)}”` : 'Another laptop'} has its projector on`, { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
+  const loud = s?.ready && (s.state === 'playing' || s.bed) ? others.filter(x => x.plays) : []; if (loud.length) list.push(line(loud.length > 1 ? `${loud.length + 1} projectors are playing: this one, ${loud.map(theirs).join(', ')}` : `${theirs(loud[0])} plays on its own projector at the same time`, { sign: 'laptop' }));
+  if (others.length && !s) list.push(line(`${theirs(others[0])} has its projector on`, { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
   for (const [text, more] of ctx.ears.lines()) list.push(line(text, { more }));
   if (state.saveError) list.push(line(esc(state.saveError), { more: little('job="save"', 'Save again') }));
   if (link.relay?.full && !state.saveError) list.push(line('The laptop is full, so changes from the phones can’t be saved here. Delete files that Windows doesn’t need.'));
@@ -86,6 +87,11 @@ link.addEventListener('status', () => navigator.userActivation?.isActive && lend
 
 const jobs = {
   follow,
+  // The cable went to another laptop, and this one follows it. Its own projector window closes, and with it the sound of this laptop.
+  over: async () => {
+    const s = link.status; if (link.on && (s.state === 'playing' || s.bed) && await ask('This laptop is still playing', [['yes', 'Stop it and follow', 'bad'], ['no', 'Cancel']]) !== 'yes') return;
+    link.say('close'); for (let i = 0; i < 40 && link.on; i++) await new Promise(ok => setTimeout(ok, 100)); if (!link.on) follow();
+  },
   open: async () => { const how = await opens(); told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; page.draw(); },
   useHall: () => ctx.ears.hall(true), keepHall: () => ctx.ears.hall(false), showOuts: () => ctx.ears.names(), noEars: () => ctx.ears.forget(),
   files: () => page.drawers.open('offline'), fill: () => { if (!screen.isExtended) link.find()?.focus(); link.fill(); }, putBack: async () => { if (ctx.s?.unplugged && !ctx.s.twoScreens) { state.failures = [{ name: 'Projector', why: 'No second display found. Check the cable, then choose Extend in Windows (Windows key + P).' }]; return state.fire(); } if (await link.putBack() === false) { state.failures = [{ name: 'Projector', why: 'Click the projector window twice to fill the screen.' }]; state.fire(); } },
