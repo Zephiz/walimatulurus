@@ -13,7 +13,7 @@ const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Cho
 class Relay {
   // held: the newest show from the internet, that isn't saved on this laptop yet.
   constructor(held = null) {
-    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.left = 0; this.work = Promise.resolve(); this.near = new Map(); this.with = new Map(); this.shown = 0; // near: the other laptops with a projector of their own. with: those that play along with this one. shown: when this one last said that it has a projector
+    this.line = new BroadcastChannel('show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.left = 0; this.work = Promise.resolve(); this.near = new Map(); this.with = new Map(); this.shown = 0; // near: the other laptops with a projector of their own. with: those that play along with this one. shown: when this one last said that it has a projector
     this.ids = null; this.who = new Map(); // ids: the phones that are connected. who: which phone each of them is, as it said itself
     this.status = null; this.heard = 0; this.desk = null; this.deskHeard = 0; this.key = ''; this.at = 0; this.place = null;
     this.line.onmessage = ({ data }) => this.local(data);
@@ -169,7 +169,7 @@ export function startRelay(first = false, held = null) {
   if (!store.onlinePart || !navigator.locks) return () => {};
   let relay = null, over = false, leave = () => {};
   const hold = () => { if (over) return; relay = new Relay(held); held = null; return new Promise(ok => { leave = ok; }); }, lost = () => { relay?.end(); relay = null; if (!over) wait(); };
-  const wait = () => navigator.locks.request('wedding-relay', hold).catch(lost); // the big screen window took over
-  if (first) navigator.locks.request('wedding-relay', { steal: true }, hold).catch(lost); else wait();
+  const wait = () => navigator.locks.request('relay', hold).catch(lost); // the big screen window took over
+  if (first) navigator.locks.request('relay', { steal: true }, hold).catch(lost); else wait();
   return () => { over = true; relay?.end(); relay = null; leave(); };
 }

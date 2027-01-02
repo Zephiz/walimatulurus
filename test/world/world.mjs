@@ -46,7 +46,7 @@ async function makeRoom() {
   const c = vm.createContext(g); const cache = new Map();
   const load = async (spec, from) => {
     if (spec === 'cloudflare:workers') return synthetic({ DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } } }, c);
-    if (spec.endsWith('leaving.js')) return synthetic({ clear: async () => {}, leave: async () => {} }, c); if (spec.endsWith('place.js')) return synthetic({ firstRoom: () => id }, c);
+    if (spec.endsWith('leaving.js')) return synthetic({ clear: async () => {}, leave: async () => {} }, c);
     const file = spec.includes('public/js/') ? path.join(SRC, 'public/js', path.basename(spec)) : path.resolve(path.dirname(from), spec); if (cache.has(file)) return cache.get(file); const m = new vm.SourceTextModule(fs.readFileSync(file, 'utf8'), { context: c, identifier: file }); cache.set(file, m); return m;
   };
   const m = new vm.SourceTextModule(fs.readFileSync(path.join(SRC, 'worker/room.js'), 'utf8'), { context: c, identifier: path.join(SRC, 'worker/room.js') }); await m.link((spec, ref) => load(spec, ref.identifier)); await m.evaluate();
@@ -69,7 +69,7 @@ export class Machine {
   plug(on) { if (this.extended === on) return; this.extended = on; for (const w of this.windows) { w.screen.isExtended = on; at(20, () => w.screen.dispatchEvent(new Event('change')), w); } }
   say(name, data) { for (const c of this.channels) if (c.name === name) { const copy = structuredClone(data); at(0.5, () => c.onmessage?.({ data: copy }), c.win); } }
   // what a page of this laptop says to its projector window
-  order(order, extra = {}) { this.say('wedding-show', { to: 'guest', order, ...extra }); }
+  order(order, extra = {}) { this.say('show', { to: 'guest', order, ...extra }); }
   request(win, name, opts, cb) {
     if (typeof opts === 'function') { cb = opts; opts = {}; }
     return new Promise((ok, no) => {
@@ -170,7 +170,7 @@ export class Win {
   constructor(machine, url, name = `${machine.name}:${url}`) {
     Object.assign(this, { machine, name, closed: false, events: new EventTarget(), media: new Set(), timers: new Map(), born: T, soundOn: machine.sound, session: new Map(), closing: [] }); machine.windows.add(this); everyone.add(this); const win = this, [pathname, search = ''] = url.split('?');
     const screen = this.screen = Object.assign(new EventTarget(), { isExtended: machine.extended, width: 1920, height: 1080, availLeft: 0, availTop: 0 }); const nav = this.nav = { onLine: machine.online, userAgent: machine.agent, maxTouchPoints: 0, locks: { request: (n, o, c) => machine.request(win, n, o, c), query: async () => ({ held: [...machine.held.keys()].map(name => ({ name })) }) }, permissions: { query: async () => ({ state: machine.mayFill ? 'granted' : 'prompt' }) }, wakeLock: { request: async () => new EventTarget() }, storage: { persist: async () => true }, userActivation: { isActive: false } };
-    const doc = this.document = Object.assign(new EventTarget(), { visibilityState: 'visible', hasFocus: () => true, cookie: `wedding_name=${machine.name}`, fullscreenElement: null, activeElement: null, createElement: t => element(win, t), exitFullscreen: async () => { doc.fullscreenElement = null; at(1, () => doc.dispatchEvent(new Event('fullscreenchange')), win); } });
+    const doc = this.document = Object.assign(new EventTarget(), { visibilityState: 'visible', hasFocus: () => true, cookie: `name=${machine.name}`, fullscreenElement: null, activeElement: null, createElement: t => element(win, t), exitFullscreen: async () => { doc.fullscreenElement = null; at(1, () => doc.dispatchEvent(new Event('fullscreenchange')), win); } });
     const top = doc.documentElement = new El(win, 'html'); top.requestFullscreen = async () => { if (!machine.mayFill && !win.lent) throw new TypeError('not allowed'); win.lent = false; doc.fullscreenElement = top; at(1, () => doc.dispatchEvent(new Event('fullscreenchange')), win); }; doc.body = new El(win, 'body'); top.append(doc.body); doc.head = new El(win, 'head');
     doc.body.innerHTML = '<div class="screen"><div class="rest"></div><img class="still"><img class="still"><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="curtain"></div></div><button class="setup"><strong></strong></button>'; doc.getElementById = id => id === 'stage' ? doc.body.querySelector('.screen') : id === 'setup' ? doc.body.querySelector('.setup') : null; doc.querySelector = s => doc.body.querySelector(s); doc.querySelectorAll = s => doc.body.querySelectorAll(s);
     const storage = map => ({ getItem: k => map.has(k) ? map.get(k) : null, setItem: (k, v) => void map.set(k, String(v)), removeItem: k => void map.delete(k) }); const loc = this.location = { origin: 'https://show', protocol: 'https:', host: 'show', port: '', pathname, search: search ? `?${search}` : '', replace: u => { win.went = u; }, get href() { return this.origin + this.pathname + this.search; } };
@@ -204,7 +204,7 @@ export function fill(win) { win.lent = true; at(5, () => win.events.dispatchEven
 // A device that follows, with the real line of phone.js.
 export async function remote(machine, looks = true) { const win = new Win(machine, '/phone.html', `${machine.name}-page`); const m = await win.load(`import { RemoteLink } from './remote-link.js'; export const link = new RemoteLink(${looks});`, 'remote-start.js'); win.link = m.link; return win; }
 // The laptop page holds the line to the phones while no projector window does.
-export async function page(machine) { const win = new Win(machine, '/', `${machine.name}-page`); const m = await win.load(`import { startRelay } from './relay.js'; export const end = startRelay(); globalThis.__status = null; new BroadcastChannel('wedding-show').onmessage = ({ data }) => { if (data?.to === 'control' && data.type === 'status') globalThis.__status = data.status; if (data?.to === 'control' && data.type === 'relay') globalThis.__relay = data.relay; };`, 'page-start.js'); win.end = m.end; return win; }
+export async function page(machine) { const win = new Win(machine, '/', `${machine.name}-page`); const m = await win.load(`import { startRelay } from './relay.js'; export const end = startRelay(); globalThis.__status = null; new BroadcastChannel('show').onmessage = ({ data }) => { if (data?.to === 'control' && data.type === 'status') globalThis.__status = data.status; if (data?.to === 'control' && data.type === 'relay') globalThis.__relay = data.relay; };`, 'page-start.js'); win.end = m.end; return win; }
 
 // What comes out of a window now: each file, its second, and how loud it is.
 export function sounds(win) {

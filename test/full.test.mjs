@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { makeMedia, media, seed, shots } from './help.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
-const port = 9960 + Math.floor(Math.random() * 100) + (+process.env.PORT_ADD || 0), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
+const port = 9960 + Math.floor(Math.random() * 100) + (+process.env.PORT_ADD || 0), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'show-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
 let server, browser, desk, tablet, phone, ids; const errors = [];
 const wait = ms => new Promise(r => setTimeout(r, ms)), until = async (what, fn, ms = 9000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(80); } throw new Error(`Never happened: ${what} (${JSON.stringify(last)})`); };
 const shot = (p, name) => p.screenshot({ path: join(shots, `full-${name}.png`) });
@@ -38,8 +38,8 @@ before(async () => {
   // An evening of 18 songs under one photo.
   await desk.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.id = 'more'; i.hidden = true; document.body.append(i); });
   await desk.setInputFiles('#more', Array.from({ length: 18 }, (_, i) => ({ name: `Playlist song ${i + 1}.mp3`, mimeType: 'audio/mpeg', buffer: Buffer.concat([readFileSync(join(media, 'Music/Song 4.mp3')), Buffer.from(String(i))]) })));
-  await desk.evaluate(async id => { const S = await import('/js/store.js'); await navigator.locks.request('wedding-save', async () => { const show = await S.loadShow(), p = show.parts.find(p => p.id === id); p.songs = []; for (const f of document.querySelector('#more').files) { const r = await S.addFile(f); show.files[r.id] = r; p.songs.push(r.id); } p.picture = show.display = Object.values(show.files).find(f => f.name === 'Photo 2.jpg').id; await S.saveShow(show); }); }, ids['Guests arrive']);
-  await desk.reload(); await desk.waitForSelector('#list .row'); await desk.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await desk.evaluate(async id => { const S = await import('/js/store.js'); await navigator.locks.request('save', async () => { const show = await S.loadShow(), p = show.parts.find(p => p.id === id); p.songs = []; for (const f of document.querySelector('#more').files) { const r = await S.addFile(f); show.files[r.id] = r; p.songs.push(r.id); } p.picture = show.display = Object.values(show.files).find(f => f.name === 'Photo 2.jpg').id; await S.saveShow(show); }); }, ids['Guests arrive']);
+  await desk.reload(); await desk.waitForSelector('#list .row'); await desk.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   const [big] = await Promise.all([boxes[0].waitForEvent('page'), desk.click('#play')]); await big.waitForSelector('#setup:not([disabled])'); await big.click('#setup'); await until('the projector is ready', async () => (await status()).ready);
   tablet = await boxes[1].newPage(); phone = await boxes[2].newPage(); for (const p of [tablet, phone]) { await signIn(p); await until('it follows', async () => /Projector on|Put projector/.test(await p.innerText('#where')) && p.isEnabled('#play'), 40000); }
   await play('Guests arrive'); await desk.bringToFront(); await until('the laptop shows it', async () => await views(desk) !== 'none');

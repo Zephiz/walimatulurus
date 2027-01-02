@@ -2,7 +2,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { applyDiff, cleanShow, diffShow, emptyShow, needs, noChange, underLock } from '../public/js/logic.js';
 import { clear, leave } from './leaving.js';
-import { firstRoom } from './place.js';
 
 const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'pick', 'choose', 'next', 'hush', 'moveTo', 'speech', 'bedSpeech', 'bedVolume', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'setBed', 'bedMoveTo', 'key', 'photoAway', 'testSound', 'startOver', 'late', 'job', 'along']);
 const oneOf = x => x && typeof x === 'object' ? { of: String(x.of).slice(0, 40), id: String(x.id).slice(0, 40), n: Number(x.n) || 0, took: Number(x.took) || 0, split: Number(x.split) || 0 } : null, placeOf = x => x && typeof x === 'object' ? { id: String(x.id).slice(0, 60), at: Number(x.at) || 0 } : null; // which show a laptop leads, when two play one together
@@ -13,22 +12,7 @@ export class Room extends DurableObject {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
-  // The first time somebody comes, everything that the first room kept comes here too.
-  async ready() {
-    if (this.here ||= !!await this.ctx.storage.get('here')) return;
-    await this.ctx.blockConcurrencyWhile(async () => {
-      if (this.here) return; const first = firstRoom(this.env);
-      if (!first.equals(this.ctx.id)) { const { kept, alarm } = await this.env.ROOM.get(first).give(); if (Object.keys(kept).length) await this.ctx.storage.put(kept); if (alarm) await this.ctx.storage.setAlarm(alarm); }
-      await this.ctx.storage.put('here', true); this.here = true;
-    });
-  }
-  // The first room gives everything away. It keeps its copy, lets nobody in any more, and does nothing by itself. The phones and laptops in it come again, to the new one.
-  async give() {
-    const { here: _, moved: __, ...kept } = Object.fromEntries(await this.ctx.storage.list()), alarm = await this.ctx.storage.getAlarm();
-    await this.ctx.storage.put('moved', true); await this.ctx.storage.deleteAlarm(); for (const ws of this.ctx.getWebSockets()) try { ws.close(1012, 'Moved'); } catch { /* it is closing */ } return { kept, alarm };
-  }
   async fetch(request) {
-    if (await this.ctx.storage.get('moved')) return new Response('Moved', { status: 503 }); await this.ready();
     const as = new URL(request.url).searchParams.get('as') === 'laptop' ? 'laptop' : 'phone';
     if (this.ctx.getWebSockets(as).length >= (as === 'laptop' ? 6 : 24)) return new Response('Full', { status: 429 });
     const [client, server] = Object.values(new WebSocketPair());
@@ -50,7 +34,6 @@ export class Room extends DurableObject {
   // Every device sends only what it changed. The result goes to all of them.
   // n: the sender's own number for this change. It comes back with the result, so the sender knows that it arrived.
   async edit({ diff, id, n }, ws) {
-    if (await this.ctx.storage.get('moved')) return; // the sender doesn’t hear that it arrived, and sends it to the new room
     const kept = parse(await this.ctx.storage.get('show') || 'null'), was = kept && cleanShow(kept);
     const show = applyDiff(was || cleanShow({ ...emptyShow(), id }), was ? underLock(was, diff) : diff);
     if (was && noChange(diffShow(was, show))) { if (n) ws.send(JSON.stringify({ type: 'show', show: was, n })); return; }
@@ -61,7 +44,7 @@ export class Room extends DurableObject {
     if (was) await leave(this.ctx.storage, was, show);
   }
   // A file that the show or its default uses stays online, whatever a device asks. When it is taken out a moment later, clear() removes it.
-  async keeps(id) { await this.ready(); const show = parse(await this.ctx.storage.get('show') || 'null'); return !!show && needs(cleanShow(show), id); }
+  async keeps(id) { const show = parse(await this.ctx.storage.get('show') || 'null'); return !!show && needs(cleanShow(show), id); }
   // YouTube gate reusing the laptop's per-device access switches: laptops with a live private key always pass; remote devices pass unless switched off (same rule as remote-link.js barred). No levers of its own.
   async youtubeAllowed(key, deviceId) {
     if (key && this.ctx.getWebSockets('laptop').some(ws => ws.deserializeAttachment()?.key === key)) return true;

@@ -16,11 +16,11 @@ const film = readFileSync(join(media, 'Videos/Thank you.mp4')), karaoke = name =
 
 before(async () => {
   app = await start(8755); page = app.page; ids = await seed(page);
-  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
-  await page.reload(); await page.waitForSelector('body[data-app]'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.reload(); await page.waitForSelector('body[data-app]'); await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   // What the projector really plays through the tool that changes the key can be listened to here.
   await app.context.addInitScript(() => { const go = AudioNode.prototype.connect; window.ears = []; AudioNode.prototype.connect = function (to, ...a) { if (to instanceof AudioDestinationNode) { const an = this.context.createAnalyser(); an.fftSize = 32768; an.smoothingTimeConstant = 0; go.call(this, an); window.ears.push(an); } return go.call(this, to, ...a); }; });
-  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
+  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'big-screen', 'popup,width=960,height=540'); })]);
   await big.waitForLoadState(); await big.click('#setup'); await until(s => s.ready, 'ready');
   files = await page.evaluate(async () => { const s = await (await import('/js/store.js')).loadShow(); return Object.fromEntries(Object.values(s.files).map(f => [f.name.replace(/\.\w+$/, ''), f.id])); });
 });

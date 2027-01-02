@@ -4,7 +4,7 @@ export class Link extends EventTarget {
   constructor(looks = true) {
     super();
     this.status = null; this.heard = 0; this.picture = null; this.window = null; this.relay = null; // relay: how the phones are doing
-    this.line = new BroadcastChannel('wedding-show');
+    this.line = new BroadcastChannel('show');
     this.line.onmessage = ({ data }) => {
       if (data?.to !== 'control') return;
       if (data.type === 'relay') { this.relay = data.relay; return this.fire('status'); }
@@ -35,7 +35,7 @@ export class Link extends EventTarget {
     const { screens, current } = await this.screens();
     const other = screens.find(s => s !== current && !(s.left === current?.left && s.top === current?.top));
     const place = other ? `left=${other.availLeft},top=${other.availTop},width=${other.availWidth},height=${other.availHeight}` : 'width=960,height=540';
-    this.window = window.open(`/guest.html${along || of ? `?${new URLSearchParams({ ...(along ? { along } : {}), ...(of ? { of } : {}) })}` : ''}`, 'wedding-big-screen', `popup,${place}`);
+    this.window = window.open(`/guest.html${along || of ? `?${new URLSearchParams({ ...(along ? { along } : {}), ...(of ? { of } : {}) })}` : ''}`, 'big-screen', `popup,${place}`);
     return this.window ? (other ? 'other' : 'same') : 'blocked';
   }
   // One click puts a window that fell back onto the laptop on the big screen again.
@@ -49,7 +49,7 @@ export class Link extends EventTarget {
   // After this page was closed and opened again, the browser may no longer let it reach the big screen window.
   find() {
     if (this.window && !this.window.closed) return this.window;
-    const w = window.open('', 'wedding-big-screen'); if (!w) return null;
+    const w = window.open('', 'big-screen'); if (!w) return null;
     try { if (w.location.href === 'about:blank') { w.close(); return null; } } catch { return null; }
     return this.window = w;
   }

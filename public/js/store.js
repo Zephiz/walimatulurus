@@ -1,11 +1,20 @@
 // Keeps the show and its files on this laptop, in the browser's own storage, so the show runs without internet.
-import { RUNS, allParts, applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, isTube, keepFades, keepUnseen, needs, partsOf, runOf, soundsOf, tracksOf, tubeOf } from './logic.js';
+import { NAME, RUNS, allParts, applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, isTube, keepFades, keepUnseen, needs, partsOf, runOf, soundsOf, tracksOf, tubeOf } from './logic.js';
 import { tubeUrl } from './tube.js';
 
-const FOLDER = 'wedding-show';
+const FOLDER = 'show';
 const MAX_PHOTO = 2560;
 
-const root = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER, { create: true });
+const has = (dir, name) => dir.getFileHandle(name).then(() => true, () => false), holds = (dir, name) => dir.getDirectoryHandle(name).then(() => true, () => false);
+const own = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER, { create: true });
+// Under an earlier name of this app, its folder had another name too. Everything in it comes over, so nothing has to be downloaded again. The files only change their place, which takes a moment.
+let over = null; const root = async () => { await (over ||= takeOver().catch(error => console.warn(error))); return own(); };
+async function takeOver() {
+  const top = await navigator.storage.getDirectory(), before = async () => { const list = []; for (const x of await Array.fromAsync(top.values())) if (x.kind === 'directory' && x.name !== FOLDER && (await holds(x, 'files') || await has(x, 'show.json'))) list.push(x); return list; };
+  if ((await before()).length) await navigator.locks.request('take-over', async () => { for (const x of await before()) if (await carry(x, await own())) await top.removeEntry(x.name, { recursive: true }); });
+}
+// True when nothing had to stay. What is here already is newer, and counts.
+async function carry(from, to) { let all = true; for (const x of await Array.fromAsync(from.values())) { if (x.kind === 'directory') all = await carry(x, await to.getDirectoryHandle(x.name, { create: true })) && all; else if (!await has(to, x.name)) await x.move(to, x.name).catch(() => { all = false; }); } return all; }
 const mediaDir = async () => (await root()).getDirectoryHandle('files', { create: true });
 const diskName = f => `${f.id}.${f.ext}`;
 
@@ -52,18 +61,18 @@ export function saveShow(show) {
 }
 
 // Saves on top of what another window or a phone saved in the meantime.
-export const saveMerged = (base, show) => navigator.locks.request('wedding-save', async () => {
+export const saveMerged = (base, show) => navigator.locks.request('save', async () => {
   const kept = await loadShow();
   const now = base && kept.changed !== base.changed ? applyDiff(kept, diffShow(base, show)) : show;
   await saveShow(now); return now;
 });
 // A change that arrives from a phone.
-export const saveDiff = diff => navigator.locks.request('wedding-save', async () => {
+export const saveDiff = diff => navigator.locks.request('save', async () => {
   const now = applyDiff(await loadShow(), diff); await saveShow(now); return now;
 });
 
 // Changes only what is new about one file, for example that it is online now. A file that was removed meanwhile stays removed.
-export const saveFile = (id, news) => navigator.locks.request('wedding-save', async () => {
+export const saveFile = (id, news) => navigator.locks.request('save', async () => {
   const show = await loadShow(); if (!show.files[id]) return null; Object.assign(show.files[id], news); await saveShow(show); return show;
 });
 
@@ -100,7 +109,7 @@ export const saveCopy = async show => writeTo(await root(), 'phone-show.json', J
 
 // Files that were deleted on another device while this one has them. They stay here until somebody says what to do with them.
 export const loadTaken = async () => { const list = await readJson(await root(), 'taken.json'); return Array.isArray(list) ? list.filter(x => x?.f?.id && x.uses) : []; };
-export const saveTaken = change => navigator.locks.request('wedding-taken', async () => { const list = change(await loadTaken()); await writeTo(await root(), 'taken.json', JSON.stringify(list)); return list; });
+export const saveTaken = change => navigator.locks.request('taken', async () => { const list = change(await loadTaken()); await writeTo(await root(), 'taken.json', JSON.stringify(list)); return list; });
 
 // Files the show needs that aren't on this device, or are cut short.
 export async function missingFiles(show) {
@@ -365,11 +374,11 @@ async function finished(dir, f) {
 
 
 // ---- The shared folder (Google Drive on this laptop, or a USB stick) ----
-const ORDER = 'Show order.json', BOX = 'Wedding show backup', PLAIN = 'Play these in order if the software fails';
+const ORDER = 'Show order.json', BOX = `${NAME} backup`, PLAIN = 'Play these in order if the software fails';
 const homeOf = f => ({ video: 'Videos', song: 'Music', photo: 'Photos' }[f.type]);
 
 const db = () => new Promise((ok, fail) => {
-  const open = indexedDB.open('wedding-show', 1);
+  const open = indexedDB.open('show', 1);
   open.onupgradeneeded = () => open.result.createObjectStore('keep');
   open.onsuccess = () => ok(open.result); open.onerror = () => fail(open.error);
 });
@@ -387,27 +396,26 @@ export const savedFolder = () => keep('folder').catch(() => null);
 export async function seenIn(dir) { const was = await keep('seen').catch(() => null); return was && await dir.isSameEntry(was.dir).catch(() => false) ? was.keys : null; }
 export const saveSeen = (dir, keys) => keep('seen', { dir, keys });
 export async function chooseFolder() {
-  const picked = await window.showDirectoryPicker({ id: 'wedding-show', mode: 'readwrite' }), dir = await inBackup(picked);
+  const picked = await window.showDirectoryPicker({ id: 'show', mode: 'readwrite' }), dir = await inBackup(picked);
   await keep('folder', dir);
   return dir;
 }
-// On a USB stick the show is one folder deeper. Choosing the stick itself is fine too.
-export async function inBackup(dir) {
-  const has = name => dir.getFileHandle(name).then(() => true, () => false), inside = await dir.getDirectoryHandle(BOX).catch(() => null);
-  return inside && !await has(ORDER) && await inside.getFileHandle(ORDER).then(() => true, () => false) ? inside : dir;
-}
+// On a USB stick the show is one folder deeper. Choosing the stick itself is fine too. The folder may have any name: somebody can have changed it, or it is from before this app had its name.
+const isBackup = async dir => await has(dir, ORDER) && (dir.name === BOX || await holds(dir, PLAIN));
+async function backupIn(dir) { const list = (await Array.fromAsync(dir.values())).filter(x => x.kind === 'directory'); for (const x of [...list.filter(x => x.name === BOX), ...list.filter(x => x.name !== BOX)]) if (await isBackup(x).catch(() => false)) return x; return null; }
+export const inBackup = async dir => await has(dir, ORDER) ? dir : await backupIn(dir) || dir;
 export async function allowFolder(dir, ask = false) {
   if (!dir.queryPermission) return true;
   if (await dir.queryPermission({ mode: 'readwrite' }) === 'granted') return true;
   return ask ? await dir.requestPermission({ mode: 'readwrite' }) === 'granted' : false;
 }
 
-// Every video, song and photo in the folder. The Software folder and hidden files are skipped.
+// Every video, song and photo in the folder. The Software folder, a backup of the show and hidden files are skipped.
 export async function listFolder(dir, before = '', depth = 0) {
   const found = [];
   for await (const [name, handle] of dir.entries()) {
     if (name.startsWith('.') || name.startsWith('~') || name === 'Software' || name === PLAIN || name === BOX) continue;
-    if (handle.kind === 'directory') { if (depth < 3) found.push(...await listFolder(handle, `${before}${name}/`, depth + 1)); continue; }
+    if (handle.kind === 'directory') { if (depth < 3 && !await isBackup(handle)) found.push(...await listFolder(handle, `${before}${name}/`, depth + 1)); continue; }
     try { kindOf({ name, type: '' }); found.push({ path: before + name, name, handle }); } catch { /* not a video, song or photo */ }
   }
   return found.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
@@ -508,7 +516,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
     if (!part.sounds || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note.replace(/\s*\n\s*/g, ' / ')})` : ''}`);
   }
   onStart();
-  const dir = await folder.getDirectoryHandle(BOX, { create: true }), plain = await dir.getDirectoryHandle(PLAIN, { create: true });
+  const dir = await isBackup(folder) ? folder : await folder.getDirectoryHandle(BOX).catch(() => null) || await backupIn(folder) || await folder.getDirectoryHandle(BOX, { create: true }), plain = await dir.getDirectoryHandle(PLAIN, { create: true });
   const total = jobs.reduce((s, j) => s + j.f.size, 0) || 1; let before = 0;
   for (const j of jobs) {
     const blob = await getFile(j.f);
@@ -520,7 +528,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
   }
   const keepNames = new Set(['00 Running order.txt', ...jobs.filter(j => j.plain).map(j => j.name)]);
   for (const name of await Array.fromAsync(plain.keys())) if (!keepNames.has(name)) await plain.removeEntry(name); // this folder's own old copies, only now that the new ones are there
-  await writeTo(plain, '00 Running order.txt', `${show.name}\r\n\r\n${lines.join('\r\n')}\r\n`);
+  await writeTo(plain, '00 Running order.txt', `${NAME}\r\n\r\n${lines.join('\r\n')}\r\n`);
   for (const f of Object.values(copy.files)) f.path = paths[f.id] || null;
   await writeOrder(copy, dir); // last, so a half-made backup is never opened
   return { files: jobs.length, bytes: before, skipped };

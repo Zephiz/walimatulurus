@@ -1,6 +1,6 @@
 // Lets the app open without internet, and opens the newest version every time.
 // Only a laptop with the projector on keeps the version it has, so nothing changes there while guests are watching. Somebody can still get the newest one there, in Settings.
-const META = 'wedding-show-version', NOW = '/__now', NEXT = '/__next', MARKS = '/__marks', APP = 'wedding-show-app-';
+const META = 'version', NOW = '/__now', NEXT = '/__next', MARKS = '/__marks', APP = 'app-';
 const PAGES = ['/', '/index.html', '/phone.html'], PROJECTOR = '/guest.html', offline = location.port === '8722'; // offline: the copy from a USB stick. Its files are in the folder that was unzipped, and a newer folder counts there
 const boxOf = version => caches.open(APP + version), wait = ms => new Promise(ok => setTimeout(ok, ms));
 const read = async key => (await (await caches.open(META)).match(key))?.text(), write = async (key, version) => (await caches.open(META)).put(key, new Response(version)), forget = async key => (await caches.open(META)).delete(key);
@@ -38,7 +38,8 @@ async function open(event) {
 const look = async () => { if (!await projecting()) await take().catch(() => {}); };
 
 self.addEventListener('install', event => { self.skipWaiting(); event.waitUntil(read(NOW).then(v => v || take())); });
-self.addEventListener('activate', event => { event.waitUntil(self.clients.claim()); look(); }); // nobody waits for the newest version here: until this is over, no page of this device gets an answer. When the browser stops it halfway, the next opening gets the rest
+const tidy = async () => { for (const name of await caches.keys()) if (name !== META && !name.startsWith(APP)) await caches.delete(name); }; // what this app kept under an earlier name
+self.addEventListener('activate', event => { event.waitUntil(Promise.all([self.clients.claim(), tidy()])); look(); }); // nobody waits for the newest version here: until this is over, no page of this device gets an answer. When the browser stops it halfway, the next opening gets the rest
 self.addEventListener('message', event => {
   if (['look', 'phone-open'].includes(event.data)) return event.waitUntil(look()); // somebody came back to a page that was open. phone-open: from a page of the version before
   if (event.data === 'update') event.waitUntil(take().then(async version => { await change(); event.ports[0].postMessage({ version }); }, error => event.ports[0].postMessage({ error: error.message })));

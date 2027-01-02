@@ -21,7 +21,7 @@ before(async () => {
     for (const [name, c] of [['Green', '#1a9a30'], ['Blue', '#2030c0']]) { const cv = new OffscreenCanvas(1920, 1080), x = cv.getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1920, 1080); const r = await S.addFile(new File([await cv.convertToBlob({ type: 'image/jpeg' })], `${name}.jpg`, { type: 'image/jpeg' })); show.files[r.id] = r; out[name] = r.id; }
     show.display = out.Green; show.fade = show.fadePause = 1; show.fadeDisplay = 0.4; show.backgrounds[0].songs = [Object.values(show.files).find(f => f.name === 'Song 4.mp3').id]; const cats = { Cake: 'Cake Cutting', 'Guests arrive': 'Entrance', 'Our story': 'Video' }; for (const p of show.parts) p.category = cats[p.name] || ''; await S.saveShow(show); return out;
   });
-  await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForLoadState(); await big.click('body'); await until(s => s.ready, 'the projector is ready');
 });
 after(() => app?.stop());

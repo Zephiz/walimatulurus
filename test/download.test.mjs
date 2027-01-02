@@ -25,7 +25,7 @@ test('answers that break anywhere still give the right files', async () => {
 });
 test('stopped in the middle, what is on the disk has no hole, and it goes on from there', async () => {
   await drop([[id, 'mp4']]); Object.assign(net, { far: 100, each: 1e6 }); const going = run([id], 'mid'); await page.waitForTimeout(3000); await page.evaluate(() => mid.stop()); const r = await going, kept = r.begun[id]; assert.ok(kept > 1e6, `kept ${kept}`); assert.deepEqual(r.said, []);
-  const same = await page.evaluate(async id => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files'); for await (const [name, h] of d) if (name.startsWith(id) && name.endsWith('.part')) { const f = await h.getFile(); return [f.size, ...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].join(); } return null; }, id);
+  const same = await page.evaluate(async id => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('show')).getDirectoryHandle('files'); for await (const [name, h] of d) if (name.startsWith(id) && name.endsWith('.part')) { const f = await h.getFile(); return [f.size, ...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].join(); } return null; }, id);
   assert.equal(same, [kept, ...createHash('sha256').update(net.files[`media/${id}`].subarray(0, kept)).digest()].join()); calm(); net.asked.length = 0; const again = await run([id]); assert.deepEqual(again.said, []); const early = net.asked.filter(a => a.file === id && a.from < kept - 1024 * 1024); assert.deepEqual(early, [], `only the rest, after ${kept}`); await right([id]);
 });
 test('a file that is gone doesn’t stop the ones beside it', async () => {

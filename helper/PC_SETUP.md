@@ -44,7 +44,7 @@ It prints an address like `https://random-words.trycloudflare.com`. Use that as 
 
 ## 3. Tell the Cloudflare Worker about the helper
 
-Set two secrets on the Worker that serves your app (`wedding-show`, or `wedding-show-new` for the trial config).
+Set two secrets on the Worker that serves your app (`walimatulurus`, as in `wrangler.jsonc`).
 Run these in the project folder on a computer where Wrangler is logged in:
 
 ```
@@ -56,9 +56,6 @@ npx wrangler secret put TUBE_DL_URL
 npx wrangler secret put TUBE_DL_KEY
 ```
 (paste the same password you put in `DL_SECRET` in `start.bat`)
-
-For the trial Worker add `--name wedding-show-new` (or `--config wrangler.trial.jsonc` when deploying):
-`npx wrangler secret put TUBE_DL_URL --name wedding-show-new` and `npx wrangler secret put TUBE_DL_KEY --name wedding-show-new`.
 
 Secrets apply automatically within seconds — no rebuild or redeploy needed. You can also add them in the dashboard under
 **Workers & Pages -> your Worker -> Settings -> Variables and Secrets**.

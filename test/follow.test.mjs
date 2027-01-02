@@ -9,12 +9,12 @@ import { after, before, test } from 'node:test';
 import { done, makeMedia, media, openItem, pressFiles, saveItem, seed, shots } from './help.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
-const port = 9860 + Math.floor(Math.random() * 100) + (+process.env.PORT_ADD || 0), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
+const port = 9860 + Math.floor(Math.random() * 100) + (+process.env.PORT_ADD || 0), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'show-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
 let server, browser, first, desk, big, second, other, tabletBox, tablet, ids; const errors = [];
 const wait = ms => new Promise(r => setTimeout(r, ms)), until = async (what, fn, ms = 9000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(80); } throw new Error(`Never happened: ${what} (${JSON.stringify(last)})`); };
 const text = (p, s) => p.innerText(s), path = p => new URL(p.url()).pathname, shot = (p, name) => p.screenshot({ path: join(shots, `follow-${name}.png`) });
 const signIn = async p => { await p.goto(at); await p.fill('input[name=password]', 'try it here'); await p.click('button'); await p.waitForSelector('body[data-app]'); };
-const listen = p => p.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+const listen = p => p.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
 const say = (order, more = {}) => desk.evaluate(([order, more]) => window.line.postMessage({ to: 'guest', order, ...more }), [order, more]), status = () => desk.evaluate(() => window.st || {});
 const project = async (p, c) => { const [w] = await Promise.all([c.waitForEvent('page'), p.click('#play')]); await w.waitForSelector('#setup'); await w.click('#setup'); return w; };
 const play = async name => { await say('play', { id: ids[name] }); await until(`${name} plays`, async () => { const s = await status(); return s.currentId === ids[name] && s.state === 'playing' && !s.held && s.position > 0.05; }); };
@@ -100,13 +100,13 @@ test('photos under Display stay in view as well, and a song keeps its card', asy
   await play('Cake'); await until('the card', async () => await tablet.isVisible('#card') && !(await film(tablet)).shown); await say('black', { on: false }); await until('off', async () => !(await status()).black);
 });
 test('a projector window from before the update doesn’t keep the line to the phones, and the page says to open it again', async () => {
-  const holder = () => desk.evaluate(async () => (await navigator.locks.query()).held.find(l => l.name === 'wedding-relay')?.clientId), before = await holder(); assert.ok(before, 'the projector window has the line');
+  const holder = () => desk.evaluate(async () => (await navigator.locks.query()).held.find(l => l.name === 'relay')?.clientId), before = await holder(); assert.ok(before, 'the projector window has the line');
   await big.evaluate(() => { const send = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function (m) { if (m?.type === 'status') { m = structuredClone(m); m.status.fades = true; } return send.call(this, m); }; });
   await until('it says so', async () => /The projector window is from before the update/.test(await text(desk, '#warn'))); await until('the page of the laptop took the line', async () => { const now = await holder(); return now && now !== before; }); await until('the tablet still follows', async () => /Projector on|Put projector/.test(await text(tablet, '#where')) && await tablet.isEnabled('#play'), 12000);
   const now = await holder(); await wait(3000); assert.equal(await holder(), now, 'and it stays there');
 });
 test('a tab of the laptop page from before the update gives up the line to the phones too', async () => {
-  const holds = p => p.evaluate(async () => { const l = (await navigator.locks.query()).held.find(l => l.name === 'wedding-relay'); return l?.clientId; }), was = await holds(desk);
+  const holds = p => p.evaluate(async () => { const l = (await navigator.locks.query()).held.find(l => l.name === 'relay'); return l?.clientId; }), was = await holds(desk);
   await desk.evaluate(() => { const send = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function (m) { if (m?.type === 'relay') { m = structuredClone(m); m.relay.knows = 5; } return send.call(this, m); }; });
   const tab = await first.newPage(); await tab.goto(at); await tab.waitForSelector('#list .row'); const now = await until('the new tab took it', async () => { const id = await holds(tab); return id && id !== was && id; }); await wait(2500); assert.equal(await holds(tab), now, 'and keeps it'); await tab.close(); await until('the first one has it again', async () => { const id = await holds(desk); return id && id !== now; });
 });

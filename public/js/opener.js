@@ -20,8 +20,8 @@ export class Opener {
   async open(along = null) { const how = await this.link.open(along, this.of); this.drag = how === 'same'; if (how !== 'blocked') { this.asked = 0; this.of = null; } return how; }
   // Opens it now if the browser lets it, and else with the next click.
   async byItself(along = null) {
-    if (this.link.on || (await navigator.locks.query()).held.some(l => l.name === 'wedding-big-screen')) return;
-    await navigator.locks.request('wedding-opens', { ifAvailable: true }, async mine => { // one tab of this page is enough
+    if (this.link.on || (await navigator.locks.query()).held.some(l => l.name === 'big-screen')) return;
+    await navigator.locks.request('opens', { ifAvailable: true }, async mine => { // one tab of this page is enough
       if (!mine) return; this.along = along; if (await this.open(along) === 'blocked') this.asked = Date.now() + 120000; else this.fresh = Date.now() + 15000; this.draw(); await new Promise(ok => setTimeout(ok, 3000));
     });
   }

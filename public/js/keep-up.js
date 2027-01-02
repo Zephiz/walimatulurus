@@ -17,7 +17,7 @@ export class KeepUp {
   // One window of the laptop at a time.
   async go() {
     const { state } = this; if (this.on || !store.onlinePart || !state.show || state.busy || state.timer) return; this.on = true;
-    try { await navigator.locks.request('wedding-keep-up', { ifAvailable: true }, async lock => { if (lock) { await this.copies(); await this.folder(); await this.place(); } }); } catch (error) { console.warn(error); } this.on = false;
+    try { await navigator.locks.request('keep-up', { ifAvailable: true }, async lock => { if (lock) { await this.copies(); await this.folder(); await this.place(); } }); } catch (error) { console.warn(error); } this.on = false;
   }
   tell(key, { name, why }) { if (this.told.has(key)) return; this.told.add(key); this.state.failures.push({ name, why }); this.state.fire(); }
 

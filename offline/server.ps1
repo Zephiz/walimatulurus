@@ -1,4 +1,4 @@
-# Runs the wedding show on this laptop only, at http://localhost:8722. No internet and no installation needed.
+# Runs Walimatulurus on this laptop only, at http://localhost:8722. No internet and no installation needed.
 param([switch]$NoBrowser)
 $address = 'http://localhost:8722/'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'files'))
@@ -20,10 +20,10 @@ $listener.Prefixes.Add($address)
 try { $listener.Start() } catch {
   # Usually it is already running in another window, so only open the page.
   try { $null = Invoke-WebRequest "${address}files.json" -UseBasicParsing -TimeoutSec 3; Open-Show; exit 0 }
-  catch { Write-Host 'The wedding show could not start. Restart the laptop and try again.' -ForegroundColor Yellow; Read-Host 'Press Enter to close'; exit 1 }
+  catch { Write-Host 'Walimatulurus could not start. Restart the laptop and try again.' -ForegroundColor Yellow; Read-Host 'Press Enter to close'; exit 1 }
 }
-$Host.UI.RawUI.WindowTitle = 'Wedding show - keep this window open'
-Write-Host 'The wedding show is running. Keep this window open.'
+$Host.UI.RawUI.WindowTitle = 'Walimatulurus - keep this window open'
+Write-Host 'Walimatulurus is running. Keep this window open.'
 Write-Host "Page: $address"
 Open-Show
 

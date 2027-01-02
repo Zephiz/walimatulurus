@@ -72,7 +72,7 @@ test('guessing from many places at once has a limit for all of them together, lo
   const f = { ...env, DOOR: doorHere(() => now) }; let six = 0; for (let i = 0; i < 30; i++) if ((await enter('x', place(`2001:db8:1:2::${i + 1}`), f)).status === 401) six++; assert.equal(six, 5); assert.equal((await enter('x', place('2001:db8:1:3::1'), f)).status, 401);
 });
 test('someone guessing on the same Wi-Fi never shuts out a device that was signed in before, also after a new password', async () => {
-  const e = { ...env, DOOR: doorHere() }, first = await enter(env.PASSWORD, place('7.7.7.7'), e), device = first.headers.getSetCookie().find(c => c.startsWith('wedding_device=')); assert.match(device, /HttpOnly; Secure; SameSite=Lax/);
+  const e = { ...env, DOOR: doorHere() }, first = await enter(env.PASSWORD, place('7.7.7.7'), e), device = first.headers.getSetCookie().find(c => c.startsWith('device=')); assert.match(device, /HttpOnly; Secure; SameSite=Lax/);
   for (let i = 0; i < 200; i++) await enter('guess', place(`7.7.${i >> 6}.7`), e); const now = { ...e, PASSWORD: '0101' }, Cookie = device.split(';')[0];
   assert.equal((await enter('0101', place('7.7.0.7'), now)).status, 429); assert.equal((await enter('0101', { ...place('7.7.0.7'), Cookie }, now)).status, 303); assert.equal((await enter('0101', { ...place('7.7.0.7'), Cookie: `${Cookie}0` }, now)).status, 429);
   let own = 0; for (let i = 0; i < 20; i++) if ((await enter('wrong', { ...place('7.7.0.7'), Cookie }, now)).status === 401) own++; assert.equal(own, 5); // a lost phone can't be used to guess either

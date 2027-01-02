@@ -13,7 +13,7 @@ import { startRelay } from './relay.js';
 import { addressOf, contentOf, heavy, lacking, loadCopy, loadShow, missingFiles, tubeThumb } from './store.js';
 
 const stage = document.getElementById('stage'), setup = document.getElementById('setup');
-const line = new BroadcastChannel('wedding-show');
+const line = new BroadcastChannel('show');
 const player = new Player({ stage, source: addressOf, bytes: contentOf, light: heavy }); // a big video that isn't on this laptop yet streams as its lighter copy, like on every other device. Once it is here it plays in full
 player.blank = new URLSearchParams(location.search).has('along');
 let ready = false, wake = null, preview = 0, unplugged = false, closing = false;
@@ -203,11 +203,11 @@ async function speakers(round = 0) {
   if (mine !== asked) return; const ok = await route(to.id); if (mine !== asked) return; hall = to; out = ok ? to.name : null; const own = usual(list); windows = to.id && own && own.id !== to.id ? own.name : ''; tell();
   if (!ok && round < 8) setTimeout(() => mine === asked && speakers(round + 1), 1000);
 }
-navigator.mediaDevices?.addEventListener('devicechange', () => speakers()); addEventListener('storage', e => e.key?.startsWith('wedding-show-sound') && speakers());
+navigator.mediaDevices?.addEventListener('devicechange', () => speakers()); addEventListener('storage', e => e.key?.startsWith('sound') && speakers());
 for (const t of ['online', 'offline']) addEventListener(t, () => reload().then(tell));
 addEventListener('beforeunload', e => { if (player.state === 'playing' && !closing) e.preventDefault(); player.remember(); });
 
-navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock => {
+navigator.locks.request('big-screen', { ifAvailable: true }, async lock => {
   if (!lock) {
     line.close(); player.stopBeat();
     setup.disabled = true; setup.querySelector('strong').textContent = 'The projector window is already open. Close this one.';

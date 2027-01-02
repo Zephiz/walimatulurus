@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { done, makeMedia, media, openItem, playFile, pressFiles, saveItem, saved, seed, shots, slide } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
-const port = 9400 + Math.floor(Math.random() * 200), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
+const port = 9400 + Math.floor(Math.random() * 200), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'show-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
 let server, browser, laptop, desk, big, phoneBox, phone, cdp, ids; const errors = [], extra = join(store, 'files'); mkdirSync(extra);
 const wait = ms => new Promise(r => setTimeout(r, ms)), until = async (what, fn, ms = 9000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(80); } throw new Error(`Never happened: ${what} (${JSON.stringify(last)})`); };
 const signIn = async (page, app) => { await page.goto(at); await page.fill('input[name=password]', 'try it here'); await page.click('button'); await page.waitForSelector(`body[data-app=${app}]`); };
@@ -26,14 +26,14 @@ before(async () => {
   server = spawn(wrangler[0], [...wrangler.slice(1), 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', join(store, 'online')], { stdio: 'ignore', detached: true }); await until('the online part starts', async () => (await fetch(at)).status === 401, 60000);
   browser = await chromium.launch({ args: ['--autoplay-policy=document-user-activation-required'] }); laptop = await browser.newContext({ viewport: { width: 1366, height: 768 } }); phoneBox = await browser.newContext({ ...devices['Pixel 7'] });
   for (const [c, who] of [[laptop, 'laptop'], [phoneBox, 'phone']]) { c.setDefaultTimeout(7000); c.on('page', p => p.on('pageerror', e => errors.push(`${who}: ${e.message}`))); }
-  desk = await laptop.newPage(); await signIn(desk, 'laptop'); ids = await seed(desk); await desk.reload(); await desk.waitForSelector('#list .row'); await desk.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  desk = await laptop.newPage(); await signIn(desk, 'laptop'); ids = await seed(desk); await desk.reload(); await desk.waitForSelector('#list .row'); await desk.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   await openBig(); phone = await phoneBox.newPage(); await signIn(phone, 'phone'); cdp = await phoneBox.newCDPSession(phone); await until('the phone has the show', async () => await phone.locator('#list .row').count() === 7, 40000); await until('the phone follows the laptop', async () => (await text(phone, '#who')) === 'Laptop' && await phone.isEnabled('#play'), 15000);
 });
 after(async () => { await browser?.close(); if (server) try { process.kill(-server.pid); } catch { /* it stopped already */ } rmSync(store, { recursive: true, force: true }); });
 
 const news = async page => (await page.waitForSelector('dialog.ask'), (await page.innerText('dialog.ask')).replace(/\s+/g, ' ')), answer = async (page, word) => { await wait(450); await page.click(`dialog.ask button:has-text("${word}")`); }, tab = (page, id) => page.click(`[data-tab=${id}]`);
 const bin = async (page, list, name) => { await tab(page, list); await card(page, name).locator('[data-erase]').click(); return news(page); }, has = async (page, list, name) => { await tab(page, list); return await card(page, name).count() > 0; }, idOf = async name => Object.values((await saved(desk)).files).find(f => f.name.startsWith(name))?.id;
-const onDisk = id => desk.evaluate(async id => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files'); return (await Array.fromAsync(d.keys())).some(n => n.startsWith(id)); }, id);
+const onDisk = id => desk.evaluate(async id => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('show')).getDirectoryHandle('files'); return (await Array.fromAsync(d.keys())).some(n => n.startsWith(id)); }, id);
 
 test('the button is only there while the list is being changed, and never while the show is locked', async () => {
   for (const p of [desk, phone]) { await tab(p, 'music'); assert.equal(await p.locator('[data-erase]').count(), 0); await p.click('[data-edit=arrange]'); assert.equal(await p.locator('[data-erase]').count(), 4); await shot(p, p === desk ? 'laptop' : 'phone'); await tab(p, 'day'); await p.locator('#list .row [data-open]').last().click(); await p.waitForSelector('body[data-mode=edit]'); await tab(p, 'music'); assert.equal(await card(p, 'Song 1').isVisible(), true); assert.equal(await p.locator('[data-erase]').count(), 0, 'not in an open item'); await p.click('[data-edit=back]'); await done(p); }

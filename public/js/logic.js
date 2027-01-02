@@ -1,5 +1,6 @@
 // Pure rules for the show. No browser calls here, so every rule can be tested.
 
+export const NAME = 'Walimatulurus'; // what this app is called. The names under which a browser keeps its files and settings have no name of an app in them, so they stay when this one changes
 export const KINDS = { video: 'Video', music: 'Music only', photos: 'Photos with music' };
 // What comes when a part has ended and nothing follows by itself: the background music, or silence. Or it never ends.
 export const AT_END = { stop: 'Background', silence: 'Silence', repeat: 'Repeat', endless: 'Endless' };
@@ -101,7 +102,7 @@ export const usualFades = show => ({ ...Object.fromEntries(FADES.map(k => [k, sh
 export const longestFade = show => Math.max(...FADES.map(k => show[k]));
 export function allFades(was, to) { const from = longestFade(was) ? was : { fade: 3, ...SOFT }, most = longestFade(from); return Object.fromEntries(FADES.map(k => [k, to && from[k] ? Math.min(mostFade(k), Math.round(from[k] * to / most * 1000) / 1000) : 0])); }
 export function emptyShow() {
-  return { format: 1, id: newId(), name: 'Wedding show', run: RUNS.at(-1).id, parts: [], others: {}, backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, displays: [], current: null, display: null, display2: null, quietTo: SPEECH_MOST, bedQuiet: SPEECH_MOST, speechMost: SPEECH_MOST, loopMost: LOOPS.first, fade: 3, ...SOFT, returnDisplay: true, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
+  return { format: 1, id: newId(), name: NAME, run: RUNS.at(-1).id, parts: [], others: {}, backup: newBackup(), backgrounds: [newBed('Background 1', BACKUP)], files: {}, autoplay: false, background: true, restPicture: null, displays: [], current: null, display: null, display2: null, quietTo: SPEECH_MOST, bedQuiet: SPEECH_MOST, speechMost: SPEECH_MOST, loopMost: LOOPS.first, fade: 3, ...SOFT, returnDisplay: true, showKey: false, noCats: [], lock: false, def: null, reset: null, deleted: [], changed: null };
 }
 
 const num = (v, min, max, fallback) => {

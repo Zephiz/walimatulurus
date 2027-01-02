@@ -32,7 +32,7 @@ before(async () => {
     return r.fulfill({ status: 200, body: b, headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(b.length), 'Content-Disposition': 'attachment; filename="Piano for a wedding.mp4"' } });
   });
   const ids = await seed(page); void ids; await page.reload(); await page.waitForSelector('#list .row');
-  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   const [proj] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); big = proj;
   await big.waitForSelector('#setup:not([disabled])'); await big.click('#setup');
   await page.click('#tabs [data-tab=videos]'); await page.fill('#search', 'piano'); await page.click('#toTube button'); await page.waitForSelector('.card.hit');

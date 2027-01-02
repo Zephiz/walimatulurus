@@ -4,7 +4,7 @@ import { waitText } from './door-rules.js';
 import { roomOf } from './place.js';
 import { tube } from './tube.js';
 
-const COOKIE = 'wedding_show', DEVICE = 'wedding_device', NAME = 'wedding_name', DAYS = 30;
+const COOKIE = 'signed_in', DEVICE = 'device', NAME = 'name', DAYS = 30;
 const enc = new TextEncoder();
 const hex = buffer => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, '0')).join('');
 

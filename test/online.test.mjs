@@ -10,14 +10,14 @@ import { after, before, test } from 'node:test';
 import { done, fromDevice, makeMedia, media, openItem, playFile, pressFiles, putNew, saved as savedOn, saveItem, shots, showKey } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
-const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
+const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'show-'));
 const wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
 let server, browser, phone, desk, big, laptop, phoneBox; const errors = [];
 const until = async (what, fn, ms = 15000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await new Promise(r => setTimeout(r, 150)); } throw new Error(`Never happened: ${what} (${JSON.stringify(last)})`); };
 const watchErrors = (context, who) => context.on('page', p => { p.on('pageerror', e => errors.push(`${who}: ${e.message}`)); p.on('console', m => { if (m.type() === 'error' && !/status of 40[134]|net::ERR_|WebSocket/.test(m.text())) errors.push(`${who}: ${m.text()}`); }); });
 const signIn = async page => { await page.goto(at); await page.fill('input[name=password]', 'try it here'); await page.click('button'); await page.waitForSelector('body[data-app]'); };
 const status = () => desk.evaluate(() => window.st || {}), say = (order, extra = {}) => desk.evaluate(([order, extra]) => window.line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
-const listen = () => desk.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+const listen = () => desk.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 const shot = (page, name) => page.screenshot({ path: join(shots, `${name}.png`) });
 const saved = () => savedOn(desk), row = (page, name) => page.locator('#list .row', { hasText: name }).first(), card = (page, name) => page.locator('#cards .card', { hasText: name }).first(), rows = page => page.locator('#list .row').count();
@@ -100,7 +100,7 @@ test('the phone presses Play and Pause, and the projector follows', async () => 
 test('Download all puts every file on the laptop, and it plays without internet', async () => {
   await desk.click('#offlineKey'); await desk.click('[data-gear=download]');
   await until('all on the laptop', async () => { const text = await desk.textContent('.drawer .in'); return /All files are on this laptop/.test(text) && /All files are saved online/.test(text); }, 30000); await shot(desk, 'laptop-downloaded'); await desk.click('[data-gear=close]');
-  await until('the app is ready without internet', () => desk.evaluate(async () => !!navigator.serviceWorker.controller && !!await (await caches.open('wedding-show-version')).match('/__now')));
+  await until('the app is ready without internet', () => desk.evaluate(async () => !!navigator.serviceWorker.controller && !!await (await caches.open('version')).match('/__now')));
   await laptop.setOffline(true); await desk.reload(); await desk.waitForSelector('body[data-app]'); await listen();
   await say('play', { id: (await saved()).parts[0].id });
   await until('it plays without internet', async () => { const s = await status(); return s.state === 'playing' && s.position > 0.7; });

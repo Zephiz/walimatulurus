@@ -8,13 +8,13 @@ let app, page, big, ids; const wait = ms => page.waitForTimeout(ms), status = ()
 const until = async (what, fn, ms = 7000) => { const end = Date.now() + ms; let last; do { try { last = await fn(); } catch (e) { last = null; } if (last) return last; await wait(50); } while (Date.now() < end); await page.screenshot({ path: join(shots, 'ready-fault.png') }); assert.fail(`${what}: ${JSON.stringify(last)}`); };
 const row = name => page.locator('#list .row', { hasText: name }).first(), end = async name => (await row(name).locator('.end').innerText()).replace(/\s+/g, ' ').trim(), missed = () => page.locator('.row .end', { hasText: 'Not played' }).count(), plays = id => until('it plays', async () => { const s = await status(); return s.currentId === id && s.state === 'playing' && s.position > 0.05; });
 // Somebody else changes the show: it is saved, and both windows are told.
-const change = (work, ...args) => page.evaluate(`(async () => { const S = await import('/js/store.js'), L = await import('/js/logic.js'), out = await navigator.locks.request('wedding-save', async () => { const show = await S.loadShow(), out = (${work})(show, L, ...${JSON.stringify(args)}); await S.saveShow(show); return out; }); line.postMessage({ to: 'guest', order: 'reload' }); line.postMessage({ to: 'control', type: 'changed' }); return out; })()`);
+const change = (work, ...args) => page.evaluate(`(async () => { const S = await import('/js/store.js'), L = await import('/js/logic.js'), out = await navigator.locks.request('save', async () => { const show = await S.loadShow(), out = (${work})(show, L, ...${JSON.stringify(args)}); await S.saveShow(show); return out; }); line.postMessage({ to: 'guest', order: 'reload' }); line.postMessage({ to: 'control', type: 'changed' }); return out; })()`);
 const insert = (name, before) => change((show, L, name, before) => { const song = Object.values(show.files).find(f => f.type === 'song').id, p = Object.assign(L.newPart('music', name), { songs: [song] }); show.parts.splice(show.parts.findIndex(x => x.name === before), 0, p); return p.id; }, name, before);
 const open = async () => { [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForSelector('#setup'); await big.click('#setup'); await until('ready', async () => (await status()).ready); await wait(300); };
 
 before(async () => {
   app = await start(8791, { height: 1000 }); page = app.page; ids = await seed(page); await page.reload(); await page.waitForSelector('#list .row');
-  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; }); await open();
+  await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; }); await open();
 });
 after(() => app?.stop());
 

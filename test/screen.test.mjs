@@ -14,7 +14,7 @@ const hold = async (from, to, steps = 12) => { await from.scrollIntoViewIfNeeded
 const above = async name => { const r = await row(name).boundingBox(); return { x: r.x + 150, y: r.y + 4 }; };
 
 before(async () => {
-  app = await start(8790, { height: 1000 }); page = app.page; ids = await seed(page); await page.reload(); await page.waitForSelector('body[data-app]'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  app = await start(8790, { height: 1000 }); page = app.page; ids = await seed(page); await page.reload(); await page.waitForSelector('body[data-app]'); await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForLoadState(); await big.click('#setup'); await until(s => s.ready, 'ready'); await wait(300);
 });
 after(() => app?.stop());

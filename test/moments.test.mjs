@@ -23,7 +23,7 @@ before(async () => {
     Object.assign(show.backgrounds[0], { name: 'Photos only', songs: [], photos: [by['Photo 1']] }); show.backgrounds.push({ ...L.newBed('Songs'), songs: [by['Song 4']], photos: [by['Photo 3']] }, { ...L.newBed('Film'), video: by['Thank you'] });
     show.fade = show.fadePause = 2; Object.assign(part('Cake'), { start: 1, end: 4, fadeIn: 0, fadeOut: 0 }); await S.saveShow(show); return Object.fromEntries(show.backgrounds.map(b => [b.name, b.id]));
   }, ids);
-  await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; }); await open();
+  await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; }); await open();
 });
 after(() => app?.stop());
 
@@ -66,7 +66,7 @@ test('the projector window closed and opened again: Play goes on with the item t
 test('a background that can’t play says so', async () => {
   await page.evaluate(async id => {
     const S = await import('/js/store.js'), show = await S.loadShow(), text = new Blob(['no song at all']), of = Object.values(show.files).find(f => f.name.startsWith('Song 3')); show.files.broken00 = { ...of, id: 'broken00', name: 'Broken.mp3', size: text.size, online: false };
-    const files = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files'), w = await (await files.getFileHandle(`broken00.${of.ext}`, { create: true })).createWritable(); await w.write(text); await w.close(); show.backgrounds.find(b => b.id === id).songs = ['broken00']; await S.saveShow(show); line.postMessage({ to: 'guest', order: 'reload' });
+    const files = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('show')).getDirectoryHandle('files'), w = await (await files.getFileHandle(`broken00.${of.ext}`, { create: true })).createWritable(); await w.write(text); await w.close(); show.backgrounds.find(b => b.id === id).songs = ['broken00']; await S.saveShow(show); line.postMessage({ to: 'guest', order: 'reload' });
   }, beds.Songs);
   await say('setBed', { id: beds.Songs }); await wait(500); await page.click('#play'); await until(s => s.state === 'paused' && /background can’t play/.test(s.problem?.text), 'the warning', 9000);
 });

@@ -66,7 +66,7 @@ class Slot {
 export class Player extends EventTarget {
   // place: where this device remembers the part. fixed: a page can't change how loud it is here (iPhone), only turn the sound off. allow: what to do when the browser doesn't allow sound yet.
   // covers: an item that says so plays behind the Display. A phone that plays by itself shows it, because nobody else sees that.
-  constructor({ stage, source, bytes, net = new Net(), light = () => false, place = 'wedding-show-where', fixed = false, covers = true, allow = 'Click once on the projector window to allow sound' }) {
+  constructor({ stage, source, bytes, net = new Net(), light = () => false, place = 'where', fixed = false, covers = true, allow = 'Click once on the projector window to allow sound' }) {
     super(); this.stage = stage; this.net = net; this.light = light; this.where = place; this.fixed = fixed; this.covers = covers; this.allow = allow;
     this.source = source; this.bytes = bytes; // the address of a file, and what is in it
     this.slots = [...stage.querySelectorAll('.slot')].map(el => new Slot(el, (slot, error) => this.failed(slot, error)));

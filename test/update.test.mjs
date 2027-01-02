@@ -17,7 +17,7 @@ function device(files) {
   new Function('self', 'caches', 'fetch', 'location', 'navigator', 'AbortSignal', code)(here, caches, fetch, new URL('https://show.test/sw.js'), { onLine: true }, {}); // an iPad from before iOS 16 has no AbortSignal.timeout
   const event = (type, more) => { const waits = []; let answer = null; on[type]({ ...more, waitUntil: p => waits.push(p), respondWith: p => { answer = p; } }); return { over: Promise.all(waits), answer }; };
   return {
-    server, clients, install: () => event('install').over, activate: () => event('activate').over, version: () => boxes.get('wedding-show-version').get('/__now').clone().text(), forgets: () => boxes.get('wedding-show-app-v1').delete('/__marks'),
+    server, clients, boxes, install: () => event('install').over, activate: () => event('activate').over, version: () => boxes.get('version').get('/__now').clone().text(), forgets: () => boxes.get('app-v1').delete('/__marks'),
     open: async path => { const { over, answer } = event('fetch', { request: { url: `https://show.test${path}`, method: 'GET', mode: 'navigate' } }), got = await answer; await over.catch(() => {}); return got; },
     next: (version, more) => { Object.assign(server, { version, files: { ...server.files, ...more }, asked: [] }); },
   };
@@ -39,4 +39,7 @@ test('a virus scanner that writes into every page doesn’t keep the newest vers
 test('while the projector is on the version stays, and nobody waits while the newest one is on its way', async () => {
   const d = device(APP); await d.install(); d.clients.list = [{ url: 'https://show.test/guest.html', postMessage() {} }]; d.next('v2', { '/js/app.js': 'two' }); await d.open('/'); assert.equal(await d.version(), 'v1'); d.clients.list = [];
   d.server.delay = 300; const from = Date.now(); await d.activate(); assert.ok(Date.now() - from < 200, 'a projector window that is opened now would stay empty'); await wait(1200); await d.open('/'); assert.equal(await d.version(), 'v2');
+});
+test('what this app kept in the browser under an earlier name goes away', async () => {
+  const d = device(APP); d.boxes.set('earlier-version', new Map()); d.boxes.set('earlier-app-v0', new Map()); await d.install(); await d.activate(); assert.deepEqual([...d.boxes.keys()].sort(), ['app-v1', 'version']); assert.equal(await (await d.open('/')).text(), 'home');
 });

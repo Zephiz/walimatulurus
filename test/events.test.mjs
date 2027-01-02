@@ -9,12 +9,12 @@ import { after, before, test } from 'node:test';
 import { makeMedia, media, saved as savedOn, shots } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
-const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
+const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'show-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
 let server, browser, phone, desk, big, laptop; const errors = [], wait = ms => new Promise(ok => setTimeout(ok, ms));
 const until = async (what, fn, ms = 15000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(100); } throw new Error(`Never happened: ${what} (${JSON.stringify(last)})`); };
 const signIn = async page => { await page.goto(at); await page.fill('input[name=password]', 'try it here'); await page.click('button'); await page.waitForSelector('body[data-app]'); };
 const status = () => desk.evaluate(() => window.st || {}), say = (order, extra = {}) => desk.evaluate(([order, extra]) => window.line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
-const listen = () => desk.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+const listen = () => desk.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
 const shot = (page, name) => page.screenshot({ path: join(shots, `${name}.png`) }), saved = () => savedOn(desk), names = page => page.locator('#list .row .pick b, #list .row .pick').evaluateAll(l => [...new Set(l.filter(x => x.matches('.pick')).map(x => x.textContent.trim()))]);
 const day = async (page, list) => until(`the day is ${list}`, async () => (await names(page)).join() === list), title = page => page.textContent('#event'), playing = name => until(`${name} plays`, async () => { const s = await status(), p = (await all()).find(p => p.id === s.currentId); return p?.name === name && s.state === 'playing' && !s.held && s.position > 0.2; });
 const all = async () => { const s = await saved(); return [...s.parts, ...Object.values(s.others || {}).flat()]; }, idOf = async name => (await all()).find(p => p.name === name).id;

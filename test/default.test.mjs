@@ -12,7 +12,7 @@ import { clear, leave } from '../worker/leaving.js';
 import { done, fromDevice, makeMedia, media, openItem, pressFiles, putNew, saveItem, shots, slide } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
-const port = 9800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
+const port = 9800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'show-'));
 const wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
 let server, browser, phone, desk, first; const errors = [];
 const until = async (what, fn, ms = 15000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await new Promise(r => setTimeout(r, 120)); } throw new Error(`Never happened: ${what} (${JSON.stringify(last)})`); };
@@ -21,7 +21,7 @@ const file = (name, from) => ({ name, mimeType: /mp4$/.test(name) ? 'video/mp4' 
 const onDesk = () => desk.evaluate(async () => (await import('/js/store.js')).loadShow()), onPhone = () => phone.evaluate(async () => (await import('/js/store.js')).loadCopy());
 const names = s => s.parts.map(p => p.name), idOf = (s, name) => Object.values(s.files).find(f => f.name === name)?.id;
 const online = id => phone.evaluate(async id => { for (const ext of ['mp3', 'mp4', 'jpg']) if ((await fetch(`/media/${id}.${ext}`, { method: 'HEAD', cache: 'no-store' })).ok) return true; return false; }, id);
-const disk = page => page.evaluate(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show', { create: true })).getDirectoryHandle('files', { create: true }); return (await Array.fromAsync(d.keys())).map(n => n.split('.')[0]); });
+const disk = page => page.evaluate(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('show', { create: true })).getDirectoryHandle('files', { create: true }); return (await Array.fromAsync(d.keys())).map(n => n.split('.')[0]); });
 const choose = async (page, button, ...files) => { const pick = button === '#addFiles' ? await pressFiles(page) : await fromDevice(page, button); await pick.setFiles(files); await until('nothing is still sending', () => page.evaluate(() => !/Uploading|Copying/.test(document.querySelector('#news').textContent))); };
 // Files become items: at once in an empty run of show, and later from the lists, with +.
 const add = async (page, ...files) => {

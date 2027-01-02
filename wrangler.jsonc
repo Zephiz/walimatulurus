@@ -1,14 +1,16 @@
 {
-  "name": "wedding-show",
+  // The whole app in one Worker: the pages, the files, the room that keeps the show, and the door. Publish it with "npx wrangler deploy".
+  "name": "walimatulurus",
   "main": "build/index.js",
   "compatibility_date": "2026-12-01",
-  "workers_dev": false, // people open wedding-show.pages.dev (pages/_worker.js, published with scripts/address.mjs)
+  "workers_dev": false, // people open showdesk.pages.dev (pages/_worker.js, published with scripts/address.mjs)
   "preview_urls": false,
   "build": { "command": "node scripts/build.mjs", "watch_dir": ["public", "worker"] },
   "rules": [{ "type": "Data", "globs": ["**/*.bin"], "fallthrough": false }],
-  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "wedding-show-media-asia" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "walimatulurus-media" }],
   "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }, { "name": "DOOR", "class_name": "Door" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Door"] }],
-  "ratelimits": [{ "name": "LIMIT", "namespace_id": "7301", "simple": { "limit": 30, "period": 60 } }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Door"] }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "7303", "simple": { "limit": 30, "period": 60 } }],
+  "triggers": { "crons": ["*/10 * * * *"] }, // keeps the cloud download helper awake (scheduled in worker/worker.js)
   "observability": { "enabled": false }
 }

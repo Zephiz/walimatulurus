@@ -16,7 +16,7 @@ const card = name => page.locator('#cards .card', { hasText: name }), tab = name
 
 before(async () => {
   app = await start(8841, { height: 1000 }); page = app.page; ids = await seed(page); await page.evaluate(async () => { const S = await import('/js/store.js'), L = await import('/js/logic.js'), show = await S.loadShow(), slides = show.parts.find(p => p.name === 'Photo slideshow'); slides.songs = []; slides.photos = slides.photos.slice(0, 2); slides.photoSeconds = 2; show.fade = 1; show.fadePause = 1; show.def = L.snapshot(show); await S.saveShow(show); });
-  await page.reload(); await page.waitForSelector('body[data-app]'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.reload(); await page.waitForSelector('body[data-app]'); await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   await app.context.addInitScript(() => { const A = window.Audio; window.sounds = []; window.Audio = function (...a) { const e = new A(...a); window.sounds.push(e); return e; }; });
   [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForLoadState(); await big.click('#setup'); await until(s => s.ready, 'ready'); await wait(300);
 });

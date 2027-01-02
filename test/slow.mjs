@@ -32,10 +32,10 @@ export async function go(port, more = false) {
   await page.evaluate(async sizes => {
     window.S = await import('/js/store.js'); const L = await import('/js/logic.js'), show = L.emptyShow(); const file = (id, type, name, ext, duration, more) => { show.files[id] = { id, type, name, ext, duration, size: sizes[`media/${id}`], online: true, resized: false, small: 0, ...more }; };
     for (const [x, n] of [['a', 'Film'], ['b', 'Other'], ['c', 'Third'], ['d', 'Fourth'], ['e', 'Fifth'], ['f', 'Sixth'], ['g', 'Seventh']]) if (sizes[`media/${x.repeat(16)}`]) file(x.repeat(16), 'video', `${n}.mp4`, 'mp4', 70, { small: sizes[`small/${x.repeat(16)}`], width: 1280, height: 720 }); for (const [n, d] of [[1, 12], [2, 8], [3, 5], [4, 30]]) file(String(n).repeat(16), 'song', `Song ${n}.mp3`, 'mp3', d);
-    show.parts = [Object.assign(L.newPart('video', 'Film'), { video: 'cccccccccccccccc', fadeIn: 0 }), Object.assign(L.newPart('music', 'Song'), { songs: ['1111111111111111'] })]; show.background = false; await S.saveShow(show); new BroadcastChannel('wedding-show').postMessage({ to: 'control', type: 'changed' });
-    window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; };
+    show.parts = [Object.assign(L.newPart('video', 'Film'), { video: 'cccccccccccccccc', fadeIn: 0 }), Object.assign(L.newPart('music', 'Song'), { songs: ['1111111111111111'] })]; show.background = false; await S.saveShow(show); new BroadcastChannel('show').postMessage({ to: 'control', type: 'changed' });
+    window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; };
   }, Object.fromEntries(Object.entries(net.files).map(([k, v]) => [k, v.length])));
-  const [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
+  const [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'big-screen', 'popup,width=960,height=540'); })]);
   const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
   const status = () => page.evaluate(() => st), wait = ms => page.waitForTimeout(ms);
   const until = async (good, what, ms = 5000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(40); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s)}`); };

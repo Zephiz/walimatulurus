@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { makeMedia, openItem, saveItem, seed, shots } from './help.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
-const port = 9960 + Math.floor(Math.random() * 100) + (+process.env.PORT_ADD || 0), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
+const port = 9960 + Math.floor(Math.random() * 100) + (+process.env.PORT_ADD || 0), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'show-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
 let server, browser, desk, tablet, phone, ids; const errors = [];
 const wait = ms => new Promise(r => setTimeout(r, ms)), until = async (what, fn, ms = 9000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(80); } throw new Error(`Never happened: ${what} (${JSON.stringify(last)})`); };
 const shot = (p, name) => p.screenshot({ path: join(shots, `silence-${name}.png`) });
@@ -28,7 +28,7 @@ before(async () => {
   for (const c of boxes) { c.setDefaultTimeout(6000); c.on('page', p => p.on('pageerror', e => errors.push(e.message))); }
   desk = await boxes[0].newPage(); await signIn(desk); ids = await seed(desk);
   await desk.evaluate(async () => { const S = await import('/js/store.js'); const show = await S.loadShow(), p = show.parts.find(p => p.name === 'First dance'); p.atEnd = 'endless'; await S.saveShow(show); });
-  await desk.reload(); await desk.waitForSelector('#list .row'); await desk.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await desk.reload(); await desk.waitForSelector('#list .row'); await desk.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   const [big] = await Promise.all([boxes[0].waitForEvent('page'), desk.click('#play')]); await big.waitForSelector('#setup:not([disabled])'); await big.click('#setup'); await until('the projector is ready', async () => (await status()).ready);
   phone = await boxes[1].newPage(); await signIn(phone); await until('it follows', async () => /Projector on|Put projector/.test(await phone.innerText('#where')) && phone.isEnabled('#play'), 40000); await desk.bringToFront();
 });

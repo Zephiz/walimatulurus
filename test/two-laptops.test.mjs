@@ -38,7 +38,7 @@ test('with Remote control off, two laptops come together again after a gap, unle
 });
 test('a window that never heard the first laptop begins where the show was, also when it was closed once more in between', async () => {
   const show = makeShow(), all = Object.keys(show.files); await world(); putRoom(show); const B = new Machine('laptopB', { files: all }); B.show = B.onlineShow = structuredClone(show); B.copy = structuredClone(show); B.extended = true;
-  B.local.set('wedding-show-where', JSON.stringify({ on: { id: 'itemfilm', at: 36, name: 'x' }, nextId: 'itemsong', plan: null, run: 'reception', lasts: {}, lastId: 'itemtwo1', doneIds: ['itemshrt', 'itemtwo1'], times: null, master: 0.6, lent: [], when: Date.UTC(2027, 0, 2, 11, 59, 50), show: show.id }));
+  B.local.set('where', JSON.stringify({ on: { id: 'itemfilm', at: 36, name: 'x' }, nextId: 'itemsong', plan: null, run: 'reception', lasts: {}, lastId: 'itemtwo1', doneIds: ['itemshrt', 'itemtwo1'], times: null, master: 0.6, lent: [], when: Date.UTC(2027, 0, 2, 11, 59, 50), show: show.id }));
   const one = await guest(B, 'along=dev-laptopA'); await run(400); fill(one); await run(4000); one.events.dispatchEvent(new Event('beforeunload')); one.close(); await run(1000); const b = await guest(B, 'along=dev-laptopA&of=the-show'); await run(400); fill(b); await run(14000);
   const w = b.peek(), s = w.player.status(); assert.ok(!w.along, 'it goes on alone'); assert.equal(w.one.of, 'the-show', 'the phones go along'); assert.deepEqual([s.nextId, s.from?.at, `${s.doneIds}`, s.master], ['itemfilm', 36, 'itemshrt,itemtwo1', 0.6]); fine();
 });

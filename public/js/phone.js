@@ -50,7 +50,7 @@ function change(to) {
 }
 // A laptop that follows another one never plays by itself on this page. It has a page of its own for that, with a projector of its own. chosen: somebody wants it, so it doesn't follow again by itself. open: and wants the projector there. When no laptop has it any more, it is the same show that goes on there, so the other remote devices go along.
 // That projector goes on from where the other one is, or was when it was last heard. While the projector window of this laptop plays along already, it only has to lead.
-function keepPlace() { try { if (last && last.show === state.show?.id && !(JSON.parse(localStorage.getItem('wedding-show-where'))?.when > last.when)) localStorage.setItem('wedding-show-where', JSON.stringify({ ...last, plays: link.laptopReady && runsNow(link.status) })); } catch { /* then it stands at its beginning */ } }
+function keepPlace() { try { if (last && last.show === state.show?.id && !(JSON.parse(localStorage.getItem('where'))?.when > last.when)) localStorage.setItem('where', JSON.stringify({ ...last, plays: link.laptopReady && runsNow(link.status) })); } catch { /* then it stands at its beginning */ } }
 async function here(chosen = true, open = false) {
   if (local?.on && local.status.along) return local.say('lead'); if (!local?.on) keepPlace();
   try {
