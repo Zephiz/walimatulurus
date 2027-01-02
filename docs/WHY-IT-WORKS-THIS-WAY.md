@@ -425,6 +425,8 @@ The only name is **Walimatulurus**. The address for people is https://showdesk.p
 - Older open pages must keep working. Raise the version marks together: `v` of a change, `knows` of the saved show, and the relay's. They stop an older open page from overwriting a new field.
 - `public/files.json` is made by the build. Don't edit it.
 - The app's name stands once, in `public/js/logic.js` (`NAME`). What a browser keeps has no name of an app in it: the folder, the settings, the caches, the locks, the channel and the cookies. Don't rename these, because data hangs on them. After a rename a device looks empty, or the laptop can't reach its projector.
+- A device that was used under the earlier name goes on in the folder it has (`homeName()` in `store.js`), moves its settings once (`earlier.js`), and its sign-in still counts (`earlier()` in `worker/worker.js`). Keep these three.
+- An online room without a show takes only a whole one (`whole`). Otherwise one small change would become the whole show on every device.
 
 **Where to look**
 
@@ -446,7 +448,7 @@ The only name is **Walimatulurus**. The address for people is https://showdesk.p
 **The live show**
 - A press on the live page reaches the real projector laptop. Don't try things there while a laptop is open, and never on the day of an event.
 - Never test Reset, Delete, Replace or Rename there.
-- After publishing, laptops need "Get the newest version", and an open projector window must be closed and opened again.
+- After publishing, every device gets the newest version at its next opening. Only a laptop with its projector window open keeps its own, until that window is closed or somebody presses "Get the newest version".
 - For one or two minutes after publishing, a new visitor can get old and new files mixed. Opening the page again helps.
 - Hafiz: "adress all the issues first then u publish". Publish once, not in parts.
 
