@@ -14,7 +14,7 @@ The app is called **Walimatulurus**. Don't bring an earlier name back.
 | Online program | the Cloudflare Worker `walimatulurus`, with its rooms `Room` and `Door` |
 | Videos, songs and photos | the Cloudflare R2 bucket `walimatulurus-media` |
 
-What a browser keeps has no name of an app in it on purpose: the folder `show`, the settings `where` and `sound`, the copies `version` and `app-…`, the sign-in `signed_in`. So a new name of the app never costs a device its downloaded files.
+What a browser keeps has no name of an app in it on purpose: the folder `show`, the settings `where` and `sound`, the copies `version` and `app-…`, the sign-in `signed_in`. So a new name of the app never costs a device its downloaded files. A device that was used under an earlier name goes on in the folder it has (`homeName` in `public/js/store.js`), and its sign-in still counts (`earlier` in `worker/worker.js`).
 
 ## Publish
 
@@ -26,6 +26,8 @@ npx wrangler deploy                               # everything: the pages, the f
 node scripts/address.mjs walimatulurus showdesk   # only when something in pages/ changed
 ```
 
+The last one needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the environment. The scripts run on Linux or a Mac.
+
 These belong to the Worker. Set one with `npx wrangler secret put <name>`. Nobody can read it there again, so keep a copy in a safe place.
 
 - `PASSWORD`: what the team types to sign in. `SESSION_KEY`: a long random text. Changing one of them signs everybody out.
@@ -34,13 +36,13 @@ These belong to the Worker. Set one with `npx wrangler secret put <name>`. Nobod
 
 ## Try it and test it
 
-- `npm start`: on this computer only. `npx wrangler dev`: with the online part as well. It needs a file `.dev.vars` with `PASSWORD` and `SESSION_KEY`.
-- `npm test`: without a browser, in less than a minute. `npm run test:browser` and `npm run test:online`: everything in a real browser, which needs Playwright and takes long. After a small change, run only the file that belongs to it, such as `node --test test/files.test.mjs`.
+- `npm start`: on this computer only. `npx wrangler dev`: with the online part as well. It needs a file `.dev.vars` with `PASSWORD` and `SESSION_KEY`. The online tests type `try it here`, so use that as the password there.
+- `npm test`: without a browser, in less than a minute. `npm run test:browser` and `npm run test:online`: everything in a real browser, which needs Playwright and ffmpeg and takes long. After a small change, run only the file that belongs to it, such as `node --test test/files.test.mjs`.
 
 ## Where things are
 
 - `public/`: the laptop (`index.html`), the projector (`guest.html`), the remote devices (`phone.html`) and what they share (`js/`).
 - `worker/`: the sign-in, the files online, YouTube, and the room that keeps the show and passes presses on.
 - `pages/` and `scripts/`: the address, and everything for publishing.
-- `offline/`: the copy for a Windows laptop without internet. It becomes `offline.zip`.
+- `offline/`: the copy for a Windows laptop without internet. It becomes `offline.zip`. A laptop that has an earlier copy gets the new one by downloading it again, and its earlier folder is deleted. An earlier copy doesn't find the backup on a USB stick from a newer one.
 - `helper/`: the download helper for a PC at home.
