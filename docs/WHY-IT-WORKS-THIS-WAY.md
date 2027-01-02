@@ -2,7 +2,7 @@
 
 Read this before you change anything. It is context for whoever continues the work.
 
-- **What it describes:** the version of 30 December 2026, commit `76f5702` on branch `astra`. Changes made after that are not described, only listed in [section 14](#14-changes-made-after-this-document). Only [section 15](#15-for-the-code) is newer: its part about the workers was checked on 1 January 2027.
+- **What it describes:** the version of 30 December 2026, commit `76f5702` on branch `astra`. Changes made after that are not described, only listed in [section 14](#14-changes-made-after-this-document). Only [section 15](#15-for-the-code) is newer: it says how the app is put together since 2 January 2027.
 - **The rule:** preserve what is described here, unless Hafiz says otherwise. If a newer decision by Hafiz differs from this document, the newer decision wins. Don't "repair" newer work back to this document.
 - **What it leaves out:** what is in the tentative now (items, songs, times). Those change all the time. Read them from the live show.
 - **Text in quotation marks** is what Hafiz wrote. The rest is my explanation. Where I chose something myself, it says "my choice", and Hafiz can change it freely.
@@ -375,7 +375,7 @@ These existed once, or were offered, and Hafiz decided against them. Don't bring
 
 ## 14. Changes made after this document
 
-As of 1 January 2027, 1:30 AM, branch `soft` (`a4b40d8`) is newer than this document. I haven't tested these changes, and this document doesn't explain them. They are listed so that nobody takes them out by mistake:
+The code is newer than this document, since 1 January 2027, 1:30 AM. What follows is listed so that nobody takes it out by mistake:
 
 - "Return to Display on pause or stop" in Settings, Fades (`returnDisplay`).
 - The switch Display / Video is for the preview only, also on This phone. That agrees with 2.1.
@@ -384,6 +384,20 @@ As of 1 January 2027, 1:30 AM, branch `soft` (`a4b40d8`) is newer than this docu
 - The info at Speech sound limit is now a small tip.
 - 1 January, morning (`ea9bc19`): on This phone the switch Display / Video is there at once. The laptop shows a still picture of a YouTube video instead of playing it a second time. A chosen YouTube song gives the speaker warning before it plays. A device that is view only reads "View the laptop".
 - 1 January, morning (PR 5): the full screen has a bar with the switch, Pause and Next, and shows the whole list of songs. View only gets the switch without Pause and Next. A screen that an item fills by itself has no bar.
+- 1 January (`822cbc0`): an item can keep the background music off, "No background music". Its sign is in the soft colours.
+- 1 January (`d619a93`): the moment that a video shows in the open item can become its thumbnail.
+- 1 January (`62d6200`): a press on the item that plays closes the preview of another one.
+- 1 January (`e067880`): Settings say how far + and - move the volume, and < and > the timeline.
+
+**2 January, after the event** (PR 11). Each of these answers something that went wrong, or was missing, at the real event:
+
+- A video on a remote device runs in time with the song (`mirror.js`, `in-time.js`). A violinist read from a tablet, and it ran late.
+- Every device opens the newest version. Only a laptop with its projector window open keeps its own (`newest.js`, `sw.js`).
+- A second laptop is a remote device, except while somebody edits there. Lock, Projector, Reset and "Make this the default" also work from a remote device.
+- Each laptop can have its own projector. The Remote control switches belong to each projector laptop.
+- One show on two laptops: the second one plays along, and takes the lead when the projector's cable moves to it (`along.js`, `leads()` in `logic.js`). Run the tests `two-laptops` after every change to `along`, `guest`, `relay`, `link`, `player` or `room`.
+- Display for guests can stay while a YouTube karaoke video plays.
+- A projector without a click needs four settings of the browser, once per laptop: Settings, "Projector without a click".
 
 `returnDisplay` and the first rules in section 3 meet each other. When you change one, check rules 6, 7 and 8 there.
 
@@ -393,34 +407,24 @@ As of 1 January 2027, 1:30 AM, branch `soft` (`a4b40d8`) is newer than this docu
 
 Plain HTML, CSS and JavaScript, no framework. The files have comments that explain **why**, not only what. Read the comment above a line before you change it, because many odd-looking lines are there after a real fault.
 
-**Two workers, one branch that counts** (checked on Cloudflare on 1 January 2027, 7:30 AM Malaysia time)
+**One Worker, one branch** (since 2 January 2027)
 
-The address for people is https://walimatulurus.pages.dev. Its Pages project hands every request to `wedding-show-new` through the binding `SHOW`. The older addresses only send people on to it. Neither worker was ever renamed.
+The only name is **Walimatulurus**. The address for people is https://showdesk.pages.dev for now. Later the app moves to walimatulurus.pages.dev, which shows a page with congratulations until Hafiz says that it can go.
 
-| Worker | What it does | Settings file | What runs now |
-|---|---|---|---|
-| `wedding-show` | Owns the room (`Room`: keeps the show, passes presses on) and the password door (`Door`). | `wrangler.jsonc` | `soft` at `e8afec1` |
-| `wedding-show-new` | Serves the pages, the files and the YouTube search. Uses the room and the door of `wedding-show`. | `wrangler.trial.jsonc` | `soft` at `ea9bc19` |
-
-Both use the same media bucket, `wedding-show-media-asia`.
-
-- **`soft` is the branch that counts, for both workers.** The plan was once `main` for the room and `astra`, later `soft`, for the pages. Since 31 December both are published from `soft`.
-- **Never publish `main` over `wedding-show`.** `main` is older. It misses the rule for who may use YouTube, the remote control switches that the room remembers, and newer fields of the show, which the room would then throw away.
-- On `soft` the room takes its rules from `public/js/logic.js`. On `main` it takes them from `worker/logic.js`. So on `soft` a new field of the show has to be written in one place only, but then `wedding-show` must be published too.
-
-| What changed | What to publish |
+| What | Its name |
 |---|---|
-| Only pages, styles, or `worker/worker.js` and `worker/tube.js` | `wedding-show-new` only: `npx wrangler deploy --config wrangler.trial.jsonc` |
-| `public/js/logic.js`, `worker/room.js`, `worker/leaving.js`, `worker/door.js`, `worker/door-rules.js` or `worker/place.js` | `wedding-show` first (`npx wrangler deploy`), then `wedding-show-new` |
+| The Worker: pages, files, YouTube search, the room (`Room`: keeps the show, passes presses on) and the password door (`Door`) | `walimatulurus` |
+| Its settings file | `wrangler.jsonc` |
+| The storage for videos, photos and music | `walimatulurus-media` |
+| The branch that counts | `main` |
 
-- To see which one it is: `git diff --stat <commit that runs now> HEAD -- public/js/logic.js worker`.
-- Publishing `wedding-show` can cut the connection of every device for a moment. Never do it during an event or when nothing of the room changed.
-- Before publishing, fetch `soft` and merge it. Someone else may have published since. Merge the pull request first, and publish from the newest `soft`.
-- Keep the room, the stored show, the door, the media bucket and the secrets. Never rename or delete `wedding-show`: the stored show lives in it.
+- Before publishing, fetch `main` and merge it. Someone else may have published since. Merge the pull request first, and publish from the newest `main` with `npx wrangler deploy`. The steps are in `README.md`.
+- Publishing cuts the connection of every device for a moment. Never do it during an event.
+- Keep the room, the stored show, the door, the storage and the secrets.
+- The room takes its rules from `public/js/logic.js`, so a new field of the show has to be written in one place only.
 - Older open pages must keep working. Raise the version marks together: `v` of a change, `knows` of the saved show, and the relay's. They stop an older open page from overwriting a new field.
 - `public/files.json` is made by the build. Don't edit it.
-- **The goal is one name, Walimatulurus.** The names `wedding-show` and `wedding-show-new` are legacy. Don't use them in anything new. After the event the app and the stored show move to the new name, `soft` goes into `main`, and there is a separate test copy. Hafiz says when.
-- Until then, don't rename these, because data hangs on them: the storage, cache, lock and channel names in `public/js` and `sw.js` (a rename loses every download, or the laptop can't reach the projector), the cookies in `worker/worker.js`, and the room in `worker/place.js` (a rename opens an empty show).
+- The app's name stands once, in `public/js/logic.js` (`NAME`). What a browser keeps has no name of an app in it: the folder, the settings, the caches, the locks, the channel and the cookies. Don't rename these, because data hangs on them. After a rename a device looks empty, or the laptop can't reach its projector.
 
 **Where to look**
 
@@ -446,7 +450,7 @@ Both use the same media bucket, `wedding-show-media-asia`.
 - For one or two minutes after publishing, a new visitor can get old and new files mixed. Opening the page again helps.
 - Hafiz: "adress all the issues first then u publish". Publish once, not in parts.
 
-**Never put in the repository:** passwords, keys, names of the family or staff, their photos and videos, or the technical address of the worker. The address for people is https://walimatulurus.pages.dev.
+**Never put in the repository:** passwords, keys, names of the family or staff, their photos and videos, or the technical address of the worker. The address for people is https://showdesk.pages.dev.
 
 ---
 
