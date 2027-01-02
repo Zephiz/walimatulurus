@@ -56,7 +56,7 @@ function lead(was = null, gone = '') {
   history.replaceState(null, '', location.pathname); endRelay = startRelay(true, held); tell();
 }
 function follow(leader) {
-  endRelay?.(); endRelay = one = alone = null; history.replaceState(null, '', `?along=${encodeURIComponent(leader)}`); player.silently = true;
+  endRelay?.(); endRelay = one = alone = null; history.replaceState(null, '', `?along=${encodeURIComponent(leader)}`); player.silently = deaf !== false;
   along = new Along(player, leader, { look: () => ({ full: filled() && !unplugged, stuck }), putBack, show: show => { held = cleanShow(show); reload(); }, leads: (was, gone) => { if (!along.was) recall(); lead(was, gone); } }); tell();
 }
 // Where the show was when this window, or the laptop that this one followed, was there last.
@@ -73,8 +73,8 @@ const orders = {
 const HERE = new Set(['hello', 'reload', 'preview', 'close', 'putBack', 'typing', 'yield', 'lead', 'played']), does = Object.fromEntries(Object.keys(orders).map(k => [k, ({ to, order, ...data } = {}) => { if (HERE.has(k)) return orders[k](data); if (along) return along.press(k, data); if (one) one.n++; return orders[k](data); }]));
 
 // Somebody pressed Projector on a remote device: this window fills the projector again, or goes back onto it. Nobody clicked on this laptop then, so it goes as far as the browser allows it.
-// deaf: nobody clicked on this window yet, so it has no sound. stuck: what is missing then. soon: nothing, it fills again by itself in a moment. display: Windows has no second display. drag: the browser doesn't tell where it is. typing: somebody writes on the laptop page. press: one click or key on this laptop. sound: one click on this window.
-let stuck = '', stuckFor = 0, putting = false, hush = 0, typing = false, left = -9999, deaf = false; const lacks = (why, long = false) => { stuck = why || (deaf ? 'sound' : ''); clearTimeout(stuckFor); if (why && !long) stuckFor = setTimeout(() => lacks(''), 120000); tell(); };
+// deaf: nobody clicked on this window yet, so it has no sound. null: that isn't known yet. stuck: what is missing then. soon: nothing, it fills again by itself in a moment. display: Windows has no second display. drag: the browser doesn't tell where it is. typing: somebody writes on the laptop page. press: one click or key on this laptop. sound: one click on this window.
+let stuck = '', stuckFor = 0, putting = false, hush = 0, typing = false, left = -9999, deaf = null; const lacks = (why, long = false) => { stuck = why || (deaf ? 'sound' : ''); clearTimeout(stuckFor); if (why && !long) stuckFor = setTimeout(() => lacks(''), 120000); tell(); };
 // The display of the projector isn't the one of the laptop itself. Where Windows can't tell which one that is, it isn't the main one.
 const beamer = ({ screens, currentScreen }) => { const far = screens.filter(s => screens.some(x => x.isInternal) ? !s.isInternal : !s.isPrimary); return far.includes(currentScreen) ? currentScreen : far[0] || null; };
 const allowed = () => navigator.permissions.query({ name: 'fullscreen', allowWithoutGesture: true }).then(p => p.state === 'granted', () => false); // this laptop was set up for it, see setup.js
@@ -99,7 +99,7 @@ async function fillAgain() {
   if (stuck === 'soon') lacks('press', true);
 }
 // A window that nobody has clicked, and that the browser opened without a click, may be silent. It begins all the same, and says what it needs.
-async function begin() { deaf = !await heard(); await enter(); }
+async function begin() { deaf = !await heard(); if (along) player.silently = deaf; await enter(); }
 setInterval(async () => { if (deaf && await heard()) aloud(); }, 10000); // it was allowed meanwhile, or the laptop was only too busy to answer
 async function heard() { try { const a = new AudioContext(); await Promise.race([a.resume(), pause(800)]); const ok = a.state === 'running'; a.close(); return ok; } catch { return false; } }
 

@@ -11,12 +11,13 @@ import { Opener, writes } from './opener.js';
 import { Own } from './own.js';
 import { RemoteLink } from './remote-link.js';
 import { RemoteState } from './remote.js';
+import { saveMerged } from './store.js';
 import { dlJobs } from './tubedl.js';
 import { $, ask, esc, icon, onlyCloses, put } from './ui.js';
 
 const link = new RemoteLink(), state = new RemoteState(link); let own = null, page = null, settled = 0;
 const ctx = {
-  phone: true, keys: DEVICE === 'laptop', state, link, get own() { return link.own; }, get show() { const show = link.own ? own.show : state.show; return link.barred && show ? Object.create(show, { lock: { value: true, enumerable: true } }) : show; }, get s() { return link.status; }, position: () => link.position, bedAt: () => link.bedAt, say: (order, extra) => link.say(order, extra), opening: () => opening(), wait: () => Date.now() < settled, get beside() { return mine(); }, // beside: what the projector window of this laptop says, while it plays along
+  phone: true, keys: DEVICE === 'laptop', state, link, get own() { return link.own; }, get show() { const show = link.own ? own.show : state.show; return link.barred && show ? Object.create(show, { lock: { value: true, enumerable: true } }) : show; }, get s() { return link.status; }, position: () => link.position, bedAt: () => link.bedAt, say: (order, extra) => link.say(order, extra), opening: () => opening(), wait: () => Date.now() < settled, get beside() { return local?.on ? local.status : null; }, // beside: what the projector window of this laptop says, while it plays along, and until this page has gone over to the other one
   place: () => link.own ? null : last, // what the laptop was doing when it was last heard
   get can() { return link.own ? !!link.status : !!link.box && link.room.open && !link.barred && !!link.status?.ready; },
 };
@@ -50,13 +51,15 @@ function change(to) {
 // A laptop that follows another one never plays by itself on this page. It has a page of its own for that, with a projector of its own. chosen: somebody wants it, so it doesn't follow again by itself. open: and wants the projector there. When no laptop has it any more, it is the same show that goes on there, so the other remote devices go along.
 // That projector goes on from where the other one is, or was when it was last heard. While the projector window of this laptop plays along already, it only has to lead.
 function keepPlace() { try { if (last && last.show === state.show?.id && !(JSON.parse(localStorage.getItem('wedding-show-where'))?.when > last.when)) localStorage.setItem('wedding-show-where', JSON.stringify({ ...last, plays: link.laptopReady && runsNow(link.status) })); } catch { /* then it stands at its beginning */ } }
-function here(chosen = true, open = false) {
+async function here(chosen = true, open = false) {
   if (local?.on && local.status.along) return local.say('lead'); if (!local?.on) keepPlace();
   try {
     if (chosen) sessionStorage.setItem('here', 'yes'); else if (!link.openedAt) sessionStorage.setItem('full', Date.now() + 120000); if (open) sessionStorage.setItem('open', !link.laptopReady && link.of || 'yes');
   } catch { /* it opens without them */ }
-  if (mayLeave(chosen)) location.replace('/');
+  if (mayLeave(chosen)) leave();
 }
+// What was changed here and isn't online yet goes along. The other page sends it as soon as it can.
+async function leave() { if (state.unsaved) { await saveMerged(state.base, state.show).then(() => { clearTimeout(state.timer); state.timer = null; }, () => {}); local?.say('reload'); } location.replace('/'); }
 // In the first moments it isn't clear yet who plays. The lists come after that, so they never move away under a finger.
 const opening = () => !link.own && !followed && !link.signedOut && Date.now() - opened < 6000;
 function whoPlays() {
@@ -106,10 +109,10 @@ let blocked = false; async function along() { keepPlace(); blocked = await opene
 // plugged: when somebody put the cable of the projector into this laptop. It counts for a while, and as long as the other laptop has no projector. done: that it was seen to. led: since when the window here leads. none: since when no laptop has a projector.
 const NEW = 120000; let plugged = 0, done = 0, led = 0, none = 0, two = !!screen.isExtended; if (local) screen.addEventListener?.('change', () => { const now = !!screen.isExtended; if (now !== two) plugged = now ? Date.now() : 0; two = now; if (!now) opener.asked = 0; page.draw(); });
 const cable = () => !!local && !local.on && !link.own && !!screen.isExtended && (Date.now() - plugged < NEW || !link.status?.ready || out(link.status));
-const busy = () => page.inUse || state.busy && !state.busy.quiet || state.making || state.timer || state.saveError || dlJobs.size; // leaving now would lose something. The browser would ask first too, and its question stops the projector window as well
+const busy = () => page.inUse || state.busy && !state.busy.quiet || dlJobs.size; // leaving now would lose something. The browser would ask first too, and its question stops the projector window as well
 function moves() {
   if (!local || link.own || !state.show) return; const now = Date.now(), s = link.laptopReady ? link.status : null;
-  if (local.on && !local.status.along) { led ||= now; if (now - led > 800 && !busy() && mayLeave()) location.replace('/'); return; } led = 0;
+  if (local.on && !local.status.along) { led ||= now; if (now - led > 800 && !busy() && mayLeave()) leave(); return; } led = 0;
   if (local.on || !screen.isExtended || !plugged || done === plugged || now - plugged > NEW) return void (none = 0);
   if (s) { none = 0; if (s.one && out(s)) { done = plugged; keepPlace(); opener.byItself(link.box.who.id); } return; }
   none ||= now; if (now - none > 3000 && !busy()) { done = plugged; here(true, true); }
@@ -175,4 +178,4 @@ link.addEventListener('status', () => { whoPlays(); moves(); page.draw(); }); ow
 const watch = () => { if (!link.own && document.visibilityState === 'visible' && link.status?.ready) link.order('watch', { asked: Date.now() }); }; setInterval(watch, 3000); document.addEventListener('visibilitychange', () => link.compare()); setInterval(() => { if (state.show) { state.tidy(); state.findShapes(); state.findLoud(); } }, 20000);
 addEventListener('beforeunload', e => { if (state.busy && !state.busy.quiet || state.timer || page.editor.changed || link.own && link.status?.state === 'playing') e.preventDefault(); }); // the sound of a phone that plays by itself would stop
 new KeepUp(state); page.draw(); document.body.dataset.app = 'phone';
-keepNewest({ busy: () => busy() || own.on && own.busy, on: () => !link.own && (link.laptopReady || !link.room.open) }); // without a connection nobody knows whether the projector is on
+keepNewest({ busy: () => busy() || state.making || state.timer || state.unsaved || own.on && own.busy, on: () => !link.own && (link.laptopReady || !link.room.open) }); // without a connection nobody knows whether the projector is on

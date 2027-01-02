@@ -15,7 +15,8 @@ const wait = ms => new Promise(ok => setTimeout(ok, ms));
 // When the sound output fails, the browser reports the error and never answers play(). So the error counts as the answer.
 const begin = media => new Promise((ok, no) => { const bad = () => no(media.error || new Error('stopped')); media.addEventListener?.('error', bad, { once: true }); starts(media).then(ok, no).finally(() => media.removeEventListener?.('error', bad)); });
 // mutely: this window plays along with another laptop, and the browser doesn't allow its sound yet. Then its picture is there all the same.
-let mutely = false; const starts = media => media.play().catch(error => { if (!mutely || media.muted !== false || error?.name !== 'NotAllowedError') throw error; media.muted = true; return media.play(); });
+// Such a browser lets a muted video play, but no muted song. So a song plays in a video without a picture there. And it is muted before it begins: one that begins at volume 0 is stopped as soon as it gets louder.
+let mutely = false; const starts = media => { if (mutely && media.muted === false) media.muted = true; return media.play(); }, voice = () => mutely ? document.createElement('video') : new Audio();
 
 class Slot {
   constructor(root, onError) {
@@ -39,7 +40,7 @@ class Slot {
     this.token++; this.turn++; this.stands = null; this.away = this.bedWas = this.film = this.unseen = false; this.video.loop = false; this.frozen.hidden = true; this.loop?.close(); this.loop = null; this.shut(); this.played = 0;
     for (const el of [this.video, this.audio]) { el.pause(); el.muted = false; if (el.getAttribute('src')) { el.removeAttribute('src'); el.load(); } }
     // One that was played in another key goes through the sound card's own path for good. The next part gets a new one.
-    if (isLed(this.audio)) this.audio = this.watch(new Audio());
+    if (isLed(this.audio) || mutely || this.audio.tagName === 'VIDEO') this.audio = this.watch(voice());
     if (isLed(this.video)) { const el = this.watch(this.video.cloneNode()); this.video.replaceWith(el); this.video = el; }
     for (const img of this.images) { img.removeAttribute('src'); img.classList.remove('on'); }
     for (const url of this.urls.values()) URL.revokeObjectURL(url);
@@ -205,7 +206,7 @@ export class Player extends EventTarget {
       if (part.kind === 'photos') await this.showPhoto(slot, Math.max(0, photoAt(part, slot.files, at)), true);
       if (part.kind === 'music' && part.picture) { const url = await this.url(slot, part.picture).catch(() => null); if (token !== slot.token) return false; if (url && rolls) this.roll(slot, url); else if (url) { slot.images[0].src = url; slot.images[0].classList.add('on'); } else slot.box.classList.remove('has-picture'); } // the song never waits for its picture
       if (this.keyOf(slot, index)) { await this.tuned(slot); if (token !== slot.token) return false; }
-      if (slot.tracks.length && !(this.bytes && !(mutely && sound().state !== 'running') && endless(part) && slot.files[slot.tracks[0].id].duration <= LONG_SONG && await this.loadLoop(slot, at, token, hurry))) { if (token === slot.token) await this.loadTrack(slot, index, left); }
+      if (slot.tracks.length && !(this.bytes && !mutely && endless(part) && slot.files[slot.tracks[0].id].duration <= LONG_SONG && await this.loadLoop(slot, at, token, hurry))) { if (token === slot.token) await this.loadTrack(slot, index, left); }
       return token === slot.token;
     })();
     slot.ready.catch(() => {});
@@ -243,7 +244,7 @@ export class Player extends EventTarget {
   // Endless loop was pressed while the song plays from its file. The song is unpacked, and when that is ready it goes on in there, from the same place. Until then nothing is heard of it.
   async intoLoop(slot) {
     const index = slot.track, { token } = slot, track = slot.tracks[index], file = this.show.files[track?.id] || slot.files[track?.id], here = () => token === slot.token && slot === this.on && slot.track === index && !slot.changing && !slot.loop && this.song === 'endless';
-    if (slot.turning || slot.held || !this.bytes || !file || slot.part.kind === 'video' || file.duration > LONG_SONG || performance.now() - (slot.deafAt ?? -99999) < 10000) return;
+    if (mutely || slot.turning || slot.held || !this.bytes || !file || slot.part.kind === 'video' || file.duration > LONG_SONG || performance.now() - (slot.deafAt ?? -99999) < 10000) return;
     const before = this.unpacking; let done, loop = null; slot.turning = true; this.unpacking = new Promise(ok => { done = ok; });
     try {
       await before; if (!here()) return; const song = await decodeSong(await this.bytes(file)); done();
@@ -870,7 +871,7 @@ export class Player extends EventTarget {
   }
 
   // May it begin without its sound, when the browser doesn't allow that yet? Once it is allowed, it is heard.
-  set silently(on) { mutely = !!on; if (on) return; for (const s of this.slots) if (s.part && s.media.muted) s.media.muted = false; if (this.problem?.text === this.allow) this.problem = null; }
+  set silently(on) { mutely = !!on; if (on) return this.slots.forEach(s => { if (!s.part) s.audio = s.watch(voice()); }); for (const s of this.slots) if (s.part && s.media.muted) s.media.muted = false; if (this.problem?.text === this.allow) this.problem = null; for (const b of this.beds) if (b.problem === this.allow) { b.problem = null; if (b.wanted && !b.on) b.start(1); } }
 
   // ---- telling the control window, and remembering the place ----
   remember() {

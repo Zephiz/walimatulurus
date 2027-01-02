@@ -23,8 +23,8 @@ export class RemoteLink extends EventTarget {
   end() { clearInterval(this.beat); clearTimeout(this.comparing); this.room.stop(); }
   fire(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
   get box() { return this.laptops.get(this.mine) || null; }
-  // barred: remote control is off on the laptop, for all or for this phone. It still sees everything, and changes nothing. While the laptop isn't connected that stays so, until the phone plays by itself. outWords: what it says then.
-  get barred() { const x = this.box || !this.own && this.access; return !!x && (x.allowed === false || !!x.off?.includes(me.id)); }
+  // barred: remote control is off on the laptop, for all or for this phone. It still sees everything, and changes nothing. While the laptop isn't connected that stays so, also while the phone plays by itself. outWords: what it says then.
+  get barred() { const x = this.box || this.access; return !!x && (x.allowed === false || !!x.off?.includes(me.id)); }
   get outWords() { return (this.box || this.access)?.allowed === false ? `Remote control is off on ${THERE}` : `${This} is switched off on ${THERE}`; }
   get status() { return this.own ? this.own.status : this.box?.status || null; }
   // When the laptop was where it says, on the clock of this device. Without that, every message would count as late as it came.

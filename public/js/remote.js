@@ -13,8 +13,10 @@ export class RemoteState extends State {
       if (m.type === 'show') this.arrive(m.show, m.n);
       if (m.type === 'desk') { this.desk = m.desk; this.checked = m.desk?.checked || null; this.fire(); }
     });
-    link.room.addEventListener('change', () => { this.sent.clear(); if (link.room.open && this.show && this.base) this.save(); });
+    link.room.addEventListener('change', () => { this.sent.clear(); if (this.show && this.base) this.save(); }); // without a line it only says that something isn't saved yet
   }
+  // Something was changed here that isn't online yet, as far as this device knows. Also what went into a line that was dead already.
+  get unsaved() { return !!this.base && !!this.show && !onlyFound(diffShow(this.base, this.show), this.base); }
   get locked() { return !!this.link.barred || !!this.show?.lock; }
   edit(change, locked) { if (!this.link.barred) super.edit(change, locked); }
   // What a phone that is switched off found out about a song. It is never sent, so it doesn't count as a change made here.

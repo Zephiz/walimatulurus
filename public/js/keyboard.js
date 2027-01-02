@@ -27,7 +27,7 @@ export function startKeyboard(ctx, page) {
     const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (!order) return;
     if (page.v?.fresh && order === 'next') return e.preventDefault(); // somebody else has just chosen, so this press was meant for the same thing
     e.preventDefault(); if (e.repeat) return; const s = ctx.s, old = s && s.fades !== 2, on = { black: !s?.black, quiet: !s?.quiet }[order]; // holding a key down counts once. old: a projector window from before an update
-    if (phone && ['space', 'next'].includes(order)) return $(order === 'next' ? '#nextKey' : '#play').click(); // over the internet it says what it means: pause, go on, or which item
+    if (phone && (order === 'space' || order === 'next' && s?.state !== 'waiting')) return $(order === 'next' ? '#nextKey' : '#play').click(); // over the internet it says what it means: pause, go on, or which item. While nothing is on, Next starts what stands ready
     ctx.say(order, order === 'keep' ? { one: true, how: 'endless', ...(old || phone ? { on: !(old ? s.song : page.v?.ways.song) } : {}) } : on === undefined ? {} : { on });
   });
   document.addEventListener('keyup', e => { if (e.key === ' ' && !e.target.matches?.('input,textarea') && !$('dialog[open]') && !page.drawers.on && page.editor.mode !== 'edit') e.preventDefault(); });

@@ -7,7 +7,7 @@ import { runsNow } from './logic.js';
 import { me } from './me.js';
 import { RemoteLink } from './remote-link.js';
 
-const FAR = 0.6, WEB_FAR = 2.5, NEAR = 0.25, STARTS = 1.5, LOADS = 0.3, CUT = 0.1; // seconds. From FAR on it jumps, and below that it only runs a little faster or slower. NEAR: so much is left alone where nobody can see it. STARTS: an item that began so short a time ago begins here at its beginning too. LOADS: so long one takes that begins in its middle. CUT: how softly the sound goes over a jump
+const FAR = 0.6, AHEAD = 1.5, WEB_FAR = 2.5, NEAR = 0.25, STARTS = 1.5, LOADS = 0.3, CUT = 0.1; // seconds. From FAR on it jumps, and below that it only runs a little faster or slower. AHEAD: while the item stands still and loads there, this one never goes further ahead. NEAR: so much is left alone where nobody can see it. STARTS: an item that began so short a time ago begins here at its beginning too. LOADS: so long one takes that begins in its middle. CUT: how softly the sound goes over a jump
 const QUIET = 4000, SHUT = 500, GONE = 3000, SILENT = 10000, SETTLES = 600; // milliseconds. QUIET: after so long without a word from the other laptop nothing is put right any more. SHUT: so long its projector has to be closed, GONE: so long its line has to be away, and SILENT: so long it has to say nothing at all, before this one leads. SETTLES: so long after an order YouTube doesn't know its own place
 
 export class Along {
@@ -28,8 +28,9 @@ export class Along {
   }
   // What somebody pressed on this laptop: a key, a clicker, or the keys on a headphone. Over the internet it says what it means.
   press(order, extra = {}) {
-    const s = this.link.status, now = performance.now(); if (!s) return; if (order === 'halt') order = 'pause';
-    if (order === 'next' && !extra.id) { if (s.chosen && now - this.theirs < 2000) return; this.chose = now; extra = { id: s.nextId, go: s.state === 'waiting' || !!s.chosen }; } // somebody else has just pressed Next, so this press was meant for the same thing
+    const s = this.link.status, now = performance.now(), idle = s?.state === 'waiting'; if (!s) return; if (order === 'halt') order = 'pause'; // idle: then Next goes out as it is, and the other laptop starts what stands ready there
+    if (order === 'next' && !extra.id && !idle) { if (s.chosen && now - this.theirs < 2000) return; this.chose = now; extra = { id: s.nextId, go: !!s.chosen }; } // somebody else has just pressed Next, so this press was meant for the same thing
+    if (order === 'space' && idle && s.justEnded) return; // a late press, meant for the item that just ended
     if (order === 'space') [order, extra] = s.fading ? ['hush', {}] : s.state === 'playing' ? ['pause', {}] : s.state === 'paused' ? ['resume', {}] : ['play', { id: s.nextId }];
     if (['black', 'quiet'].includes(order)) extra = { on: !s[order], ...extra }; if (order === 'keep') extra = { one: true, how: 'endless', on: !s.song, ...extra }; this.link.order(order, extra);
   }
@@ -42,7 +43,9 @@ export class Along {
     const id = s.state === 'waiting' ? null : s.currentId, here = p.on?.part.id ?? null;
     this.next(s); if (id && id !== here) return this.begin(s, id, now);
     if (!id && p.on) { if (s.fading?.id === here || p.state === 'paused') p.fadeOut(s.fading?.left || 1); else this.right('ends', true, 1500, () => p.fadeOut(1)); } else this.right('ends', false);
-    if (id) { if (s.state === 'paused' && p.state === 'playing') { p.on.startedAt -= 500; p.pause(); } else if (s.state === 'playing' && p.state === 'paused') p.resume(); else this.time(s, now); }
+    if (s.state !== 'playing' || runsNow(s)) this.stood = 0; else this.stood ||= now; // it is on there and doesn't move: it loads
+    const still = s.state === 'paused' || this.stood && now - this.stood > 1000 && (p.state === 'paused' || p.position() - link.position > AHEAD);
+    if (id) { if (still && p.state === 'playing') { p.on.startedAt -= 500; p.pause(); } else if (!still && p.state === 'paused') p.resume(); else this.time(s, now); }
     else { this.right('hush', !!p.leaving?.stopping && !s.fading && (p.leaving.ramp?.start + p.leaving.ramp?.ms - now > 600), 300, () => p.hush()); this.right('off', !!p.starting && !s.starting && p.starting.id !== s.still?.id, 300, () => p.callOff()); }
     this.looks(s); this.sounds(s); this.bed(s);
   }
@@ -55,7 +58,7 @@ export class Along {
   }
   // A new word from the other laptop. What the player only remembers is simply the same. leapt: somebody moved it to another second there.
   hears(s) {
-    const { link, player: p, was } = this, at = link.statusAt, then = was && was.currentId === s.currentId && was.state !== 'waiting' ? was.position + (runsNow(was) ? (at - this.wasAt) / 1000 : 0) : null; this.leapt = then !== null && Math.abs(s.position - then) > FAR; if (s.chosen && was && !was.chosen && performance.now() - this.chose > 2000) this.theirs = performance.now(); this.was = s; this.wasAt = at;
+    const { link, player: p, was } = this, at = link.statusAt, then = was && was.currentId === s.currentId && was.state !== 'waiting' ? was.position + (runsNow(was) ? (at - this.wasAt) / 1000 : 0) : null; this.leapt = then !== null && Math.abs(s.position - then) > FAR; if (s.chosen && was && (!was.chosen || was.nextId !== s.nextId) && performance.now() - this.chose > 3000) this.theirs = performance.now(); this.was = s; this.wasAt = at;
     for (const f of s.lent || []) if (!p.lent.has(f.id)) p.lend(f);
     Object.assign(p, { lastId: s.lastId, lasts: { ...s.lasts }, doneIds: [...s.doneIds], times: s.times, undo: s.undo, loud: s.loud });
   }
