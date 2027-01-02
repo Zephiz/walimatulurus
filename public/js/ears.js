@@ -1,4 +1,4 @@
-// Checking a song, a video or a photo while the show goes on: in headphones on the laptop, or on the phone itself. Guests hear nothing of it. A song stands in a strip, a video and a photo are seen in full size.
+// Checking a song, a video or a photo while the show goes on: in headphones on the laptop, or on the remote device itself. Guests hear nothing of it. A song stands in a strip, a video and a photo are seen in full size.
 // It never plays before it is sure where the sound comes out. Without headphones it asks first, because then it comes out of the guests' speakers.
 import { clock, isTube, keyText } from './logic.js';
 import { inKey } from './key.js';
@@ -11,13 +11,14 @@ const wait = ms => new Promise(ok => setTimeout(ok, ms)), LOUD = 0.8;
 export const strip = '<section id="ear" aria-label="Listen before it plays" hidden><div class="tile" id="earPic"></div><p class="words"><b><span id="earSign"></span><span id="earName"></span></b><small id="earSays"></small></p><button class="square bare" id="earPlay"></button><button class="square bare" id="earMute" aria-label="Mute" hidden></button><button class="square bare" id="earFull" aria-label="Full screen" title="Full screen" hidden></button><button class="square bare" id="earClose" aria-label="Close"></button><div class="r"><input type="range" id="earSeek" min="0" max="100" step="1" value="0" aria-label="Where it is"><span class="n" id="earTime"></span></div><button class="square go" id="earPrev" aria-label="Photo before" hidden></button><button class="square go" id="earNext" aria-label="Next photo" hidden></button></section>';
 
 export function startEars(ctx, redraw) {
-  const { state, phone } = ctx, song = through(new Audio()), film = through(document.createElement('video')); film.playsInline = true; song.preload = film.preload = 'auto';
+  const { state, phone } = ctx, apart = phone && ctx.keys, song = through(new Audio()), film = through(document.createElement('video')); film.playsInline = true; song.preload = film.preload = 'auto';
   const web = document.createElement('div'); web.className = 'tube'; // the place for a video of YouTube. It is never moved while one is in it, because that would open it again
   let now = null, alone = false, sure = false, heard = null, url = null, sliding = null, list = []; // now: { id, el }, or { id, photo, src }. A video can be mute here. alone: only the person here hears it. sure: somebody said that guests may hear it. list: the outputs of this laptop
   const tuning = {}, file = id => state.show?.files[id], warns = text => `<li class="warns">${icon('warn')}<span>${esc(text)}</span></li>`;
   const quiet = () => phone ? !ctx.own : alone && !now?.web, isFilm = () => !!now?.el && now.el !== song;
 
   // ---- where it comes out ----
+  // apart: another laptop that follows. Guests never hear it, so there only the headphones are chosen, and without them it comes out of that laptop.
   const look = async () => { list = await outputs(); return list; };
   const named = l => realOnes(l).length > 0, granted = () => navigator.permissions?.query({ name: 'microphone' }).then(p => p.state, () => 'prompt');
   // The browser tells which headphones there are once it was allowed the microphone. It is turned off again at once.
@@ -38,14 +39,16 @@ export function startEars(ctx, redraw) {
   async function choose() {
     if (!canChoose) return false; for (;;) {
       if (!await names()) return false; const real = realOnes(list), def = usual(list), title = 'Which ones are your headphones?';
-      if (real.length < 2) { if (await ask('No headphones found', [['again', 'Look again', 'go'], ['no', 'Cancel']], ['<li>Guests hear the only sound output of this laptop. Connect headphones with USB or Bluetooth.</li>']) === 'again') continue; return false; }
+      if (real.length < 2) { if (await ask('No headphones found', [['again', 'Look again', 'go'], ['no', 'Cancel']], [`<li>${apart ? 'This laptop has only one sound output' : 'Guests hear the only sound output of this laptop'}. Connect headphones with USB or Bluetooth.</li>`]) === 'again') continue; return false; }
       const pick = (title, some, more = []) => ask(title, [...some.map(d => [d.id, d.name, 'wide']), ['no', 'Cancel', 'wide']], more).then(id => some.find(d => d.id === id) || null), ears = await pick(title, real, def ? [`<li>Windows uses “${esc(def.name)}” now</li>`] : []); if (!ears) return false;
+      if (apart) { keep({ ...kept(), ears: { id: ears.id, name: ears.name } }); stop(); await own(); redraw(); return true; }
       const others = besides(list, ears), last = others.length === 1 ? others[0] : others.length ? await pick('Which ones do guests hear?', [...others].sort((a, b) => (b === def) - (a === def))) : null; if (!last) { if (others.length) return false; if (await ask('Guests need speakers', [['again', 'Look again', 'go'], ['no', 'Cancel']], [`<li>Only “${esc(ears.name)}” is connected. Connect the speakers too</li>`]) === 'again') continue; return false; }
       keep({ ears: { id: ears.id, name: ears.name }, last: { id: last.id, name: last.name }, beside: others.filter(d => d !== last).map(d => d.name) }); stop(); const ok = await connect(); redraw(); return ok;
     }
   }
+  const own = async () => { await look(); await route(named(list) && find(list, kept().ears)?.id || ''); };
   async function forget() {
-    await look(); const { ears } = kept(), mine = find(list, ears); // then guests hear what Windows uses, and that may be these headphones
+    await look(); if (apart) { stop(); ctx.editor?.stopListening(); keep({}); await route(''); return redraw(); } const { ears } = kept(), mine = find(list, ears); // then guests hear what Windows uses, and that may be these headphones
     if (ctx.s && mine && usual(list)?.id === mine.id && await ask('Guests will hear nothing', [['yes', 'Don’t use them'], ['no', 'Cancel', 'go']], [`<li>Windows uses “${esc(mine.name)}” now. Choose the speakers in Windows first</li>`]) !== 'yes') return;
     stop(); ctx.editor?.stopListening(); keep({}); alone = false; route(''); redraw();
   }
@@ -59,7 +62,7 @@ export function startEars(ctx, redraw) {
   async function hall(use) { await look(); const h = ctx.s?.hall, was = kept(); if (!h || !was.ears) return; const one = use && realOnes(list).find(d => d.name === h.want); if (use && !one) return; keep({ ears: was.ears, last: one ? { id: one.id, name: one.name } : was.last, beside: besides(list, find(list, was.ears)).map(d => d.name).filter(x => x !== (one || was.last)?.name) }); redraw(); }
   // The question before anything is heard. While the projector is on, the speakers of the laptop are the guests' speakers.
   async function may(film, tube) {
-    if (phone) return true; if (tube) { // its sound goes where Windows wants it, and never into the headphones that were chosen here
+    if (phone) { if (apart && canChoose) await own(); return true; } if (tube) { // its sound goes where Windows wants it, and never into the headphones that were chosen here
       if (!ctx.s?.ready || sure) return true; const said = await ask('Guests will hear this too', [['silent', 'Without sound', 'go'], ['yes', 'Play it'], ['no', 'Cancel']], kept().ears ? [warns('YouTube can’t play in the headphones')] : []); if (said === 'yes') sure = true; return said === 'silent' ? said : said === 'yes';
     }
     const { ears } = kept(), was = alone; if (ears && await connect()) return true; if (was) { stop(); ctx.editor?.stopListening(); } await route(''); if (!ctx.s?.ready || sure) return true;
@@ -67,6 +70,7 @@ export function startEars(ctx, redraw) {
     const said = await ask('Guests will hear this too', [...(canChoose ? [['choose', 'Choose headphones', 'go'], ['yes', 'Play it']] : [['yes', 'Play it', 'go']]), ...(film ? [['silent', 'Without sound']] : []), ['no', 'Cancel']], lines);
     if (said === 'silent') return said; if (said === 'choose') return choose(); sure = said === 'yes'; return sure;
   }
+  if (apart && canChoose) { look(); navigator.mediaDevices.addEventListener('devicechange', async () => { await look(); if (now?.el && kept().ears && !find(list, kept().ears)) stop(); redraw(); }); }
   if (!phone && canChoose) {
     look(); navigator.mediaDevices.addEventListener('devicechange', async () => { await look(); if (alone && !find(list, kept().ears)) { stop(); ctx.editor.stopListening(); alone = false; route(''); } redraw(); }); // pulled out: it never goes on in the guests' speakers
     addEventListener('storage', e => isKept(e) && look().then(redraw));
@@ -108,8 +112,8 @@ export function startEars(ctx, redraw) {
   }
   // In Settings: the headphones, and what guests hear.
   function settings() {
-    if (phone || !canChoose) return ''; const { ears, last } = kept(), known = named(list), there = find(list, ears), hall = ears && known && hallOf(list, { ears, last }), key = (job, text, sign = '') => `<button class="key" data-gear="${job}">${sign ? icon(sign) : ''}<span>${text}</span></button>`;
-    return `<section><h3>Headphones for listening</h3><p>${ears ? esc(ears.name) : 'None chosen'}</p>${ears && known && !there ? `<p class="tag">${icon('warn')} Not connected</p>` : ''}${hall?.id ? `<p>Guests hear “${esc(ctx.s?.out || hall.name)}”</p>` : ears && known && there ? `<p class="tag">${icon('warn')} Guests hear them too. Connect the speakers</p>` : ''}<div class="pair">${key('ears', ears ? 'Change' : 'Choose headphones', 'ears')}${ears ? key('noEars', 'Don’t use them') : ''}</div></section>`;
+    if (phone && !apart || ctx.link.barred || !canChoose) return ''; const { ears, last } = kept(), known = named(list), there = find(list, ears), hall = ears && known && hallOf(list, { ears, last }), key = (job, text, sign = '') => `<button class="key" data-gear="${job}">${sign ? icon(sign) : ''}<span>${text}</span></button>`;
+    return `<section><h3>Headphones for listening</h3><p>${ears ? esc(ears.name) : 'None chosen'}</p>${ears && known && !there ? `<p class="tag">${icon('warn')} Not connected</p>` : ''}${apart ? '' : hall?.id ? `<p>Guests hear “${esc(ctx.s?.out || hall.name)}”</p>` : ears && known && there ? `<p class="tag">${icon('warn')} Guests hear them too. Connect the speakers</p>` : ''}<div class="pair">${key('ears', ears ? 'Change' : 'Choose headphones', 'ears')}${ears ? key('noEars', 'Don’t use them') : ''}</div></section>`;
   }
   return { may, lines, hall, names, hear, stop, press, mute, full, go, seek, draw, choose, forget, settings, ready, get on() { return now?.id ?? null; }, get large() { return !!now && now.el !== song; }, get alone() { return quiet(); }, get loud() { return loud(); } };
 }

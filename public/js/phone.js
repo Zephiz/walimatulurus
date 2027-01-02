@@ -1,15 +1,17 @@
 // Phones and tablets follow a ready projector at startup. After that, only the operator can switch devices.
 import { DEVICE, THIS, THERE, There, This } from './device.js';
 import { KeepUp } from './keep-up.js';
+import { startKeyboard } from './keyboard.js';
 import { isPick, partOf } from './logic.js';
 import { line, start } from './main.js';
+import { keepNewest } from './newest.js';
 import { Own } from './own.js';
 import { RemoteLink, RemoteState } from './remote.js';
 import { $, esc, icon, onlyCloses, put } from './ui.js';
 
 const link = new RemoteLink(), state = new RemoteState(link); let own = null, page = null, settled = 0;
 const ctx = {
-  phone: true, state, link, get own() { return link.own; }, get show() { const show = link.own ? own.show : state.show; return link.barred && show ? Object.create(show, { lock: { value: true, enumerable: true } }) : show; }, get s() { return link.status; }, position: () => link.position, bedAt: () => link.bedAt, say: (order, extra) => link.say(order, extra), opening: () => opening(), wait: () => Date.now() < settled,
+  phone: true, keys: DEVICE === 'laptop', state, link, get own() { return link.own; }, get show() { const show = link.own ? own.show : state.show; return link.barred && show ? Object.create(show, { lock: { value: true, enumerable: true } }) : show; }, get s() { return link.status; }, position: () => link.position, bedAt: () => link.bedAt, say: (order, extra) => link.say(order, extra), opening: () => opening(), wait: () => Date.now() < settled,
   place: () => link.own ? null : last, // what the laptop was doing when it was last heard
   get can() { return link.own ? !!link.status : !!link.box && link.room.open && !link.barred && !!link.status?.ready; },
 };
@@ -41,7 +43,7 @@ function change(to) {
   page.draw();
 }
 // A laptop that follows another one never plays by itself on this page. It has a page of its own for that, with the projector.
-function here() { try { sessionStorage.setItem('here', 'yes'); } catch { /* it may come back here */ } location.replace('/'); }
+function here(chosen = true) { if (chosen) try { sessionStorage.setItem('here', 'yes'); } catch { /* it may come back here */ } location.replace('/'); }
 // In the first moments it isn't clear yet who plays. The lists come after that, so they never move away under a finger.
 const opening = () => !link.own && !followed && !link.signedOut && Date.now() - opened < 6000;
 function whoPlays() {
@@ -50,7 +52,7 @@ function whoPlays() {
   if (link.own) return own.update();
   if (link.laptopReady) return follow();
   if (followed) return;
-  if (DEVICE === 'laptop') { if (!link.box && elapsed > 6000) here(); return; }
+  if (DEVICE === 'laptop') { if (!link.box && elapsed > 6000) here(false); return; }
   // Give the initial room request time to hear from an already open projector.
   if (link.room.open ? Date.now() - link.openedAt >= 1000 : elapsed >= 2500) change('phone');
 }
@@ -100,12 +102,10 @@ function drawWhere() {
 }
 const jobs = { laptop: () => { closeMenu(); if (link.own) change('laptop'); }, phone: () => { closeMenu(); if (DEVICE === 'laptop') return here(); if (!link.own) change('phone'); }, other: () => { closeMenu(); link.other(); }, files: () => { closeMenu(); page.drawers.open('offline'); }, who };
 page = start(ctx, { warns, after, jobs }); own = new Own($('#own'), state);
+if (ctx.keys) startKeyboard(ctx, page);
 for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => own.touch(), { passive: true }); document.addEventListener('click', keepOn);
 link.addEventListener('status', () => { whoPlays(); page.draw(); }); own.addEventListener('status', page.draw); own.addEventListener('status', () => { const s = own.status; if (link.own && s?.song === 'endless') state.findLoops(s.trackId); }); state.addEventListener('change', () => { own.update(); page.draw(); }); state.addEventListener('change', () => { state.findLoops(); state.findShapes(); state.findLoud(); });
 const watch = () => { if (!link.own && document.visibilityState === 'visible' && link.status?.ready) link.order('watch', { asked: Date.now() }); }; setInterval(watch, 3000); document.addEventListener('visibilitychange', () => link.compare()); setInterval(() => { if (state.show) { state.tidy(); state.findShapes(); state.findLoud(); } }, 20000);
 addEventListener('beforeunload', e => { if (state.busy || state.timer || page.editor.changed || link.own && link.status?.state === 'playing') e.preventDefault(); }); // the sound of a phone that plays by itself would stop
 new KeepUp(state); page.draw(); document.body.dataset.app = 'phone';
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data !== 'new-version') return; const go = () => state.busy || state.making || state.timer || own.on && own.busy || page.editor.mode || page.drawers.on || document.activeElement?.matches('input,textarea') ? setTimeout(go, 2000) : location.reload(); go(); });
-}
+keepNewest({ busy: () => page.inUse || state.busy && !state.busy.quiet || state.making || state.timer || own.on && own.busy, on: () => !link.own && link.laptopReady });

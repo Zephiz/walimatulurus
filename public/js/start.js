@@ -12,6 +12,4 @@ if (DEVICE === 'laptop' || location.search === '?laptop') {
   document.querySelector('link[href="/css/player.css"]').media = 'all';
   try { history.replaceState(history.state, '', '/phone.html' + location.search + location.hash); } catch { /* the phone works at / too */ }
   await import('./phone.js');
-  // There was no navigation to /phone.html to trigger the phone's usual update check.
-  navigator.serviceWorker?.controller?.postMessage('phone-open');
 }

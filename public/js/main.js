@@ -191,7 +191,7 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   // ---- the search. The keys of the show belong to the show, so on a laptop the search lets go of them by itself ----
   // Only one category in the day and in the lists. Nothing else changes by it.
   $('#cat').addEventListener('change', e => { library.cat = e.target.value; e.target.blur(); if (!ctx.phone) $('#runBox').scrollTop = $('#lib').scrollTop = 0; draw(); });
-  let choosing = 0; $('#cat').addEventListener('focus', e => { clearTimeout(choosing); if (!ctx.phone) choosing = setTimeout(() => e.target.blur(), 15000); });
+  let choosing = 0; $('#cat').addEventListener('focus', e => { clearTimeout(choosing); if (ctx.keys) choosing = setTimeout(() => e.target.blur(), 15000); });
   $('#cards').addEventListener('change', e => { const id = e.target.dataset.sortFile, v = e.target.value; if (!id) return; e.target.value = e.target.querySelector('[selected]')?.value ?? ''; e.target.blur(); editor.sortFile(id, v); });
   // ---- YouTube, in the place of the files ----
   // Only a press or Enter looks something up, never a letter: a day has 100 searches. The same words again show the same list.
@@ -237,16 +237,16 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   function tubeBack(clear = false) { closeDlMenu(); endYtReplace(); library.tube = null; ears.stop(); if (clear === true) { library.query = field.value = ''; $('#noSearch').hidden = true; } draw(); toTop(); }
   Object.assign(jobs, { tube: askTube, tubeGo: askTube, tubeBack: () => tubeBack(), tubeOff: () => tubeBack(true) });
   jobs.inFiles = () => { const q = library.query; openTab(library.which, q); };
-  let away = false, timer = 0; const letGo = () => { clearTimeout(timer); if (!ctx.phone) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; timer = setTimeout(() => { away = false; }, 5000); } }, 6000); };
+  let away = false, timer = 0; const letGo = () => { clearTimeout(timer); if (ctx.keys) timer = setTimeout(() => { if (document.activeElement === field) { field.blur(); away = true; timer = setTimeout(() => { away = false; }, 5000); } }, 6000); };
   field.addEventListener('input', () => { library.query = field.value; $('#noSearch').hidden = !field.value; letGo(); draw(); if (!library.day && field.value) toTop(); }); field.addEventListener('focus', () => { away = false; letGo(); if (ctx.phone) requestAnimationFrame(() => { const top = run.getBoundingClientRect().top; if (top > 0) scrollTo(0, scrollY + top); }); }); // on a phone the keyboard takes the lower half, so what is found goes above it
   document.addEventListener('pointerdown', () => { away = false; }, true);
     // Enter takes the first one that was found: it comes next, and never starts by itself.
   const linkInBox = () => !library.day && (library.which === 'music' || library.which === 'videos') && !!videoIdFromLink(field.value); // a pasted YouTube link goes straight to that exact video, not local name matches
   const enter = () => { if (tubeOpen() || linkInBox()) return void askTube(); if (!library.query.trim() || editor.mode || !ctx.can) return; if (library.day) { const hits = dayHits(ctx.show), p = ctx.show.parts.find(p => hits.has(p.id) && !state.problem(p)); if (p) ctx.say('choose', { id: p.id }); return; } const hit = found(ctx.show).find(f => !state.problem(partOf(ctx.show, pickId(f.id)))); if (hit) ctx.say('choose', { id: pickId(hit.id) }); };
-  field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); if (!ctx.phone || tubeOpen() || linkInBox()) enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (tubeOpen()) { field.blur(); tubeBack(); } else if (field.value) presses.noSearch(); else field.blur(); } });
+  field.addEventListener('keydown', e => { if (e.key === 'Enter') { field.blur(); if (ctx.keys || tubeOpen() || linkInBox()) enter(); } if (e.key === 'Escape') { e.stopPropagation(); if (tubeOpen()) { field.blur(); tubeBack(); } else if (field.value) presses.noSearch(); else field.blur(); } });
   // away: it let go in the middle of a word, or a list was only just opened. So the next letter belongs to it, and never to the show.
   const typed = e => { if (!away) return false; if (e.key === 'Enter' && library.query) { away = false; e.preventDefault(); enter(); return true; } if (e.key.length !== 1 || e.key === ' ' && !library.query.trim()) return false; field.focus(); return true; };
-  function listOpened() { clearTimeout(timer); if (ctx.phone) return; away = true; timer = setTimeout(() => { away = false; }, 10000); }
+  function listOpened() { clearTimeout(timer); if (!ctx.keys) return; away = true; timer = setTimeout(() => { away = false; }, 10000); }
 
   // Esc closes or clears what is open. Only when there is nothing of that kind it belongs to the show.
   function escape() { if (ears.on) { ears.stop(); return true; } if (tubeOpen()) { tubeBack(); return true; } if (editor.escape()) return true; if (!library.query) return false; presses.noSearch(); field.blur(); away = false; return true; }
@@ -261,7 +261,9 @@ export function start(ctx, { warns, after = () => {}, jobs = {} }) {
   if (ctx.phone) { history.scrollRestoration = 'manual'; addEventListener('popstate', goBack); document.addEventListener('click', () => setTimeout(guard)); new ResizeObserver(([x]) => document.documentElement.style.setProperty('--dock', `${Math.round(x.target.offsetHeight)}px`)).observe($('#dock')); } // --dock: how high the bar is, so nothing hides behind it
 
   state.addEventListener('change', draw); link.addEventListener('status', draw); link.addEventListener('picture', draw); addEventListener('again', draw); tick(); setInterval(tick, 1000);
-  return { draw, editor, drawers, ears, typed, turnSound, bedStep, jump, talk: louder, escape, key, get v() { return v; } };
+  // Somebody is in the middle of something here, so this page isn't opened again by itself.
+  const inUse = () => !!(editor.mode || drawers.on || ears.on || menu || ways || dlMenuEl || document.fullscreenElement || stage.classList.contains('whole') || $('dialog[open]') || document.activeElement?.matches('input:not([type=range]),textarea,select'));
+  return { draw, editor, drawers, ears, typed, turnSound, bedStep, jump, talk: louder, escape, key, get v() { return v; }, get inUse() { return inUse(); } };
 }
 export const line = (text, { bad = true, more = '', sign = 'warn' } = {}) => `<div class="says${bad ? ' bad' : ''}">${icon(sign)}<p>${text}</p>${more}</div>`;
 export { $, $$, partOf };
