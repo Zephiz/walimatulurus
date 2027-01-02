@@ -3,7 +3,7 @@
   "name": "walimatulurus",
   "main": "build/index.js",
   "compatibility_date": "2026-12-01",
-  "workers_dev": false, // people open showdesk.pages.dev (pages/_worker.js, published with scripts/address.mjs)
+  "workers_dev": false, // people open an address on Pages (pages/_worker.js, published with scripts/address.mjs)
   "preview_urls": false,
   "build": { "command": "node scripts/build.mjs", "watch_dir": ["public", "worker"] },
   "rules": [{ "type": "Data", "globs": ["**/*.bin"], "fallthrough": false }],
