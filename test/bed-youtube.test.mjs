@@ -39,7 +39,7 @@ async function resetBeds(beds, firstSongs = []) {
     await S.saveShow(show);
   }, [beds, firstSongs]);
   await page.reload(); await page.waitForSelector('body[data-app]');
-  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   if (!big || big.isClosed()) [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]);
   else { await big.reload(); }
   await big.waitForSelector('#setup'); await big.click('#setup');
@@ -62,7 +62,7 @@ before(async () => {
   yt = await youtube(app.context);
   page = app.page; ids = await seed(page); await page.reload(); await page.waitForSelector('#list .row');
   mp3 = await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), m = {}; for (const f of Object.values(show.files)) m[f.name.replace(/\.\w+$/, '')] = f.id; return m; });
-  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
 });
 after(() => app?.stop());
 
@@ -190,7 +190,7 @@ test('the wrong-speaker warning includes a YouTube background song and goes when
   await resetBeds([{ name: 'Speaker check', songs: [YT.piano, mp3['Song 4']], yts: [{ id: YT.piano, name: 'Piano for a wedding', duration: 60 }] }]);
   await big.evaluate(([o, e, n]) => {
     localStorage.setItem('vd', JSON.stringify({ named: true, def: o, outs: [o, e, n] }));
-    const id = x => `id-${x.replace(/\W/g, '')}`; localStorage.setItem('wedding-show-sound', JSON.stringify({ ears: { id: id(e), name: e }, last: { id: id(n), name: n }, beside: [o] }));
+    const id = x => `id-${x.replace(/\W/g, '')}`; localStorage.setItem('sound', JSON.stringify({ ears: { id: id(e), name: e }, last: { id: id(n), name: n }, beside: [o] }));
   }, [OWN, EARS, NEW]);
   await big.reload(); await big.waitForSelector('#setup'); await big.click('#setup');
   await untilS('projector back with speakers chosen', s => s.ready, 12000);
@@ -202,7 +202,7 @@ test('the wrong-speaker warning includes a YouTube background song and goes when
   await untilS('MP3 playing instead', s => s.bg?.song === mp3['Song 4'] && s.bed?.sound > 0.2, 10000);
   await until('speaker warning clears for MP3', async () => !(await page.innerText('#warn')).includes('YouTube plays in'), 8000);
   // Clean storage back for anything after.
-  await big.evaluate(() => localStorage.removeItem('wedding-show-sound'));
+  await big.evaluate(() => localStorage.removeItem('sound'));
 });
 
 // Watches a YouTube song that was started by something else (not by our own start/skip fade) while its pre-roll ad runs.

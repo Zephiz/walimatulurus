@@ -8,7 +8,7 @@ const say = (order, extra = {}) => page.evaluate(([order, extra]) => line.postMe
 const status = () => page.evaluate(() => st), wait = ms => page.waitForTimeout(ms);
 const until = async (good, what, ms = 5000) => { const end = Date.now() + ms; let s; do { s = await status(); if (s && good(s)) return s; await wait(40); } while (Date.now() < end); assert.fail(`${what}: ${JSON.stringify(s)}`); };
 // Changes the show the way another page of this laptop does.
-const change = how => page.evaluate(async how => { const S = await import('/js/store.js'); await navigator.locks.request('wedding-save', async () => { const show = await S.loadShow(); Object.assign(show, how.show); for (const [id, more] of Object.entries(how.parts || {})) Object.assign(show.parts.find(p => p.id === id), more); await S.saveShow(show); }); line.postMessage({ to: 'guest', order: 'reload' }); }, how);
+const change = how => page.evaluate(async how => { const S = await import('/js/store.js'); await navigator.locks.request('save', async () => { const show = await S.loadShow(); Object.assign(show, how.show); for (const [id, more] of Object.entries(how.parts || {})) Object.assign(show.parts.find(p => p.id === id), more); await S.saveShow(show); }); line.postMessage({ to: 'guest', order: 'reload' }); }, how);
 const play = async (name, at = 0) => { await say('play', { id: ids[name], at }); return until(s => s.currentId === ids[name] && s.state === 'playing' && !s.held && s.level === 1, `${name} plays`, 12000); };
 // From its first second, also when it is on already.
 const begin = async name => { await play(name); await say('moveTo', { at: 0 }); await wait(400); await until(s => s.track === 0 && s.position > 1.5 && s.position < 6 && s.level === 1, 'in its beginning'); };
@@ -25,8 +25,8 @@ const smooth = (h, of, most, what) => h.slice(1).forEach((x, n) => { const gap =
 
 before(async () => {
   app = await start(8819); page = app.page; ids = await seed(page); list = Object.values((await saved(page)).files);
-  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
-  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
+  await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'big-screen', 'popup,width=960,height=540'); })]);
   await big.waitForLoadState(); await big.click('#setup'); await until(s => s.ready, 'ready');
   const song = n => list.find(f => f.name === `Song ${n}.mp3`).id, songs = (await saved(page)).backgrounds; songs[0].songs = [song(1), song(4)];
   await change({ show: { fade: 1, fadePause: 1, backgrounds: songs, background: false }, parts: { [ids['Guests arrive']]: { songs: [song(1), song(4)], volume: 1 } } }); await wait(600);
@@ -57,7 +57,7 @@ test('another item during the change to another song: only the item comes', asyn
   assert.ok(h.filter(v => v.song === list.find(f => f.name === 'Song 4.mp3').id).every(v => v.item === 0), `the song that was chosen before is never heard: ${tell(h)}`); const s = await status(); assert.deepEqual([s.currentId, s.state], [ids['Our story'], 'playing']);
 });
 test('an item that is stopped says “Fading out” from the first message on, and Cancel just after it brings nothing back', async () => {
-  await begin('First dance'); const told = await page.evaluate(() => new Promise(done => { const all = [], c = new BroadcastChannel('wedding-show'); c.onmessage = e => { if (e.data.type !== 'status') return; const { state, fading } = e.data.status; if (state !== 'waiting') return; all.push(!!fading); if (!fading) { line.postMessage({ to: 'guest', order: 'cancel' }); c.close(); done(all); } }; line.postMessage({ to: 'guest', order: 'fadeOut', seconds: 1 }); }));
+  await begin('First dance'); const told = await page.evaluate(() => new Promise(done => { const all = [], c = new BroadcastChannel('show'); c.onmessage = e => { if (e.data.type !== 'status') return; const { state, fading } = e.data.status; if (state !== 'waiting') return; all.push(!!fading); if (!fading) { line.postMessage({ to: 'guest', order: 'cancel' }); c.close(); done(all); } }; line.postMessage({ to: 'guest', order: 'fadeOut', seconds: 1 }); }));
   assert.equal(told[0], true, `${told}`); assert.ok(told.length > 2, `${told}`); await wait(900); const s = await status(); assert.deepEqual([s.state, s.currentId], ['waiting', null]);
   await play('First dance'); await say('fadeOut', { seconds: 2 }); await until(s => s.fading, 'on its way'); await wait(500); await say('cancel'); await until(s => s.state === 'playing' && s.currentId === ids['First dance'] && s.level === 1, 'Cancel during the fade keeps it');
 });

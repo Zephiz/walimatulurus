@@ -4,7 +4,7 @@ import { waitText } from './door-rules.js';
 import { roomOf } from './place.js';
 import { tube } from './tube.js';
 
-const COOKIE = 'wedding_show', DEVICE = 'wedding_device', NAME = 'wedding_name', DAYS = 30;
+const COOKIE = 'signed_in', DEVICE = 'device', NAME = 'name', DAYS = 30;
 const enc = new TextEncoder();
 const hex = buffer => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, '0')).join('');
 
@@ -18,17 +18,15 @@ async function same(a, b) {
   let diff = 0; for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
 }
-const cookie = (request, name) => (request.headers.get('Cookie') || '').split(/;\s*/).find(c => c.startsWith(`${name}=`))?.slice(name.length + 1);
-export async function signedIn(request, env, now = Date.now()) {
-  const value = cookie(request, COOKIE);
-  const [until, mark] = (value || '').split('.');
-  if (!/^\d{10,16}$/.test(until || '') || !mark || Number(until) < now) return false;
-  return same(mark, await sign(`v1.${until}.${env.PASSWORD}`, env)); // a new password signs everyone out
-}
+const cookies = request => (request.headers.get('Cookie') || '').split(/;\s*/).map(c => { const at = c.indexOf('='); return [c.slice(0, at), c.slice(at + 1)]; }), cookie = (request, name) => cookies(request).find(([n]) => n === name)?.[1];
+const counts = async (value, env, now) => { const [until, mark] = (value || '').split('.'); return /^\d{10,16}$/.test(until || '') && !!mark && Number(until) >= now && same(mark, await sign(`v1.${until}.${env.PASSWORD}`, env)); }; // a new password signs everyone out
+// The cookies had another name once. What they say is signed, so they count whatever they are called. Without this a laptop from before would keep its earlier version and never say so, because the newest one is only for somebody who is signed in.
+const marked = (request, shape, today) => cookies(request).filter(([, value]) => shape.test(value)).sort(([a], [b]) => (b === today) - (a === today)).slice(0, 4);
+async function earlier(request, env, now) { for (const [name, value] of marked(request, /^\d{10,16}\.[a-f0-9]{64}$/)) if (name !== COOKIE && await counts(value, env, now)) return { name, value }; return null; }
+export async function signedIn(request, env, now = Date.now()) { return await counts(cookie(request, COOKIE), env, now) || !!await earlier(request, env, now); }
 // Who is trying: a device that was signed in before, or an address. Neither is kept as it is, only a mark made from it.
 async function whoTries(request, env) {
-  const [id, mark] = (cookie(request, DEVICE) || '').split('.');
-  if (/^[a-f0-9]{32}$/.test(id || '') && mark && await same(mark, await sign(`device.${id}`, env))) return { key: `d${id}`, id, known: true };
+  for (const [jar, value] of marked(request, /^[a-f0-9]{32}\.[a-f0-9]{64}$/, DEVICE)) { const [id, mark] = value.split('.'); if (await same(mark, await sign(`device.${id}`, env))) return { key: `d${id}`, id, jar, known: true }; }
   const from = request.headers.get('CF-Connecting-IP') || 'none', net = from.includes(':') ? full(from).slice(0, 4).join(':') : from; // one home or phone has a whole block of the long addresses
   return { key: `a${(await sign(`address.${net}`, env)).slice(0, 32)}`, known: false };
 }
@@ -82,11 +80,21 @@ async function media(request, env, url) {
 }
 
 // The name is optional. It says who a phone belongs to, and opens nothing.
-const tidy = name => String(name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30), named = request => { try { return tidy(decodeURIComponent(cookie(request, NAME) || '')); } catch { return ''; } }, safe = text => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const oldName = request => cookies(request).find(([n]) => /[_-]name$/.test(n)); // from before the cookies had the names of today
+const tidy = name => String(name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30), named = request => { try { return tidy(decodeURIComponent(cookie(request, NAME) ?? oldName(request)?.[1] ?? '')); } catch { return ''; } }, safe = text => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const page = (message, name) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#33212b"><title>Sign in</title>
 <style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:18px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180' viewBox='0 0 260 180'%3E%3Cpath d='M0 8C-7 3-6-6 0-8c6 2 7 11 0 16z' transform='translate(24 30) rotate(30) scale(0.8)' fill='%23ffc4c9' fill-opacity='0.13'/%3E%3Cpath d='M0 8C-7 3-6-6 0-8c6 2 7 11 0 16z' transform='translate(92 120) rotate(110) scale(0.7)' fill='%23ffc4c9' fill-opacity='0.13'/%3E%3Cpath d='M0 8C-7 3-6-6 0-8c6 2 7 11 0 16z' transform='translate(170 40) rotate(-40) scale(0.9)' fill='%23ffc4c9' fill-opacity='0.13'/%3E%3Cpath d='M0 8C-7 3-6-6 0-8c6 2 7 11 0 16z' transform='translate(222 140) rotate(70) scale(0.75)' fill='%23ffc4c9' fill-opacity='0.13'/%3E%3Cpath d='M0 8C-7 3-6-6 0-8c6 2 7 11 0 16z' transform='translate(130 72) rotate(200) scale(0.55)' fill='%23ffc4c9' fill-opacity='0.13'/%3E%3Cpath d='M0 8C-7 3-6-6 0-8c6 2 7 11 0 16z' transform='translate(48 160) rotate(-20) scale(0.6)' fill='%23ffc4c9' fill-opacity='0.13'/%3E%3Cpath d='M0-6C3-2 4 0 4 2a4 4 0 0 1-8 0c0-2 1-4 4-8z' transform='translate(62 66) scale(0.7)' fill='none' stroke='%23ffc4c9' stroke-opacity='0.195'/%3E%3Cpath d='M0-6C3-2 4 0 4 2a4 4 0 0 1-8 0c0-2 1-4 4-8z' transform='translate(196 92) scale(0.8)' fill='none' stroke='%23ffc4c9' stroke-opacity='0.195'/%3E%3Cpath d='M0-6C3-2 4 0 4 2a4 4 0 0 1-8 0c0-2 1-4 4-8z' transform='translate(118 20) scale(0.6)' fill='none' stroke='%23ffc4c9' stroke-opacity='0.195'/%3E%3Cpath d='M0-6C3-2 4 0 4 2a4 4 0 0 1-8 0c0-2 1-4 4-8z' transform='translate(150 150) scale(0.7)' fill='none' stroke='%23ffc4c9' stroke-opacity='0.195'/%3E%3Cpath d='M0-6C3-2 4 0 4 2a4 4 0 0 1-8 0c0-2 1-4 4-8z' transform='translate(244 60) scale(0.6)' fill='none' stroke='%23ffc4c9' stroke-opacity='0.195'/%3E%3Cpath d='M0-6C3-2 4 0 4 2a4 4 0 0 1-8 0c0-2 1-4 4-8z' transform='translate(12 104) scale(0.6)' fill='none' stroke='%23ffc4c9' stroke-opacity='0.195'/%3E%3C/svg%3E") center top/16.25rem,#33212b;color:#fff6f4;font:16px/1.5 "Segoe UI",system-ui,sans-serif}form{width:min(100%,429px);border:1px solid #755462;background:#4b323e;border-radius:20px;padding:clamp(22px,6.5vw,36px)}header{display:flex;align-items:center;gap:9px;color:#ffc4c9;font-size:18px;font-weight:650;letter-spacing:-.03em}svg{flex:none;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}h1{font-size:clamp(26px,6.5vw,32px);font-weight:650;letter-spacing:-.04em;line-height:1.22;margin:27px 0 20px}p{margin:7px 0 24px;color:#ecd0d3;font-size:15px}label{display:block;font-weight:600;font-size:14px;margin:0 0 8px}input,button{font:inherit;min-height:50px;width:100%;border-radius:10px;border:1px solid #93707e;background:#432c37;color:inherit;padding:0 14px}button{margin-top:17px;border:0;background:linear-gradient(#ffd9da,#f4a9b2);color:#50182a;font-weight:650;cursor:pointer}button:hover{background:linear-gradient(#ffebeb,#fabcc4)}:focus-visible{outline:2px solid #fff0c2;outline-offset:2px}.wrong{margin:10px 0 0;color:#ffcb78;font-size:14px}label span{font-weight:400;color:#ecd0d3}label:nth-of-type(2){margin-top:18px}</style></head>
 <body><form method="post" action="/login"><header><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="17" rx="3"/><path d="M11 27.500h10M13.500 10v7l6-3.500z"/></svg>Walimatulurus</header><h1>Team sign-in</h1><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" autofocus required${message ? ' aria-describedby="m"' : ''}>${message ? `<p class="wrong" id="m" role="alert">${message}</p>` : ''}<label for="n">Your name <span>(optional)</span></label><input id="n" name="name" maxlength="30" autocomplete="given-name" autocapitalize="words" spellcheck="false" enterkeyhint="go" value="${safe(name)}"><button>Open the show</button></form></body></html>`;
 const loginFor = first => (status, message = '', name = first) => withSafe(new Response(page(message, name), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }));
+
+const SIGNED = 'HttpOnly; Secure; SameSite=Lax', nameCookie = name => `${NAME}=${encodeURIComponent(name)}; Path=/; Max-Age=${name ? 400 * 86400 : 0}; Secure; SameSite=Lax`, over = (jar, path = '/') => `${jar}=; Path=${path}; Max-Age=0; Secure; SameSite=Lax`; // nameCookie: the app reads it, so it isn't HttpOnly
+// A sign-in that the browser still has under an earlier name gets the name of today, with the time that is left. The name of the device goes along. Its earlier cookie stays until the newest page has opened (earlier.js), because a page from before that is still open reads it.
+// The name is given again at every opening too, when the page asks for files.json: Safari keeps what a page writes itself, in the settings, only for a week.
+async function renamed(request, env, now = Date.now()) {
+  const list = [], was = await earlier(request, env, now), name = named(request);
+  if (was) list.push(...(await counts(cookie(request, COOKIE), env, now) ? [] : [`${COOKIE}=${was.value}; Path=/; Max-Age=${Math.floor((parseInt(was.value) - now) / 1000)}; ${SIGNED}`]), over(was.name));
+  if (name && (was || new URL(request.url).pathname === '/files.json')) list.push(nameCookie(name)); return list;
+}
 
 // The sender may leave out the length, so stop reading as soon as it is too much.
 async function shortText(request, most) {
@@ -112,9 +120,9 @@ export default {
       if (!await same(given, env.PASSWORD)) return login(401, 'That password isn’t right. Try again.', name);
       await door.welcome(who.key, who.known).catch(error => console.error(error));
       const until = String(Date.now() + DAYS * 864e5);
-      const id = who.id || crypto.randomUUID().replaceAll('-', ''), answer = withSafe(new Response(null, { status: 303, headers: { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': `${COOKIE}=${until}.${await sign(`v1.${until}.${env.PASSWORD}`, env)}; Path=/; Max-Age=${DAYS * 86400}; HttpOnly; Secure; SameSite=Lax` } }));
-      answer.headers.append('Set-Cookie', `${DEVICE}=${id}.${await sign(`device.${id}`, env)}; Path=/login; Max-Age=${400 * 86400}; HttpOnly; Secure; SameSite=Lax`);
-      if (typed.has('name')) answer.headers.append('Set-Cookie', `${NAME}=${encodeURIComponent(name)}; Path=/; Max-Age=${name ? 400 * 86400 : 0}; Secure; SameSite=Lax`); // the app reads it, so it isn't HttpOnly
+      const id = who.id || crypto.randomUUID().replaceAll('-', ''), answer = withSafe(new Response(null, { status: 303, headers: { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': `${COOKIE}=${until}.${await sign(`v1.${until}.${env.PASSWORD}`, env)}; Path=/; Max-Age=${DAYS * 86400}; ${SIGNED}` } }));
+      answer.headers.append('Set-Cookie', `${DEVICE}=${id}.${await sign(`device.${id}`, env)}; Path=/login; Max-Age=${400 * 86400}; ${SIGNED}`); if (who.jar && who.jar !== DEVICE) answer.headers.append('Set-Cookie', over(who.jar, '/login'));
+      if (typed.has('name')) { answer.headers.append('Set-Cookie', nameCookie(name)); const old = oldName(request); if (old) answer.headers.append('Set-Cookie', over(old[0])); }
       return answer;
     }
     if (!await signedIn(request, env)) return request.headers.get('Sec-Fetch-Dest') === 'document' || url.pathname === '/' ? login(401) : withSafe(new Response(null, { status: 401, headers: { 'Cache-Control': 'no-store' } }));
@@ -137,7 +145,7 @@ export default {
       return roomOf(env).fetch(request);
     }
     if (url.pathname === '/') request = new Request(new URL('/index.html', url), request); // the storage of the app doesn't add this name by itself
-    return withSafe(await env.ASSETS.fetch(request), { 'Cache-Control': 'private, no-cache' });
+    const answer = withSafe(await env.ASSETS.fetch(request), { 'Cache-Control': 'private, no-cache' }); for (const c of await renamed(request, env)) answer.headers.append('Set-Cookie', c); return answer;
   },
   async scheduled(event, env, ctx) { // keeps the cloud download helper from going to sleep when idle
     const base = String(env.TUBE_CLOUD_URL || '').trim().replace(/\/+$/, '');

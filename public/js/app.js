@@ -1,4 +1,5 @@
 // The laptop page. It shows the whole show and sends orders to the projector window, which plays everything.
+import './earlier.js';
 import { KeepUp } from './keep-up.js';
 import { startKeyboard } from './keyboard.js';
 import { Link } from './link.js';
@@ -15,13 +16,13 @@ import { $, ask, esc, icon, put } from './ui.js';
 const link = new Link(), state = new State(link), opener = new Opener(link, () => { desk(); page.draw(); }); let told = ''; // why the projector window didn't open
 const ctx = { phone: false, keys: true, state, link, own: null, get show() { return state.show; }, get s() { return link.on ? link.status : null; }, get can() { return !!this.s?.ready; }, position() { return this.s?.position ?? 0; }, bedAt() { return this.s?.bg?.at ?? 0; }, say: (order, extra) => !link.on && ['choose', 'cancel'].includes(order) ? stand(extra?.id, extra?.lend) : link.say(order, extra), place, stand };
 // Where the show was when the projector window closed. The player wrote it down there, and goes on from the same place.
-function place() { try { const w = JSON.parse(localStorage.getItem('wedding-show-where')); return w.show === state.show.id && Date.now() - w.when < 12 * 3600e3 ? w : null; } catch { return null; } }
+function place() { try { const w = JSON.parse(localStorage.getItem('where')); return w.show === state.show.id && Date.now() - w.when < 12 * 3600e3 ? w : null; } catch { return null; } }
 
 // An item that is chosen before the projector is on stands ready, and the projector opens there. The place is written down where the player reads it when it opens. on: what was on when the projector closed stays known, so that it can still go on from its second. Without an id: a file that was chosen isn't next any more.
 function stand(id, lend = null) {
   const w = place() || { show: state.show.id, run: runOf(state.show).id, on: null, lastId: null, doneIds: [], times: timesThen(state.show.id, null), when: Date.now() }, on = w.on || w.stood || null;
   if (!id) id = w.day || null; else if (isPick(id)) { if (!isPick(w.nextId)) w.day = w.on ? w.on.id : w.nextId; } else delete w.day;
-  Object.assign(w, { on: on && (!id || on.id === id) ? on : null, stood: on, nextId: id, plan: id && !isPick(id) ? id : null, lent: [...(w.lent || []).filter(x => x.id !== lend?.id), ...(lend ? [lend] : [])].slice(-10) }); try { localStorage.setItem('wedding-show-where', JSON.stringify(w)); } catch { /* the disk is full: it stays as it was */ } page.draw();
+  Object.assign(w, { on: on && (!id || on.id === id) ? on : null, stood: on, nextId: id, plan: id && !isPick(id) ? id : null, lent: [...(w.lent || []).filter(x => x.id !== lend?.id), ...(lend ? [lend] : [])].slice(-10) }); try { localStorage.setItem('where', JSON.stringify(w)); } catch { /* the disk is full: it stays as it was */ } page.draw();
 }
 
 // Another laptop has its projector on, and this one hasn't. This page follows it then as a remote device, the way a phone does: at once when it was just opened, and later as soon as nobody is in the middle of something here.
@@ -59,6 +60,7 @@ function warns() {
   const loud = s?.ready && (s.state === 'playing' || s.bed) ? others.filter(x => x.plays) : []; if (loud.length) list.push(line(loud.length > 1 ? `${loud.length + 1} projectors are playing: this one, ${loud.map(theirs).join(', ')}` : `${theirs(loud[0])} plays on its own projector at the same time`, { sign: 'laptop' }));
   if (others.length && !s) list.push(line(`${theirs(others[0])} has its projector on`, { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
   for (const [text, more] of ctx.ears.lines()) list.push(line(text, { more }));
+  if (link.relay?.signedOut && !link.relay.online) list.push(line('<a href="/login">Sign in again</a> to go online'));
   if (state.saveError) list.push(line(esc(state.saveError), { more: little('job="save"', 'Save again') }));
   if (link.relay?.full && !state.saveError) list.push(line('The laptop is full, so changes from the phones can’t be saved here. Delete files that Windows doesn’t need.'));
   const far = navigator.onLine ? [] : state.toDownload, bad = state.problems.filter(x => !far.length || x.text !== NOT_HERE), cut = state.problems.length - bad.length;
@@ -112,7 +114,7 @@ let open = null; try { open = sessionStorage.getItem('open'); sessionStorage.rem
 if (open) {
   const from = Date.now(); while (!link.relay?.merged && Date.now() - from < 5000) await new Promise(ok => setTimeout(ok, 100));
   const w = place(), part = w?.plays && w.on && partOf(state.show, w.on.id), catchUp = () => {
-    if (!part) return; const now = Date.now(), at = Math.max(w.on.at, Math.min(partLength(part, state.show.files) - 2, w.on.at + (now - w.when) / 1000)); try { localStorage.setItem('wedding-show-where', JSON.stringify({ ...w, on: { ...w.on, at }, when: now, plays: undefined })); } catch { /* it goes on from a little before */ }
+    if (!part) return; const now = Date.now(), at = Math.max(w.on.at, Math.min(partLength(part, state.show.files) - 2, w.on.at + (now - w.when) / 1000)); try { localStorage.setItem('where', JSON.stringify({ ...w, on: { ...w.on, at }, when: now, plays: undefined })); } catch { /* it goes on from a little before */ }
   };
   if (!link.on) {
     opener.of = open === 'yes' ? null : open; catchUp(); if (await opener.open() !== 'blocked') opener.fresh = Date.now() + 15000;

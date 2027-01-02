@@ -29,7 +29,7 @@ export function startEars(ctx, redraw) {
     try { for (const t of (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks()) t.stop(); } catch (error) {
       await ask(error.name === 'NotAllowedError' ? 'The browser blocked it' : 'The headphones can’t be found', [['no', 'OK', 'go']], [`<li>${error.name === 'NotAllowedError' ? 'Press the sign beside the address at the top, allow the microphone, and try again' : 'Windows finds no microphone, and without one the browser doesn’t show the headphones'}</li>`]); return false;
     }
-    localStorage.setItem('wedding-show-sound-at', Date.now()); return named(await look()); // the projector window looks again too
+    localStorage.setItem('soundAt', Date.now()); return named(await look()); // the projector window looks again too
   }
   // The headphones are there, and the guests hear something else. The projector window changes over first, if it has to.
   async function connect() {

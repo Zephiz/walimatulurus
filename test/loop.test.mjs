@@ -49,7 +49,7 @@ const until = async (good, what, ms = 5000) => { const end = Date.now() + ms; le
 before(async () => {
   app = await start(8745); page = app.page; const ids = await seed(page); id = ids['Last song'];
   await page.reload(); await page.waitForSelector('body[data-app]');
-  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   await openItem(page, 'Last song'); await page.click('.track [data-more]'); const pick = await fromDevice(page, '.menu [data-act=replace]');
   await pick.setFiles({ name: 'Walk in.wav', mimeType: 'audio/wav', buffer: wav(song('ABAB'), 22050) }); await page.waitForFunction(() => document.querySelector('.track').textContent.includes('Walk in')); await saveItem(page);
 });
@@ -80,7 +80,7 @@ test('Start and End stay readable and on the shape, and each line can be pulled 
   assert.equal(await page.isDisabled('[data-edit=save]'), true, 'all is as it was, so there is nothing to save'); await page.click('[data-edit=back]'); await done(page);
 });
 test('the projector plays on past the end, and the jump makes no gap', async () => {
-  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
+  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'big-screen', 'popup,width=960,height=540'); })]);
   await big.waitForLoadState(); await big.waitForSelector('#setup:not([disabled])'); await big.click('#setup'); await until(s => s.ready, 'ready');
   for (let i = 0, same = false; !same; i++) { assert.ok(i < 80, 'the change made just before has arrived'); await page.waitForTimeout(100); same = await page.evaluate(async () => { const w = await (await import('/js/store.js')).loadShow(); return w.parts.at(-1).atEnd === 'endless' && window.st?.changedShow === w.changed; }); }
   await say('play', { id }); const s = await until(s => s.currentId === id && s.state === 'playing' && s.position > 0.1, 'plays'); assert.equal(s.endless, true);

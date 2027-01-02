@@ -1,11 +1,18 @@
 // Keeps the show and its files on this laptop, in the browser's own storage, so the show runs without internet.
-import { RUNS, allParts, applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, isTube, keepFades, keepUnseen, needs, partsOf, runOf, soundsOf, tracksOf, tubeOf } from './logic.js';
+import { NAME, RUNS, allParts, applyDiff, bedName, categoryNamed, cleanShow, copyName, diffShow, emptyShow, filesOfBed, folderCategory, folderName, isTube, keepFades, keepUnseen, needs, partsOf, runOf, soundsOf, tracksOf, tubeOf } from './logic.js';
 import { tubeUrl } from './tube.js';
 
-const FOLDER = 'wedding-show';
+const FOLDER = 'show';
 const MAX_PHOTO = 2560;
 
-const root = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER, { create: true });
+const has = (dir, name) => dir.getFileHandle(name).then(() => true, () => false), holds = (dir, name) => dir.getDirectoryHandle(name).then(() => true, () => false);
+// Everything this app keeps on a device lies in one folder. On a device that used it under an earlier name, that folder has another name, and it stays as it is. So nothing is downloaded again, and a page from before that is still open there uses the same one.
+let home = null; const called = () => home ||= homeName().catch(error => { home = null; throw error; });
+async function homeName() {
+  const top = await navigator.storage.getDirectory(); if (await holds(top, FOLDER)) return FOLDER; let found = null;
+  for await (const x of top.values()) if (x.kind === 'directory') { if (await has(x, 'show.json')) return x.name; if (await holds(x, 'files')) found ||= x.name; } return found || FOLDER; // a phone has only the files
+}
+const root = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(await called(), { create: true });
 const mediaDir = async () => (await root()).getDirectoryHandle('files', { create: true });
 const diskName = f => `${f.id}.${f.ext}`;
 
@@ -52,18 +59,18 @@ export function saveShow(show) {
 }
 
 // Saves on top of what another window or a phone saved in the meantime.
-export const saveMerged = (base, show) => navigator.locks.request('wedding-save', async () => {
+export const saveMerged = (base, show) => navigator.locks.request('save', async () => {
   const kept = await loadShow();
   const now = base && kept.changed !== base.changed ? applyDiff(kept, diffShow(base, show)) : show;
   await saveShow(now); return now;
 });
 // A change that arrives from a phone.
-export const saveDiff = diff => navigator.locks.request('wedding-save', async () => {
+export const saveDiff = diff => navigator.locks.request('save', async () => {
   const now = applyDiff(await loadShow(), diff); await saveShow(now); return now;
 });
 
 // Changes only what is new about one file, for example that it is online now. A file that was removed meanwhile stays removed.
-export const saveFile = (id, news) => navigator.locks.request('wedding-save', async () => {
+export const saveFile = (id, news) => navigator.locks.request('save', async () => {
   const show = await loadShow(); if (!show.files[id]) return null; Object.assign(show.files[id], news); await saveShow(show); return show;
 });
 
@@ -100,7 +107,7 @@ export const saveCopy = async show => writeTo(await root(), 'phone-show.json', J
 
 // Files that were deleted on another device while this one has them. They stay here until somebody says what to do with them.
 export const loadTaken = async () => { const list = await readJson(await root(), 'taken.json'); return Array.isArray(list) ? list.filter(x => x?.f?.id && x.uses) : []; };
-export const saveTaken = change => navigator.locks.request('wedding-taken', async () => { const list = change(await loadTaken()); await writeTo(await root(), 'taken.json', JSON.stringify(list)); return list; });
+export const saveTaken = change => navigator.locks.request('taken', async () => { const list = change(await loadTaken()); await writeTo(await root(), 'taken.json', JSON.stringify(list)); return list; });
 
 // Files the show needs that aren't on this device, or are cut short.
 export async function missingFiles(show) {
@@ -278,11 +285,11 @@ export async function saveLocal(record, data, { onProgress = () => {}, signal, u
 export const playsHere = () => { try { return JSON.parse(localStorage.getItem('plays')) || {}; } catch { return {}; } };
 export const cantPlay = () => Object.entries(playsHere()).filter(([, ok]) => !ok).map(([id]) => id);
 const played = (id, ok) => localStorage.setItem('plays', JSON.stringify({ ...playsHere(), [id]: ok ? 1 : 0 }));
-// True, false, or null when it can't be said now.
+// True, false, or null when it can't be said now. One that is only online gets a second try: when the internet fails for a moment, the browser says the same as about a file that it can't play.
 export async function testFile(f) {
   const here = await getFile(f); if (!here && !(f.online && onlinePart && navigator.onLine)) return null;
-  try { await inspectMedia(here || mediaUrl(f), f.type, !!here); played(f.id, true); return true; }
-  catch (error) { if (error.late || !here && !(await fetch(mediaUrl(f), { method: 'HEAD', cache: 'no-store' }).catch(() => null))?.ok) return null; played(f.id, false); return false; }
+  for (let again = !here; ; again = false) try { await inspectMedia(here || mediaUrl(f), f.type, !!here); played(f.id, true); return true; }
+  catch (error) { if (error.late || !here && !(await fetch(mediaUrl(f), { method: 'HEAD', cache: 'no-store' }).catch(() => null))?.ok) return null; if (!again) { played(f.id, false); return false; } await pause(2000); }
 }
 
 const pause = ms => new Promise(ok => setTimeout(ok, ms));
@@ -300,7 +307,7 @@ async function openPart(f) {
     worker.onmessage = ({ data }) => data.error ? no(Object.assign(new Error({ QuotaExceededError: `There isn’t enough free space on this ${HERE} for this file.`, NoModificationAllowedError: 'It is being downloaded in another window.' }[data.error] || 'It can’t be saved here.'), { full: data.error !== 'NoModificationAllowedError', twice: data.error === 'NoModificationAllowedError' })) : ok(data);
     worker.postMessage(message, move);
   });
-  try { const { size } = await ask({ open: partName(f), most: f.size }); return { size, write: (data, at) => ask({ data, at }, [data]), close: () => ask({ close: true }).catch(() => {}).finally(() => worker.terminate()) }; } catch (error) { worker.terminate(); throw error; }
+  try { const { size } = await ask({ open: partName(f), most: f.size, folder: await called() }); return { size, write: (data, at) => ask({ data, at }, [data]), close: () => ask({ close: true }).catch(() => {}).finally(() => worker.terminate()) }; } catch (error) { worker.terminate(); throw error; }
 }
 const PIECE = 4 * 1024 * 1024, WRITE = 1024 * 1024, MOST = 6;
 // All downloads of this page share this line. On fast internet up to six pieces come at once, because a single one mostly waits. On slow internet one or two, so that little is lost when it stops.
@@ -365,14 +372,14 @@ async function finished(dir, f) {
 
 
 // ---- The shared folder (Google Drive on this laptop, or a USB stick) ----
-const ORDER = 'Show order.json', BOX = 'Wedding show backup', PLAIN = 'Play these in order if the software fails';
+const ORDER = 'Show order.json', BOX = `${NAME} backup`, PLAIN = 'Play these in order if the software fails';
 const homeOf = f => ({ video: 'Videos', song: 'Music', photo: 'Photos' }[f.type]);
 
-const db = () => new Promise((ok, fail) => {
-  const open = indexedDB.open('wedding-show', 1);
+const db = async () => { const name = await called(); return new Promise((ok, fail) => {
+  const open = indexedDB.open(name, 1);
   open.onupgradeneeded = () => open.result.createObjectStore('keep');
   open.onsuccess = () => ok(open.result); open.onerror = () => fail(open.error);
-});
+}); };
 async function keep(key, value) {
   const base = await db();
   return new Promise((ok, fail) => {
@@ -387,27 +394,26 @@ export const savedFolder = () => keep('folder').catch(() => null);
 export async function seenIn(dir) { const was = await keep('seen').catch(() => null); return was && await dir.isSameEntry(was.dir).catch(() => false) ? was.keys : null; }
 export const saveSeen = (dir, keys) => keep('seen', { dir, keys });
 export async function chooseFolder() {
-  const picked = await window.showDirectoryPicker({ id: 'wedding-show', mode: 'readwrite' }), dir = await inBackup(picked);
+  const picked = await window.showDirectoryPicker({ id: 'show', mode: 'readwrite' }), dir = await inBackup(picked);
   await keep('folder', dir);
   return dir;
 }
-// On a USB stick the show is one folder deeper. Choosing the stick itself is fine too.
-export async function inBackup(dir) {
-  const has = name => dir.getFileHandle(name).then(() => true, () => false), inside = await dir.getDirectoryHandle(BOX).catch(() => null);
-  return inside && !await has(ORDER) && await inside.getFileHandle(ORDER).then(() => true, () => false) ? inside : dir;
-}
+// On a USB stick the show is one folder deeper, and choosing the stick itself is fine too. An older backup there has an earlier name of this app before its " backup". Of several, the newest order counts. A folder with any other name is one that somebody keeps, so only choosing that one opens it.
+const isBackup = dir => holds(dir, PLAIN);
+async function backupIn(dir) { let best = null; for await (const x of dir.values()) { if (x.kind !== 'directory' || !x.name.endsWith(' backup')) continue; const order = await readJson(x, ORDER), when = order?.parts ? Date.parse(order.changed) || 0 : -1; if (when >= 0 && (!best || when > best.when || when === best.when && x.name === BOX)) best = { dir: x, when }; } return best?.dir || null; }
+export const inBackup = async dir => await has(dir, ORDER) ? dir : await backupIn(dir) || dir;
 export async function allowFolder(dir, ask = false) {
   if (!dir.queryPermission) return true;
   if (await dir.queryPermission({ mode: 'readwrite' }) === 'granted') return true;
   return ask ? await dir.requestPermission({ mode: 'readwrite' }) === 'granted' : false;
 }
 
-// Every video, song and photo in the folder. The Software folder and hidden files are skipped.
+// Every video, song and photo in the folder. The Software folder, a backup of the show and hidden files are skipped.
 export async function listFolder(dir, before = '', depth = 0) {
   const found = [];
   for await (const [name, handle] of dir.entries()) {
     if (name.startsWith('.') || name.startsWith('~') || name === 'Software' || name === PLAIN || name === BOX) continue;
-    if (handle.kind === 'directory') { if (depth < 3) found.push(...await listFolder(handle, `${before}${name}/`, depth + 1)); continue; }
+    if (handle.kind === 'directory') { if (depth < 3 && !await isBackup(handle)) found.push(...await listFolder(handle, `${before}${name}/`, depth + 1)); continue; }
     try { kindOf({ name, type: '' }); found.push({ path: before + name, name, handle }); } catch { /* not a video, song or photo */ }
   }
   return found.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
@@ -508,7 +514,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
     if (!part.sounds || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note.replace(/\s*\n\s*/g, ' / ')})` : ''}`);
   }
   onStart();
-  const dir = await folder.getDirectoryHandle(BOX, { create: true }), plain = await dir.getDirectoryHandle(PLAIN, { create: true });
+  const dir = folder.name.endsWith(' backup') && await isBackup(folder) ? folder : await folder.getDirectoryHandle(BOX, { create: true }), plain = await dir.getDirectoryHandle(PLAIN, { create: true });
   const total = jobs.reduce((s, j) => s + j.f.size, 0) || 1; let before = 0;
   for (const j of jobs) {
     const blob = await getFile(j.f);
@@ -520,7 +526,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
   }
   const keepNames = new Set(['00 Running order.txt', ...jobs.filter(j => j.plain).map(j => j.name)]);
   for (const name of await Array.fromAsync(plain.keys())) if (!keepNames.has(name)) await plain.removeEntry(name); // this folder's own old copies, only now that the new ones are there
-  await writeTo(plain, '00 Running order.txt', `${show.name}\r\n\r\n${lines.join('\r\n')}\r\n`);
+  await writeTo(plain, '00 Running order.txt', `${NAME}\r\n\r\n${lines.join('\r\n')}\r\n`);
   for (const f of Object.values(copy.files)) f.path = paths[f.id] || null;
   await writeOrder(copy, dir); // last, so a half-made backup is never opened
   return { files: jobs.length, bytes: before, skipped };

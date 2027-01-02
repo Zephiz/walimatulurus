@@ -12,7 +12,7 @@ const eventually = async (fn, what, ms = 4000) => { const end = Date.now() + ms;
 const row = name => page.locator('#list .row', { hasText: name }).first();
 
 before(async () => {
-  app = await start(8816, { height: 1000 }); page = app.page; ids = await seed(page); await page.reload(); await page.waitForSelector('body[data-app]'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  app = await start(8816, { height: 1000 }); page = app.page; ids = await seed(page); await page.reload(); await page.waitForSelector('body[data-app]'); await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForLoadState(); await big.click('#setup'); await until(s => s.ready, 'ready'); await wait(300);
 });
 after(() => app?.stop());
@@ -36,7 +36,7 @@ test('a page of the version before can still ask for Repeat song: it begins agai
   await play(ids['Guests arrive']); await say('keep', { on: true, one: true, how: 'repeat' }); await until(s => s.song === 'repeat' && !s.endless, 'on'); await eventually(held, 'lit'); await say('moveTo', { at: 11 }); await until(s => s.track === 0 && s.position < 3 && s.state === 'playing', 'from its beginning'); await eventually(async () => /^0:(09|1[012])/.test(await page.textContent('#dLeft')), 'what is left of this song'); await song('off'); await until(s => !s.song, 'off');
 });
 test('a double press counts once, keys work too, and the next song never gets what was meant for the one before', async () => {
-  await play(ids['Guests arrive']); await page.evaluate(() => { window.kept = []; new BroadcastChannel('wedding-show').onmessage = e => { if (e.data.order === 'keep') window.kept.push(e.data); }; }); await wait(400);
+  await play(ids['Guests arrive']); await page.evaluate(() => { window.kept = []; new BroadcastChannel('show').onmessage = e => { if (e.data.order === 'keep') window.kept.push(e.data); }; }); await wait(400);
   await page.click('#keep', { clickCount: 2, delay: 20 }); await until(s => s.song === 'endless', 'on'); await wait(600); assert.deepEqual(await page.evaluate(() => window.kept.map(o => [o.on, o.one, o.how])), [[true, true, 'endless']], 'one order'); assert.equal(await held(), true); await page.focus('#keep'); await page.keyboard.press('Enter'); await until(s => !s.song, 'off by a key'); await page.evaluate(() => document.activeElement.blur()); await wait(400);
   // Loop, and at once the next song.
   await page.click('#keep'); await page.click('#skipSong'); await until(s => s.track === 1, 'the next song'); await wait(900); assert.equal((await status()).song, null);

@@ -9,11 +9,11 @@ import { after, before, test } from 'node:test';
 import { makeMedia, openItem, seed, shots } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
-const port = 9960 + Math.floor(Math.random() * 30) + (+process.env.PORT_ADD || 0), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
+const port = 9960 + Math.floor(Math.random() * 30) + (+process.env.PORT_ADD || 0), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'show-')), wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
 let server, browser, laptop, desk, big, phone, ids, plan; const errors = [];
 const wait = ms => new Promise(r => setTimeout(r, ms)), until = async (what, fn, ms = 9000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await wait(80); } await desk?.screenshot({ path: join(shots, 'late-fault.png') }); throw new Error(`Never happened: ${what} (${JSON.stringify(last)})`); };
 const signIn = async p => { await p.goto(at); await p.fill('input[name=password]', 'try it here'); await p.click('button'); await p.waitForSelector('body[data-app]'); }, shot = (p, n) => p.screenshot({ path: join(shots, `late-${n}.png`) });
-const listen = () => desk.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+const listen = () => desk.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
 const say = (order, more = {}) => desk.evaluate(([order, more]) => window.line.postMessage({ to: 'guest', order, ...more }), [order, more]), status = () => desk.evaluate(() => window.st || {});
 const play = async name => { await say('play', { id: ids[name] }); await until(`${name} plays`, async () => { const s = await status(); return s.currentId === ids[name] && s.state === 'playing' && !s.held; }); await wait(300); };
 const project = async () => { await until('it may be opened', async () => /Open the projector/.test(await desk.innerText('#play')) && await desk.isEnabled('#play'), 12000); await wait(400); [big] = await Promise.all([laptop.waitForEvent('page'), desk.click('#play')]); await big.waitForSelector('#setup'); await big.click('#setup'); await until('ready', async () => (await status()).ready); };

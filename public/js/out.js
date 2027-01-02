@@ -1,5 +1,5 @@
 // Where the sound of a window comes out. The projector window plays for the guests. The control window can play a song in the headphones of the person who sits there, at the same time.
-const KEY = 'wedding-show-sound', FAKE = ['default', 'communications']; // Windows' own two entries point at one of the others
+const KEY = 'sound', FAKE = ['default', 'communications']; // Windows' own two entries point at one of the others
 export const canChoose = !!navigator.mediaDevices?.enumerateDevices && 'setSinkId' in HTMLMediaElement.prototype;
 // ears: the headphones that were chosen. last: the speakers that were chosen for the guests. beside: the others that were there and weren't chosen.
 export const kept = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };

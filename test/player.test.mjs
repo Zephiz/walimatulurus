@@ -10,8 +10,8 @@ const until = async (good, what, ms = 4000) => { const end = Date.now() + ms; le
 
 before(async () => {
   app = await start(8741); page = app.page; ids = await seed(page);
-  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
-  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
+  await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'big-screen', 'popup,width=960,height=540'); })]);
   await big.waitForLoadState(); await big.click('#setup'); await until(s => s.ready, 'ready');
 });
 after(() => app?.stop());
@@ -64,7 +64,7 @@ test('Background music starts at once and leaves the plan as it was', async () =
 });
 test('an item with a missing file never reaches guests', async () => {
   await play('Our story');
-  await page.evaluate(async id => { const S = await import('/js/store.js'); const show = await S.loadShow(); const f = show.files[show.parts.find(p => p.id === id).video]; const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files'); await d.removeEntry(`${f.id}.${f.ext}`); }, ids['Thank you']);
+  await page.evaluate(async id => { const S = await import('/js/store.js'); const show = await S.loadShow(); const f = show.files[show.parts.find(p => p.id === id).video]; const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('show')).getDirectoryHandle('files'); await d.removeEntry(`${f.id}.${f.ext}`); }, ids['Thank you']);
   await say('reload'); await wait(300); await say('play', { id: ids['Thank you'] }); const s = await until(s => s.problem, 'problem said');
   assert.match(s.problem.text, /missing/); assert.equal(s.currentId, ids['Our story']); assert.equal(s.state, 'playing');
 });

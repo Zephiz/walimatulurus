@@ -28,18 +28,18 @@ const heard = () => big.evaluate(() => loud);
 
 before(async () => {
   app = await start(8749, { first }); page = app.page; ids = await seed(page);
-  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   await page.evaluate(async () => { const S = await import('/js/store.js'); window.kept = await S.loadShow(); }); keep = await page.evaluate(() => JSON.stringify(kept));
   files = Object.fromEntries(Object.values(JSON.parse(keep).files).map(f => [f.name, f.id]));
   for (const n of [1, 2, 3, 4]) net.files[files[`Song ${n}.mp3`]] = readFileSync(join(media, `Music/Song ${n}.mp3`)); net.film = files['Our story.mp4']; net.files[net.film] = readFileSync(join(odd, 'whole.mp4')); net.files[files['Thank you.mp4']] = readFileSync(join(media, 'Videos/Thank you.mp4'));
   await app.context.addInitScript(() => { const A = window.Audio; window.songs = []; window.Audio = function (...a) { const x = new A(...a); songs.push(x); return x; }; });
-  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
+  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.open('/guest.html', 'big-screen', 'popup,width=960,height=540'); })]);
   await big.waitForLoadState(); await big.click('#setup'); await until(s => s.ready, 'ready');
 });
 after(() => app?.stop());
 const reset = async () => { Object.assign(net, { wait: 0, failNext: 0, down: false, cutAt: Infinity, pace: 0 }); await say('fadeOut', { seconds: 1 }); await say('black', { on: false }); await until(s => s.state === 'waiting' && !s.fading, 'quiet'); await change(`show => { const was = ${keep}; show.parts = was.parts; show.files = was.files; }`); await say('startOver'); await wait(1100); };
 // Takes a file off the laptop, so it plays from the internet.
-const onlyOnline = names => change(`async show => { const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wedding-show')).getDirectoryHandle('files'); for (const id of ${JSON.stringify(names.map(n => files[n]))}) { const f = show.files[id]; f.online = true; f.size = ${JSON.stringify(Object.fromEntries(Object.entries(net.files).map(([k, v]) => [k, v.length])))}[id]; await dir.removeEntry(f.id + '.' + f.ext).catch(() => {}); } }`);
+const onlyOnline = names => change(`async show => { const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('show')).getDirectoryHandle('files'); for (const id of ${JSON.stringify(names.map(n => files[n]))}) { const f = show.files[id]; f.online = true; f.size = ${JSON.stringify(Object.fromEntries(Object.entries(net.files).map(([k, v]) => [k, v.length])))}[id]; await dir.removeEntry(f.id + '.' + f.ext).catch(() => {}); } }`);
 
 test('a clicker’s F5 and Esc never touch what guests see', async () => {
   await play('Our story'); await big.evaluate(() => { window.same = true; }); await big.bringToFront();
@@ -96,7 +96,7 @@ test('a song over 15 minutes is never kept in memory as a whole', async () => {
 });
 test('the sound comes up also when the browser slows this window’s timers down', async () => {
   await reset(); await big.close(); await app.context.addInitScript(() => { if (location.pathname === '/guest.html') { const plain = window.setInterval; window.setInterval = (f, ms, ...a) => plain(f, Math.max(60000, ms), ...a); } });
-  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.st = null; window.open('/guest.html', 'wedding-big-screen', 'popup,width=960,height=540'); })]);
+  [big] = await Promise.all([app.context.waitForEvent('page'), page.evaluate(() => { window.st = null; window.open('/guest.html', 'big-screen', 'popup,width=960,height=540'); })]);
   await big.waitForLoadState(); await big.waitForSelector('#setup:not([disabled])'); await big.click('#setup'); await until(s => s?.ready, 'ready'); await play('Cake'); await until(s => s.sound > 0.7, 'full sound', 2500);
 });
 test('no errors along the way', () => assert.deepEqual(app.errors.filter(e => !/ERR_|decodeAudioData|status of 404/.test(e)), []));

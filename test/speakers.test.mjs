@@ -28,7 +28,7 @@ const windows = async (def, outs, more = {}) => { await page.evaluate(v => local
 const answer = async word => { await page.waitForSelector('dialog.ask'); await wait(450); await page.locator('dialog.ask button', { hasText: word }).last().click(); await page.waitForSelector('dialog.ask', { state: 'detached' }); };
 before(async () => {
   x = await start(4930); page = x.page; await x.context.addInitScript(pretend); ids = await seed(page); await page.reload(); await page.waitForSelector('#list .row');
-  await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   [big] = await Promise.all([x.context.waitForEvent('page'), page.click('#play')]); await big.waitForSelector('#setup'); await big.click('#setup'); await until('the projector', async () => (await status()).ready);
 });
 after(() => x?.stop());
@@ -47,7 +47,7 @@ test('speakers that are gone for a moment get the sound back', async () => {
 test('new speakers that Windows goes over to are offered, and stay when they are taken', async () => {
   await windows(NEW, [OWN, EARS, MIXER, NEW]); await until('it is said', async () => (await warned()).includes(`Guests hear ${MIXER}. Windows uses ${NEW} now`)); assert.deepEqual(await guests(), [MIXER]);
   await page.click('[data-do=keepHall]'); await until('kept', async () => await warned() === ''); assert.deepEqual(await guests(), [MIXER]);
-  await page.evaluate(() => { const k = JSON.parse(localStorage.getItem('wedding-show-sound')); delete k.beside; localStorage.setItem('wedding-show-sound', JSON.stringify(k)); }); await windows(NEW, [OWN, EARS, MIXER, NEW]);
+  await page.evaluate(() => { const k = JSON.parse(localStorage.getItem('sound')); delete k.beside; localStorage.setItem('sound', JSON.stringify(k)); }); await windows(NEW, [OWN, EARS, MIXER, NEW]);
   await page.click('[data-do=useHall]'); await until('the new ones', async () => (await guests()).join() === NEW); await until('nothing more to say', async () => await warned() === '');
   await windows(OWN, [OWN, EARS, NEW]); await wait(700); assert.deepEqual(await guests(), [NEW]);
 });

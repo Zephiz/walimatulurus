@@ -10,14 +10,14 @@ import { after, before, test } from 'node:test';
 import { done, fromDevice, makeMedia, media, openItem, playFile, pressFiles, putNew, saved as savedOn, saveItem, shots, showKey } from './help.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
-const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'wedding-'));
+const port = 8800 + Math.floor(Math.random() * 900), at = `http://localhost:${port}`, store = mkdtempSync(join(tmpdir(), 'show-'));
 const wrangler = process.env.WRANGLER ? [process.env.WRANGLER] : ['npx', 'wrangler'];
 let server, browser, phone, desk, big, laptop, phoneBox; const errors = [];
 const until = async (what, fn, ms = 15000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await new Promise(r => setTimeout(r, 150)); } throw new Error(`Never happened: ${what} (${JSON.stringify(last)})`); };
 const watchErrors = (context, who) => context.on('page', p => { p.on('pageerror', e => errors.push(`${who}: ${e.message}`)); p.on('console', m => { if (m.type() === 'error' && !/status of 40[134]|net::ERR_|WebSocket/.test(m.text())) errors.push(`${who}: ${m.text()}`); }); });
 const signIn = async page => { await page.goto(at); await page.fill('input[name=password]', 'try it here'); await page.click('button'); await page.waitForSelector('body[data-app]'); };
 const status = () => desk.evaluate(() => window.st || {}), say = (order, extra = {}) => desk.evaluate(([order, extra]) => window.line.postMessage({ to: 'guest', order, ...extra }), [order, extra]);
-const listen = () => desk.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+const listen = () => desk.evaluate(() => { window.line = new BroadcastChannel('show'); window.line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 const shot = (page, name) => page.screenshot({ path: join(shots, `${name}.png`) });
 const saved = () => savedOn(desk), row = (page, name) => page.locator('#list .row', { hasText: name }).first(), card = (page, name) => page.locator('#cards .card', { hasText: name }).first(), rows = page => page.locator('#list .row').count();
@@ -100,7 +100,7 @@ test('the phone presses Play and Pause, and the projector follows', async () => 
 test('Download all puts every file on the laptop, and it plays without internet', async () => {
   await desk.click('#offlineKey'); await desk.click('[data-gear=download]');
   await until('all on the laptop', async () => { const text = await desk.textContent('.drawer .in'); return /All files are on this laptop/.test(text) && /All files are saved online/.test(text); }, 30000); await shot(desk, 'laptop-downloaded'); await desk.click('[data-gear=close]');
-  await until('the app is ready without internet', () => desk.evaluate(async () => !!navigator.serviceWorker.controller && !!await (await caches.open('wedding-show-version')).match('/__now')));
+  await until('the app is ready without internet', () => desk.evaluate(async () => !!navigator.serviceWorker.controller && !!await (await caches.open('version')).match('/__now')));
   await laptop.setOffline(true); await desk.reload(); await desk.waitForSelector('body[data-app]'); await listen();
   await say('play', { id: (await saved()).parts[0].id });
   await until('it plays without internet', async () => { const s = await status(); return s.state === 'playing' && s.position > 0.7; });
@@ -177,7 +177,7 @@ test('the lock for the event holds on every device, the server refuses one that 
   const names = async () => (await saved()).parts.map(p => p.name), before = await names(), gone = (await saved()).parts.at(-1), file = Object.values((await saved()).files).find(f => f.online), change = '[data-edit=arrange],[data-edit=files],#addFiles', shown = p => p.locator(change).evaluateAll(all => all.filter(b => b.checkVisibility()).length), locked = p => p.getAttribute('#lock', 'aria-checked');
   await tab(phone, 'music'); for (const p of [phone, desk]) { assert.equal(await shown(p), 1, 'the pencil'); assert.equal(await locked(p), 'false'); } await phone.tap('#lock'); for (const [p, who] of [[phone, 'phone'], [desk, 'laptop']]) await until(`locked on the ${who}`, async () => await locked(p) === 'true' && await shown(p) === 0); await shot(phone, 'phone-locked'); await shot(desk, 'laptop-locked');
   // An older version doesn't know the lock: it sends its change all the same, and asks to delete a file.
-  await phone.evaluate(([id, name]) => new Promise(ok => { const ws = new WebSocket(`ws://${location.host}/room?as=phone`); ws.onopen = () => { ws.send(JSON.stringify({ order: 'edit', n: 'x1', diff: { top: { name: 'Another name' }, parts: {}, gone: [id], files: {}, noFiles: [], marks: {} } })); setTimeout(() => { ws.close(); ok(); }, 1500); }; }), [gone.id]);
+  await phone.evaluate(([id, name]) => new Promise(ok => { const ws = new WebSocket(`ws://${location.host}/room?as=phone`); ws.onopen = () => { ws.send(JSON.stringify({ order: 'edit', n: 'x1', diff: { top: { autoplay: true }, parts: {}, gone: [id], files: {}, noFiles: [], marks: {} } })); setTimeout(() => { ws.close(); ok(); }, 1500); }; }), [gone.id]);
   assert.equal(await phone.evaluate(async u => { await fetch(u, { method: 'DELETE' }); return (await fetch(u, { method: 'HEAD', cache: 'no-store' })).status; }, `/media/${file.id}.${file.ext}`), 200, 'the file is still there'); assert.deepEqual(await names(), before);
   await tab(phone, 'day'); await ready(phone, 'Song 1'); await phone.click('#play'); await until('playing still works', async () => (await status()).state === 'playing'); await phone.tap('#bgNow'); await phone.focus('#bedVol'); await phone.keyboard.press('ArrowLeft'); await until('and the volume', async () => Math.abs((await saved()).backgrounds[0].volume - (await phone.inputValue('#bedVol')) / 100) < 0.001); await phone.tap('#bgNow'); await toEnd(phone);
   const answer = async (p, v) => { await p.waitForTimeout(500); await p.click(`dialog.ask [value=${v}]`); }; await desk.click('#lock'); await answer(desk, 'no'); await desk.waitForTimeout(600); assert.equal((await saved()).lock, true); await phone.tap('#lock'); await answer(phone, 'yes'); for (const p of [phone, desk]) await until('open again', async () => await locked(p) === 'false' && await shown(p) > 0); assert.deepEqual(errors, []);

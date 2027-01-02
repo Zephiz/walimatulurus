@@ -1,10 +1,11 @@
 // Lets the app open without internet, and opens the newest version every time.
 // Only a laptop with the projector on keeps the version it has, so nothing changes there while guests are watching. Somebody can still get the newest one there, in Settings.
-const META = 'wedding-show-version', NOW = '/__now', NEXT = '/__next', MARKS = '/__marks', APP = 'wedding-show-app-';
+const META = 'version', NOW = '/__now', NEXT = '/__next', MARKS = '/__marks', APP = 'app-';
 const PAGES = ['/', '/index.html', '/phone.html'], PROJECTOR = '/guest.html', offline = location.port === '8722'; // offline: the copy from a USB stick. Its files are in the folder that was unzipped, and a newer folder counts there
 const boxOf = version => caches.open(APP + version), wait = ms => new Promise(ok => setTimeout(ok, ms));
 const read = async key => (await (await caches.open(META)).match(key))?.text(), write = async (key, version) => (await caches.open(META)).put(key, new Response(version)), forget = async key => (await caches.open(META)).delete(key);
 const windows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true }), pathOf = c => new URL(c.url).pathname;
+const tell = async () => { for (const c of await windows()) if (PAGES.includes(pathOf(c))) c.postMessage('new-version'); };
 const projecting = async () => (await windows()).some(c => pathOf(c) === PROJECTOR);
 
 const until = ms => { const stop = new AbortController(); setTimeout(() => stop.abort(), ms); return stop.signal; }; // AbortSignal.timeout isn't there on an iPad from before iOS 16
@@ -26,7 +27,7 @@ async function get() {
     if (mark) { const is = await markOf(got.clone()); if (is !== mark && (/\.(js|css)$/.test(file) || is === was && (!page || before[file] && before[file] !== mark))) throw new Error(`old ${file}`); } return box.put(file, got);
   }));
   await box.put(MARKS, new Response(JSON.stringify(Object.fromEntries(files.map((file, i) => [file, marks[i]])))));
-  if (!now) { await write(NOW, version); return version; } await write(NEXT, version); for (const c of await windows()) if (PAGES.includes(pathOf(c))) c.postMessage('new-version'); return version;
+  if (!now) { await write(NOW, version); return version; } await write(NEXT, version); await tell(); return version;
 }
 // The version that waits counts from now on.
 async function change() { const next = await read(NEXT); if (!next) return; const was = await read(NOW); await write(NOW, next); await forget(NEXT); if (was && was !== next) await caches.delete(APP + was); }
@@ -37,8 +38,12 @@ async function open(event) {
 }
 const look = async () => { if (!await projecting()) await take().catch(() => {}); };
 
-self.addEventListener('install', event => { self.skipWaiting(); event.waitUntil(read(NOW).then(v => v || take())); });
-self.addEventListener('activate', event => { event.waitUntil(self.clients.claim()); look(); }); // nobody waits for the newest version here: until this is over, no page of this device gets an answer. When the browser stops it halfway, the next opening gets the rest
+// What this app kept under an earlier name. It goes once this version is here, but never under an open projector window: the version from before then stays on this laptop, and the browser tries again at the next opening.
+const earlier = async () => (await caches.keys()).filter(name => name !== META && !name.startsWith(APP)), tidy = async () => { for (const name of await earlier()) await caches.delete(name); };
+const waits = async () => { if ((await earlier()).length && await projecting()) throw new Error('later'); };
+self.addEventListener('install', event => { self.skipWaiting(); event.waitUntil(waits().then(() => read(NOW)).then(v => v || take()).then(waits)); });
+const arrive = async () => { const before = (await earlier()).length; await Promise.all([self.clients.claim(), tidy()]); if (before) await tell(); }; // a page from before that is still open opens itself again when nobody uses it: it doesn't understand a projector window of today
+self.addEventListener('activate', event => { event.waitUntil(arrive()); look(); }); // nobody waits for the newest version here: until this is over, no page of this device gets an answer. When the browser stops it halfway, the next opening gets the rest
 self.addEventListener('message', event => {
   if (['look', 'phone-open'].includes(event.data)) return event.waitUntil(look()); // somebody came back to a page that was open. phone-open: from a page of the version before
   if (event.data === 'update') event.waitUntil(take().then(async version => { await change(); event.ports[0].postMessage({ version }); }, error => event.ports[0].postMessage({ error: error.message })));

@@ -2,7 +2,7 @@
 // A: the laptop that began, with the speakers. B: the one that has the cable of the projector now. P: a phone. They run in a small world of their own, see world/world.mjs.
 import assert from 'node:assert/strict'; import { spawnSync } from 'node:child_process'; import { test } from 'node:test'; import vm from 'node:vm';
 if (!vm.SourceTextModule) process.exit(spawnSync(process.execPath, ['--experimental-vm-modules', '--no-warnings', import.meta.filename], { stdio: 'inherit' }).status ?? 1);
-const { Machine, errors, fill, guest, now, page, putRoom, remote, run, sounds, world } = await import('./world/world.mjs'), { jumps: places, makeShow } = await import('./world/show.mjs'), { apart, watch } = await import('./world/watch.mjs');
+const { diffShow, emptyShow } = await import('../public/js/logic.js'), { Machine, errors, fill, guest, now, page, putRoom, remote, roomHas, run, sounds, world } = await import('./world/world.mjs'), { jumps: places, makeShow } = await import('./world/show.mjs'), { apart, watch } = await import('./world/watch.mjs');
 
 // A plays, the cable goes from A to B, and the window of B opens and plays along. off: Remote control is off. filled: somebody clicked, or B was set up for it.
 async function two({ item = 'itemfilm', plays = 15000, off = false, filled = true, show = makeShow(), sound = true } = {}) {
@@ -14,6 +14,17 @@ async function two({ item = 'itemfilm', plays = 15000, off = false, filled = tru
 const is = x => { const w = x.peek(), s = w.player.on; return { does: w.along ? 'along' : 'leads', state: w.player.state, item: s?.part.id ?? null, at: w.player.position(), volume: w.player.master, moves: !!s && !s.media.paused && s.media.playbackRate > 0.9 }; };
 const heard = x => sounds(x).map(s => s.id), together = (w, most = 0.05) => { const d = apart(w.a, w.b); assert.ok(typeof d === 'number' && Math.abs(d) <= most, `apart: ${d}`); }, fine = () => assert.deepEqual(errors, []);
 
+test('an online room without a show gets the whole one from the first laptop, and never only a piece of it', async () => {
+  const show = makeShow(), all = Object.keys(show.files), A = new Machine('laptopA', { files: all }), P = new Machine('phoneP'); await world(); A.show = structuredClone(show); A.onlineShow = structuredClone(show); // this laptop has seen an online copy before
+  const p = await remote(P); await run(1500); p.link.room.send({ order: 'edit', n: 'x', id: show.id, diff: { top: {}, parts: { [show.parts[0].id]: { ...show.parts[0], name: 'Only this one' } }, gone: [], files: {}, noFiles: [], marks: {} } }); await run(1500); assert.equal(roomHas(), null);
+  await page(A); await run(4000); const there = roomHas(); assert.deepEqual(there.parts.map(x => x.name), show.parts.map(x => x.name)); assert.deepEqual(Object.keys(there.files).sort(), all.sort()); assert.equal(A.show.parts.length, show.parts.length); fine();
+});
+test('a new device that begins a show in an empty room takes nothing away from a laptop that has one', async () => {
+  const show = makeShow(), all = Object.keys(show.files), A = new Machine('laptopA', { files: all }), P = new Machine('phoneP'); await world(); A.show = structuredClone(show); A.onlineShow = structuredClone(show); const p = await remote(P); await run(1500);
+  const begin = (n, change) => { const was = emptyShow(), is = structuredClone(was); change(is); p.link.room.send({ order: 'edit', n, id: was.id, diff: diffShow(was, is), whole: true }); }; begin('x', s => { s.lock = true; }); await run(1500); assert.equal(roomHas(), null, 'a press on Lock is no show');
+  begin('y', s => s.parts.push({ ...structuredClone(show.parts[0]), id: 'itemnew', name: 'From the new phone' })); await run(1500); assert.equal(roomHas().parts.length, 1); await page(A); await run(4000);
+  for (const s of [roomHas(), A.show]) { assert.deepEqual(s.parts.map(x => x.name).sort(), [...show.parts.map(x => x.name), 'From the new phone'].sort()); assert.deepEqual(Object.keys(s.files).sort(), all.sort()); } fine();
+});
 test('the cable moves while a film is on: both are in time, and when the first laptop closes, the other one goes on without a jump', async () => {
   const w = await two(), from = now(); together(w); assert.equal(w.phone, 'laptopA'); w.a.close(); await run(8000); const b = is(w.b); assert.deepEqual([b.does, b.state, b.item, b.moves], ['leads', 'playing', 'itemfilm', true]); assert.deepEqual(w.jumps(w.b, from), []); assert.equal(w.phone, 'laptopB'); fine();
 });
@@ -38,7 +49,7 @@ test('with Remote control off, two laptops come together again after a gap, unle
 });
 test('a window that never heard the first laptop begins where the show was, also when it was closed once more in between', async () => {
   const show = makeShow(), all = Object.keys(show.files); await world(); putRoom(show); const B = new Machine('laptopB', { files: all }); B.show = B.onlineShow = structuredClone(show); B.copy = structuredClone(show); B.extended = true;
-  B.local.set('wedding-show-where', JSON.stringify({ on: { id: 'itemfilm', at: 36, name: 'x' }, nextId: 'itemsong', plan: null, run: 'reception', lasts: {}, lastId: 'itemtwo1', doneIds: ['itemshrt', 'itemtwo1'], times: null, master: 0.6, lent: [], when: Date.UTC(2027, 0, 2, 11, 59, 50), show: show.id }));
+  B.local.set('where', JSON.stringify({ on: { id: 'itemfilm', at: 36, name: 'x' }, nextId: 'itemsong', plan: null, run: 'reception', lasts: {}, lastId: 'itemtwo1', doneIds: ['itemshrt', 'itemtwo1'], times: null, master: 0.6, lent: [], when: Date.UTC(2027, 0, 2, 11, 59, 50), show: show.id }));
   const one = await guest(B, 'along=dev-laptopA'); await run(400); fill(one); await run(4000); one.events.dispatchEvent(new Event('beforeunload')); one.close(); await run(1000); const b = await guest(B, 'along=dev-laptopA&of=the-show'); await run(400); fill(b); await run(14000);
   const w = b.peek(), s = w.player.status(); assert.ok(!w.along, 'it goes on alone'); assert.equal(w.one.of, 'the-show', 'the phones go along'); assert.deepEqual([s.nextId, s.from?.at, `${s.doneIds}`, s.master], ['itemfilm', 36, 'itemshrt,itemtwo1', 0.6]); fine();
 });

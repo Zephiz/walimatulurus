@@ -1,6 +1,6 @@
 // Who this phone is: a mark of its own, the name that somebody typed at the sign-in or in the settings, and what kind of phone it is. The laptop shows it beside the switch of this phone.
 import { KIND } from './device.js';
-const jar = 'wedding_name';
+const jar = 'name';
 export const NAME_MOST = 30, clean = name => String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, NAME_MOST);
 let model = '';
 navigator.userAgentData?.getHighEntropyValues?.(['model']).then(x => { model = clean(x.model); }).catch(() => {});

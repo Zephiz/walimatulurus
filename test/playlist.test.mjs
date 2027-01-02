@@ -17,7 +17,7 @@ const sounds = () => big.evaluate(() => window.all.filter(a => !a.paused && a.vo
 before(async () => {
   app = await start(8759); ({ page } = app); ids = await seed(page); await app.context.addInitScript(() => { const A = window.Audio; window.all = []; window.Audio = function (...a) { const x = new A(...a); all.push(x); return x; }; });
   song = await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), by = {}; for (const f of Object.values(show.files)) { const n = f.name.match(/^Song (\d)/)?.[1]; if (n) { by[n] = f.id; f.category = n === '3' ? 'Jamuan' : 'Playlist'; } } show.fade = show.fadePause = 1; Object.assign(show.backgrounds[0], { name: 'Quiet songs', songs: [], photos: [], video: null }); await S.saveShow(show); return by; });
-  await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
 });
 after(() => app?.stop());
 
@@ -57,7 +57,7 @@ test('the line of the background song: its time, and another second of it, also 
   await play('Our story'); await until(s => !s.bed, 'gone'); await pick(1); await say('bedMoveTo', { at: 6 }); await until(from(5, 7), 'song 1 in the middle'); await pick(3); await until(s => s.bg.song === song[3] && s.bg.at === 0, 'another one begins at its beginning'); await back(); await heard(3);
 });
 test('a song of the list that goes on is changed in the edit screen: what is on plays to its end', async () => {
-  await page.evaluate(async id => { const S = await import('/js/store.js'); await navigator.locks.request('wedding-save', async () => { const show = await S.loadShow(); show.backgrounds[0].songs = show.backgrounds[0].songs.filter(x => x !== id); await S.saveShow(show); }); }, song[1]); assert.ok((await status()).bed);
+  await page.evaluate(async id => { const S = await import('/js/store.js'); await navigator.locks.request('save', async () => { const show = await S.loadShow(); show.backgrounds[0].songs = show.backgrounds[0].songs.filter(x => x !== id); await S.saveShow(show); }); }, song[1]); assert.ok((await status()).bed);
   await page.click('#bgSkip'); await until(s => s.bed && s.bg.song !== song[3], 'the next one'); assert.ok(await sounds() <= 1);
 });
 test('a phone does the same, and so does a phone by itself', async () => {

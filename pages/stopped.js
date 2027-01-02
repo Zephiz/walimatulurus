@@ -4,7 +4,7 @@
 const PAGE = null;
 const WORKER = `self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil((async () => {
-  for (const name of await caches.keys()) if (name.startsWith('wedding-show-')) await caches.delete(name);
+  for (const name of await caches.keys()) await caches.delete(name);
   await self.clients.claim(); await self.registration.unregister();
   const open = await self.clients.matchAll({ type: 'window' }); if (open.some(c => new URL(c.url).pathname === '/guest.html')) return; // never while the projector is open
   for (const c of open) c.navigate(c.url).catch(() => {});

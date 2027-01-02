@@ -2,7 +2,7 @@
 // The show never waits for anything in this file.
 import { removeOnline, upload, uploadSmall } from './cloud.js';
 import { every } from './beat.js';
-import { allParts, applyDiff, calm, cleanShow, diffShow, emptyShow, leads, noChange, runsNow } from './logic.js';
+import { allParts, applyDiff, calm, cleanShow, diffShow, emptyShow, isBlank, leads, noChange, runsNow } from './logic.js';
 import { clean, me } from './me.js';
 import { Room, Sent } from './room.js';
 import { makeSmall, worthIt } from './small.js';
@@ -13,18 +13,20 @@ const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Cho
 class Relay {
   // held: the newest show from the internet, that isn't saved on this laptop yet.
   constructor(held = null) {
-    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.left = 0; this.work = Promise.resolve(); this.near = new Map(); this.with = new Map(); this.shown = 0; // near: the other laptops with a projector of their own. with: those that play along with this one. shown: when this one last said that it has a projector
+    this.line = new BroadcastChannel('show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.left = 0; this.work = Promise.resolve(); this.near = new Map(); this.with = new Map(); this.shown = 0; // near: the other laptops with a projector of their own. with: those that play along with this one. shown: when this one last said that it has a projector
     this.ids = null; this.who = new Map(); // ids: the phones that are connected. who: which phone each of them is, as it said itself
     this.status = null; this.heard = 0; this.desk = null; this.deskHeard = 0; this.key = ''; this.at = 0; this.place = null;
     this.line.onmessage = ({ data }) => this.local(data);
     this.room = new Room('laptop'); this.sent = new Sent();
-    this.room.addEventListener('change', () => { this.sent.clear(); this.tell(); });
+    this.room.addEventListener('change', () => { this.sent.clear(); if (this.room.open) this.signedOut = false; this.tell(); });
     this.room.addEventListener('message', ({ detail }) => this.phone(detail).catch(error => console.error(error)));
-    this.stopBeat = every(1000, () => { this.present(); this.state(); this.tell(); this.saveFiles(); });
+    let n = 0; this.stopBeat = every(1000, () => { this.present(); this.state(); this.tell(); this.saveFiles(); if (!this.room.open && n++ % 10 === 3) this.why(); });
     this.say({ to: 'guest', order: 'hello' }); this.say({ to: 'control', type: 'job', job: 'desk' }); if (held) this.sync({ show: held, first: true });
     addEventListener('pagehide', this.bye = () => { this.state(undefined, true); if (this.shown) this.room.send({ type: 'presenting', on: false, plays: false, device: me.id }); this.left = Date.now(); }); // the other devices know at once that this window closes, so a laptop that plays along goes on without a gap
   }
   say(message) { if (!this.over) this.line.postMessage(message); }
+  // There is no line to the internet. Perhaps the sign-in is over, and then somebody has to do something.
+  async why() { try { this.signedOut = (await fetch('/files.json', { cache: 'no-store' })).status === 401 && !this.room.open; } catch { this.signedOut = false; } this.tell(); }
   // A window that closes lives on for a moment. It has said so, and must not say after that that it is here.
   get leaves() { return Date.now() - this.left < 3000; }
   get allowed() { return localStorage.getItem('phones') !== 'off'; }
@@ -122,7 +124,7 @@ class Relay {
   async merge(m) {
     if (this.over) return;
     if (m) this.known = true;
-    let base = await store.loadOnline(), here = await store.loadShow(); this.files = here.files;
+    let base = await store.loadOnline(), here = await store.loadShow(); this.files = here.files; if (m && m.show?.id !== base?.id) base = null; // nothing is online any more, or another show that a new device has just begun. So all of this one goes there, and nothing here is taken away
     if (m?.show) {
       const theirs = cleanShow(m.show), same = !base && here.id === theirs.id && allParts(theirs).length; // what this laptop had seen before was lost. Its order comes from there, so the newest one online counts
       const mine = same ? diffShow(here, here) : diffShow(this.sent.on(base || emptyShow()), here); this.sent.back(m.n); const now = applyDiff(this.sent.on(theirs), mine);
@@ -136,7 +138,7 @@ class Relay {
     if (!this.known || !this.room.open) return; // nothing goes out before the online copy was read
     const out = diffShow(this.sent.on(base || emptyShow()), here); if (noChange(out)) return;
     for (const f of Object.values(out.files)) out.files[f.id] = { ...f, thumb: null };
-    this.room.send({ order: 'edit', id: here.id, diff: out, n: this.sent.add(out) });
+    this.room.send({ order: 'edit', id: here.id, diff: out, n: this.sent.add(out), whole: isBlank(base) });
   }
   // Files added on this laptop go online by themselves, but never while guests are watching something.
   async saveFiles() {
@@ -169,7 +171,7 @@ export function startRelay(first = false, held = null) {
   if (!store.onlinePart || !navigator.locks) return () => {};
   let relay = null, over = false, leave = () => {};
   const hold = () => { if (over) return; relay = new Relay(held); held = null; return new Promise(ok => { leave = ok; }); }, lost = () => { relay?.end(); relay = null; if (!over) wait(); };
-  const wait = () => navigator.locks.request('wedding-relay', hold).catch(lost); // the big screen window took over
-  if (first) navigator.locks.request('wedding-relay', { steal: true }, hold).catch(lost); else wait();
+  const wait = () => navigator.locks.request('relay', hold).catch(lost); // the big screen window took over
+  if (first) navigator.locks.request('relay', { steal: true }, hold).catch(lost); else wait();
   return () => { over = true; relay?.end(); relay = null; leave(); };
 }

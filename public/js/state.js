@@ -17,7 +17,7 @@ export class State extends EventTarget {
     this.failures = [];    // files that could not be added, with the reason
     this.adds = [];        // what was added to the day, one step for each time, so that Undo goes back step by step. as: how the item was then
     this.folder = null; this.folderReady = false; this.theirs = null; this.saveError = null;
-    this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); this.net = new Net(); // files this laptop can't play, found by opening each one once
+    this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); this.tried = new Set(); this.net = new Net(); // cant: files this laptop can't play, found by opening each one once. tried: those that failed since this page opened. The next page tries them again
     this.getting = null; this.begun = new Map(); // downloads: the ones that were asked for, and how much is here of the ones that aren't finished
     this.taken = []; this.takenHere = new Map(); // files that this device has and another one deleted: { f, uses }. And the ones that were deleted here, with the time
     this.news = []; this.seenIds = null; this.seenIn = null; // files that came in while this page was open, and that nobody here added. seenIds: every file that this page has seen
@@ -64,9 +64,9 @@ export class State extends EventTarget {
   // A film that was added on a phone may be one that this laptop can't play. Each file is opened once, while nothing plays.
   async testFiles() {
     if (this.testing || !this.show || this.busy || this.link.on && this.link.status.state !== 'waiting') return;
-    const known = store.playsHere(), used = store.usedFiles(this.show), all = Object.values(this.show.files).filter(x => x.type !== 'photo' && !isTube(x)), f = [...all.filter(x => used.has(x.id)), ...all].find(x => !(x.id in known) && (this.late.get(x.id) || 0) < Date.now() && !this.missing.has(x.id)); if (!f) return;
+    const known = store.playsHere(), used = store.usedFiles(this.show), all = Object.values(this.show.files).filter(x => x.type !== 'photo' && !isTube(x)), f = [...all.filter(x => used.has(x.id)), ...all].find(x => !known[x.id] && !this.tried.has(x.id) && (this.late.get(x.id) || 0) < Date.now() && !this.missing.has(x.id)); if (!f) return;
     this.testing = true; const ok = await store.testFile(f).catch(() => null); this.testing = false;
-    if (ok === null) this.late.set(f.id, Date.now() + 300000); this.cant = new Set(store.cantPlay()); this.fire();
+    if (ok === null) this.late.set(f.id, Date.now() + 300000); if (ok === false) this.tried.add(f.id); this.cant = new Set(store.cantPlay()); this.fire();
   }
   // Files that can't be used here.
   lost(id) { return !this.show.files[id] || this.missing.has(id) || this.cant.has(id); }
@@ -453,7 +453,7 @@ export class State extends EventTarget {
 
   // ---- USB stick ----
   async backup() {
-    const folder = await window.showDirectoryPicker({ id: 'wedding-usb', mode: 'readwrite' }); await this.makeWay();
+    const folder = await window.showDirectoryPicker({ id: 'usb', mode: 'readwrite' }); await this.makeWay();
     this.failures = []; this.busy = { text: 'Saving the backup', done: 0 }; this.fire();
     try {
       const r = await store.saveBackup(this.show, folder, (name, done) => { this.busy = { text: `Saving ${name}`, done }; this.fire(); }, () => localStorage.removeItem('usb')); // until it is finished, it doesn't count
@@ -488,7 +488,7 @@ export class State extends EventTarget {
     if (s?.ready && s.background && (s.bedMuted || !s.bedVolume)) add(false, '', 'The sound of the background is off. Press the speaker sign beside its volume');
     add(!!s?.fullscreen && s.twoScreens, 'It fills the second display', s?.twoScreens === false || !screen.isExtended ? 'No second display found. Connect it and choose Extend in Windows (Windows key + P)' : 'It doesn’t fill the second display yet');
     let offline = false;
-    try { offline = !!await (await caches.open('wedding-show-version')).match('/__now') && !!navigator.serviceWorker?.controller; } catch { /* stays false */ }
+    try { offline = !!await caches.match('/__now') && !!navigator.serviceWorker?.controller; } catch { /* stays false */ }
     add(offline, web.length ? 'The app opens offline. YouTube links need internet' : 'It opens without internet', 'It isn’t ready for use without internet. Close this page and open it again');
     try { const b = await navigator.getBattery?.(); if (b) add(b.charging, 'The laptop is charging', `The laptop is on battery (${Math.round(b.level * 100)}%). Plug it in`); } catch { /* not told */ }
     add(s ? !!s.awake : false, 'The laptop won’t go to sleep during the show', s?.ready ? 'The laptop may go to sleep. In Windows, set Sleep and Screen off to Never' : 'Open the projector first to stop the laptop from sleeping');

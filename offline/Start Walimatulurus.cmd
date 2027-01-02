@@ -6,9 +6,9 @@ echo   The zip isn't unzipped yet.
 echo.
 echo   1. Close this window.
 echo   2. Right click the zip file and choose Extract All.
-echo   3. Open "Start wedding show" in the new folder.
+echo   3. Open "Start Walimatulurus" in the new folder.
 echo.
 pause
 exit /b 1
 :go
-start "Wedding show" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -File "app\server.ps1"
+start "Walimatulurus" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -File "app\server.ps1"

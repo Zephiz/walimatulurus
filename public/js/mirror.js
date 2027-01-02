@@ -15,9 +15,9 @@ export class Mirror {
   constructor(el, state) {
     this.el = el; this.state = state; this.id = null; this.url = null; this.place = null; this.heard = []; this.framed = -9999; this.drawn = this.blocked = false; el.muted = true; el.playsInline = true; el.preload = 'auto';
     el.preservesPitch = el.webkitPreservesPitch = false; // nobody hears it, and with it Safari stands still for a moment each time the speed changes
-    this.pace = learns('wedding-pace', new Pace({ far: FAR, speed: to => { this.turned = performance.now(); el.playbackRate = to; }, jump: more => { el.currentTime = Math.min(Math.max(0, this.now + more), el.duration || Infinity); } }));
+    this.pace = learns('pace', new Pace({ far: FAR, speed: to => { this.turned = performance.now(); el.playbackRate = to; }, jump: more => { el.currentTime = Math.min(Math.max(0, this.now + more), el.duration || Infinity); } }));
     this.ytBox = document.createElement('div'); this.ytBox.id = 'ytMirror'; this.ytBox.hidden = true; el.after(this.ytBox);
-    this.ytT = null; this.ytId = null; this.ytPace = learns('wedding-pace-web', new Pace({ far: TUBE_FAR, top: 1, speed: to => this.ytT?.call('setPlaybackRate', to), jump: more => { if (this.ytT) this.ytT.currentTime = Math.max(0, this.now + more); } }));
+    this.ytT = null; this.ytId = null; this.ytPace = learns('paceWeb', new Pace({ far: TUBE_FAR, top: 1, speed: to => this.ytT?.call('setPlaybackRate', to), jump: more => { if (this.ytT) this.ytT.currentTime = Math.max(0, this.now + more); } }));
     // A tablet that saves its battery, or that is too hot, starts a video only in a touch. The first touch anywhere on the page is enough for all videos that come later in the same place.
     let touched = false; document.addEventListener('click', () => {
       if (!touched) { touched = true; if (!el.getAttribute('src')) el.load(); }

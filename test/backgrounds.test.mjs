@@ -19,7 +19,7 @@ before(async () => {
     Object.assign(show.backgrounds[0], { name: 'Arrival', songs: [by['Song 1'], by['Song 2']], photos: [by['Photo 1'], by['Photo 3']] }); show.fade = show.fadePause = 1;
     show.backgrounds.push({ ...L.newBed('Dinner'), from: ids['Photo slideshow'], video: by['Our story'], songs: [by['Song 4']] }, { ...L.newBed('Last dance'), from: ids['Thank you'], video: by['Thank you'], volume: 0.4 }); await S.saveShow(show); return Object.fromEntries(show.backgrounds.map(b => [b.name, b.id]));
   }, ids);
-  await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('wedding-show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
+  await page.reload(); await page.waitForSelector('#list .row'); await page.evaluate(() => { window.line = new BroadcastChannel('show'); line.onmessage = e => { if (e.data.type === 'status') window.st = e.data.status; }; });
   [big] = await Promise.all([app.context.waitForEvent('page'), page.click('#play')]); await big.waitForLoadState(); await big.click('body'); await until(s => s.ready, 'the projector is ready');
 });
 after(() => app?.stop());
