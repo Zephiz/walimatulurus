@@ -4,7 +4,8 @@ import { applyDiff, cleanShow, diffShow, emptyShow, needs, noChange, underLock }
 import { clear, leave } from './leaving.js';
 import { firstRoom } from './place.js';
 
-const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'pick', 'choose', 'next', 'hush', 'moveTo', 'speech', 'bedSpeech', 'bedVolume', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'setBed', 'bedMoveTo', 'key', 'photoAway', 'testSound', 'startOver', 'late', 'job']);
+const PHONE_ORDERS = new Set(['hello', 'watch', 'pause', 'resume', 'play', 'pick', 'choose', 'next', 'hush', 'moveTo', 'speech', 'bedSpeech', 'bedVolume', 'cancel', 'fadeOut', 'keepPlaying', 'goBack', 'black', 'quiet', 'backup', 'keep', 'master', 'auto', 'background', 'setBed', 'bedMoveTo', 'key', 'photoAway', 'testSound', 'startOver', 'late', 'job', 'along']);
+const oneOf = x => x && typeof x === 'object' ? { of: String(x.of).slice(0, 40), id: String(x.id).slice(0, 40), n: Number(x.n) || 0, took: Number(x.took) || 0, split: Number(x.split) || 0 } : null, placeOf = x => x && typeof x === 'object' ? { id: String(x.id).slice(0, 60), at: Number(x.at) || 0 } : null; // which show a laptop leads, when two play one together
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
 
 export class Room extends DurableObject {
@@ -29,7 +30,7 @@ export class Room extends DurableObject {
   async fetch(request) {
     if (await this.ctx.storage.get('moved')) return new Response('Moved', { status: 503 }); await this.ready();
     const as = new URL(request.url).searchParams.get('as') === 'laptop' ? 'laptop' : 'phone';
-    if (this.ctx.getWebSockets(as).length >= (as === 'laptop' ? 6 : 12)) return new Response('Full', { status: 429 });
+    if (this.ctx.getWebSockets(as).length >= (as === 'laptop' ? 6 : 24)) return new Response('Full', { status: 429 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [as]);
     const key = as === 'laptop' ? crypto.randomUUID() : null; server.serializeAttachment({ as, id: crypto.randomUUID().slice(0, 8), key });
@@ -42,7 +43,7 @@ export class Room extends DurableObject {
     const out = message instanceof Uint8Array ? message : JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets(as)) if (!id || ws.deserializeAttachment()?.id === id) { try { ws.send(out); } catch { /* it is closing */ } }
   }
-  // Laptops hear only one thing of each other: which one is on the projector.
+  // Laptops hear only one thing of each other: which ones have their projector on, and whether it plays.
   others(ws, message) { for (const x of this.ctx.getWebSockets('laptop')) if (x !== ws) { try { x.send(JSON.stringify(message)); } catch { /* it is closing */ } } }
   // ids: which phones are connected, so the laptop can show each of them.
   count(hello, except) { const ids = this.ctx.getWebSockets('phone').filter(ws => ws !== except).map(ws => ws.deserializeAttachment()?.id); this.send('laptop', { type: 'phones', count: ids.length, ids, hello }); }
@@ -51,7 +52,6 @@ export class Room extends DurableObject {
   async edit({ diff, id, n }, ws) {
     if (await this.ctx.storage.get('moved')) return; // the sender doesn’t hear that it arrived, and sends it to the new room
     const kept = parse(await this.ctx.storage.get('show') || 'null'), was = kept && cleanShow(kept);
-    if (diff?.top && ws.deserializeAttachment()?.as !== 'laptop') delete diff.top.lock; // only a laptop locks and unlocks
     const show = applyDiff(was || cleanShow({ ...emptyShow(), id }), was ? underLock(was, diff) : diff);
     if (was && noChange(diffShow(was, show))) { if (n) ws.send(JSON.stringify({ type: 'show', show: was, n })); return; }
     for (const f of [...Object.values(show.files), ...Object.values(show.def?.files || {})]) f.thumb = null; // the small pictures are kept as files
@@ -62,12 +62,13 @@ export class Room extends DurableObject {
   }
   // A file that the show or its default uses stays online, whatever a device asks. When it is taken out a moment later, clear() removes it.
   async keeps(id) { await this.ready(); const show = parse(await this.ctx.storage.get('show') || 'null'); return !!show && needs(cleanShow(show), id); }
-  // YouTube gate reusing the laptop's per-device access switches: laptops with a live private key always pass; remote devices pass unless switched off (same rule as remote.js barred). No levers of its own.
+  // YouTube gate reusing the laptop's per-device access switches: laptops with a live private key always pass; remote devices pass unless switched off (same rule as remote-link.js barred). No levers of its own.
   async youtubeAllowed(key, deviceId) {
     if (key && this.ctx.getWebSockets('laptop').some(ws => ws.deserializeAttachment()?.key === key)) return true;
-    const acc = await this.ctx.storage.get('remoteAcc');
-    if (!acc) return true; // laptop hasn't reported its switches yet: stay open rather than block anyone early
-    return !(acc.allowed === false || (Array.isArray(acc.off) && deviceId && acc.off.includes(deviceId)));
+    const all = Object.entries(await this.ctx.storage.get('switches') || {}).sort((a, b) => a[1].at - b[1].at); if (!all.length) return true; // laptop hasn't reported its switches yet: stay open rather than block anyone early
+    // Each laptop has its own switches. Those with their projector on count, and one that lets the device in is enough. When no laptop is connected, the last one counts.
+    const here = this.ctx.getWebSockets('laptop').map(ws => ws.deserializeAttachment()?.who), near = all.filter(([id]) => here.includes(id)), on = near.filter(([, x]) => x.on);
+    return (on.length ? on : near.length ? near : all.slice(-1)).some(([, x]) => x.allowed && !(deviceId && x.off.includes(deviceId)));
   }
   async alarm() { await clear(this.ctx.storage, this.env.MEDIA); }
   async webSocketMessage(ws, data) {
@@ -79,11 +80,12 @@ export class Room extends DurableObject {
     if (data.length > 4194304) return;
     const message = parse(data); if (!message || typeof message !== 'object') return;
     if (message.order === 'edit') return this.edit(message, ws);
-    if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, device: String(message.device).slice(0, 40) });
-    if (laptop && message.type === 'take') return this.others(ws, { type: 'take', device: String(message.device).slice(0, 40) }); // the projector moves to this one
+    if (laptop && message.type === 'presenting') return this.others(ws, { type: 'presenting', on: message.on === true, plays: message.plays === true, device: String(message.device).slice(0, 40), name: String(message.name ?? '').slice(0, 30), one: oneOf(message.one), place: placeOf(message.place) });
+    if (laptop && message.type === 'take') return this.others(ws, { type: 'take', device: String(message.device).slice(0, 40) }); // only a page of the version before sends it: somebody moved the projector to that laptop
     if (laptop && message.type === 'state') { // remember the laptop's own Remote control switches (allowed + per-device off list) so /tube can reuse them
-      const acc = { allowed: message.allowed !== false, off: Array.isArray(message.off) ? message.off : [] };
-      if (JSON.stringify(await this.ctx.storage.get('remoteAcc')) !== JSON.stringify(acc)) await this.ctx.storage.put('remoteAcc', acc);
+      const who = String(message.who?.id || me.id).slice(0, 40), now = { allowed: message.allowed !== false, off: Array.isArray(message.off) ? message.off : [], on: !!message.status?.ready }, all = await this.ctx.storage.get('switches') || {}, { at, ...was } = all[who] || {};
+      if (me.who !== who) ws.serializeAttachment?.({ ...me, who });
+      if (JSON.stringify(was) !== JSON.stringify(now)) await this.ctx.storage.put('switches', Object.fromEntries([...Object.entries(all).filter(([id]) => id !== who).sort((a, b) => b[1].at - a[1].at).slice(0, 7), [who, { ...now, at: Date.now() }]]));
     }
     if (laptop) return this.send('phone', { ...message, laptop: me.id }, message.phone);
     if (PHONE_ORDERS.has(message.order)) this.send('laptop', { ...message, type: 'order', phone: me.id }, message.laptop);

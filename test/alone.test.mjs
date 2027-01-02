@@ -126,13 +126,18 @@ test('the phone plays its own copy, also without internet', async () => {
 });
 
 // ---- which laptop, when there are two ----
-test('with two laptops the phone takes the one with the projector, and stays with it', async () => {
+test('with two laptops the phone begins with the one that has the projector, and a press never reaches another one by itself', async () => {
   const r = await phone.evaluate(async () => {
-    const { RemoteLink } = await import('/js/remote.js'), link = new RemoteLink(), out = [], state = (laptop, ready, playing = false) => { link.take({ type: 'state', laptop, allowed: true, status: ready === null ? null : { ready, state: playing ? 'playing' : 'waiting' } }); out.push(link.mine); }; link.room.send = () => true;
-    state('spare', null); state('show', true); state('other', true); state('show', true); state('show', null); state('other', true); state('show', true, true); state('other', null);
-    link.laptops.clear(); link.openedAt = Date.now(); state('spare', true); state('show', true, true); link.other(); out.push(link.mine); state('show', true, true); return out; // both with a projector, and the one that waits answers first
+    const { RemoteLink } = await import('/js/remote-link.js'), link = new RemoteLink(), out = {}, sent = []; link.room.send = m => { sent.push(m); return true; };
+    const state = (laptop, on, playing = false, { who = laptop, along = [], one = { of: who, id: who, n: 0, took: 0 } } = {}) => { link.take({ type: 'state', laptop, who: { id: who, name: who }, allowed: true, along, status: on ? { ready: true, state: playing ? 'playing' : 'waiting', one } : null }); return link.mine; };
+    out.begins = [state('spare', false), state('hall', true), state('other', true), state('hall', true)]; out.closed = [state('hall', false), state('other', true, true)]; link.say('pause'); out.pressed = sent.at(-1).laptop; out.back = state('hall', true);
+    link.choose('other'); out.chosen = [link.mine, state('hall', true, true)]; link.take({ type: 'gone', laptop: 'other' }); out.gone = link.mine; out.again = state('other-2', true, false, { who: 'other' }); // the same laptop, with another number
+    // One show on two laptops: the cable is in the other one already, so when the first one closes the phone goes along, and a press in between waits for it.
+    const one = { of: 'show', id: 'hall', n: 3, took: 0 }, along = [{ id: 'other', name: 'other', full: true }]; link.choose('hall'); state('hall', true, true, { one, along }); state('hall', false); out.between = [link.mine, !!link.status?.ready]; const before = sent.length; link.say('pause'); out.waits = sent.slice(before).filter(m => m.order === 'pause').length; out.heir = state('other-2', true, true, { who: 'other', one: { ...one, id: 'other', took: 1 } }); out.then = sent.filter(m => m.order === 'pause').at(-1).laptop;
+    // Right after connecting both answer one after the other, and the one that waits answers first.
+    const fresh = new RemoteLink(); fresh.room.send = () => true; fresh.openedAt = Date.now(); for (const [laptop, state] of [['spare', 'waiting'], ['hall', 'playing']]) fresh.take({ type: 'state', laptop, who: { id: laptop, name: laptop }, allowed: true, along: [], status: { ready: true, state } }); out.plays = fresh.mine; link.end(); fresh.end(); return out;
   });
-  assert.deepEqual(r, ['spare', 'show', 'show', 'show', 'other', 'other', 'other', 'show', 'spare', 'show', 'spare', 'spare']);
+  assert.deepEqual(r, { begins: ['spare', 'hall', 'hall', 'hall'], closed: ['hall', 'hall'], pressed: 'hall', back: 'hall', chosen: ['other', 'other'], gone: null, again: 'other-2', between: ['hall', true], waits: 0, heir: 'other-2', then: 'other-2', plays: 'hall' });
 });
 // ---- an iPhone ----
 test('on an iPhone, where a page can’t change how loud it is: Pause is silent at once, and the buttons that can’t work aren’t there', async () => {

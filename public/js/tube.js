@@ -3,6 +3,7 @@
 import { tubeOf } from './logic.js';
 
 const HOME = 'https://www.youtube.com', LAST = 0.35, GOES = 1, STANDS = 2, LOADS = 3, READY = 5; // LAST: so many seconds before the end of the video it is over here, because YouTube shows other videos at its end
+const ORDERS = new Set(['playVideo', 'pauseVideo', 'seekTo', 'setPlaybackRate', 'cueVideoById']);
 const REFUSED = { 2: 1, 100: 1, 101: 1, 150: 1 }, wait = ms => new Promise(ok => setTimeout(ok, ms));
 const trouble = (says, more = {}) => Object.assign(new Error(says), { says, ...more });
 export const tubeUrl = id => `tube:${tubeOf(id)}`, isTubeUrl = url => !!url?.startsWith('tube:');
@@ -42,7 +43,7 @@ export class Tube extends EventTarget {
       if (!here()) return clearTimeout(late); const f = this.frame = document.createElement('iframe'), q = new URLSearchParams({ enablejsapi: 1, origin: location.origin, controls: 0, disablekb: 1, fs: 0, rel: 0, iv_load_policy: 3, playsinline: 1, autoplay: 0 });
       Object.assign(f, { src: `${HOME}/embed/${video}?${q}`, allow: 'autoplay; encrypted-media', referrerPolicy: 'strict-origin-when-cross-origin', tabIndex: -1, title: 'YouTube' }); this.box.append(f);
       this.y = new YT.Player(f, { events: {
-        onReady: () => { if (!here()) return; clearTimeout(late); this.cued = this.want; if (this.want) this.y.cueVideoById({ videoId: video, startSeconds: this.want }); this.turned(this.y.getPlayerState()); this.sound(); done(); },
+        onReady: () => { if (!here()) return; clearTimeout(late); this.cued = this.want; if (this.want) this.call('cueVideoById', { videoId: video, startSeconds: this.want }); this.turned(this.y.getPlayerState()); this.sound(); done(); },
         onStateChange: e => here() && this.turned(e.data), onError: e => { if (!here()) return; clearTimeout(late); fails(REFUSED[e.data] ? trouble('YouTube doesn’t let this video play here. Choose another one', { refused: true, code: e.data }) : trouble('YouTube couldn’t play this video. Press Play again', { code: e.data })); },
         onAutoplayBlocked: () => { if (!here()) return; this.blocked = this.touch; this.answer(new DOMException('Sound is not allowed yet', 'NotAllowedError')); } } });
     }, error => { clearTimeout(late); fails(error); });
@@ -57,7 +58,9 @@ export class Tube extends EventTarget {
     if (state === GOES) { if (this.blocked) { this.blocked = false; this.goes = this.heard = true; } if (!this.goes) { if (this.rests && this.began && performance.now() - this.stood > 600 && !this.seeking) this.dispatchEvent(new Event('taken')); if (!this.goes) return this.call('pauseVideo'); } this.began = true; this.rests = false; this.measure(); this.sent = {}; this.answer(); this.sound(); this.dispatchEvent(new Event('playing')); } // it came on although nobody wants it now. taken: somebody pressed Play on a keyboard or on headphones, and YouTube took that press
     if (state === STANDS) { this.stood = performance.now(); this.halts = false; this.rests = !this.goes; } if (state === 0) this.finish(); if (state === READY) { this.measure(); this.dispatchEvent(new Event('loadeddata')); if (this.goes) this.call('playVideo'); } // Play that came while it was made ready is forgotten by YouTube
   }
-  call(what, ...with_) { try { return this.y?.[what]?.(...with_); } catch { return undefined; } }
+  call(what, ...with_) { if (ORDERS.has(what)) { this.told = performance.now(); this.toldAt = Date.now() / 1000; } try { return this.y?.[what]?.(...with_); } catch { return undefined; } }
+  // Right after an order YouTube's tool guesses its place from before it. settled: it has told a newer one, or so many milliseconds are over.
+  settled(most) { const passed = performance.now() - (this.told || -1e9), at = this.y?.playerInfo?.currentTimeLastUpdated_; return passed > most || passed > 120 && Number.isFinite(at) && at > this.toldAt + 0.02; }
   // The length in whole seconds is known at once, and the exact one when it plays.
   measure() { const long = this.call('getDuration') || 0; if (long && Math.abs(long - this.long) > 0.02) { this.long = long; this.dispatchEvent(new Event('durationchange')); } }
   finish() { if (this.over) return; this.want = this.last = this.duration; this.wantAt = 0; this.over = true; this.goes = false; if (this.state === GOES || this.state === LOADS) this.call('pauseVideo'); this.dispatchEvent(new Event('ended')); }

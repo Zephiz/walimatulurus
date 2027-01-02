@@ -61,9 +61,14 @@ export class LoopMedia {
   pause() { if (this.stopped) return; this.at = this.currentTime; this.far = this.back; this.stopped = true; this.quiet(); }
   close() { this.pause(); this.out.disconnect(); this.buffer = null; }
 
+  // The places where it goes back the next times. On a laptop that plays along with another one they are the ones of that laptop, so both go back at the same second.
+  get turns() { const now = this.ctx.currentTime; return this.stopped ? [] : this.pieces.filter(p => p.jump && p.leave > now).map(p => p.jump.slice(0, 2)); }
+  set turns(list) { const mine = this.turns.map(String), theirs = list.map(String); if (!this.on || this.stopped || !mine.length || theirs.every((t, i) => !mine[i] || t === mine[i])) return; this.theirs = theirs; this.replan(); this.theirs = null; }
+
   // Where it goes back this time. Never soon after a jump, if that can be, and each place in its turn, the latest one first. So the whole song is heard, and then it goes on differently each time.
   // With many places it would take hours until the early ones have their turn. So after the first time it is any of those that were used least.
   choose(offset, fade) {
+    const next = this.theirs?.length && this.jumps.find(j => String(j.slice(0, 2)) === this.theirs[0] && j[0] > offset + fade + 0.1); if (next) { this.theirs.shift(); this.used.set(String(next), (this.used.get(String(next)) || 0) + 1); return next; }
     const ahead = this.jumps.filter(j => j[0] > offset + fade + 0.1), later = ahead.filter(j => j[0] > offset + 8), often = j => this.used.get(String(j)) || 0, turn = (later.length ? later : ahead).sort((a, b) => often(a) - often(b) || b[0] - a[0]), many = this.jumps.length > 12 && [...this.used.values()].some(Boolean) && turn.length, jump = turn[many ? Math.floor(Math.random() * turn.filter(j => often(j) === often(turn[0])).length) : 0];
     if (jump) this.used.set(String(jump), often(jump) + 1); return jump;
   }

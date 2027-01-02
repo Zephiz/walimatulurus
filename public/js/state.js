@@ -422,7 +422,7 @@ export class State extends EventTarget {
   folderSays({ failed, newer }) {
     this.failures.push(...failed, ...newer.map(name => ({ name, why: 'The one in the Google Drive folder is different from the one in the show. Nothing was changed. To use that one, open its item, press Replace and choose it.' })));
   }
-  stop() { if (this.getting) this.autoSync = false; this.stopped = true; }
+  stop() { if (this.getting) { this.autoSync = false; this.halted = true; } this.stopped = true; } // halted: nothing comes by itself any more, also not the video that is next
 
   // ---- endless music ----
   bytes(id) { return store.contentOf(this.show.files[id]); }

@@ -4,6 +4,7 @@ import * as store from './store.js';
 
 const EACH = 5000, FOLDER = 25000, STILL = 3000, MINUTE = 60000;
 const shortOf = f => `${f.path}|${f.size}`;
+const spares = () => { const c = navigator.connection; return !!c && (c.saveData || c.type === 'cellular'); }; // this device pays for what it loads
 
 export class KeepUp {
   constructor(state) {
@@ -22,10 +23,10 @@ export class KeepUp {
 
   // ---- files that are online ----
   async copies() {
-    const { state, rest } = this, now = Date.now(), bg = state.link.on && state.link.status.bg; if (bg?.stands) this.wait = Math.max(this.wait, now + MINUTE / 2); if (!state.autoSync || !state.calm || now < this.wait) return; // the video of the background needs the internet more than this does
-    const film = bg && state.show.backgrounds.find(b => b.id === bg.id)?.video, ids = state.toDownload.map(f => f.id).filter(id => !(rest.get(id) > now)).sort((a, b) => (b === film) - (a === film)), out = ids.length && await state.download(ids, { quiet: true }); if (!out) return;
+    const { state, rest } = this, now = Date.now(), soon = state.soon && (state.autoSync || !state.halted && !store.heavy(state.show.files[state.soon]) && !spares()) ? state.soon : null, bg = state.link.on && state.link.status.bg; if (bg?.stands) this.wait = Math.max(this.wait, now + MINUTE / 2); if (!state.autoSync && !soon || !state.calm || now < this.wait) return; // the video of the background needs the internet more than this does
+    const film = bg && state.show.backgrounds.find(b => b.id === bg.id)?.video, first = id => (id === soon) * 2 + (id === film), ids = state.toDownload.map(f => f.id).filter(id => !(rest.get(id) > now) && (state.autoSync || id === soon)).sort((a, b) => first(b) - first(a)), out = ids.length && await state.download(ids, { quiet: true }); if (!out) return; // soon: the video that comes next on this screen. It would stream here anyway, and from its own file it begins at once. Of a big one only its smaller copy would
     if (out.net) this.wait = Date.now() + MINUTE; if (out.signIn) this.wait = Date.now() + 10 * MINUTE;
-    for (const x of out.failed) { if (x.full) this.wait = Date.now() + 30 * MINUTE; else rest.set(x.id, Date.now() + (x.twice ? 1 : 30) * MINUTE); if (!x.twice) this.tell(x.full ? 'full' : x.id, x); }
+    for (const x of out.failed) { if (x.full) this.wait = Date.now() + 30 * MINUTE; else rest.set(x.id, Date.now() + (x.twice ? 1 : 30) * MINUTE); if (!x.twice && state.autoSync) this.tell(x.full ? 'full' : x.id, x); }
   }
 
   // ---- the Google Drive folder ----

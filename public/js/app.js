@@ -1,16 +1,19 @@
 // The laptop page. It shows the whole show and sends orders to the projector window, which plays everything.
-import { KEYS, stepOf } from './keys.js';
 import { KeepUp } from './keep-up.js';
+import { startKeyboard } from './keyboard.js';
 import { Link } from './link.js';
 import { timesThen } from './late.js';
-import { NOT_HERE, isPick, isPlaceholder, runOf, speechMost } from './logic.js';
+import { NOT_HERE, isPick, isPlaceholder, partLength, partOf, runOf } from './logic.js';
 import { line, start } from './main.js';
+import { idleFor, keepNewest, mayLeave } from './newest.js';
+import { Opener, writes } from './opener.js';
 import { startRelay } from './relay.js';
 import { State } from './state.js';
+import { dlJobs } from './tubedl.js';
 import { $, ask, esc, icon, put } from './ui.js';
 
-const link = new Link(), state = new State(link); let told = '', drag = false; // why the projector window didn't open, or that it opened on this display
-const ctx = { phone: false, state, link, own: null, get show() { return state.show; }, get s() { return link.on ? link.status : null; }, get can() { return !!this.s?.ready; }, position() { return this.s?.position ?? 0; }, bedAt() { return this.s?.bg?.at ?? 0; }, say: (order, extra) => !link.on && ['choose', 'cancel'].includes(order) ? stand(extra?.id, extra?.lend) : link.say(order, extra), place, stand };
+const link = new Link(), state = new State(link), opener = new Opener(link, () => { desk(); page.draw(); }); let told = ''; // why the projector window didn't open
+const ctx = { phone: false, keys: true, state, link, own: null, get show() { return state.show; }, get s() { return link.on ? link.status : null; }, get can() { return !!this.s?.ready; }, position() { return this.s?.position ?? 0; }, bedAt() { return this.s?.bg?.at ?? 0; }, say: (order, extra) => !link.on && ['choose', 'cancel'].includes(order) ? stand(extra?.id, extra?.lend) : link.say(order, extra), place, stand };
 // Where the show was when the projector window closed. The player wrote it down there, and goes on from the same place.
 function place() { try { const w = JSON.parse(localStorage.getItem('wedding-show-where')); return w.show === state.show.id && Date.now() - w.when < 12 * 3600e3 ? w : null; } catch { return null; } }
 
@@ -21,36 +24,40 @@ function stand(id, lend = null) {
   Object.assign(w, { on: on && (!id || on.id === id) ? on : null, stood: on, nextId: id, plan: id && !isPick(id) ? id : null, lent: [...(w.lent || []).filter(x => x.id !== lend?.id), ...(lend ? [lend] : [])].slice(-10) }); try { localStorage.setItem('wedding-show-where', JSON.stringify(w)); } catch { /* the disk is full: it stays as it was */ } page.draw();
 }
 
-// Another laptop is on the projector. A page that was just opened here follows it then, the way a phone does. Somebody who pressed "Use this laptop" stays here, so that a second laptop can take over.
+// Another laptop has its projector on, and this one hasn't. This page follows it then as a remote device, the way a phone does: at once when it was just opened, and later as soon as nobody is in the middle of something here.
+// Somebody who chose this laptop on purpose stays here, until its own projector was on.
 const stays = () => { try { return sessionStorage.getItem('here') === 'yes'; } catch { return true; } };
+const full = () => { try { return Date.now() < Number(sessionStorage.getItem('full')); } catch { return false; } }; // the page that follows got no connection a moment ago
 const sending = () => !!link.relay?.saving || Object.values(state.show?.files || {}).some(f => !f.online && !isPlaceholder(f) && !state.away.has(f.id) && !state.missing.has(f.id)); // files that were added here go online from this page
 const follow = async () => {
   if (sending() && await ask('Files from this laptop are still going online', [['yes', 'Follow anyway'], ['no', 'Stay here', 'mint']], [`<li class="warns">${icon('warn')}<span>They stop until this page is open again</span></li>`]) !== 'yes') return;
-  try { sessionStorage.removeItem('here'); } catch { /* it asks again */ } location.assign('/phone.html');
+  try { sessionStorage.removeItem('here'); } catch { /* it asks again */ } mayLeave(true); location.assign('/phone.html');
 };
-// Only the initial answer can choose a different laptop. A later projector gets the manual Follow button.
-function startup() {
-  if (!link.relay?.online) return;
-  link.removeEventListener('status', startup);
-  setTimeout(() => {
-    if (link.relay?.online && link.relay.other && !link.on && !stays() && !state.busy && !state.timer && !page.editor.mode && !sending()) location.replace('/phone.html');
-  }, 1000);
-}
-link.addEventListener('status', startup);
-setTimeout(() => link.removeEventListener('status', startup), 2500);
+const inUse = () => page.inUse || !!state.busy && !state.busy.quiet || !!state.timer || !!state.saveError || !!dlJobs.size || sending(), opened = performance.now(); let since = 0, beside = 0;
+setInterval(() => {
+  // Another laptop leads the show now, and the projector window of this one plays along with it (along.js). So this page follows that laptop too.
+  if (link.on && link.status.along) { beside ||= performance.now(); if (performance.now() - beside > 800 && !inUse() && mayLeave()) { try { sessionStorage.removeItem('here'); } catch { /* it asks again */ } location.replace('/phone.html'); } return; } beside = 0;
+  if (ctx.can && stays()) try { sessionStorage.removeItem('here'); } catch { /* it stays here */ }
+  if (!link.relay?.online || !link.relay.other || link.on || stays() || full()) return void (since = 0); const now = performance.now(); since ||= now; const first = since - opened < 4000;
+  if (now - since > (first ? 1000 : 3000) && !inUse() && (first || idleFor() > 5000) && mayLeave()) location.replace('/phone.html');
+}, 500);
 
 // A projector window from before the update holds the line to the phones and saves the show by its old rules, so this page takes the line from it. The same for another tab of this page that is from before.
-const before = s => s.fades !== 2; let taken = false; link.addEventListener('status', () => { if (!taken && state.show && (link.on && link.status.ready && before(link.status) || link.relay && !(link.relay.knows >= 6))) { taken = true; startRelay(true); } });
+const before = s => s.fades !== 2 || !s.stamp; let taken = false; link.addEventListener('status', () => { if (!taken && state.show && (link.on && link.status.ready && before(link.status) || link.relay && !(link.relay.knows >= 7))) { taken = true; startRelay(true); } });
 
-const little = (job, text) => `<button class="little" data-${job}>${text}</button>`;
+const CLICK = 'Click once on the projector window to allow sound', little = (job, text) => `<button class="little" data-${job}>${text}</button>`;
 function warns() {
   const { show, s } = ctx, list = []; if (!show) return [line('Opening the show…', { bad: false, sign: 'clock' })];
-  if (s?.unplugged && !s.twoScreens) list.push(line('The projector is unplugged. Check its cable and the projector.'));
-  else if (s && !s.ready && (drag || !screen.isExtended)) list.push(line(screen.isExtended ? 'Drag the new window to the projector, then press “Fill the projector”.' : 'No second display found. To try it on this laptop, click the small window.', { bad: false, sign: 'laptop' }));
+  const others = link.relay?.others || [], theirs = x => x.name ? `“${esc(x.name)}”` : 'Another laptop', there = onAlong();
+  if (there && !screen.isExtended) list.push(line(`${theirs(there)} has the projector. The sound comes from this laptop.`, { bad: false, sign: 'laptop', more: little('do="handOver"', 'Hand over') }));
+  else if (s?.unplugged && !s.twoScreens) list.push(line(`The projector is unplugged. ${others.length ? `${theirs(others[0])} has its projector on.` : 'Check its cable and the projector.'}`, { more: others.length ? little('do="over"', 'Follow it') : '' }));
+  else if (s && !s.ready && (opener.drag || !screen.isExtended)) list.push(line(screen.isExtended ? 'Drag the new window to the projector, then press “Fill the projector”.' : 'No second display found. To try it on this laptop, click the small window.', { bad: false, sign: 'laptop' }));
   else if (told && !s) list.push(line(esc(told), { sign: 'laptop' }));
+  if (opener.says) list.push(line(opener.says, { sign: 'laptop' })); if (there?.problem || there?.stuck === 'sound') list.push(line(`${theirs(there)}: ${esc(there.problem || CLICK)}`, { sign: 'laptop' }));
+  if (s?.alone && !link.relay?.along?.some(x => x.name === s.alone)) list.push(line(`“${esc(s.alone)}” doesn’t answer, so this laptop goes on alone. If it still plays the sound, press there too.`, { sign: 'laptop' }));
   if (s?.ready && before(s)) list.push(line('The projector window is from before the update. Close it and open it again.', { sign: 'laptop' }));
-  if (link.relay?.other && s?.ready) list.push(line('Two laptops have the projector on', { more: little('do="take"', 'Close the other one') }));
-  if (link.relay?.other && !s) list.push(line('Another laptop is on the projector', { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
+  const loud = s?.ready && (s.state === 'playing' || s.bed) ? others.filter(x => x.plays) : []; if (loud.length) list.push(line(loud.length > 1 ? `${loud.length + 1} projectors are playing: this one, ${loud.map(theirs).join(', ')}` : `${theirs(loud[0])} plays on its own projector at the same time`, { sign: 'laptop' }));
+  if (others.length && !s) list.push(line(`${theirs(others[0])} has its projector on`, { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
   for (const [text, more] of ctx.ears.lines()) list.push(line(text, { more }));
   if (state.saveError) list.push(line(esc(state.saveError), { more: little('job="save"', 'Save again') }));
   if (link.relay?.full && !state.saveError) list.push(line('The laptop is full, so changes from the phones can’t be saved here. Delete files that Windows doesn’t need.'));
@@ -59,62 +66,56 @@ function warns() {
   if (bad.length) list.push(line(bad.length === 1 ? `<b>${esc(bad[0].part.name)}</b>: ${esc(bad[0].text)}` : `<b>${bad.length} items can’t play</b>: ${esc(bad.slice(0, 3).map(x => x.part.name).join(', '))}${bad.length > 3 ? ' and more' : ''}`, { more: show.lock ? '' : little(`open="${bad[0].part.id}"`, `${icon('pencil')}Open${bad.length > 1 ? ' the first' : ''}`) }));
   return list;
 }
+// Another laptop plays along with this one, and its projector shows it: the cable is there now.
+const onAlong = () => link.on && link.relay?.along?.find(x => x.full) || null;
 // The sign is only calm while the projector window fills its screen. That counts with one screen too: at the hall that means the laptop doesn't see the projector.
 function projector() {
-  const s = ctx.s, b = $('#projector'), good = s?.ready && s.fullscreen, text = !s ? 'Projector <span>off</span>' : s.ready && !good ? 'Put projector <span>back</span>' : 'Projector'; if (s?.ready) told = '';
+  const s = ctx.s, b = $('#projector'), good = s?.ready && (s.fullscreen || !!onAlong() && !screen.isExtended), text = !s ? 'Projector <span>off</span>' : s.ready && !good ? 'Put projector <span>back</span>' : 'Projector'; if (s?.ready) told = '';
   const left = state.toDownload.length, k = $('#offlineKey'); put(k, `${icon('download')}<span class="t">Offline <span>files</span></span>${left ? `<small class="tag">${left} left</small>` : ''}`); k.title = left ? `${left} ${left === 1 ? 'file isn’t' : 'files aren’t'} on this laptop yet` : '';
   b.className = `link${good ? '' : ' bad'}`; b.disabled = !!good; b.dataset.do = !s ? 'open' : s.ready ? 'putBack' : 'fill'; b.title = !s ? 'Open the projector' : s.ready ? '' : screen.isExtended ? 'Fill the projector' : 'Show the small window'; put(b, `${icon('laptop')}<span class="t">${text}</span><i class="dot"></i>`);
 }
+
 const jobs = {
   follow,
-  // Only one laptop has the projector. When another one has it, it closes there, but only after a yes and when it could be opened here.
-  take: () => link.tell({ to: 'relay', type: 'take' }),
-  open: async () => {
-    const move = link.relay?.other && !link.on; if (move && await ask('Move the projector to this laptop?', [['yes', 'Move it here', 'bad'], ['no', 'Cancel']], [`<li class="warns">${icon('warn')}<span>It closes on the other laptop</span></li>`]) !== 'yes') return;
-    const how = await link.open(); if (move && how !== 'blocked') jobs.take(); // the window of this page doesn't hold the line yet, so this still goes out from here
-    told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; drag = how === 'same'; page.draw();
+  // The cable went to another laptop that has a show of its own, and this one follows it. Its own projector window closes, and with it the sound of this laptop.
+  over: async () => {
+    const s = link.status; if (link.on && (s.state === 'playing' || s.bed) && await ask('This laptop is still playing', [['yes', 'Stop it and follow', 'bad'], ['no', 'Cancel']]) !== 'yes') return; closes();
   },
+  // The other laptop plays along with this one already, so it simply goes on when the projector window here closes.
+  handOver: async () => { const to = onAlong(); if (to && await ask(`Is the speaker cable in ${to.name ? `“${to.name}”` : 'the other laptop'} too?`, [['yes', 'Yes, hand over', 'go'], ['no', 'Not yet']], [...(to.stuck === 'sound' ? [`<li class="warns">${icon('warn')}<span>It has no sound yet. Click once on its projector window first</span></li>`] : []), `<li class="warns">${icon('warn')}<span>The sound of this laptop stops</span></li>`]) === 'yes') closes(); },
+  open: async () => { const how = await opener.open(); told = how === 'blocked' ? 'The browser blocked the window. Allow pop-ups for this page, then press again.' : ''; page.draw(); },
   useHall: () => ctx.ears.hall(true), keepHall: () => ctx.ears.hall(false), showOuts: () => ctx.ears.names(), noEars: () => ctx.ears.forget(),
   files: () => page.drawers.open('offline'), fill: () => { if (!screen.isExtended) link.find()?.focus(); link.fill(); }, putBack: async () => { if (ctx.s?.unplugged && !ctx.s.twoScreens) { state.failures = [{ name: 'Projector', why: 'No second display found. Check the cable, then choose Extend in Windows (Windows key + P).' }]; return state.fire(); } if (await link.putBack() === false) { state.failures = [{ name: 'Projector', why: 'Click the projector window twice to fill the screen.' }]; state.fire(); } },
 };
+const closes = async () => { link.say('close'); for (let i = 0; i < 40 && link.on; i++) await new Promise(ok => setTimeout(ok, 100)); if (!link.on) follow(); };
 const page = start(ctx, { warns, jobs, after: v => v && projector() });
 
-// ---- the keyboard, and a clicker ----
-let wanted = null; const volume = step => { if (!ctx.can) return; if (ctx.s.bed && ctx.s.apart) return page.bedStep(step); if (ctx.s.muted) return step > 0 && page.turnSound(true); const low = ctx.s.quiet && !!ctx.s.master, was = low ? ctx.s.speech : link.status.master; wanted = Math.min(low ? speechMost(ctx.show) : 1, Math.max(0, Math.round((wanted ?? was) * 100 + step) / 100)); low ? page.talk(wanted) : link.say('master', { value: wanted }); clearTimeout(volume.timer); volume.timer = setTimeout(() => { wanted = null; }, 700); };
-document.addEventListener('keydown', e => {
-  if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !state.show || page.editor.dragging || $('dialog[open]')) return;
-  if (e.target.matches?.('input:not([type=range]),textarea,select')) return;
-  if (e.target.matches?.('input[type=range],[role=slider]') && /^(Arrow|Home|End|Page)/.test(e.key)) return; // they move the slider
-  if (e.key === 'F5' && link.on) return e.preventDefault(); // a clicker's start button. Ctrl+R still opens the page again
-  if (e.key === 'Escape' && $('#stage').classList.contains('whole')) return $('#less').click();
-  if (page.drawers.on) return page.drawers.key(e); // it lies over the show, so its keys turn its own pages
-  if (page.typed(e)) return; if (e.key === 'Escape' && page.escape()) return e.preventDefault();
-  if (page.editor.mode === 'edit' && !/^Page/.test(e.key)) { if (e.key === ' ' && !e.target.matches?.('button,a,summary')) e.preventDefault(); return; } // somebody is writing: a key that missed its field never reaches the guests. A clicker still works
-  if (['ArrowDown', 'ArrowUp'].includes(e.key) || /^[1-9]$/.test(e.key)) { // these only choose
-    e.preventDefault(); const s = ctx.s, all = state.show.parts, parts = all.filter(p => !state.problem(p)).map(p => p.id); if (!s?.ready || !parts.length) return;
-    const step = e.key === 'ArrowDown' ? 1 : -1, at = s.state === 'waiting' || s.chosen ? s.nextId : s.currentId, from = parts.indexOf(isPick(at) ? s.nextId : at); let to = from < 0 ? 0 : from + step; if (parts[to] === s.currentId) to += from < 0 ? 1 : step; // the one that plays is passed over
-    const id = /^\d$/.test(e.key) ? parts.find(x => x === all[e.key - 1]?.id) : parts[to]; if (id && id !== s.currentId) ctx.say('choose', { id }); return;
-  }
-  if (['+', '=', '-'].includes(e.key)) { e.preventDefault(); return volume(e.key === '-' ? -stepOf('volume') : stepOf('volume')); }
-  if (['<', ',', '>', '.'].includes(e.key)) { e.preventDefault(); return page.jump('<,'.includes(e.key) ? -stepOf('time') : stepOf('time')); }
-  if (e.key === 'Enter' && document.activeElement?.matches('button,a,summary')) return; // someone is moving with Tab
-  const order = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (!order) return;
-  if (page.v?.fresh && order === 'next') return e.preventDefault(); // somebody else has just chosen, so this press was meant for the same thing
-  e.preventDefault(); const s = ctx.s, on = { black: !s?.black, quiet: !s?.quiet }[order]; if (!e.repeat) ctx.say(order, order === 'keep' ? { one: true, how: 'endless', ...(s && before(s) ? { on: !s.song } : {}) } : on === undefined ? {} : { on }); // holding a key down counts once
-});
-document.addEventListener('keyup', e => { if (e.key === ' ' && !e.target.matches?.('input,textarea') && !$('dialog[open]') && !page.drawers.on && page.editor.mode !== 'edit') e.preventDefault(); });
+startKeyboard(ctx, page);
 
 // ---- phones: what this window can do for them ----
-const desk = () => link.tell({ to: 'relay', type: 'desk', desk: { folder: state.folder?.name ?? null, folderReady: state.folderReady, busy: state.busy, failures: state.failures, theirs: state.theirs && { changed: state.theirs.changed, parts: state.theirs.parts.length }, checked: state.checked || null, checkedAt: state.checkedAt || 0, cant: [...state.cant], away: state.toDownload.length, awaySize: state.toDownload.reduce((a, f) => a + f.size, 0) } });
+const desk = () => link.tell({ to: 'relay', type: 'desk', desk: { folder: state.folder?.name ?? null, folderReady: state.folderReady, busy: state.busy, failures: state.failures, theirs: state.theirs && { changed: state.theirs.changed, parts: state.theirs.parts.length }, checked: state.checked || null, checkedAt: state.checkedAt || 0, stuck: Date.now() < opener.asked ? 'popups' : '', cant: [...state.cant], away: state.toDownload.length, awaySize: state.toDownload.reduce((a, f) => a + f.size, 0) } });
 let deskTimer = 0; const deskSoon = () => { deskTimer ||= setTimeout(() => { deskTimer = 0; desk(); }, 300); };
-const forPhones = { desk, checks: () => state.checks(), get: () => folderJob(() => state.get()), send: () => folderJob(() => state.send()), theirs: () => state.useTheirs(), download: () => state.busy && !state.busy.quiet || state.download(), mine: () => folderJob(() => state.send(true)), seen: () => { state.failures = []; state.fire(); } };
+const forPhones = { desk, projector: () => opener.byItself(), typing: () => document.hasFocus() && writes(document.activeElement) && idleFor() < 4000 && link.say('typing'), checks: () => state.checks(), get: () => folderJob(() => state.get()), send: () => folderJob(() => state.send()), theirs: () => state.useTheirs(), download: () => state.busy && !state.busy.quiet || state.download(), mine: () => folderJob(() => state.send(true)), seen: () => { state.failures = []; state.fire(); } };
 function folderJob(work) { if (state.folderReady) return work(); state.failures = [{ name: 'The shared folder', why: 'Press “Get new files” in Offline files once on the laptop, so the browser there allows it.' }]; state.fire(); }
 link.addEventListener('job', ({ detail }) => forPhones[detail]?.()); link.addEventListener('changed', () => state.show && state.sync());
 for (const t of ['online', 'offline']) addEventListener(t, () => state.show && state.look().then(() => state.fire()));
 state.addEventListener('change', deskSoon); setInterval(desk, 20000);
 
 link.addEventListener('status', () => { const s = link.status; if (s?.song === 'endless') state.findLoops(s.trackId); }); state.addEventListener('change', () => { state.findLoops(); state.findShapes(); state.findLoud(); state.testFiles(); }); setInterval(() => { state.testFiles(); state.findShapes(); state.findLoud(); state.tidy(); }, 20000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+keepNewest({ busy: () => inUse() || link.relay?.making, on: () => link.on });
 addEventListener('beforeunload', e => { if (state.busy && !state.busy.quiet || state.timer || page.editor.changed) { e.preventDefault(); state.save(); } });
 
 page.draw(); await state.load(); new KeepUp(state); startRelay(); page.draw(); document.body.dataset.app = 'laptop';
+
+// On the page that follows another laptop the projector was wanted on this one. It opens once the newest show is here, or the browser wants a click for it, and then it asks. What the other laptop played on meanwhile counts too.
+let open = null; try { open = sessionStorage.getItem('open'); sessionStorage.removeItem('open'); } catch { /* then it is opened with its button */ }
+if (open) {
+  const from = Date.now(); while (!link.relay?.merged && Date.now() - from < 5000) await new Promise(ok => setTimeout(ok, 100));
+  const w = place(), part = w?.plays && w.on && partOf(state.show, w.on.id), catchUp = () => {
+    if (!part) return; const now = Date.now(), at = Math.max(w.on.at, Math.min(partLength(part, state.show.files) - 2, w.on.at + (now - w.when) / 1000)); try { localStorage.setItem('wedding-show-where', JSON.stringify({ ...w, on: { ...w.on, at }, when: now, plays: undefined })); } catch { /* it goes on from a little before */ }
+  };
+  if (!link.on) {
+    opener.of = open === 'yes' ? null : open; catchUp(); if (await opener.open() !== 'blocked') opener.fresh = Date.now() + 15000;
+    else if (await ask('Open the projector on this laptop?', [['yes', 'Open it', 'go'], ['no', 'Not yet']]) === 'yes') { catchUp(); jobs.open(); } page.draw();
+  }
+}

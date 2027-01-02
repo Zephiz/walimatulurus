@@ -399,7 +399,7 @@ function pickPart(show, fileId) {
   const part = Object.assign(newPart({ video: 'video', song: 'music', photo: 'photos' }[f.type], titleOf(f)), { id: pickId(f.id), list: listOf(f) });
   if (f.type === 'photo') return Object.assign(part, { photos: [f.id], atEnd: 'silence' });
   if (f.type === 'video') part.video = f.id; else part.songs = [f.id];
-  const same = show.parts.find(p => tracksOf(p).length === 1 && tracksOf(p)[0] === f.id); if (same) for (const k of ['start', 'end', 'volume', 'fadeIn', 'fadeOut', 'picture', 'cover', 'face']) part[k] = same[k];
+  const same = show.parts.find(p => tracksOf(p).length === 1 && tracksOf(p)[0] === f.id); if (same) for (const k of ['start', 'end', 'volume', 'fadeIn', 'fadeOut', 'picture', 'cover', 'face', 'fill']) part[k] = same[k];
   return part;
 }
 // A part of the day, the background music, or a file from a list.
@@ -411,6 +411,14 @@ export function follower(show, id) {
   const list = lists(show)[which], at = list.indexOf(f), next = at < 0 ? null : list[at + 1]; return next ? pickPart(show, next.id) : null; // one that is only lent has no place in the list
 }
 
+// One show on two laptops: one leads, and the other plays along (along.js). When the line between them was gone for a while, both may lead. took: how often it was taken over, n: how often something was pressed (a step of a volume counts almost nothing), and split: how much that was when it was taken over.
+// The one that took it over keeps it when somebody pressed something for it since then, or when the other one was asleep (then n is below zero). Else the one that had it before leads again.
+const before = (a, b) => a.n !== b.n ? a.n > b.n : a.id < b.id;
+export function leads(a, b) { if (a.took === b.took) return before(a, b); const [late, old] = a.took > b.took ? [a, b] : [b, a], from = late.split ?? 0, here = late.n - from; return (late === a) === (here > 0.5 || here > 0 && old.n - from < 0.5 || old.n < from); }
+// Was nothing pressed on either of them since then?
+export const calm = (a, b) => { const from = (a.took > b.took ? a : b).split ?? 0; return a.n - from < 0.5 && b.n - from < 0.5; };
+// Does the place in the item that is on move now? Not while it waits for the one before to fade, and not while it goes to another second.
+export const runsNow = s => s?.runs ?? (s?.state === 'playing' && !s.held);
 export function clock(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = String(s % 60).padStart(2, '0');
@@ -735,5 +743,5 @@ export const ytAccessHeaders = () => {
   try { const id = localStorage.getItem('phone'); if (id) h['X-Device-Id'] = id; } catch { /* none */ }
   return h;
 };
-// On a laptop YouTube is always allowed; on a phone it follows the existing Remote control access switch (link.barred from remote.js).
+// On a laptop YouTube is always allowed; on a phone it follows the existing Remote control access switch (link.barred from remote-link.js).
 export const ytAllowedHere = (phone, link) => !phone || !link?.barred;

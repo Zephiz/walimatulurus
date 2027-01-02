@@ -510,7 +510,7 @@ export function startEditor(ctx, redraw) {
     sortFile, ytFromTube, clearYtSwap: () => { if (ytReplace.oldId) { endYtReplace(); redraw(); } },
     get mode() { return mode; }, get lifting() { return lifting; }, get dragging() { return dragging.on; }, get changed() { return changed(); }, get what() { return back() ? 'Background' : 'Item'; }, get tab() { return back() ? 'Background' : at() < 0 && !runWith(state.show, draft.id) ? 'New item' : 'Item'; }, get holds() { return draft ? draft.songs.length + draft.photos.length + !!draft.video + !!draft.picture : 0; }, has, rows, open, arrange, leave, escape, take, stopListening, takes, get aims() { return !!goal && !library.day; }, get webs() { return webs(); }, cuts: f => mode === 'edit' && !swaps() && f.type === 'song' && !!draft?.songs.includes(f.id),
     draw() {
-      const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own) ? ctx.s.currentId : null; if (now && now !== heard && (!ears.alone || ear && ear.el === web)) stopListening(); heard = now; // the show starts, so listening here stops: both come out of the same speakers. In headphones it goes on
+      const now = ctx.s?.state === 'playing' && (!ctx.phone || ctx.own || ctx.beside) ? ctx.s.currentId : null; if (now && now !== heard && (!ears.alone || ear && ear.el === web)) stopListening(); heard = now; // the show starts, so listening here stops: both come out of the same speakers. In headphones it goes on
       if (state.locked && mode === 'arrange') { setMode(null); } if (mode === 'edit' && !menu && !held) fill(); else drawNews();
     },
   };
