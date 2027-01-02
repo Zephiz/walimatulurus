@@ -88,12 +88,10 @@ const page = (message, name) => `<!doctype html><html lang="en"><head><meta char
 const loginFor = first => (status, message = '', name = first) => withSafe(new Response(page(message, name), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }));
 
 const SIGNED = 'HttpOnly; Secure; SameSite=Lax', nameCookie = name => `${NAME}=${encodeURIComponent(name)}; Path=/; Max-Age=${name ? 400 * 86400 : 0}; Secure; SameSite=Lax`, over = (jar, path = '/') => `${jar}=; Path=${path}; Max-Age=0; Secure; SameSite=Lax`; // nameCookie: the app reads it, so it isn't HttpOnly
-// What a browser still has under an earlier name gets the name of today, with the time that is left.
+// A sign-in that the browser still has under an earlier name gets the name of today, with the time that is left. The name of the device goes along in the page itself (earlier.js), so a page from before that is still open keeps it.
 async function renamed(request, env, now = Date.now()) {
-  const list = [], was = await earlier(request, env, now), name = oldName(request);
-  if (was) { if (!await counts(cookie(request, COOKIE), env, now)) list.push(`${COOKIE}=${was.value}; Path=/; Max-Age=${Math.floor((parseInt(was.value) - now) / 1000)}; ${SIGNED}`); list.push(over(was.name)); }
-  if (name) { if (cookie(request, NAME) === undefined && named(request)) list.push(nameCookie(named(request))); list.push(over(name[0])); }
-  return list;
+  const was = await earlier(request, env, now); if (!was) return [];
+  return [...(await counts(cookie(request, COOKIE), env, now) ? [] : [`${COOKIE}=${was.value}; Path=/; Max-Age=${Math.floor((parseInt(was.value) - now) / 1000)}; ${SIGNED}`]), over(was.name)];
 }
 
 // The sender may leave out the length, so stop reading as soon as it is too much.
