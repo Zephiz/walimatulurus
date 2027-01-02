@@ -17,6 +17,9 @@ const heard = x => sounds(x).map(s => s.id), together = (w, most = 0.05) => { co
 test('the cable moves while a film is on: both are in time, and when the first laptop closes, the other one goes on without a jump', async () => {
   const w = await two(), from = now(); together(w); assert.equal(w.phone, 'laptopA'); w.a.close(); await run(8000); const b = is(w.b); assert.deepEqual([b.does, b.state, b.item, b.moves], ['leads', 'playing', 'itemfilm', true]); assert.deepEqual(w.jumps(w.b, from), []); assert.equal(w.phone, 'laptopB'); fine();
 });
+test('a window that takes a moment to close says goodbye once, so the other laptop leads at once and nobody thinks that the first one is lost', async () => {
+  for (const takes of [0, 20, 300, 900]) { const w = await two(), from = now(); w.a.close(takes); await run(1000); assert.deepEqual([is(w.b).does, w.b.peek().alone, is(w.b).moves], ['leads', null, true], `${takes} ms`); await run(6000); assert.deepEqual([w.phone, w.b.peek().alone], ['laptopB', null]); assert.deepEqual(w.jumps(w.b, from), []); fine(); }
+});
 test('without internet on the first laptop, what was pressed for the projector stays, whatever somebody presses on the other one', async () => {
   const w = await two(); w.A.offline(); await run(13000); w.say('play', { id: 'itemfil2' }); await run(5000); w.A.order('pause'); await run(1000); for (let i = 15; i >= 0; i--) { w.A.order('master', { value: i * 0.05 }); await run(60); }
   await run(20000); const from = now(); w.A.back(); await run(10000); const b = is(w.b); assert.deepEqual([b.does, b.state, b.item, b.volume], ['leads', 'playing', 'itemfil2', 0.8]); assert.deepEqual(w.jumps(w.b, from), []); assert.equal(is(w.a).item, 'itemfil2'); together(w); fine();

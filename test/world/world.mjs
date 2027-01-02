@@ -186,7 +186,8 @@ export class Win {
     const get = (spec, from) => { const name = path.basename(spec); if (this.cache.has(name)) return this.cache.get(name); const m = name === 'store.js' ? new vm.SourceTextModule(storeText, { context: this.context, identifier: 'store.js' }) : name === 'cloud.js' ? synthetic({ removeOnline() {}, upload: async () => {}, uploadSmall: async () => {}, uploadThumb: async () => {} }, this.context) : name === 'small.js' ? synthetic({ makeSmall: async () => null, worthIt: () => false }, this.context) : new vm.SourceTextModule(jsOf(name), { context: this.context, identifier: name }); this.cache.set(name, m); return m; };
     const m = new vm.SourceTextModule(text, { context: this.context, identifier: id }); await m.link((spec, ref) => get(spec, ref.identifier)); await m.evaluate(); return m.namespace;
   }
-  close() { if (this.closed) return; try { this.events.dispatchEvent(new Event('pagehide')); } catch (e) { report(this, e); } for (const f of this.closing.splice(0)) f(); this.closed = true; this.machine.windows.delete(this); for (const h of [...this.machine.held.values()]) if (h.win === this) this.machine.free(h); this.machine.waiting = this.machine.waiting.filter(w => w.win !== this); }
+  // takes: a real window lives on for some milliseconds after it was told that it closes.
+  close(takes = 0) { if (this.closed) return; if (!this.left) try { this.left = true; this.events.dispatchEvent(new Event('pagehide')); } catch (e) { report(this, e); } if (takes) return void at(takes, () => this.close(), this); for (const f of this.closing.splice(0)) f(); this.closed = true; this.machine.windows.delete(this); for (const h of [...this.machine.held.values()]) if (h.win === this) this.machine.free(h); this.machine.waiting = this.machine.waiting.filter(w => w.win !== this); }
 }
 
 // ---------------------------------------------------------------- what the tests use

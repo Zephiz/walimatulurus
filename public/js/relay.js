@@ -13,7 +13,7 @@ const PLAY = { pause: 'Paused', resume: 'Continued', play: 'Started', pick: 'Cho
 class Relay {
   // held: the newest show from the internet, that isn't saved on this laptop yet.
   constructor(held = null) {
-    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.work = Promise.resolve(); this.near = new Map(); this.with = new Map(); this.shown = 0; // near: the other laptops with a projector of their own. with: those that play along with this one. shown: when this one last said that it has a projector
+    this.line = new BroadcastChannel('wedding-show'); this.phones = 0; this.watch = 0; this.pictureAt = 0; this.last = null; this.saving = null; this.making = null; this.gaveUp = new Map(); this.over = false; this.left = 0; this.work = Promise.resolve(); this.near = new Map(); this.with = new Map(); this.shown = 0; // near: the other laptops with a projector of their own. with: those that play along with this one. shown: when this one last said that it has a projector
     this.ids = null; this.who = new Map(); // ids: the phones that are connected. who: which phone each of them is, as it said itself
     this.status = null; this.heard = 0; this.desk = null; this.deskHeard = 0; this.key = ''; this.at = 0; this.place = null;
     this.line.onmessage = ({ data }) => this.local(data);
@@ -22,9 +22,11 @@ class Relay {
     this.room.addEventListener('message', ({ detail }) => this.phone(detail).catch(error => console.error(error)));
     this.stopBeat = every(1000, () => { this.present(); this.state(); this.tell(); this.saveFiles(); });
     this.say({ to: 'guest', order: 'hello' }); this.say({ to: 'control', type: 'job', job: 'desk' }); if (held) this.sync({ show: held, first: true });
-    addEventListener('pagehide', this.bye = () => { this.state(undefined, true); if (this.shown) this.room.send({ type: 'presenting', on: false, plays: false, device: me.id }); }); // the other devices know at once that this window closes, so a laptop that plays along goes on without a gap
+    addEventListener('pagehide', this.bye = () => { this.state(undefined, true); if (this.shown) this.room.send({ type: 'presenting', on: false, plays: false, device: me.id }); this.left = Date.now(); }); // the other devices know at once that this window closes, so a laptop that plays along goes on without a gap
   }
   say(message) { if (!this.over) this.line.postMessage(message); }
+  // A window that closes lives on for a moment. It has said so, and must not say after that that it is here.
+  get leaves() { return Date.now() - this.left < 3000; }
   get allowed() { return localStorage.getItem('phones') !== 'off'; }
   // Remote control off, for all of them or for one: they still see everything, and change nothing. Which ones are off is kept on this laptop, by the mark of the phone.
   get off() { try { return JSON.parse(localStorage.getItem('phonesOff')) || []; } catch { return []; } }
@@ -70,12 +72,12 @@ class Relay {
   get film() { const s = this.status; return s?.currentId && s.shows?.kind === 'video' ? { id: s.currentId, at: s.position + (runsNow(s) ? (Date.now() - (s.stamp ?? this.heard)) / 1000 : 0) } : null; }
   // This laptop has its projector on: said at once, again every few seconds, when it plays or stops, and when it ends. asked: another laptop has just come.
   present(asked = false) {
-    const s = this.status && Date.now() - this.heard < 3000 ? this.status : null, on = !!s?.ready, plays = on && (s.state === 'playing' || !!s.bed); if (!this.room.open || !on && !this.shown || on && !asked && plays === this.plays && Date.now() - this.shown < 5000) return;
+    const s = this.status && Date.now() - this.heard < 3000 ? this.status : null, on = !!s?.ready, plays = on && (s.state === 'playing' || !!s.bed); if (this.leaves || !this.room.open || !on && !this.shown || on && !asked && plays === this.plays && Date.now() - this.shown < 5000) return;
     this.shown = on ? Date.now() : 0; this.plays = plays; this.room.send({ type: 'presenting', on, plays, device: me.id, name: me.name, one: s?.one, place: s && this.film });
   }
   // ---- to the phones ----
   state(phone, closes = false) {
-    if (this.over || !this.phones || !this.room.open) return;
+    if (this.over || this.leaves || !this.phones || !this.room.open) return;
     const now = Date.now(), s = !closes && this.status && now - this.heard < 3000 ? this.status : null, { position, level, sound, bg, stamp = this.heard, drops, ...rest } = s || {}, late = s && runsNow(s) ? (now - stamp) / 1000 : 0;
     const { off, along } = this, key = JSON.stringify([rest, this.allowed, off, along, me.name, { ...bg, at: 0 }]), line = position + late - (late ? now / 1000 : 0), same = Math.abs(line - this.place) < 0.03;
     if (!phone && key === this.key && (!s || same) && now - this.at < 2000) return; // what plays stood still for a moment, or was moved: the pictures on the other devices have to know it at once
