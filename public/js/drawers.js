@@ -23,7 +23,7 @@ export function startDrawers(ctx, redraw) {
   const inside = $('.in', box), here = THIS, says = () => ctx.s, hasLaptop = () => !!link.box && link.room?.open;
   // Every page is the newest one when it is opened. But the laptop keeps its version while the projector is on, and a page can stay open for days. So both look by themselves whether there is a newer one, and say so. ahead: that one. looked: there was an answer. note: what is said about it, ready for the page.
   let ahead = '', looked = false; const online = () => fetch('/files.json', { cache: 'no-store', signal: AbortSignal.timeout?.(20000) }).then(r => r.ok ? r.json() : { error: r.status === 401 ? 'signed-out' : 'offline' }).catch(() => ({ error: 'offline' }));
-  const ownVersion = async () => { version ||= await caches?.open('version').then(c => c.match('/__now')).then(r => r?.text()).catch(() => '') || ''; return version; };
+  const ownVersion = async () => { version ||= await caches?.match('/__now').then(r => r?.text()).catch(() => '') || ''; return version; };
   const peek = async () => { if (!await ownVersion() || offlineVersion || updating || document.visibilityState === 'hidden') return; const { version: there } = await online(); if (!there || updating) return; looked = true; ahead = there === version ? '' : there; if (ahead) note = ''; redraw(); };
   ownVersion().then(redraw).then(peek); setInterval(peek, 300000); addEventListener('online', peek); document.addEventListener('visibilitychange', peek);
 

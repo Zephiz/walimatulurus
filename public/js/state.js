@@ -488,7 +488,7 @@ export class State extends EventTarget {
     if (s?.ready && s.background && (s.bedMuted || !s.bedVolume)) add(false, '', 'The sound of the background is off. Press the speaker sign beside its volume');
     add(!!s?.fullscreen && s.twoScreens, 'It fills the second display', s?.twoScreens === false || !screen.isExtended ? 'No second display found. Connect it and choose Extend in Windows (Windows key + P)' : 'It doesn’t fill the second display yet');
     let offline = false;
-    try { offline = !!await (await caches.open('version')).match('/__now') && !!navigator.serviceWorker?.controller; } catch { /* stays false */ }
+    try { offline = !!await caches.match('/__now') && !!navigator.serviceWorker?.controller; } catch { /* stays false */ }
     add(offline, web.length ? 'The app opens offline. YouTube links need internet' : 'It opens without internet', 'It isn’t ready for use without internet. Close this page and open it again');
     try { const b = await navigator.getBattery?.(); if (b) add(b.charging, 'The laptop is charging', `The laptop is on battery (${Math.round(b.level * 100)}%). Plug it in`); } catch { /* not told */ }
     add(s ? !!s.awake : false, 'The laptop won’t go to sleep during the show', s?.ready ? 'The laptop may go to sleep. In Windows, set Sleep and Screen off to Never' : 'Open the projector first to stop the laptop from sleeping');

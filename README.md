@@ -44,5 +44,5 @@ These belong to the Worker. Set one with `npx wrangler secret put <name>`. Nobod
 - `public/`: the laptop (`index.html`), the projector (`guest.html`), the remote devices (`phone.html`) and what they share (`js/`).
 - `worker/`: the sign-in, the files online, YouTube, and the room that keeps the show and passes presses on.
 - `pages/` and `scripts/`: the address, and everything for publishing.
-- `offline/`: the copy for a Windows laptop without internet. It becomes `offline.zip`. A laptop that has an earlier copy gets the new one by downloading it again, and its earlier folder is deleted. An earlier copy doesn't find the backup on a USB stick from a newer one.
+- `offline/`: the copy for a Windows laptop without internet. It becomes `offline.zip`. A laptop that has an earlier copy gets the new one by downloading it again, and its earlier folder is deleted. Then choose the USB stick there again: until that is done, the laptop goes on reading the earlier backup on the stick.
 - `helper/`: the download helper for a PC at home.
