@@ -467,7 +467,7 @@ export class Player extends EventTarget {
   }
 
   // Only one thing is heard at a time. What was on goes away softly, all the way, and then the next one begins.
-  heard(but) { return this.heardAt > 0.01 && this.slots.some(s => s !== but && s.part && s.tracks.length && s.level > 0.02 && !s.media.paused && !s.media.ended && !s.media.muted) || this.beds.some(b => b.open > 0.02 && b.volume > 0.01 && b.sounds && (b.on || b.ramp) && b.level > 0.02 && !b.media.paused && !b.media.muted); }
+  heard(but) { return this.heardAt > 0.01 && this.slots.some(s => s !== but && s.part && s.tracks.length && s.level > 0.02 && !s.media.paused && !s.media.ended && (mutely || !s.media.muted)) || this.beds.some(b => b.open > 0.02 && b.volume > 0.01 && b.sounds && (b.on || b.ramp) && b.level > 0.02 && !b.media.paused && !b.media.muted); }
   comesIn(slot) {
     const { part, off } = slot, soft = Math.max(0.4, Math.min(part.fadeIn, 2)), over = slot.hides ? Math.max(soft, this.veil) : soft; slot.seenAt = performance.now(); slot.level = part.fadeIn ? 0 : 1; slot.media.volume = this.volumeOf(slot); this.fade(slot, 1, fadesOf(part, slot.files)[0]);
     if (slot.hides) { const { token } = slot; slot.box.style.transitionDelay = `${this.veil}s`; setTimeout(() => { if (token === slot.token) slot.box.style.transitionDelay = '0s'; }, this.veil * 1000 + 100); } // the Display lies over it first, so nobody sees a glimpse of it
@@ -869,8 +869,8 @@ export class Player extends EventTarget {
     this.settle(slot.part); this.finish(0.3); this.undo = back; this.changed();
   }
 
-  // May it begin without its sound? And once the sound is allowed, it is heard.
-  set mute(on) { mutely = !!on; if (on) return; for (const s of this.slots) if (s.part && s.media.muted) s.media.muted = false; if (this.problem?.text === this.allow) this.problem = null; }
+  // May it begin without its sound, when the browser doesn't allow that yet? Once it is allowed, it is heard.
+  set silently(on) { mutely = !!on; if (on) return; for (const s of this.slots) if (s.part && s.media.muted) s.media.muted = false; if (this.problem?.text === this.allow) this.problem = null; }
 
   // ---- telling the control window, and remembering the place ----
   remember() {

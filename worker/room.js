@@ -62,7 +62,7 @@ export class Room extends DurableObject {
   }
   // A file that the show or its default uses stays online, whatever a device asks. When it is taken out a moment later, clear() removes it.
   async keeps(id) { await this.ready(); const show = parse(await this.ctx.storage.get('show') || 'null'); return !!show && needs(cleanShow(show), id); }
-  // YouTube gate reusing the laptop's per-device access switches: laptops with a live private key always pass; remote devices pass unless switched off (same rule as remote.js barred). No levers of its own.
+  // YouTube gate reusing the laptop's per-device access switches: laptops with a live private key always pass; remote devices pass unless switched off (same rule as remote-link.js barred). No levers of its own.
   async youtubeAllowed(key, deviceId) {
     if (key && this.ctx.getWebSockets('laptop').some(ws => ws.deserializeAttachment()?.key === key)) return true;
     const all = Object.entries(await this.ctx.storage.get('switches') || {}).sort((a, b) => a[1].at - b[1].at); if (!all.length) return true; // laptop hasn't reported its switches yet: stay open rather than block anyone early

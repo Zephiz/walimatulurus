@@ -739,5 +739,5 @@ export const ytAccessHeaders = () => {
   try { const id = localStorage.getItem('phone'); if (id) h['X-Device-Id'] = id; } catch { /* none */ }
   return h;
 };
-// On a laptop YouTube is always allowed; on a phone it follows the existing Remote control access switch (link.barred from remote.js).
+// On a laptop YouTube is always allowed; on a phone it follows the existing Remote control access switch (link.barred from remote-link.js).
 export const ytAllowedHere = (phone, link) => !phone || !link?.barred;

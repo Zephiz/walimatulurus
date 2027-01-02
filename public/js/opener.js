@@ -26,10 +26,9 @@ export class Opener {
     });
   }
   lend() { if (this.link.on && this.wants && navigator.userActivation?.isActive !== false && performance.now() - this.lent > 1500 && !writes(document.activeElement)) { this.lent = performance.now(); this.link.fill(); } }
-  // What somebody has to do here, or nothing. line: how this page writes a line.
-  lines(line) {
-    const s = this.link.on ? this.link.status : null, sign = { sign: 'laptop' };
-    return [this.wants && s?.stuck !== 'soon' && line(`Click anywhere on this page to ${s ? 'fill' : 'open'} the projector`, sign), s?.stuck === 'sound' && line('Click once on the projector window to allow sound', sign),
-      s?.stuck === 'drag' && line('Drag the new window to the projector, then click it once', sign)].filter(Boolean);
+  // What somebody has to do here, or nothing.
+  get says() {
+    const s = this.link.on ? this.link.status : null; if (this.wants && s?.stuck !== 'soon') return `Click anywhere on this page to ${s ? 'fill' : 'open'} the projector`;
+    return s?.stuck === 'sound' ? 'Click once on the projector window to allow sound' : '';
   }
 }

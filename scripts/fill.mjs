@@ -11,7 +11,7 @@ try {
   await page.goto(at); await page.fill('input[name=password]', process.env.WEDDING_PASSWORD); await page.click('button'); await page.goto(`${at}/phone.html`); await page.waitForSelector('body[data-app=phone]');
   await page.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.id = 'fill'; i.hidden = true; document.body.append(i); }); await page.setInputFiles('#fill', files);
   const result = await page.evaluate(async order => {
-    const { RemoteLink, RemoteState } = await import('/js/remote.js'), L = await import('/js/logic.js'), link = new RemoteLink(), state = new RemoteState(link);
+    const { RemoteLink } = await import('/js/remote-link.js'), { RemoteState } = await import('/js/remote.js'), L = await import('/js/logic.js'), link = new RemoteLink(), state = new RemoteState(link);
     for (let i = 0; i < 100 && !state.show; i++) await new Promise(r => setTimeout(r, 100)); if (!state.show) return { error: 'not connected' };
     if (state.show.parts.length) return { error: `there are ${state.show.parts.length} parts already, so nothing was changed` };
     const ids = await state.addFiles(document.querySelector('#fill').files), by = Object.fromEntries(ids.map(id => [L.niceName(state.show.files[id].name).replace(/^Placeholder /, ''), id]));
