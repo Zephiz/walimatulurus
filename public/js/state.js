@@ -17,7 +17,7 @@ export class State extends EventTarget {
     this.failures = [];    // files that could not be added, with the reason
     this.adds = [];        // what was added to the day, one step for each time, so that Undo goes back step by step. as: how the item was then
     this.folder = null; this.folderReady = false; this.theirs = null; this.saveError = null;
-    this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); this.net = new Net(); // files this laptop can't play, found by opening each one once
+    this.cant = new Set(store.cantPlay()); this.testing = false; this.late = new Map(); this.tried = new Set(); this.net = new Net(); // cant: files this laptop can't play, found by opening each one once. tried: those that failed since this page opened. The next page tries them again
     this.getting = null; this.begun = new Map(); // downloads: the ones that were asked for, and how much is here of the ones that aren't finished
     this.taken = []; this.takenHere = new Map(); // files that this device has and another one deleted: { f, uses }. And the ones that were deleted here, with the time
     this.news = []; this.seenIds = null; this.seenIn = null; // files that came in while this page was open, and that nobody here added. seenIds: every file that this page has seen
@@ -64,9 +64,9 @@ export class State extends EventTarget {
   // A film that was added on a phone may be one that this laptop can't play. Each file is opened once, while nothing plays.
   async testFiles() {
     if (this.testing || !this.show || this.busy || this.link.on && this.link.status.state !== 'waiting') return;
-    const known = store.playsHere(), used = store.usedFiles(this.show), all = Object.values(this.show.files).filter(x => x.type !== 'photo' && !isTube(x)), f = [...all.filter(x => used.has(x.id)), ...all].find(x => !(x.id in known) && (this.late.get(x.id) || 0) < Date.now() && !this.missing.has(x.id)); if (!f) return;
+    const known = store.playsHere(), used = store.usedFiles(this.show), all = Object.values(this.show.files).filter(x => x.type !== 'photo' && !isTube(x)), f = [...all.filter(x => used.has(x.id)), ...all].find(x => !known[x.id] && !this.tried.has(x.id) && (this.late.get(x.id) || 0) < Date.now() && !this.missing.has(x.id)); if (!f) return;
     this.testing = true; const ok = await store.testFile(f).catch(() => null); this.testing = false;
-    if (ok === null) this.late.set(f.id, Date.now() + 300000); this.cant = new Set(store.cantPlay()); this.fire();
+    if (ok === null) this.late.set(f.id, Date.now() + 300000); if (ok === false) this.tried.add(f.id); this.cant = new Set(store.cantPlay()); this.fire();
   }
   // Files that can't be used here.
   lost(id) { return !this.show.files[id] || this.missing.has(id) || this.cant.has(id); }

@@ -287,11 +287,11 @@ export async function saveLocal(record, data, { onProgress = () => {}, signal, u
 export const playsHere = () => { try { return JSON.parse(localStorage.getItem('plays')) || {}; } catch { return {}; } };
 export const cantPlay = () => Object.entries(playsHere()).filter(([, ok]) => !ok).map(([id]) => id);
 const played = (id, ok) => localStorage.setItem('plays', JSON.stringify({ ...playsHere(), [id]: ok ? 1 : 0 }));
-// True, false, or null when it can't be said now.
+// True, false, or null when it can't be said now. One that is only online gets a second try: when the internet fails for a moment, the browser says the same as about a file that it can't play.
 export async function testFile(f) {
   const here = await getFile(f); if (!here && !(f.online && onlinePart && navigator.onLine)) return null;
-  try { await inspectMedia(here || mediaUrl(f), f.type, !!here); played(f.id, true); return true; }
-  catch (error) { if (error.late || !here && !(await fetch(mediaUrl(f), { method: 'HEAD', cache: 'no-store' }).catch(() => null))?.ok) return null; played(f.id, false); return false; }
+  for (let again = !here; ; again = false) try { await inspectMedia(here || mediaUrl(f), f.type, !!here); played(f.id, true); return true; }
+  catch (error) { if (error.late || !here && !(await fetch(mediaUrl(f), { method: 'HEAD', cache: 'no-store' }).catch(() => null))?.ok) return null; if (!again) { played(f.id, false); return false; } await pause(2000); }
 }
 
 const pause = ms => new Promise(ok => setTimeout(ok, ms));

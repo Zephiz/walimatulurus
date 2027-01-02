@@ -115,3 +115,7 @@ test('a device that has the app under an earlier name keeps everything, without 
   }, names.find(n => n.endsWith('.mp4')));
   await page.reload(); await page.waitForSelector('#list .row'); assert.deepEqual(await now(), { ...whole, first: 'Guests arrive, later' });
 });
+test('a file that was called unplayable by mistake is tried again when the app opens, and the warning goes', async () => {
+  const id = await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), id = show.parts[0].songs[0]; localStorage.setItem('plays', JSON.stringify({ [id]: 0 })); return id; });
+  await page.evaluate(() => { window.before = true; }); await page.reload(); await page.waitForFunction(id => JSON.parse(localStorage.getItem('plays'))[id] === 1, id, { timeout: 15000 }); await page.waitForFunction(() => !document.querySelector('#warn')?.innerText.includes('can’t play'), null, { timeout: 5000 });
+});
