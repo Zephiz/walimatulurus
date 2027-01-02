@@ -8,7 +8,10 @@ const MAX_PHOTO = 2560;
 const has = (dir, name) => dir.getFileHandle(name).then(() => true, () => false), holds = (dir, name) => dir.getDirectoryHandle(name).then(() => true, () => false);
 // Everything this app keeps on a device lies in one folder. On a device that used it under an earlier name, that folder has another name, and it stays as it is. So nothing is downloaded again, and a page from before that is still open there uses the same one.
 let home = null; const called = () => home ||= homeName().catch(error => { home = null; throw error; });
-async function homeName() { const top = await navigator.storage.getDirectory(); if (!await holds(top, FOLDER)) for await (const x of top.values()) if (x.kind === 'directory' && (await holds(x, 'files') || await has(x, 'show.json'))) return x.name; return FOLDER; }
+async function homeName() {
+  const top = await navigator.storage.getDirectory(); if (await holds(top, FOLDER)) return FOLDER; let found = null;
+  for await (const x of top.values()) if (x.kind === 'directory') { if (await has(x, 'show.json')) return x.name; if (await holds(x, 'files')) found ||= x.name; } return found || FOLDER; // a phone has only the files
+}
 const root = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(await called(), { create: true });
 const mediaDir = async () => (await root()).getDirectoryHandle('files', { create: true });
 const diskName = f => `${f.id}.${f.ext}`;
