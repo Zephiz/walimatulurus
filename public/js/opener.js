@@ -4,9 +4,9 @@
 // A window that fills a screen takes the keys to itself, so not while somebody is writing here.
 export const writes = el => !!el?.closest?.('input:not([type=range],[type=file]),textarea,select,label');
 export class Opener {
-  // asked: until when this page waits for that click to open the window. fresh: until when a window that was opened like this still has to be filled. along: which laptop the window plays along with.
+  // asked: until when this page waits for that click to open the window. fresh: until when a window that was opened like this still has to be filled. along: which laptop the window plays along with. of: the show that goes on here, because the other laptop has closed its projector.
   constructor(link, draw) {
-    Object.assign(this, { link, draw, asked: 0, fresh: 0, along: null, drag: false, lent: -9999 });
+    Object.assign(this, { link, draw, asked: 0, fresh: 0, along: null, of: null, drag: false, lent: -9999 });
     link.addEventListener('status', () => {
       if (link.on && Date.now() < this.fresh && !link.status.ready) { this.fresh = 0; link.say('putBack'); }
       if (navigator.userActivation?.isActive) this.lend(); // choosing a file or a folder counts as a click too, and only the browser knows when that is over
@@ -17,7 +17,7 @@ export class Opener {
     }, true);
   }
   get wants() { const { link } = this; return !link.on ? Date.now() < this.asked : ['press', 'soon'].includes(link.status.stuck); }
-  async open(along = null) { const how = await this.link.open(along); this.drag = how === 'same'; if (how !== 'blocked') this.asked = 0; return how; }
+  async open(along = null) { const how = await this.link.open(along, this.of); this.drag = how === 'same'; if (how !== 'blocked') { this.asked = 0; this.of = null; } return how; }
   // Opens it now if the browser lets it, and else with the next click.
   async byItself(along = null) {
     if (this.link.on || (await navigator.locks.query()).held.some(l => l.name === 'wedding-big-screen')) return;

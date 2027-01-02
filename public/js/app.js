@@ -113,7 +113,7 @@ if (open) {
     if (!part) return; const now = Date.now(), at = Math.max(w.on.at, Math.min(partLength(part, state.show.files) - 2, w.on.at + (now - w.when) / 1000)); try { localStorage.setItem('wedding-show-where', JSON.stringify({ ...w, on: { ...w.on, at }, when: now, plays: undefined })); } catch { /* it goes on from a little before */ }
   };
   if (!link.on) {
-    catchUp(); if (await opener.open() !== 'blocked') opener.fresh = Date.now() + 15000;
+    opener.of = open === 'yes' ? null : open; catchUp(); if (await opener.open() !== 'blocked') opener.fresh = Date.now() + 15000;
     else if (await ask('Open the projector on this laptop?', [['yes', 'Open it', 'go'], ['no', 'Not yet']]) === 'yes') { catchUp(); jobs.open(); } page.draw();
   }
 }

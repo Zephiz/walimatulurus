@@ -45,13 +45,13 @@ function change(to) {
   } else { const now = own.status?.doneIds, played = ticks && now?.filter(id => !ticks.includes(id) && !isPick(id)); followed = true; const { times } = own.player || {}, newer = ticks && times && JSON.stringify(times) !== JSON.stringify(taken); own.stop(); link.order('hello', played?.length || newer ? { played: played || [], ...(newer ? { times, taken } : {}) } : {}); ticks = null; } // the laptop ticks what guests saw here while it was off
   page.draw();
 }
-// A laptop that follows another one never plays by itself on this page. It has a page of its own for that, with a projector of its own. chosen: somebody wants it, so it doesn't follow again by itself. open: and wants the projector there.
+// A laptop that follows another one never plays by itself on this page. It has a page of its own for that, with a projector of its own. chosen: somebody wants it, so it doesn't follow again by itself. open: and wants the projector there. When no laptop has it any more, it is the same show that goes on there, so the other remote devices go along.
 // That projector goes on from where the other one is, or was when it was last heard. While the projector window of this laptop plays along already, it only has to lead.
 function keepPlace() { try { if (last && last.show === state.show?.id && !(JSON.parse(localStorage.getItem('wedding-show-where'))?.when > last.when)) localStorage.setItem('wedding-show-where', JSON.stringify({ ...last, plays: link.laptopReady && runsNow(link.status) })); } catch { /* then it stands at its beginning */ } }
 function here(chosen = true, open = false) {
   if (local?.on) return local.say('lead'); keepPlace();
   try {
-    if (chosen) sessionStorage.setItem('here', 'yes'); if (open) sessionStorage.setItem('open', 'yes');
+    if (chosen) sessionStorage.setItem('here', 'yes'); if (open) sessionStorage.setItem('open', !link.laptopReady && link.of || 'yes');
   } catch { /* it opens without them */ }
   location.replace('/');
 }
@@ -99,7 +99,7 @@ async function onProjector() {
 // Or it is opened for a show of its own. Then this laptop needs its own page again, and the same when the other laptop has closed its projector, or doesn't answer, and the window here goes on and leads.
 const local = DEVICE === 'laptop' ? new Link(false) : null, opener = local && new Opener(local, () => page?.draw()), mine = () => local?.on && local.status.along ? local.status : null;
 local?.addEventListener('status', () => page?.draw()); local?.addEventListener('job', ({ detail }) => detail === 'typing' && document.hasFocus() && writes(document.activeElement) && idleFor() < 4000 && local.say('typing')); link.addEventListener('files', () => local?.say('reload'));
-const out = s => !!s?.unplugged && !s.twoScreens && !link.along.some(x => x.full); // the cable has gone from that laptop, and nobody has it yet
+const out = s => !!s?.unplugged && !s.twoScreens && !link.along.some(x => x.full) && !mine()?.fullscreen; // the cable has gone from that laptop, and nobody has it yet
 let blocked = false; async function along() { keepPlace(); blocked = await opener.open(link.box.who.id) === 'blocked'; if (!blocked) opener.fresh = Date.now() + 15000; page.draw(); }
 // plugged: when somebody put the cable of the projector into this laptop. It counts for a while, and as long as the other laptop has no projector. done: that it was seen to. led: since when the window here leads. none: since when no laptop has a projector.
 const NEW = 120000; let plugged = 0, done = 0, led = 0, none = 0, two = !!screen.isExtended; if (local) screen.addEventListener?.('change', () => { const now = !!screen.isExtended; if (now !== two) plugged = now ? Date.now() : 0; two = now; if (!now) opener.asked = 0; page.draw(); });

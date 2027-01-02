@@ -43,7 +43,7 @@ let shown = []; function drops() {
 }
 function tell() {
   const s = player.status(), now = Date.now(); if (one && now - toldAt > SLEPT) one.n = -1; toldAt = now;
-  send({ type: 'status', status: { ...s, one, along: along && { id: along.leader, name: along.name }, alone: now < alone?.till ? alone.name : '', stamp: now, drops: drops(), ready, fullscreen: filled(), stuck, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out, hall: hall.why ? { why: hall.why, name: hall.name, want: hall.want, last: kept().last?.name || '' } : aside(s) ? { why: 'web', name: hall.name, want: windows, last: '' } : null, size: [innerWidth, innerHeight] } });
+  send({ type: 'status', status: { ...s, one, along: along && { id: along.leader, name: along.name }, alone: now < alone?.till ? alone.name : '', stamp: now, drops: drops(), ready, fullscreen: filled(), stuck, awake: !!wake, unplugged, twoScreens: !!screen.isExtended, out, hall: hall.why ? { why: hall.why, name: hall.name, want: hall.want, last: kept().last?.name || '' } : aside(s) ? { why: 'web', name: hall.name, want: windows, last: '' } : null, size: [innerWidth, innerHeight] } }); along?.tell();
 }
 
 // ---- alone, or one show together with another laptop ----
@@ -210,8 +210,8 @@ navigator.locks.request('wedding-big-screen', { ifAvailable: true }, async lock 
     setup.disabled = true; setup.querySelector('strong').textContent = 'The projector window is already open. Close this one.';
     return;
   }
-  const leader = new URLSearchParams(location.search).get('along'); if (leader) held = await loadCopy().catch(() => null); await speakers(); await reload(); const was = early; early = null;
-  if (leader) follow(leader); else { recall(); for (const x of was) orders.played(x); lead(); }
+  const about = new URLSearchParams(location.search), leader = about.get('along'), of = about.get('of')?.slice(0, 40); if (leader) held = await loadCopy().catch(() => null); await speakers(); await reload(); const was = early; early = null;
+  if (leader) follow(leader); else { recall(); for (const x of was) orders.played(x); lead(of ? { of, n: 0, took: 0 } : null); }
   every(200, drawPreview);
   await new Promise(() => {}); // keeps the lock while this window is open
 });
