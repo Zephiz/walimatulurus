@@ -21,7 +21,7 @@ export function startDrawers(ctx, redraw) {
   const { state, link, phone } = ctx, box = document.createElement('aside'); box.className = 'drawer'; box.hidden = true; $('#page').append(box); let which = null, tab = 'settings', version = '', note = '', updating = false, cleared = false, from = null;
   box.innerHTML = `<div class="bar"><h2></h2><span class="gap"></span><button class="square bare" data-gear="close" aria-label="Close">${icon('close')}</button></div><div class="tabs" role="tablist">${TABS.map(([id, name, sign]) => `<button class="tab" role="tab" data-part="${id}">${icon(sign)}${name}</button>`).join('')}</div><div class="in"></div>`;
   const inside = $('.in', box), here = THIS, says = () => ctx.s, hasLaptop = () => !!link.box && link.room?.open;
-  // Every page is the newest one when it is opened. But the laptop keeps its version while the projector is on, and a page can stay open for days. So both look by themselves whether there is a newer one, and say so. ahead: that one. looked: there was an answer.
+  // Every page is the newest one when it is opened. But the laptop keeps its version while the projector is on, and a page can stay open for days. So both look by themselves whether there is a newer one, and say so. ahead: that one. looked: there was an answer. note: what is said about it, ready for the page.
   let ahead = '', looked = false; const online = () => fetch('/files.json', { cache: 'no-store', signal: AbortSignal.timeout?.(20000) }).then(r => r.ok ? r.json() : { error: r.status === 401 ? 'signed-out' : 'offline' }).catch(() => ({ error: 'offline' }));
   const ownVersion = async () => { version ||= await caches?.open('version').then(c => c.match('/__now')).then(r => r?.text()).catch(() => '') || ''; return version; };
   const peek = async () => { if (!await ownVersion() || offlineVersion || updating || document.visibilityState === 'hidden') return; const { version: there } = await online(); if (!there || updating) return; looked = true; ahead = there === version ? '' : there; if (ahead) note = ''; redraw(); };
@@ -110,7 +110,7 @@ export function startDrawers(ctx, redraw) {
   function settings() {
     const { show } = state, usb = JSON.parse(localStorage.getItem('usb') || 'null'), news = resetNews(show), later = laterFiles(show).length, hand = ctx.keys && !link.barred; // hand: a laptop, also one that follows, when it may control the show
     // In the order of how often they are needed and how much depends on them: first what is used at the event, then what is done before it, last what is set once.
-    return `${!ahead ? '' : `<section id="newer"><h3>New update available</h3>${note ? `<p>${esc(note)}</p>` : ''}${!phone && link.on ? `<p class="tag">${icon('warn')} The projector closes, and has to be opened again</p>` : ''}<div class="pair">${key('update', 'Get the newest version', { sign: 'download', off: updating, cls: 'go' })}</div></section>`}
+    return `${!ahead ? '' : `<section id="newer"><h3>New update available</h3>${note ? `<p>${note}</p>` : ''}${!phone && link.on ? `<p class="tag">${icon('warn')} The projector closes, and has to be opened again</p>` : ''}<div class="pair">${key('update', 'Get the newest version', { sign: 'download', off: updating, cls: 'go' })}</div></section>`}
     ${link.barred ? `<section><p class="tag">${icon('warn')} ${esc(link.outWords)}</p></section>` : ''}
     ${displays(show)}
     <section id="limit"><div class="fader"><h3><label for="speechMost">Speech sound limit</label><button class="about" data-gear="limitSays" aria-label="What is the speech sound limit?" aria-controls="speechHelp" aria-describedby="speechHelp" aria-expanded="false">${icon('info')}</button></h3><input type="range" id="speechMost" min="0" max="100" step="5" aria-label="The loudest that music can be during a speech, percent"${link.barred ? ' disabled' : ''}><output></output></div><p id="speechHelp" role="tooltip" hidden>Limits music during Speech and restores normal volume afterward. Changes are saved for the next speech.</p></section>
@@ -214,7 +214,7 @@ export function startDrawers(ctx, redraw) {
     const worker = navigator.serviceWorker?.controller || (await navigator.serviceWorker?.getRegistration())?.active, way = new MessageChannel(); // a page that was opened with Ctrl + F5 has no controller
     const answer = worker ? await new Promise(ok => { way.port1.onmessage = m => ok(m.data); setTimeout(() => ok({ error: 'time' }), 60000); worker.postMessage('update', [way.port2]); }) : { error: 'none' };
     if (answer.version && answer.version !== version) { if (!phone) link.say('close'); setTimeout(() => location.reload(), 600); return 'Updated. Opening it now.'; }
-    if (answer.version) ahead = ''; return answer.version ? '' : answer.error === 'signed-out' ? 'Sign in again first: open this address in a new tab' : 'No newer version could be fetched. Check the internet.';
+    if (answer.version) ahead = ''; return answer.version ? '' : answer.error === 'signed-out' ? '<a href="/login">Sign in again</a> first' : 'No newer version could be fetched. Check the internet.';
   }
   box.addEventListener('click', async e => {
     e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (e.detail) b.blur(); const d = b.dataset; if (d.part) { tab = d.part; inside.scrollTop = 0; return redraw(); }

@@ -1,4 +1,5 @@
 // The laptop page. It shows the whole show and sends orders to the projector window, which plays everything.
+import './earlier.js';
 import { KeepUp } from './keep-up.js';
 import { startKeyboard } from './keyboard.js';
 import { Link } from './link.js';
@@ -59,6 +60,7 @@ function warns() {
   const loud = s?.ready && (s.state === 'playing' || s.bed) ? others.filter(x => x.plays) : []; if (loud.length) list.push(line(loud.length > 1 ? `${loud.length + 1} projectors are playing: this one, ${loud.map(theirs).join(', ')}` : `${theirs(loud[0])} plays on its own projector at the same time`, { sign: 'laptop' }));
   if (others.length && !s) list.push(line(`${theirs(others[0])} has its projector on`, { bad: false, sign: 'laptop', more: little('do="follow"', 'Follow it') }));
   for (const [text, more] of ctx.ears.lines()) list.push(line(text, { more }));
+  if (link.relay?.signedOut && !link.relay.online) list.push(line('<a href="/login">Sign in again</a> to go online'));
   if (state.saveError) list.push(line(esc(state.saveError), { more: little('job="save"', 'Save again') }));
   if (link.relay?.full && !state.saveError) list.push(line('The laptop is full, so changes from the phones can’t be saved here. Delete files that Windows doesn’t need.'));
   const far = navigator.onLine ? [] : state.toDownload, bad = state.problems.filter(x => !far.length || x.text !== NOT_HERE), cut = state.problems.length - bad.length;

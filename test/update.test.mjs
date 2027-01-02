@@ -40,6 +40,7 @@ test('while the projector is on the version stays, and nobody waits while the ne
   const d = device(APP); await d.install(); d.clients.list = [{ url: 'https://show.test/guest.html', postMessage() {} }]; d.next('v2', { '/js/app.js': 'two' }); await d.open('/'); assert.equal(await d.version(), 'v1'); d.clients.list = [];
   d.server.delay = 300; const from = Date.now(); await d.activate(); assert.ok(Date.now() - from < 200, 'a projector window that is opened now would stay empty'); await wait(1200); await d.open('/'); assert.equal(await d.version(), 'v2');
 });
-test('what this app kept in the browser under an earlier name goes away', async () => {
-  const d = device(APP); d.boxes.set('earlier-version', new Map()); d.boxes.set('earlier-app-v0', new Map()); await d.install(); await d.activate(); assert.deepEqual([...d.boxes.keys()].sort(), ['app-v1', 'version']); assert.equal(await (await d.open('/')).text(), 'home');
+test('what this app kept in the browser under an earlier name goes away, but not under an open projector window', async () => {
+  const d = device(APP), box = new Map([['earlier-version', new Map()], ['earlier-app-v0', new Map()]]); for (const [name, x] of box) d.boxes.set(name, x); d.clients.list = [{ url: 'https://show.test/guest.html', postMessage() {} }]; await assert.rejects(d.install()); assert.deepEqual([...d.boxes.keys()], [...box.keys()]);
+  d.server.delay = 50; d.clients.list = []; const slow = d.install(); await wait(20); d.clients.list = [{ url: 'https://show.test/guest.html', postMessage() {} }]; await assert.rejects(slow, 'the projector was opened meanwhile'); for (const name of box.keys()) assert.ok(d.boxes.has(name)); d.server.delay = 0; d.clients.list = []; await d.install(); await d.activate(); assert.deepEqual([...d.boxes.keys()].sort(), ['app-v1', 'version']); assert.equal(await (await d.open('/')).text(), 'home');
 });

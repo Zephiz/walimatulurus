@@ -1,4 +1,5 @@
 // Phones and tablets follow a ready projector at startup. After that, only the operator can switch devices.
+import './earlier.js';
 import { DEVICE, THIS, THERE, There, This } from './device.js';
 import { KeepUp } from './keep-up.js';
 import { startKeyboard } from './keyboard.js';

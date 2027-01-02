@@ -1,6 +1,6 @@
 // The show as a phone sees it. It has the same shape as on the laptop, so the phone uses the same screens. The order and the files come from the online copy.
 import { upload, uploadSmall } from './cloud.js';
-import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, isTube, noChange, onlyFound, partProblem } from './logic.js';
+import { applyDiff, cantPlay, cleanShow, diffShow, emptyShow, isBlank, isTube, noChange, onlyFound, partProblem } from './logic.js';
 import { Sent } from './room.js';
 import { State } from './state.js';
 import { makeSmall, worthIt } from './small.js';
@@ -23,7 +23,7 @@ export class RemoteState extends State {
   onlyHere(id, jumps) { (this.found ||= {})[id] = jumps; if (this.base?.files[id]) this.base.files[id].jumps = jumps; }
   // The newest online copy. Changes made here that it doesn't have yet stay on top of it.
   arrive(theirs, n) {
-    const first = !this.show; theirs = theirs ? cleanShow(theirs) : first ? emptyShow() : this.base;
+    const first = !this.show; this.vacant = !theirs; theirs = theirs ? cleanShow(theirs) : first ? emptyShow() : this.base; // vacant: nothing is online. A laptop puts its whole show there, and until then a small change from here waits
     const mine = this.base && this.show ? diffShow(this.sent.on(this.base), this.show) : null, old = this.show, back = this.sent.back(n); if (theirs.lock) this.refused(back, theirs);
     for (const [id, jumps] of Object.entries(this.found || {})) if (theirs.files[id]) theirs.files[id].jumps ||= jumps;
     this.base = structuredClone(theirs); theirs = this.sent.on(theirs); this.show = mine && !noChange(mine) ? applyDiff(theirs, mine) : theirs; this.letGo(old); this.away = this.notHere(); this.fire(); this.look().then(() => this.fire());
@@ -53,7 +53,7 @@ export class RemoteState extends State {
   async save() {
     clearTimeout(this.timer); this.timer = null; const diff = diffShow(this.sent.on(this.base), this.show); if (noChange(diff)) { this.saveError = null; return; }
     for (const f of Object.values(diff.files)) diff.files[f.id] = { ...f, thumb: null };
-    this.saveError = this.link.room.open && this.link.room.send({ order: 'edit', id: this.show.id, diff, n: this.sent.add(diff) }) || onlyFound(diff, this.base) ? null : 'No connection. The last change isn’t saved yet. Keep this page open.';
+    this.saveError = this.link.room.open && (!this.vacant || isBlank(this.base)) && this.link.room.send({ order: 'edit', id: this.show.id, diff, n: this.sent.add(diff), whole: isBlank(this.base) }) || onlyFound(diff, this.base) ? null : 'No connection. The last change isn’t saved yet. Keep this page open.';
     this.fire();
   }
   // A phone saves the file online itself.

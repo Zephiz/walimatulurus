@@ -28,7 +28,7 @@ export function newPart(kind, name) {
 export const RUNS = [{ id: 'akad', name: 'Akad nikah' }, { id: 'reception', name: 'Wedding reception' }];
 export const runOf = show => RUNS.find(r => r.id === show?.run) || RUNS.at(-1);
 export const partsOf = (show, run) => run === runOf(show).id ? show.parts : show.others?.[run] || [];
-export const allParts = show => [...show.parts, ...Object.values(show.others || {}).flat()];
+export const allParts = show => [...show.parts, ...Object.values(show.others || {}).flat()], isBlank = show => !show || !allParts(show).length && !Object.keys(show.files).length;
 // The event in which an item is.
 export const runWith = (show, id) => RUNS.find(r => partsOf(show, r.id).some(p => p.id === id))?.id || null;
 export function openRun(show, run) {
@@ -123,7 +123,6 @@ export function cleanShow(raw) {
   const show = emptyShow();
   if (!raw || typeof raw !== 'object') return show;
   if (typeof raw.id === 'string' && /^[a-z0-9]{6,40}$/.test(raw.id)) show.id = raw.id;
-  if (typeof raw.name === 'string') show.name = raw.name.slice(0, 80);
   show.autoplay = raw.autoplay === true; show.background = raw.background !== false;
   show.returnDisplay = raw.returnDisplay !== false;
   show.speechMost = num(raw.speechMost, 0, 1, SPEECH_MOST); show.loopMost = Math.round(num(raw.loopMost, LOOPS.least, LOOPS.most, LOOPS.first)); show.quietTo = num(raw.quietTo, 0, 1, SPEECH_MOST); show.bedQuiet = num(raw.bedQuiet, 0, 1, show.quietTo); show.fade = num(raw.fade, 0, FADE_MOST, 3); for (const k in SOFT) show[k] = num(raw[k], 0, mostFade(k), k === 'fadePause' ? show.fade : SOFT[k]); // how loud music stays during a speech, and the fades. Pause had the same one as another item before
@@ -466,7 +465,7 @@ export function copyName(position, part, file, index, count) {
 
 // ---- changes made on two devices at the same time ----
 const text = JSON.stringify;
-const TOP = ['name', 'autoplay', 'background', 'quietTo', 'bedQuiet', 'speechMost', 'loopMost', ...FADES, 'returnDisplay', 'showKey', 'noCats', 'lock', 'def', 'reset', 'displays', 'current', 'display', 'display2'], MARKS = ['key', 'category', 'thumbAt'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'], FACE = ['cover', 'face'];
+const TOP = ['autoplay', 'background', 'quietTo', 'bedQuiet', 'speechMost', 'loopMost', ...FADES, 'returnDisplay', 'showKey', 'noCats', 'lock', 'def', 'reset', 'displays', 'current', 'display', 'display2'], MARKS = ['key', 'category', 'thumbAt'], WHAT = ['kind', 'video', 'songs', 'photos', 'picture'], CUT = ['start', 'end'], FACE = ['cover', 'face'];
 // Only what is different, so a new note on one device never undoes a new video from another. A new part is sent whole.
 function changedIn(was, p) {
   if (!was) return p; const d = {}, other = k => k === 'ways' ? Object.keys({ ...was.ways, ...p.ways }).some(id => was.ways?.[id] !== p.ways?.[id]) : text(was[k]) !== text(p[k]);

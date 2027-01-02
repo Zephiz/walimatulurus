@@ -27,6 +27,15 @@ test('a wrong password, another website and a changed cookie are refused', async
   assert.equal((await get('/', `${name}=${until}.${'0'.repeat(64)}`)).status, 401);
   assert.equal((await worker.fetch(new Request(at, { headers: { Cookie: good } }), { ...env, PASSWORD: 'a new one' })).status, 401);
 });
+test('a sign-in from before its cookie had the name of today still counts, and the browser gets that name. Nothing else does', async () => {
+  const first = (await enter(env.PASSWORD)).headers.getSetCookie().map(c => c.split(';')[0]), value = first[0].split('=')[1], device = first[1].split('=')[1], old = `earlier_show=${value}; earlier_name=Tablet%20one`;
+  const r = await get('/files.json', old), set = r.headers.getSetCookie(); assert.equal(r.status, 200); assert.equal((await get('/room', old)).status, 426, 'the line to the other devices too');
+  const today = set.find(c => c.startsWith(`signed_in=${value}; Path=/; Max-Age=`)); assert.match(today, /HttpOnly; Secure; SameSite=Lax$/); const left = Number(/Max-Age=(\d+)/.exec(today)[1]); assert.ok(left > 29 * 86400 && left <= 30 * 86400, `${left} seconds are left`);
+  assert.ok(set.some(c => c.startsWith('name=Tablet%20one; Path=/; Max-Age=34560000;'))); for (const jar of ['earlier_show', 'earlier_name']) assert.ok(set.some(c => c.startsWith(`${jar}=; Path=/; Max-Age=0`)), jar); assert.equal(set.length, 4);
+  assert.deepEqual((await get('/', `${first[0]}; name=Tablet%20one`)).headers.getSetCookie(), []); assert.deepEqual((await get('/', `${first[0]}; ${old}; name=Mine`)).headers.getSetCookie().map(c => c.split(';')[0]), ['earlier_show=', 'earlier_name='], 'what has the name of today already stays as it is');
+  const [until, mark] = value.split('.'); for (const bad of [`earlier_show=${Number(until) + 1000}.${mark}`, `earlier_show=${until}.${'0'.repeat(64)}`, `earlier_show=${device}`, `signed_in=${device}`, `earlier_show=${until}`]) assert.equal((await get('/', bad)).status, 401, bad);
+  assert.equal((await worker.fetch(new Request(at, { headers: { Cookie: old } }), { ...env, PASSWORD: 'a new one' })).status, 401);
+});
 test('a sender that hides the length of a huge form is stopped early', async () => {
   let sent = 0; const body = new ReadableStream({ pull(c) { if (++sent > 500) return c.close(); c.enqueue(new Uint8Array(65536)); } });
   const r = await worker.fetch(new Request(`${at}/login`, { method: 'POST', duplex: 'half', body, headers: { Origin: at, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '9.9.9.9' } }), env);
@@ -75,6 +84,7 @@ test('someone guessing on the same Wi-Fi never shuts out a device that was signe
   const e = { ...env, DOOR: doorHere() }, first = await enter(env.PASSWORD, place('7.7.7.7'), e), device = first.headers.getSetCookie().find(c => c.startsWith('device=')); assert.match(device, /HttpOnly; Secure; SameSite=Lax/);
   for (let i = 0; i < 200; i++) await enter('guess', place(`7.7.${i >> 6}.7`), e); const now = { ...e, PASSWORD: '0101' }, Cookie = device.split(';')[0];
   assert.equal((await enter('0101', place('7.7.0.7'), now)).status, 429); assert.equal((await enter('0101', { ...place('7.7.0.7'), Cookie }, now)).status, 303); assert.equal((await enter('0101', { ...place('7.7.0.7'), Cookie: `${Cookie}0` }, now)).status, 429);
+  const old = await enter('0101', { ...place('7.7.0.7'), Cookie: `earlier_${Cookie}` }, now); assert.equal(old.status, 303, 'also when its cookie had another name'); assert.ok(old.headers.getSetCookie().some(c => c.startsWith('earlier_device=; Path=/login; Max-Age=0')));
   let own = 0; for (let i = 0; i < 20; i++) if ((await enter('wrong', { ...place('7.7.0.7'), Cookie }, now)).status === 401) own++; assert.equal(own, 5); // a lost phone can't be used to guess either
 });
 test('someone who is signed in can let new devices in again, and nobody else can', async () => {

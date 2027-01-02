@@ -1,4 +1,5 @@
 // The big screen window. Guests see only pictures here. Everything the team reads goes to the control window.
+import './earlier.js';
 import { Along } from './along.js';
 import { every } from './beat.js';
 import { Player } from './player.js';

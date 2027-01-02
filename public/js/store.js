@@ -6,15 +6,10 @@ const FOLDER = 'show';
 const MAX_PHOTO = 2560;
 
 const has = (dir, name) => dir.getFileHandle(name).then(() => true, () => false), holds = (dir, name) => dir.getDirectoryHandle(name).then(() => true, () => false);
-const own = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER, { create: true });
-// Under an earlier name of this app, its folder had another name too. Everything in it comes over, so nothing has to be downloaded again. The files only change their place, which takes a moment.
-let over = null; const root = async () => { await (over ||= takeOver().catch(error => console.warn(error))); return own(); };
-async function takeOver() {
-  const top = await navigator.storage.getDirectory(), before = async () => { const list = []; for (const x of await Array.fromAsync(top.values())) if (x.kind === 'directory' && x.name !== FOLDER && (await holds(x, 'files') || await has(x, 'show.json'))) list.push(x); return list; };
-  if ((await before()).length) await navigator.locks.request('take-over', async () => { for (const x of await before()) if (await carry(x, await own())) await top.removeEntry(x.name, { recursive: true }); });
-}
-// True when nothing had to stay. What is here already is newer, and counts.
-async function carry(from, to) { let all = true; for (const x of await Array.fromAsync(from.values())) { if (x.kind === 'directory') all = await carry(x, await to.getDirectoryHandle(x.name, { create: true })) && all; else if (!await has(to, x.name)) await x.move(to, x.name).catch(() => { all = false; }); } return all; }
+// Everything this app keeps on a device lies in one folder. On a device that used it under an earlier name, that folder has another name, and it stays as it is. So nothing is downloaded again, and a page from before that is still open there uses the same one.
+let home = null; const called = () => home ||= homeName().catch(error => { home = null; throw error; });
+async function homeName() { const top = await navigator.storage.getDirectory(); if (!await holds(top, FOLDER)) for await (const x of top.values()) if (x.kind === 'directory' && (await holds(x, 'files') || await has(x, 'show.json'))) return x.name; return FOLDER; }
+const root = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(await called(), { create: true });
 const mediaDir = async () => (await root()).getDirectoryHandle('files', { create: true });
 const diskName = f => `${f.id}.${f.ext}`;
 
@@ -309,7 +304,7 @@ async function openPart(f) {
     worker.onmessage = ({ data }) => data.error ? no(Object.assign(new Error({ QuotaExceededError: `There isn’t enough free space on this ${HERE} for this file.`, NoModificationAllowedError: 'It is being downloaded in another window.' }[data.error] || 'It can’t be saved here.'), { full: data.error !== 'NoModificationAllowedError', twice: data.error === 'NoModificationAllowedError' })) : ok(data);
     worker.postMessage(message, move);
   });
-  try { const { size } = await ask({ open: partName(f), most: f.size }); return { size, write: (data, at) => ask({ data, at }, [data]), close: () => ask({ close: true }).catch(() => {}).finally(() => worker.terminate()) }; } catch (error) { worker.terminate(); throw error; }
+  try { const { size } = await ask({ open: partName(f), most: f.size, folder: await called() }); return { size, write: (data, at) => ask({ data, at }, [data]), close: () => ask({ close: true }).catch(() => {}).finally(() => worker.terminate()) }; } catch (error) { worker.terminate(); throw error; }
 }
 const PIECE = 4 * 1024 * 1024, WRITE = 1024 * 1024, MOST = 6;
 // All downloads of this page share this line. On fast internet up to six pieces come at once, because a single one mostly waits. On slow internet one or two, so that little is lost when it stops.
@@ -377,11 +372,11 @@ async function finished(dir, f) {
 const ORDER = 'Show order.json', BOX = `${NAME} backup`, PLAIN = 'Play these in order if the software fails';
 const homeOf = f => ({ video: 'Videos', song: 'Music', photo: 'Photos' }[f.type]);
 
-const db = () => new Promise((ok, fail) => {
-  const open = indexedDB.open('show', 1);
+const db = async () => { const name = await called(); return new Promise((ok, fail) => {
+  const open = indexedDB.open(name, 1);
   open.onupgradeneeded = () => open.result.createObjectStore('keep');
   open.onsuccess = () => ok(open.result); open.onerror = () => fail(open.error);
-});
+}); };
 async function keep(key, value) {
   const base = await db();
   return new Promise((ok, fail) => {
@@ -400,9 +395,9 @@ export async function chooseFolder() {
   await keep('folder', dir);
   return dir;
 }
-// On a USB stick the show is one folder deeper. Choosing the stick itself is fine too. The folder may have any name: somebody can have changed it, or it is from before this app had its name.
-const isBackup = async dir => await has(dir, ORDER) && (dir.name === BOX || await holds(dir, PLAIN));
-async function backupIn(dir) { const list = (await Array.fromAsync(dir.values())).filter(x => x.kind === 'directory'); for (const x of [...list.filter(x => x.name === BOX), ...list.filter(x => x.name !== BOX)]) if (await isBackup(x).catch(() => false)) return x; return null; }
+// On a USB stick the show is one folder deeper, and choosing the stick itself is fine too. An older backup there has an earlier name of this app before its " backup". Of several, the newest order counts. A folder with any other name is one that somebody keeps, so only choosing that one opens it.
+const isBackup = dir => holds(dir, PLAIN);
+async function backupIn(dir) { let best = null; for await (const x of dir.values()) { if (x.kind !== 'directory' || !x.name.endsWith(' backup')) continue; const order = await readJson(x, ORDER), when = order?.parts ? Date.parse(order.changed) || 0 : -1; if (when >= 0 && (!best || when > best.when || when === best.when && x.name === BOX)) best = { dir: x, when }; } return best?.dir || null; }
 export const inBackup = async dir => await has(dir, ORDER) ? dir : await backupIn(dir) || dir;
 export async function allowFolder(dir, ask = false) {
   if (!dir.queryPermission) return true;
@@ -516,7 +511,7 @@ export async function saveBackup(show, folder, onProgress = () => {}, onStart = 
     if (!part.sounds || ids.length) lines.push(`${String(i + 1).padStart(2, '0')}  ${part.name}${part.note ? `  (${part.note.replace(/\s*\n\s*/g, ' / ')})` : ''}`);
   }
   onStart();
-  const dir = await isBackup(folder) ? folder : await folder.getDirectoryHandle(BOX).catch(() => null) || await backupIn(folder) || await folder.getDirectoryHandle(BOX, { create: true }), plain = await dir.getDirectoryHandle(PLAIN, { create: true });
+  const dir = folder.name.endsWith(' backup') && await isBackup(folder) ? folder : await folder.getDirectoryHandle(BOX, { create: true }), plain = await dir.getDirectoryHandle(PLAIN, { create: true });
   const total = jobs.reduce((s, j) => s + j.f.size, 0) || 1; let before = 0;
   for (const j of jobs) {
     const blob = await getFile(j.f);

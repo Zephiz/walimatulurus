@@ -5,9 +5,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { done, makeOdd, media, saved, seed, start } from './help.mjs';
 
-let app, page; const odd = makeOdd();
+let app, page; const odd = makeOdd(), net = {}; // net: files that are only online
+const first = (req, res) => {
+  const data = net[/^\/media\/(\w+)\./.exec(req.url)?.[1]]; if (!data) return false; const [, from, to] = /bytes=(\d+)-(\d+)/.exec(req.headers.range), piece = data.subarray(+from, +to + 1);
+  res.writeHead(206, { 'Content-Type': 'video/mp4', 'Content-Range': `bytes ${from}-${to}/${data.length}`, 'Content-Length': piece.length, 'Cache-Control': 'no-store' }); res.end(piece); return true;
+};
 before(async () => {
-  app = await start(8753); page = app.page;
+  app = await start(8753, { first }); page = app.page;
   await page.evaluate(async () => {
     window.S = await import('/js/store.js'); window.L = await import('/js/logic.js');
     window.root = await navigator.storage.getDirectory();
@@ -78,13 +82,17 @@ test('a second backup that can’t be finished leaves the first one whole', asyn
   });
   assert.match(r.said, /isn’t on this laptop yet.*still there/); assert.equal(r.began, false); assert.deepEqual(r.now, r.before);
 });
-test('the folder on a stick may have any name: it is found, the next backup goes on in it, and its files are never taken for new ones', async () => {
+test('the newest backup on a stick counts, also one with an earlier name of this app. One that somebody kept under another name is never written over, and the files of a backup are never taken for new ones', async () => {
   const r = await page.evaluate(async () => {
-    const other = await folder('other'); await carry(await (await root.getDirectoryHandle('stick')).getDirectoryHandle('Walimatulurus backup'), await other.getDirectoryHandle('A name from before', { create: true })); await put(other, 'Holiday/Beach.jpg', real.files[0]);
-    const dir = await S.inBackup(other), show = await fresh(); await S.getFromFolder(() => show, dir, { onRecord: x => { show.files[x.id] = x; } }); show.parts = (await S.folderOrder(dir)).parts; show.parts[1].name = 'Film, second time'; await S.saveBackup(show, other); const box = await other.getDirectoryHandle('A name from before');
-    await S.saveBackup(show, box); return { dir: dir.name, top: (await Array.fromAsync(other.keys())).sort(), inside: (await Array.fromAsync(box.keys())).sort(), names: (await S.folderOrder(await S.inBackup(other))).parts.map(p => p.name), list: (await S.listFolder(other)).map(x => x.path), text: await (await read(box, 'Play these in order if the software fails/00 Running order.txt')).text() };
+    const mine = await (await root.getDirectoryHandle('stick')).getDirectoryHandle('Walimatulurus backup'), other = await folder('other'), to = name => other.getDirectoryHandle(name, { create: true }), plain = 'Play these in order if the software fails', top = async () => (await tree(other)).map(x => x.split('/')[0]).filter((x, i, all) => all.indexOf(x) === i), names = async dir => (await S.folderOrder(dir)).parts.map(p => p.name), out = {};
+    await carry(mine, await to('Earlier name backup')); await put(other, 'Holiday/Beach.jpg', real.files[0]); await put(other, `A copy that stopped halfway backup/${plain}/01 Film.mp4`, real.files[3]); await put(other, `A copy that stopped halfway backup/Videos/Film.mp4`, real.files[3]);
+    const first = await S.inBackup(other), show = await fresh(); out.first = first.name; await S.getFromFolder(() => show, first, { onRecord: x => { show.files[x.id] = x; } }); show.parts = (await S.folderOrder(first)).parts; show.parts[1].name = 'Film, second time'; await S.saveShow(show); await S.saveBackup(show, other);
+    out.top = await top(); out.second = (await S.inBackup(other)).name; out.names = await names(await S.inBackup(other)); out.before = await names(first); // both are there, and the newer one counts
+    await carry(first, await to('Kept from Friday')); await other.removeEntry('Earlier name backup', { recursive: true }); show.parts[1].name = 'Film, third time'; await S.saveShow(show); const kept = await to('Kept from Friday'), had = await tree(kept); await S.saveBackup(show, kept); await S.saveBackup(show, await to('Walimatulurus backup')); // somebody chose the kept one itself, and then the one of today
+    out.kept = [await names(kept), (await tree(kept)).filter(x => !x.startsWith('Walimatulurus backup/')).join() === had.join()]; out.third = await names(await S.inBackup(other)); out.inside = (await tree(await to('Walimatulurus backup'))).some(x => x.startsWith('Walimatulurus backup/')); out.list = (await S.listFolder(other)).map(x => x.path); out.text = await (await read(await to('Walimatulurus backup'), `${plain}/00 Running order.txt`)).text(); return out;
   });
-  assert.equal(r.dir, 'A name from before'); assert.deepEqual(r.top, ['A name from before', 'Holiday']); assert.deepEqual(r.inside, ['Music', 'Photos', 'Play these in order if the software fails', 'Show order.json', 'Videos']); assert.deepEqual(r.names, ['Photos', 'Film, second time']); assert.deepEqual(r.list, ['Holiday/Beach.jpg']); assert.match(r.text, /^Walimatulurus\r\n\r\n01  Photos/);
+  assert.equal(r.first, 'Earlier name backup'); assert.deepEqual(r.top, ['A copy that stopped halfway backup', 'Earlier name backup', 'Holiday', 'Walimatulurus backup']); assert.equal(r.second, 'Walimatulurus backup'); assert.deepEqual(r.names, ['Photos', 'Film, second time']); assert.deepEqual(r.before, ['Photos', 'Film']);
+  assert.deepEqual(r.kept, [['Photos', 'Film'], true], 'the kept one is as it was'); assert.deepEqual(r.third, ['Photos', 'Film, third time']); assert.equal(r.inside, false); assert.deepEqual(r.list, ['Holiday/Beach.jpg']); assert.match(r.text, /^Walimatulurus\r\n\r\n01  Photos/);
 });
 test('a file that can’t be downloaded leaves nothing half', async () => {
   const r = await page.evaluate(async () => { await fresh(); const f = { id: 'abcdef123456', ext: 'mp4', type: 'video', name: 'Film.mp4', size: 5e6, online: true }; const said = await why(S.download(f)); return { said, here: await S.getFile(f), missing: [...await S.missingFiles({ files: { [f.id]: f } })] }; });
@@ -101,19 +109,24 @@ test('a file dropped on a placeholder’s row goes there, and the times of the p
   assert.equal(await drop('Music/Song 3.mp3', 1), false); await rows(3); await page.waitForTimeout(400); s = await saved(page); assert.deepEqual(s.parts.map(p => s.files[p.songs[0]].name), ['Song 2.mp3', 'Song 1.mp3', 'Song 3.mp3']); // a finished item isn't changed by a drop
 });
 test('no errors along the way', () => assert.deepEqual(app.errors.filter(e => !/status of 400/.test(e)), [])); // the stopped download asked for a file that isn't there
-test('a device that has the app under an earlier name keeps everything, without a download. Also when it was closed halfway', async () => {
+test('a device that has the app under an earlier name goes on with what is there: no download, no second copy, and the chosen folder and loudspeakers stay', async () => {
   await page.evaluate(async () => (await navigator.storage.getDirectory()).removeEntry('show', { recursive: true })); await seed(page);
-  const names = await page.evaluate(async () => { // the folder as it was called before
-    const root = await navigator.storage.getDirectory(), mine = await root.getDirectoryHandle('show'), carry = async (from, to) => { for (const x of await Array.fromAsync(from.values())) if (x.kind === 'directory') await carry(x, await to.getDirectoryHandle(x.name, { create: true })); else await x.move(to, x.name); };
-    await carry(mine, await root.getDirectoryHandle('earlier', { create: true })); await root.removeEntry('show', { recursive: true }); return (await Array.fromAsync((await (await root.getDirectoryHandle('earlier')).getDirectoryHandle('files')).keys())).sort();
+  const names = await page.evaluate(async () => { // the folder, the notes and the settings as they were called before
+    const root = await navigator.storage.getDirectory(), carry = async (from, to) => { for (const x of await Array.fromAsync(from.values())) if (x.kind === 'directory') await carry(x, await to.getDirectoryHandle(x.name, { create: true })); else await x.move(to, x.name); };
+    await carry(await root.getDirectoryHandle('show'), await root.getDirectoryHandle('earlier', { create: true })); await root.removeEntry('show', { recursive: true }); const drive = await root.getDirectoryHandle('drive', { create: true });
+    const base = await new Promise((ok, fail) => { const open = indexedDB.open('earlier', 1); open.onupgradeneeded = () => open.result.createObjectStore('keep'); open.onsuccess = () => ok(open.result); open.onerror = () => fail(open.error); }); await new Promise(ok => { const t = base.transaction('keep', 'readwrite'); t.objectStore('keep').put(drive, 'folder'); t.oncomplete = ok; }); base.close();
+    for (const name of ['where', 'sound', 'soundAt', 'pace']) localStorage.removeItem(name); localStorage.setItem('pace', '[1,2,3]'); for (const [name, value] of [['sound', '{"ears":{"id":"b","name":"Blue"}}'], ['sound-at', '5'], ['pace', '[4,5,6]'], ['phone', '{"on":null}']]) localStorage.setItem(`earlier-name-${name}`, value);
+    return (await Array.fromAsync((await (await root.getDirectoryHandle('earlier')).getDirectoryHandle('files')).keys())).sort();
   });
-  const now = () => page.evaluate(async () => { const S = await import('/js/store.js'), root = await navigator.storage.getDirectory(), show = await S.loadShow(); return { first: show.parts[0].name, parts: show.parts.length, missing: [...await S.missingFiles(show)], files: (await Array.fromAsync((await (await root.getDirectoryHandle('show')).getDirectoryHandle('files')).keys())).sort(), before: await root.getDirectoryHandle('earlier').then(() => true, () => false) }; });
-  const whole = { first: 'Guests arrive', parts: 7, missing: [], files: names, before: false }; assert.equal(names.length, 12); await page.reload(); await page.waitForSelector('#list .row'); assert.deepEqual(await now(), whole);
-  await page.evaluate(async one => { // a film and an older order are still there, and here somebody went on already
-    const S = await import('/js/store.js'), root = await navigator.storage.getDirectory(), was = await root.getDirectoryHandle('earlier', { create: true }), mine = await (await root.getDirectoryHandle('show')).getDirectoryHandle('files'), show = await S.loadShow(); await (await mine.getFileHandle(one)).move(await was.getDirectoryHandle('files', { create: true }), one);
-    const w = await (await was.getFileHandle('show.json', { create: true })).createWritable(); await w.write(JSON.stringify({ ...show, parts: show.parts.slice(0, 1) })); await w.close(); show.parts[0].name = 'Guests arrive, later'; await S.saveShow(show);
-  }, names.find(n => n.endsWith('.mp4')));
-  await page.reload(); await page.waitForSelector('#list .row'); assert.deepEqual(await now(), { ...whole, first: 'Guests arrive, later' });
+  assert.equal(names.length, 12); await page.reload(); await page.waitForSelector('#list .row');
+  const film = await page.evaluate(async () => Object.values((await (await import('/js/store.js')).loadShow()).files).find(f => f.name === 'Our story.mp4')); net[film.id] = readFileSync(join(media, 'Videos/Our story.mp4'));
+  const r = await page.evaluate(async film => {
+    const S = await import('/js/store.js'), root = await navigator.storage.getDirectory(), files = async () => (await Array.fromAsync((await (await root.getDirectoryHandle('earlier')).getDirectoryHandle('files')).keys())).sort(), out = {}, show = await S.loadShow();
+    out.first = show.parts[0].name; out.missing = [...await S.missingFiles(show)]; out.files = await files(); out.folder = (await S.savedFolder()).name; out.kept = ['sound', 'soundAt', 'pace', 'whereOwn'].map(name => localStorage.getItem(name)); out.left = Object.keys(localStorage).filter(name => name.startsWith('earlier'));
+    await S.dropFile(film); out.away = (await files()).length; await S.download({ ...film, online: true }); out.again = await files(); out.size = (await S.getFile(film)).size === film.size; out.second = await root.getDirectoryHandle('show').then(() => true, () => false); return out; // what is downloaded from now on goes there too
+  }, film);
+  assert.deepEqual(r, { first: 'Guests arrive', missing: [], files: names, folder: 'drive', kept: ['{"ears":{"id":"b","name":"Blue"}}', '5', '[1,2,3]', '{"on":null}'], left: [], away: 11, again: names, size: true, second: false });
+  await page.evaluate(async () => { localStorage.removeItem('sound'); const S = await import('/js/store.js'), show = await S.loadShow(); show.parts[0].name = 'Guests arrive, later'; await S.saveShow(show); }); await page.reload(); await page.waitForSelector('#list .row'); assert.deepEqual(await page.evaluate(async () => [(await (await import('/js/store.js')).loadShow()).parts[0].name, localStorage.getItem('sound')]), ['Guests arrive, later', null], 'and the usual loudspeaker stays the usual one');
 });
 test('a file that was called unplayable by mistake is tried again when the app opens, and the warning goes', async () => {
   const id = await page.evaluate(async () => { const S = await import('/js/store.js'), show = await S.loadShow(), id = show.parts[0].songs[0]; localStorage.setItem('plays', JSON.stringify({ [id]: 0 })); return id; });
