@@ -39,7 +39,7 @@ export class RemoteLink extends EventTarget {
   get position() { if (this.own) return this.own.position; const s = this.status; return !s ? 0 : runsNow(s) ? Math.min(s.length, s.position + (Date.now() - this.statusAt) / 1000) : s.position; }
   get bedAt() { const s = this.status, bg = s?.bg; return !(bg?.at >= 0) ? 0 : s.bed && !this.own ? Math.min(bg.long, bg.at + (Date.now() - this.statusAt) / 1000) : bg.at; }
   take(m) {
-    if (m.type === 'gone') { if (!this.passes(m.laptop)) this.laptops.delete(m.laptop); this.pick(); return this.fire('status'); }
+    if (m.type === 'gone') { if (!this.passes(m.laptop, true)) this.laptops.delete(m.laptop); this.pick(); return this.fire('status'); }
     if (m.type === 'clock') return this.laptops.get(m.laptop)?.clock.hear(m.there, Date.now(), m.asked);
     if (m.type === 'state') { const heard = Date.now(), clock = this.laptops.get(m.laptop)?.clock || new Clock(); if (m.stamp) clock.hear(m.stamp, heard);
       if (m.status || !this.passes(m.laptop)) this.laptops.set(m.laptop, { status: m.status, allowed: m.allowed, off: m.off, who: m.who || null, along: m.along || [], heard, stamp: m.stamp, clock });
@@ -50,7 +50,8 @@ export class RemoteLink extends EventTarget {
     if (m.laptop === this.mine) this.fire('message', m);
   }
   // That laptop has closed its projector, or is gone, and another one that plays along has the cable. It leads in a moment, so until then everything stays as it was, and a press waits for it.
-  passes(id) { const x = this.laptops.get(id); if (x?.status && x.along.some(y => y.full)) x.moves ||= Date.now(); return !!x?.moves; }
+  // lost: it didn't say so, only its line is gone. It may be back at once.
+  passes(id, lost = false) { const x = this.laptops.get(id); if (x?.status && !x.moves && x.along.some(y => y.full)) Object.assign(x, { moves: Date.now(), lost }); return !!x?.moves; }
   // It begins with the one that has its projector on, and of those the one that plays. Right after connecting they answer one after the other.
   // Then it stays with that one, also when it is closed or gone for a while: a press that was meant for one projector must never reach another one. Only somebody here chooses another.
   pick() {
@@ -58,7 +59,7 @@ export class RemoteLink extends EventTarget {
     const most = this.room.open && Date.now() - this.openedAt > 2500 ? STALE : LOST, all = [...this.laptops].filter(([, x]) => Date.now() - x.heard < most), was = this.mine, now = all.find(([id]) => id === was), ready = all.filter(([, x]) => x.status?.ready), same = this.follows && all.filter(([, x]) => x.who?.id === this.follows).sort((a, b) => b[1].heard - a[1].heard)[0];
     const first = !this.stays && Date.now() - this.openedAt < 4000 && !(this.sent || this.pressedAt >= this.openedAt) && now?.[1].status?.state === 'waiting' && ready.some(([, x]) => x.status.state !== 'waiting');
     // The show went over to another laptop, and this device goes along. Both may lead it for a moment.
-    const heir = this.of && ready.filter(([, x]) => x.status.one?.of === this.of).sort(([, a], [, b]) => leads(a.status.one, b.status.one) ? -1 : 1)[0];
+    const heir = this.of && ready.filter(([, x]) => !x.moves && x.status.one?.of === this.of).sort(([, a], [, b]) => leads(a.status.one, b.status.one) ? -1 : 1)[0];
     if (heir && heir[0] !== was && !(now?.[1].status?.ready && now[1].status.one?.of === this.of && !now[1].moves && !leads(heir[1].status.one, now[1].status.one))) { this.mine = heir[0]; this.follows = heir[1].who?.id || null; } else if (now?.[1].moves) return;
     else if (this.follows && (!now || same && same[1].heard > now[1].heard)) this.mine = same?.[0] ?? null; // it has come back with another number
     else if (!now || first || ready.length && !ready.includes(now) && !this.follows) this.mine = (ready.find(([, x]) => x.status.state !== 'waiting') || ready[0] || all.find(([, x]) => x.status) || all[0])?.[0] ?? null;

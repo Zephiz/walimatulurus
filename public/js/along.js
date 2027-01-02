@@ -8,7 +8,7 @@ import { me } from './me.js';
 import { RemoteLink } from './remote-link.js';
 
 const FAR = 0.6, WEB_FAR = 2.5, NEAR = 0.25, STARTS = 1.5, LOADS = 0.3, CUT = 0.1; // seconds. From FAR on it jumps, and below that it only runs a little faster or slower. NEAR: so much is left alone where nobody can see it. STARTS: an item that began so short a time ago begins here at its beginning too. LOADS: so long one takes that begins in its middle. CUT: how softly the sound goes over a jump
-const QUIET = 4000, SHUT = 500, SILENT = 10000, SETTLES = 600; // milliseconds. QUIET: after so long without a word from the other laptop nothing is put right any more. SHUT: so long its projector has to be closed, and SILENT: so long it has to say nothing at all, before this one leads. SETTLES: so long after an order YouTube doesn't know its own place
+const QUIET = 4000, SHUT = 500, GONE = 3000, SILENT = 10000, SETTLES = 600; // milliseconds. QUIET: after so long without a word from the other laptop nothing is put right any more. SHUT: so long its projector has to be closed, GONE: so long its line has to be away, and SILENT: so long it has to say nothing at all, before this one leads. SETTLES: so long after an order YouTube doesn't know its own place
 
 export class Along {
   // leader: the mark of the laptop that leads. look(): { full, stuck }, whether this window fills its projector, and what is missing for it. show: the newest show has come in. putBack: somebody pressed Projector on a remote device. leads: this laptop leads from here on.
@@ -36,7 +36,7 @@ export class Along {
   step() {
     const { link, player: p } = this, { box } = link, now = performance.now(), says = box && !box.moves ? box.status : null;
     if (says) { Object.assign(this, { one: says.one ?? null, barred: link.barred, heard: now - (Date.now() - box.heard), shut: 0 }); this.name = box.who?.name || ''; if (box.who?.id) this.leader = box.who.id; } else if (box) this.shut ||= now;
-    if (this.shut && now - this.shut > SHUT) return this.takes(); if (now - this.heard > SILENT && this.look().full) return this.takes(this.name || 'The other laptop');
+    if (this.shut && now - this.shut > (box?.lost ? GONE : SHUT)) return this.takes(box?.lost ? this.name || 'The other laptop' : ''); if (now - this.heard > SILENT && this.look().full) return this.takes(this.name || 'The other laptop');
     if (!p.show || !says || now - this.heard > QUIET) return; const s = says; if (s !== this.was) this.hears(s);
     const id = s.state === 'waiting' ? null : s.currentId, here = p.on?.part.id ?? null;
     this.next(s); if (id && id !== here) return this.begin(s, id, now);
